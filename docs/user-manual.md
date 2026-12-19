@@ -3556,15 +3556,57 @@ repository as a tag suffix.
 | compile-from-source (hardened-app, cert-manager, valkey) | `files: url: git+https://…#<tag>` with the commit `checksum:` beside it, built in a build stage whose toolchain is a digest-pinned `-dev` image (`uses:`, the Go ones) or toolchain packages from the pinned repositories (valkey) | `signed-tag` or `signed-commit`, GitHub's verification statement | `refresh-definition.sh` regenerates the checksum and every version-derived field |
 | tarball-repackage (grafana) | `files: url: https://<vendor>/…<version>…tar.gz` with per-architecture sha256 pins in `vars:`, verified by an in-pipeline `sha256sum -c` step | `cross-origin-checksum`, the publisher's version statement and the object store's sidecar agreeing | `refresh-grafana.sh` re-pins both checksums from two origins |
 
-**Downstream reads outputs only, already true by construction.** The scan
-gate and the rescan scan the pushed digest's platform manifests; the
+**Downstream reads the outputs, and five parts of the definition.** The
+scan gate and the rescan scan the pushed digest's platform manifests; the
 comparator reads the CycloneDX attestations; the VEX compiler stamps the
 digest and its platform digests; the charts pin the digest; the admission
 proof verifies the signature and attestations; the status planes read what
-is attested. None of them reads a definition to learn about an image. That
-is the whole seam: a backend that produces these two outputs from that one
-input is a drop-in, and the trust-boundary table below names the declared
-alternative per row.
+is attested. Beside those outputs, these steps take something from the
+definition itself after the build:
+
+- *The directory name*: the scan (`scan-image.sh`) and the VEX compiler
+  (`compile-vex.sh`) take the image's exceptions from
+  `triage/accepted-risk/<name>.yaml`, and the catalogue page lists each
+  definition by it. The rescan reads it back for each digest it scans
+  (`definition-of.sh`), from each platform manifest's BuildKit provenance
+  statement, whose `vcs:localdir:dockerfile` must be `image/<name>`, and
+  never from the repository's name, since two definitions can publish to
+  one repository. It then holds that definition's `image:` to the
+  repository the digest came from.
+- *`image:`*: the VEX compiler names its products after the repository's
+  last segment, so `image/valkey-compat/` stamps `valkey`, the repository
+  it publishes to; the rescan takes its repositories from it
+  (`enumerate-catalogue.sh`, `check-visibility.sh`,
+  `check-inactive-digests.sh`). `check-removed.sh` takes its repositories
+  from `catalogue-policy.yaml`'s `removed:` list instead, and reads
+  `image:` only to leave out a removed repository that a current
+  definition still publishes to.
+- *`tags:`*: the release's last step (`apply-tags.sh`) applies the tags
+  `build.yml`'s step `meta` read before the build, beside `image:` and
+  `platforms:` (where to push, what to build); the rescan's enumeration
+  marks a published tag supported or superseded by them, and the daily
+  check of an inactive definition (`check-inactive-digests.sh`, Req 1.15)
+  holds each tag it declares to the digest of the last published status.
+- *`vars.VERSION`*: since #531 the start before publishing (`smoke.sh`,
+  Req 5.11, 5.12) puts it into the text the image must print. Drill #532's
+  build run 49546415837 failed with "did not print 'hardened-app 0.1.1
+  listening on :9090'", the 0.1.1 read from hardened-app's definition.
+- *The source stanza*: the rescan's daily re-check of authenticity
+  (`check-authenticity.sh`, Req 3.10) reads the `# authenticity:` marker
+  and, by class, the `git+https://…#<tag>` source with its commit
+  `checksum:`, or the tarball `url:` template with its per-architecture
+  sha256 pins and `SEMVER_VERSION`.
+
+That is the whole seam: a backend that produces these two outputs from that
+one input, keeps these five parts readable where these readers look for
+them, and writes the provenance field the rescan reads the directory name
+from (for each platform manifest, a SLSA provenance statement in the
+index's attestation manifests whose `vcs:localdir:dockerfile` is
+`image/<name>`; BuildKit writes it today) is a drop-in, and the
+trust-boundary table below names the declared alternative per row. Without
+that field the rescan cannot tell which definition built a digest: it
+records each of the digest's platform manifests as unscanned and fails the
+run.
 
 ### Trust boundary: who owns what, and where the seams are
 

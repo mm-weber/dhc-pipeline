@@ -263,7 +263,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      platforms), `triage` (aperture, ceilings, warning window; cluster B fills it, which
      moves F4 (i)'s `triage/policy.yaml` here without changing that decision) and
      `verification` (issuer, roles with their identities, required predicate types).
-     Workflows read the switches at run time with `yq`; the Kyverno policy and the README and
+     Workflows read the switches at run time with `yq` (since D3: through
+     `scripts/release-policy.sh`, see the D3 correction below; the one read outside it is
+     `release.provenance` in `scripts/render-verification.sh`, the renderer of the next
+     clause); the Kyverno policy and the README and
      manual verification snippets are rendered from the `verification` section by a tested
      script, the way `compile-vex.sh` renders VEX, so the consumer instructions cannot drift
      from the policy (Req 7.8, 7.9). Three things GitHub reads only as literal workflow YAML,
@@ -423,6 +426,37 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `lint-workflow-policy.sh` passed a declared schedule absent from its workflow with a
      notice and read only `.yml` files; it now fails that drift (Req 2.14 stops silently
      otherwise) and reads both spellings (Req 7.10).
+   - **As built, corrected 2026-12-18 (low finding F50 of the requirements check)**: only
+     the signature uses `--recursive`. The step "sign and attest (Req 2.9)" of `build.yml`
+     makes one `cosign sign --yes --recursive` on the index, and `cosign sign --recursive`
+     was seen reaching the children: on 2026-11-11 the two attestation manifests of valkey
+     `9-alpine3.23` each carried a `.sig` (`docs/archive/todo-until-2026-11-21.md`).
+     The step's SBOM and OpenVEX attestations are explicit `cosign attest` calls per
+     target instead, since what `cosign attest --recursive` would cover was never measured
+     here (task 9.1 shipped this fallback without the measurement,
+     `docs/archive/reviews/2026-09-09-requirements-vs-implementation-review.md`). On each
+     platform manifest the step attests that manifest's SPDX SBOM, its CycloneDX SBOM and
+     the OpenVEX document. On the index it attests each platform's SPDX SBOM and, once, the
+     OpenVEX document. That is 4N + 1 calls for N platforms. Two of a release's
+     attestations are made outside this step: the earlier step "attest each platform
+     manifest's scan report (Req 2.9)" attests each manifest's scan report to it, and,
+     unless the provenance mode is off, the SLSA provenance of the index and every platform
+     manifest comes from `actions/attest-build-provenance` in the later step "attest
+     provenance for the index and every platform manifest (Req 2.9, 2.27)", which
+     `scripts/unpack-provenance.sh` then stores beside each digest. Example: the release
+     of hardened-app 0.1.1, build run 49551704632 (2026-12-15, `triage/LOG.md`), covered
+     linux/amd64 and linux/arm64, so the step "sign and attest" made one signature call
+     and nine attestation calls. The criteria cited above have moved. Req 6.36 (in the
+     heading and the compile clause) was retired on 2026-08-26 into 6.29, which names the
+     index digest and every scanned platform manifest digest as products
+     (`docs/archive/reviews/2026-08-25-primitives-revision-ledger.md`, row 5.11). The
+     Req 2.20 cited for arm64's return, scan every platform manifest and then build every
+     declared platform, is today three criteria: Req 2.1 builds every declared platform,
+     Req 2.8 scans each platform manifest at release and Req 2.22 scans each one daily.
+     The number 2.20 has held the signature-identity rule since 2026-08-22
+     (`docs/archive/reviews/2026-08-21-cluster-a-revision-ledger.md`, rows 1.14 and A6),
+     the sense in which the roles' sentence cites it. The retired 2.18 and 2.19 went into
+     2.22 and 2.26 (the primitives ledger, rows 5.1 and 5.2).
 7. **Statuses and clocks: every known finding carries a published status, and the clocks are read from attestations (Req 6.38 to 6.54; review F5, F4, F13 i; ADR 0003, ADR 0004; 2026-08-23; as built 2026-09-06, tasks 10.1 to 10.7)**
    - **Context**: the two-lane model published only `not_affected` and `fixed`; an accepted
      or transferred finding was invisible to anyone pulling the image, which review A had
@@ -1915,7 +1949,11 @@ Additionally `chart/hardened-app/` carries the owner's lab chart over unchanged 
 not an upstream adaptation (outside Req 4.1), giving Req 5.5's hardened-app probe a deploy path.
 
 ### test/ — Go module (Req 5)
-Ginkgo v2 suites per component under `test/e2e/`; e2e-framework provisions kind; shared helpers
+Ginkgo v2 suites per component under `test/e2e/`. In CI the step "create kind cluster" of
+`.github/workflows/e2e.yml` creates the kind cluster and the suite attaches to it through
+`E2E_KUBECONFIG`; run locally with `DHC_E2E=1` (the entry below) and without that variable,
+e2e-framework provisions an ephemeral one and destroys it after (`TestMain` in
+`test/e2e/e2e_suite_test.go`). Shared helpers
 for install/upgrade (upgrade re-asserts gated on rollout completion — see System Flows),
 readiness, live securityContext assertion, functional probes. Entry (from `test/`):
 `DHC_E2E=1 go test ./e2e/ -args --chart <name>` — without `DHC_E2E=1` the suite is a deliberate
@@ -2454,7 +2492,9 @@ arm64; the release path publishes one platform. Keeping the pins exercised is
 what makes task 9.3 (which absorbed 8.3) a build-matrix change rather than archaeology.
 
 **Cluster A (2026-08-21) states the condition for arm64's return as criteria
-rather than a deferral:** Req 2.8, 2.20 and 2.22 make per-platform scanning in both
+rather than a deferral:** Req 2.8, 2.20 and 2.22 (2.20 in its sense of 2026-08-21;
+today per-platform scanning is Req 2.8 at release and Req 2.22 daily, and Req 2.1
+builds every declared platform) make per-platform scanning in both
 the release-time scan and the rescan the precondition for building every
 declared platform, and Req 2.22 makes the rescan enumerate every catalogue tag
 daily, so the ten pre-2026-08-04 tags that still resolve to never-scanned arm64

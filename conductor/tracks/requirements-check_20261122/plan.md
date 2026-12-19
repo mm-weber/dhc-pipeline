@@ -118,7 +118,10 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] PR B, slice 69: the drills, the documents, the ledger rows 6.70 and 7.10, a review round (#545, merged 2026-12-17)
   - **Batch 4** (F43, F49, F54, F55, F79, F88; the owner's decisions of 2026-12-18; [spec](./spec.md#plan-24-batch-4-manual-and-lanes-added-2026-12-18)): documents only, no requirement changes; F54, F55, F79 and F49 by option 1, F43 and F88 by option 2 (F88 with the step renamed "workflow settings vs policy file (Req 7.10)"); one pull request, since clusters 3.6 and 3.13 are merged
     - [x] The re-reading of batches 4 to 7 against b68ecea3, `readings/lows-2026-12-18/`
-    - [ ] Documents: F54, F55, F79, F49, F43 (option 2), F88 (option 2) in one pull request
+    - [x] Documents: F54, F55, F79, F49, F43 (option 2), F88 (option 2) in one pull request (#565, merged 2026-12-18)
+  - **Batch 5** (F42, F50, F51, F59, F63, F87, the owner's decisions of 2026-12-18, and F41, fixed by #529 before the re-reading; [spec](./spec.md#plan-24-batch-5-design-and-conventions-added-2026-12-18)): documents only, no requirement changes, the one code file a comment (`test/e2e/doc.go`); F42, F51, F87, F59 and F63 by option 1, F50 by option 2 (an "as built, corrected" note under Decision 6); one pull request, since cluster 3.15 is merged
+    - [x] F41: fixed by #529 before the re-reading
+    - [ ] Documents: F42, F50 (option 2), F51, F87, F59, F63 in one pull request
 
 ## Phase 3: the fixes (task 20.3)
 
