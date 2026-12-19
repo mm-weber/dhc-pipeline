@@ -5,7 +5,7 @@
 image:
   repository: ghcr.io/mm-weber/dhc/hardened-app
   tag: 0.1.1-alpine3.23
-  digest: sha256:dbdd4659da29dfc1c65950042ebdd068855c54a94f2582b402b4d278425fb359
+  digest: sha256:88551b206f4deee865058eef2cb093f2931a5d6c6705f38de5f5a03175db0c77
 
 replicaCount: 1
 port: 8080
