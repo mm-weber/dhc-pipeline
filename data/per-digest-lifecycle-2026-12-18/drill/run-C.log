@@ -1,0 +1,2 @@
+rescan-lifecycle: 48 issue(s) examined over 7 supported digest(s), 14 SBOM(s): close 0, reopen 0, keep 7, held 1
+::error::issue lifecycle: #460 (CVE-2026-137181) held: incomplete evidence today: ghcr.io/mm-weber/dhc/grafana@sha256:1c2e44bfa941… (scan reports of manifest(s) sha256:86773a174c5f…, sha256:04dc43e5381d… not attested today); absence cannot be read

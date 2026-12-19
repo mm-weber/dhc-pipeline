@@ -469,3 +469,147 @@ func TestCountSuperseded(t *testing.T) {
 		t.Errorf("an absent enumeration is an error")
 	}
 }
+
+// A failed line for a digest no supported release points at sets nothing on
+// the supported digest of the same repository (Req 6.52, FR-2; slice 1.3c).
+// The record covers every tag-referenced digest, older releases included, and
+// on 2026-12-11 four of the six failed digests of the first attempt were older
+// Grafana and cert-manager digests while only one supported digest failed. The
+// older digest's line comes last, so a record matched by repository alone
+// would let it mark the supported digest as failed.
+func TestLoadReattestRecord_FailedLineOfAnOlderDigestSetsNothing(t *testing.T) {
+	const (
+		grafana   = "ghcr.io/mm-weber/dhc/grafana"
+		supported = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
+		older     = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+	)
+	lines := []string{
+		`{"repository":"` + grafana + `","digest":"` + supported + `","status":"supported","reattested":true,"differs":true,"retries":0}`,
+		`{"repository":"` + grafana + `","digest":"` + older + `","failed":"scan report attestation","retries":0}`,
+	}
+	record := filepath.Join(t.TempDir(), "reattest.jsonl")
+	if err := os.WriteFile(record, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ds := []rescan.SupportedDigest{{Repository: grafana, Digest: supported}}
+	if err := LoadReattestRecord(record, ds); err != nil {
+		t.Fatalf("the supported digest has its line: %v", err)
+	}
+	if ds[0].Attestation != rescan.DigestAttested || ds[0].AttestationFailed != "" {
+		t.Errorf("%s@%s, re-attested, with a failed line for the older %s: want attestation %q, failed %q; got %q, %q",
+			grafana, supported, older, rescan.DigestAttested, "", ds[0].Attestation, ds[0].AttestationFailed)
+	}
+}
+
+// The scan report attested to a platform manifest before today, read from the
+// bare vuln predicate scripts/read-earlier-reports.sh writes per manifest
+// (Req 6.58, FR-3; slice 1.5b). The predicate's shape is the one measured on a
+// real attestation on 2026-12-18
+// (data/per-digest-lifecycle-2026-12-18/grafana-b2ce-vuln-predicate-fields.json):
+// scanner.version, scanner.db.version (the database's update time),
+// scanner.result (the whole Trivy report) and metadata.scanFinishedOn (the
+// time the signed record was made).
+func TestLoadEarlier(t *testing.T) {
+	const (
+		hex        = "b2ce3f12aabe499707298e184b631a12571b2bc29abe34c94865be976713e3e3"
+		artifact   = "ghcr.io/acme/dhc/grafana@sha256:" + hex
+		dbUpdated  = "2026-12-15T01:13:46.649904606Z"
+		attestedAt = "2026-12-15T02:13:36.914014438Z"
+	)
+	predicate := `{"scanner":{"uri":"pkg:github/aquasecurity/trivy@0.77.0","version":"0.77.0",` +
+		`"db":{"uri":"ghcr.io/aquasecurity/trivy-db:2","version":"` + dbUpdated + `"},` +
+		`"result":{"SchemaVersion":2,"CreatedAt":"2026-12-15T02:05:34.148721006Z","ArtifactName":"` + artifact + `",` +
+		`"Trivy":{"Version":"0.77.0"},"Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[` +
+		`{"VulnerabilityID":"CVE-2026-56852","PkgName":"stdlib","InstalledVersion":"v1.26.4","Severity":"HIGH"}]}]}},` +
+		`"metadata":{"scanStartedOn":"` + attestedAt + `","scanFinishedOn":"` + attestedAt + `"}}`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sha256-"+hex+".vuln.json"), []byte(predicate), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := LoadEarlier(dir)
+	if err != nil {
+		t.Fatalf("a predicate as attested is read: %v", err)
+	}
+	if len(earlier) != 1 {
+		t.Fatalf("one file, one entry; got %+v", earlier)
+	}
+	got, ok := earlier["sha256:"+hex]
+	if !ok {
+		t.Fatalf("the entry is keyed by the manifest digest sha256:%s, from the file name; got %+v", hex, earlier)
+	}
+	if got.Report.ArtifactName != artifact {
+		t.Errorf("the report is scanner.result: want ArtifactName %q, got %q", artifact, got.Report.ArtifactName)
+	}
+	if len(got.Report.Results) != 1 || len(got.Report.Results[0].Vulnerabilities) != 1 ||
+		got.Report.Results[0].Vulnerabilities[0].VulnerabilityID != "CVE-2026-56852" {
+		t.Errorf("the report's one finding is CVE-2026-56852; got %+v", got.Report.Results)
+	}
+	if got.Scanner.Version != "0.77.0" {
+		t.Errorf("the scanner version is scanner.version: want %q, got %q", "0.77.0", got.Scanner.Version)
+	}
+	if got.Scanner.DBUpdatedAt != dbUpdated {
+		t.Errorf("the database's update time is scanner.db.version: want %q, got %q", dbUpdated, got.Scanner.DBUpdatedAt)
+	}
+	if got.AttestedAt != attestedAt {
+		t.Errorf("the time the signed record was made is metadata.scanFinishedOn: want %q, got %q", attestedAt, got.AttestedAt)
+	}
+}
+
+// TestLoadEarlier_RefusesAFileThatDoesNotParse guards that a predicate cut
+// off is an error naming the file, never skipped: a read made through
+// verification that does not parse is a fault to see, and a skipped file
+// would let the lifecycle keep closes for no reason shown (Req 6.58, FR-3;
+// slice 1.5b2). A directory that does not exist is no error and gives an
+// empty map.
+func TestLoadEarlier_RefusesAFileThatDoesNotParse(t *testing.T) {
+	const hex = "b2ce3f12aabe499707298e184b631a12571b2bc29abe34c94865be976713e3e3"
+	name := "sha256-" + hex + ".vuln.json"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"scanner":`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := LoadEarlier(dir)
+	if err == nil {
+		t.Fatalf("a predicate cut off is an error, not skipped; got no error and %+v", earlier)
+	}
+	if !strings.Contains(err.Error(), name) {
+		t.Errorf("the error names the file %s; got %q", name, err.Error())
+	}
+
+	none, err := LoadEarlier(filepath.Join(t.TempDir(), "none"))
+	if err != nil {
+		t.Fatalf("a directory that does not exist is no error; got %v", err)
+	}
+	if len(none) != 0 {
+		t.Errorf("a directory that does not exist gives an empty map; got %+v", none)
+	}
+}
+
+// TestLoadReattestRecord_RefusesALineCutOff guards that a record whose last
+// line is cut off, as a re-attestation cancelled mid-write leaves it, is an
+// error naming the file and the line number, never read as far as it goes
+// (Req 6.54; track per-digest-lifecycle_20261218, slice 1.5e1). The lifecycle
+// command prints that error by name and stops before it writes any action.
+func TestLoadReattestRecord_RefusesALineCutOff(t *testing.T) {
+	const (
+		grafana = "ghcr.io/acme/dhc/grafana"
+		whole   = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		cutOff  = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
+	)
+	lines := []string{
+		`{"repository":"` + grafana + `","digest":"` + whole + `","reattested":true,"retries":0}`,
+		`{"repository":"` + grafana + `","digest":"sha256:4c1d`,
+	}
+	record := filepath.Join(t.TempDir(), "reattest.jsonl")
+	if err := os.WriteFile(record, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ds := []rescan.SupportedDigest{{Repository: grafana, Digest: whole}, {Repository: grafana, Digest: cutOff}}
+	err := LoadReattestRecord(record, ds)
+	if err == nil {
+		t.Fatalf("a record whose last line is cut off is an error; got none, with %+v", ds)
+	}
+	if !strings.Contains(err.Error(), record) || !strings.Contains(err.Error(), ":2:") {
+		t.Errorf("the error names the record and its line 2 as %q; got %q", record+":2:", err.Error())
+	}
+}

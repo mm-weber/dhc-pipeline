@@ -1,0 +1,46 @@
+{
+  "close": [
+    {
+      "number": 460,
+      "id": "CVE-2026-137181",
+      "label": "resolved:accepted",
+      "remove_labels": [],
+      "comment": "Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists CVE-2026-137181 lists it as covered.\n\nFiled against: ghcr.io/mm-weber/dhc/grafana@sha256:21a685eeeb8395117781098f0ecb34007e55c7e04fe4c81f1cd95af59d170d20, ghcr.io/mm-weber/dhc/grafana@sha256:97413a281aa1bcc9f8a4197ad299ba6f510c6f7469277104528ee716a82aa5f9.\n\nCovering artifacts:\n- ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f…: accepted-risk exception, triage/accepted-risk/grafana.yaml: \"transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218)\"\n- ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d…: accepted-risk exception, triage/accepted-risk/grafana.yaml: \"transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218)\"\n\nAbsent, reported or suppressed, from the other supported digests examined: ghcr.io/mm-weber/dhc/cert-manager-cainjector@sha256:b2d378852c67… (1-alpine3.23, 1.21-alpine3.23, 1.21.3-alpine3.23); ghcr.io/mm-weber/dhc/cert-manager-controller@sha256:0daa9eda356a… (1-alpine3.23, 1.21-alpine3.23, 1.21.3-alpine3.23); ghcr.io/mm-weber/dhc/cert-manager-webhook@sha256:6b0bd3eccf81… (1-alpine3.23, 1.21-alpine3.23, 1.21.3-alpine3.23); ghcr.io/mm-weber/dhc/hardened-app@sha256:88551b206f4d… (0-alpine3.23, 0.1-alpine3.23, 0.1.1-alpine3.23); ghcr.io/mm-weber/dhc/valkey@sha256:578047ad1c02… (9-alpine3.23, 9.2-alpine3.23, 9.2.2-alpine3.23); ghcr.io/mm-weber/dhc/valkey@sha256:51d7ecb855ab… (9-alpine3.23-compat, 9.2-alpine3.23-compat, 9.2.2-alpine3.23-compat).\n\nScan reports attested before today, counted where today's were not attested (FR-3):\n- ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f…: attested 2026-12-18T13:06:58.9479451Z, scanner trivy 0.77.0, vulnerability database updated 2026-12-18T07:06:25.567752794Z\n- ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d…: attested 2026-12-18T13:07:03.924002289Z, scanner trivy 0.77.0, vulnerability database updated 2026-12-18T07:06:25.567752794Z\n\nscanner trivy 0.77.0, vulnerability database updated 2026-12-18T07:06:25.567752794Z.\nLabel: resolved:accepted\n"
+    }
+  ],
+  "reopen": [],
+  "relabel": [],
+  "kept": [
+    {
+      "number": 546,
+      "id": "CVE-2026-97044",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 547,
+      "id": "CVE-2026-97047",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 548,
+      "id": "CVE-2026-97048",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 549,
+      "id": "CVE-2026-97049",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 550,
+      "id": "CVE-2026-97053",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    },
+    {
+      "number": 554,
+      "id": "CVE-2026-97050",
+      "reason": "reported on ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f… (HIGH), ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d… (HIGH)"
+    }
+  ],
+  "held": []
+}

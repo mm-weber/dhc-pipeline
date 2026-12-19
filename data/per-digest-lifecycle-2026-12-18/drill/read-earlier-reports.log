@@ -1,0 +1,2 @@
+read-earlier-reports: ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f2623735b03364630f730353cd7d987595e0d075aed5910812698 (linux/amd64): earlier scan report read through verification
+read-earlier-reports: ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da (linux/arm64): earlier scan report read through verification

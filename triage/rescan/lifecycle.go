@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ type CVEIssue struct {
 	Labels   []string
 	Images   []string  // what the issue named when filed
 	Packages []Package // name, installed version and fixed versions when filed
+	Filed    string    // when the issue was filed, RFC 3339 (gh's createdAt)
 }
 
 var (
@@ -58,13 +60,14 @@ func ParseCVEIssue(number int, state string, labels []string, body string) (CVEI
 	return is, true
 }
 
-// ParseIssuesJSON reads `gh issue list --json number,state,body,labels`.
+// ParseIssuesJSON reads `gh issue list --json number,state,body,labels,createdAt`.
 func ParseIssuesJSON(data []byte) ([]CVEIssue, error) {
 	var raw []struct {
-		Number int    `json:"number"`
-		State  string `json:"state"`
-		Body   string `json:"body"`
-		Labels []struct {
+		Number    int    `json:"number"`
+		State     string `json:"state"`
+		Body      string `json:"body"`
+		CreatedAt string `json:"createdAt"`
+		Labels    []struct {
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
@@ -78,6 +81,7 @@ func ParseIssuesJSON(data []byte) ([]CVEIssue, error) {
 			labels = append(labels, l.Name)
 		}
 		if is, ok := ParseCVEIssue(r.Number, r.State, labels, r.Body); ok {
+			is.Filed = r.CreatedAt
 			out = append(out, is)
 		}
 	}
@@ -146,8 +150,17 @@ type LifecycleInputs struct {
 	Digests    []SupportedDigest          // the supported set with today's reports
 	SBOMs      map[string][]SBOMComponent // platform manifest digest -> its attested CycloneDX components
 	Scanner    Scanner
-	VEXSources map[string][]string // finding id -> the source files under triage/vex naming it
-	Labels     map[string]string   // evidence grade -> label name (catalogue-policy.yaml); default resolved:<grade>
+	VEXSources map[string][]string      // finding id -> the source files under triage/vex naming it
+	Labels     map[string]string        // evidence grade -> label name (catalogue-policy.yaml); default resolved:<grade>
+	Earlier    map[string]EarlierReport // platform manifest digest -> the scan report attested to it before today, read through verification (FR-3); absent: none was read
+}
+
+// EarlierReport is a scan report attested before today: a failed
+// `cosign attest --replace` writes nothing over it (FR-3).
+type EarlierReport struct {
+	Report     TrivyReport
+	AttestedAt string  // when it was attested, RFC 3339
+	Scanner    Scanner // the scanner and database versions it was made with
 }
 type CloseAction struct {
 	Number       int      `json:"number"`
@@ -178,6 +191,7 @@ type LifecycleActions struct {
 	Reopen  []ReopenAction  `json:"reopen"`
 	Relabel []RelabelAction `json:"relabel"`
 	Kept    []KeptIssue     `json:"kept"`
+	Held    []KeptIssue     `json:"held"` // the actions kept because evidence on a manifest was missing today (FR-4)
 }
 
 const grades = "fixed removed not_affected accepted absent"
@@ -218,11 +232,46 @@ type sighting struct { // one platform manifest's report on one finding
 	inAperture            bool
 	severity              string
 	coverage              []coverage
+	unattested            bool // the digest's scan reports were not attested today
 }
+
+// coverageOf is the coverage a suppressed finding carries: an accepted-risk
+// exception is `accepted`, an OpenVEX statement its status; any other
+// suppression covers nothing.
+func coverageOf(f reportFinding) (coverage, bool) {
+	var kind string
+	switch f.Suppressed.Status {
+	case "ignored":
+		kind = "accepted"
+	case "not_affected", "fixed":
+		kind = f.Suppressed.Status
+	default:
+		return coverage{}, false
+	}
+	return coverage{kind: kind, source: f.Suppressed.Source, statement: f.Suppressed.Statement}, true
+}
+
+// state is a finding's whole state on a manifest, as FR-3 compares an
+// earlier attested report with the day's scan: whether it is reported, and
+// the kind and source of every suppression that covers it.
+func (s *sighting) state() string {
+	set := map[string]bool{}
+	for _, c := range s.coverage {
+		set[c.kind+" "+c.source] = true
+	}
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return fmt.Sprintf("%t %q", s.reported, keys)
+}
+
 type digestRef struct {
 	repo, index string
 	tags        []string
 	manifests   []string
+	earlier     bool // counted on the scan reports attested before today (FR-3)
 }
 
 func short(ref string) string {
@@ -247,12 +296,17 @@ func without(labels []string, keep string) []string {
 // covered on every one that lists it (Req 6.53), graded by the evidence
 // (Req 6.56); a closed issue reopens when its finding is reported again on
 // a supported digest (Req 6.57). A supported digest without a complete set
-// of reports today blocks every close, because absence cannot be read from
-// a scan that did not happen; a reopen needs only the positive evidence.
+// of reports today, or whose reports were not attested today, blocks every
+// close, because absence cannot be read from a scan that did not happen or
+// from reports that are no evidence; a reopen needs only the positive
+// evidence, read from an attested report.
 func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sightings := map[string][]sighting{}
+	held := map[string][]string{}  // finding id -> manifests whose earlier attested report disagrees with the day's scan on it
+	earlierOf := map[string]bool{} // repo@digest -> counted on the scan reports attested before today (FR-3)
 	examined := []digestRef{}
 	unscanned := []string{}
+	notAttested := []string{} // the entries of unscanned whose scan reports were not attested today, with no earlier report standing in (FR-4)
 	for _, d := range in.Digests {
 		complete, missing := d.scanState()
 		if !complete {
@@ -266,6 +320,13 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			}
 			unscanned = append(unscanned, fmt.Sprintf("%s (%s)", refOf(d.Repository, d.Digest), what))
 		}
+		// Req 6.52, 6.54, 6.57: reports whose attestation failed today (the
+		// "definition unreadable" or "scan report attestation" step of
+		// scripts/reattest.sh) are no evidence, for a close or a reopen.
+		// FR-4b: nor are the reports of a digest the re-attestation skipped
+		// as not scanned completely; its skip line attests none of them.
+		skipped := d.Attestation == DigestAttestedEarlier || d.Attestation == DigestNotAttested || d.Attestation == DigestAttestationUnknown
+		unattested := skipped || d.Attestation == DigestNotReattestedToday && (d.AttestationFailed == "definition unreadable" || d.AttestationFailed == "scan report attestation")
 		ref := digestRef{repo: d.Repository, index: d.Digest, tags: d.Tags}
 		for _, r := range d.Reports {
 			m := manifestOf(r)
@@ -274,7 +335,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			eachFinding(r, func(f reportFinding) {
 				s := seen[f.ID]
 				if s == nil {
-					s = &sighting{repo: d.Repository, index: d.Digest, manifest: m, tags: d.Tags}
+					s = &sighting{repo: d.Repository, index: d.Digest, manifest: m, tags: d.Tags, unattested: unattested}
 					seen[f.ID] = s
 				}
 				rank := sevRank(f.Severity, in.Aperture)
@@ -288,16 +349,9 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 					}
 					return
 				}
-				var kind string
-				switch f.Suppressed.Status {
-				case "ignored":
-					kind = "accepted"
-				case "not_affected", "fixed":
-					kind = f.Suppressed.Status
-				default:
-					return
+				if c, ok := coverageOf(f); ok {
+					s.coverage = append(s.coverage, c)
 				}
-				s.coverage = append(s.coverage, coverage{kind: kind, source: f.Suppressed.Source, statement: f.Suppressed.Statement})
 			})
 			ids := make([]string, 0, len(seen))
 			for id := range seen {
@@ -307,6 +361,57 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			for _, id := range ids {
 				sightings[id] = append(sightings[id], *seen[id])
 			}
+			// FR-3, FR-4: the earlier attested report counts as this
+			// manifest's evidence on a finding only where it agrees with the
+			// day's unattested scan on that finding; where they disagree, the
+			// manifest has no evidence on it.
+			if e, ok := in.Earlier[m]; ok && unattested {
+				named := map[string]*sighting{} // finding id -> its state on the earlier report
+				eachFinding(e.Report, func(f reportFinding) {
+					if named[f.ID] == nil {
+						named[f.ID] = &sighting{}
+					}
+					if f.Reported {
+						named[f.ID].reported = true
+					} else if c, ok := coverageOf(f); ok {
+						named[f.ID].coverage = append(named[f.ID].coverage, c)
+					}
+				})
+				for id, earlier := range named {
+					if s := seen[id]; s == nil || s.state() != earlier.state() {
+						held[id] = append(held[id], m)
+					}
+				}
+				// A finding the day's scan names where the earlier report
+				// names nothing disagrees too.
+				for id := range seen {
+					if named[id] == nil {
+						held[id] = append(held[id], m)
+					}
+				}
+			}
+		}
+		// FR-3: the failed `--replace` wrote nothing over the scan reports
+		// attested earlier; read for every manifest, they are attested
+		// evidence and the digest counts as examined.
+		ref.earlier = unattested
+		for _, m := range ref.manifests {
+			if _, ok := in.Earlier[m]; !ok {
+				ref.earlier = false
+			}
+		}
+		earlierOf[d.Repository+"@"+d.Digest] = ref.earlier
+		// Absence is no more read from unattested reports than from a scan
+		// that did not happen.
+		if complete && unattested && !ref.earlier {
+			ms := make([]string, 0, len(ref.manifests))
+			for _, m := range ref.manifests {
+				ms = append(ms, short(m))
+			}
+			entry := fmt.Sprintf("%s (scan reports of manifest(s) %s not attested today)", refOf(d.Repository, d.Digest), strings.Join(ms, ", "))
+			unscanned = append(unscanned, entry)
+			notAttested = append(notAttested, entry)
+			complete = false
 		}
 		if complete {
 			examined = append(examined, ref)
@@ -327,7 +432,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	}
 
 	// Empty lists are lists, never null: the workflow iterates them with jq.
-	out := LifecycleActions{Close: []CloseAction{}, Reopen: []ReopenAction{}, Relabel: []RelabelAction{}, Kept: []KeptIssue{}}
+	out := LifecycleActions{Close: []CloseAction{}, Reopen: []ReopenAction{}, Relabel: []RelabelAction{}, Kept: []KeptIssue{}, Held: []KeptIssue{}}
 	openIDs := map[string]bool{}
 	for _, is := range in.Issues {
 		if is.State == "open" {
@@ -354,15 +459,52 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				out.Relabel = append(out.Relabel, RelabelAction{is.Number, is.ID, stale, "open, so no resolved label applies: " + reason})
 			}
 		}
+		// FR-4: kept because evidence on a manifest was missing today
+		hold := func(reason string) {
+			keep(reason)
+			out.Held = append(out.Held, KeptIssue{is.Number, is.ID, reason})
+		}
+		// FR-3: an earlier attested report counts only when its database was
+		// updated on or after the UTC day the issue was filed; one that did
+		// not yet know the vulnerability proves nothing. The bound fails closed:
+		// with the filing time unknown or unreadable it cannot be shown to hold.
+		filed, filedOK := parseTime(is.Filed)
+		var olderDB []string
+		for _, d := range examined {
+			for _, m := range d.manifests {
+				if db, _ := parseTime(in.Earlier[m].Scanner.DBUpdatedAt); d.earlier && (!filedOK || dateOf(db).Before(dateOf(filed))) {
+					olderDB = append(olderDB, short(m))
+				}
+			}
+		}
 		switch {
 		case len(reportedAt) > 0:
 			keep("reported on " + strings.Join(reportedAt, ", "))
 			continue
 		case len(unscanned) > 0:
-			keep("incomplete evidence today: " + strings.Join(unscanned, "; ") + "; absence cannot be read")
+			reason := "incomplete evidence today: " + strings.Join(unscanned, "; ") + "; absence cannot be read"
+			if len(notAttested) > 0 {
+				hold(reason)
+			} else {
+				keep(reason)
+			}
 			continue
 		case len(examined) == 0:
 			keep("no supported digest examined today")
+			continue
+		case len(held[is.ID]) > 0:
+			ms := make([]string, 0, len(held[is.ID]))
+			for _, m := range held[is.ID] {
+				ms = append(ms, short(m))
+			}
+			hold("no evidence on manifest(s) " + strings.Join(ms, ", ") + ": the scan report attested before today and the day's scan, not attested, disagree on " + is.ID + " (FR-3)")
+			continue
+		case len(olderDB) > 0:
+			why := "was made with a vulnerability database older than the day the issue was filed, " + day(is.Filed)
+			if !filedOK {
+				why = "cannot be shown to use a vulnerability database as new as the day the issue was filed, which is unknown (" + orNA(is.Filed) + ")"
+			}
+			hold("no evidence on manifest(s) " + strings.Join(olderDB, ", ") + ": the scan report attested before today " + why + ", so it proves nothing on " + is.ID + " (FR-3)")
 			continue
 		}
 		var covered []sighting
@@ -392,13 +534,26 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		}
 	}
 	for id, is := range original {
-		var where []string
+		var where, waits []string
 		for _, s := range sightings[id] {
-			if s.reported && s.inAperture {
-				where = append(where, fmt.Sprintf("- %s (%s), manifest %s: %s", refOf(s.repo, s.index), strings.Join(s.tags, ", "), short(s.manifest), s.severity))
+			if !s.reported || !s.inAperture {
+				continue
 			}
+			// Req 6.57: only an attested scan report reopens; FR-3: the one
+			// attested before today counts where it agrees with the day's scan.
+			if s.unattested && (!earlierOf[s.repo+"@"+s.index] || slices.Contains(held[id], s.manifest)) {
+				waits = append(waits, short(s.manifest))
+				continue
+			}
+			where = append(where, fmt.Sprintf("- %s (%s), manifest %s: %s", refOf(s.repo, s.index), strings.Join(s.tags, ", "), short(s.manifest), s.severity))
 		}
 		if len(where) == 0 {
+			// The issue stays closed, so its resolved label is right: no relabel.
+			if len(waits) > 0 {
+				k := KeptIssue{is.Number, id, "reported again only in scan reports not attested today, manifest(s) " + strings.Join(waits, ", ") + "; the reopen waits on an attested report"}
+				out.Kept = append(out.Kept, k)
+				out.Held = append(out.Held, k) // FR-4
+			}
 			continue
 		}
 		comment := fmt.Sprintf("Reopened by the rescan (Req 6.57): %s is reported again on a supported digest.\n\n%s\n\n%s.", id, strings.Join(where, "\n"), scanner)
@@ -409,6 +564,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sort.Slice(out.Reopen, func(i, j int) bool { return out.Reopen[i].Number < out.Reopen[j].Number })
 	sort.Slice(out.Relabel, func(i, j int) bool { return out.Relabel[i].Number < out.Relabel[j].Number })
 	sort.Slice(out.Kept, func(i, j int) bool { return out.Kept[i].Number < out.Kept[j].Number })
+	sort.Slice(out.Held, func(i, j int) bool { return out.Held[i].Number < out.Held[j].Number })
 	return out
 }
 
@@ -422,6 +578,25 @@ func examinedLines(examined []digestRef) string {
 		fmt.Fprintf(&b, "- %s (%s): manifests %s\n", refOf(d.repo, d.index), strings.Join(d.tags, ", "), strings.Join(ms, ", "))
 	}
 	return b.String()
+}
+
+// earlierLines names the earlier attested scan reports a close counted
+// (FR-3, Req 6.54); empty when it counted none.
+func earlierLines(examined []digestRef, in LifecycleInputs) string {
+	var b strings.Builder
+	for _, d := range examined {
+		if !d.earlier {
+			continue
+		}
+		for _, m := range d.manifests {
+			e := in.Earlier[m]
+			fmt.Fprintf(&b, "- %s: attested %s, %s\n", refOf(d.repo, m), e.AttestedAt, e.Scanner)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "\nScan reports attested before today, counted where today's were not attested (FR-3):\n" + b.String()
 }
 func filedAgainst(is CVEIssue) string {
 	if len(is.Images) == 0 {
@@ -476,6 +651,7 @@ func closeCovered(is CVEIssue, covered []sighting, examined []digestRef, scanner
 	if len(absent) > 0 {
 		b.WriteString("\nAbsent, reported or suppressed, from the other supported digests examined: " + strings.Join(absent, "; ") + ".\n")
 	}
+	b.WriteString(earlierLines(examined, in))
 	fmt.Fprintf(&b, "\n%s.\nLabel: %s\n", scanner, in.labelFor(grade))
 	return in.labelFor(grade), b.String()
 }
@@ -500,6 +676,7 @@ func closeAbsent(is CVEIssue, examined []digestRef, outside []string, scanner Sc
 	fmt.Fprintf(&b, "Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today.\n\n", is.ID)
 	b.WriteString(filedAgainst(is))
 	fmt.Fprintf(&b, "Examined, %s:\n%s", scanner, examinedLines(examined))
+	b.WriteString(earlierLines(examined, in))
 	if len(outside) > 0 {
 		b.WriteString("\nListed below the decision aperture, which holds no issues: " + strings.Join(outside, "; ") + ".\n")
 	}
