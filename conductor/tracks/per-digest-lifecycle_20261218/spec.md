@@ -55,6 +55,16 @@ IF a finding has no counted evidence on a supported platform manifest THEN THE S
 - [ ] The tool's suite: on a failed digest whose earlier report disagrees with the day's scan on one finding and agrees on another, the first close is kept and the second applies; the kept issue's reason names the manifest; seen failing first
 - [ ] The run's error line names the held actions and the manifests
 
+### FR-4b: A digest not scanned completely reopens nothing on its own sighting (Req 6.57)
+
+WHEN the re-attestation skips a supported digest that was not scanned completely THE Scan Pipeline SHALL not reopen a closed issue on a sighting in that digest's reports unless the scan report attested earlier to that platform manifest agrees with the day's scan on that finding, and SHALL hold that reopen by name as FR-4 holds one; closes stay held for such a digest as before (the owner's answer 2 of 2026-12-18), as ordinary keeps.
+
+**Acceptance criteria:**
+
+- [ ] The tool's suite: a skipped digest's sighting holds the reopen, named and in `held`; with an earlier attested report that agrees, the issue reopens; each case seen failing first
+- [ ] The read script reads the earlier reports of a supported digest the record names as skipped
+- [ ] Added at the owner's word of 2026-12-18 ("Do small followup") on #567, where this was put as an older rule found on the way
+
 ### FR-5: A close names the earlier report it counts (Req 6.52, 6.53)
 
 WHEN a close counts a scan report attested before that day THE Scan Pipeline SHALL name in that close's comment that report's manifest, the time its signed record was made and its scanner and database versions.
