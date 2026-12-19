@@ -345,21 +345,63 @@ func TestLifecycle_EmptyListsAreLists(t *testing.T) {
 // the review of 2026-09-05: what the first version got wrong
 // -----------------------------------------------------------------------------
 
-func TestLifecycle_PartialScanBlocksClosesNotReopens(t *testing.T) {
-	in := baseLifecycle()
-	cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
-	in.Digests[1].Manifests = []string{cmAmd, cmArm} // two platform manifests, one report
-	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
-	in.Issues = []CVEIssue{
-		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
-		{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}},
-	}
-	a := Lifecycle(in)
-	if len(a.Close) != 0 || len(a.Kept) != 1 || !strings.Contains(a.Kept[0].Reason, cmArm[:19]) {
-		t.Errorf("a platform manifest without a report today blocks every close, by name; got %+v", a)
-	}
-	if len(a.Reopen) != 1 || a.Reopen[0].Number != 39 {
-		t.Errorf("positive evidence from the manifest that was scanned still reopens; got %+v", a.Reopen)
+// Req 6.57, FR-4b (slice 1.8a, the owner's word of 2026-12-18): a closed issue
+// reopens only on a finding reported again in a supported digest's attested
+// scan report. scripts/reattest.sh skips a digest that was not scanned
+// completely: it attests none of that digest's reports and writes a skip line,
+// which LoadReattestRecord reads as DigestAttestedEarlier, DigestNotAttested or
+// DigestAttestationUnknown. So a partially scanned digest always carries one of
+// those three, and the report of its scanned manifest is not attested today: a
+// sighting there holds the reopen, named, as a sighting on a digest whose
+// signing failed does (TestLifecycle_NoReopenOnAReportNotAttested). The close
+// stays blocked by the unscanned manifest as before, an ordinary keep the scan
+// step already reports, not in Held.
+func TestLifecycle_PartialScanBlocksClosesAndHoldsReopens(t *testing.T) {
+	for _, state := range []string{DigestAttestedEarlier, DigestNotAttested, DigestAttestationUnknown} {
+		t.Run(state, func(t *testing.T) {
+			in := baseLifecycle()
+			cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
+			in.Digests[0].Attestation = DigestAttested
+			in.Digests[1].Attestation = state
+			in.Digests[1].Manifests = []string{cmAmd, cmArm} // two platform manifests, one report
+			in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+			in.Issues = []CVEIssue{
+				{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+				{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}},
+			}
+			a := Lifecycle(in)
+			var kept22, kept39 []KeptIssue
+			for _, k := range a.Kept {
+				switch k.Number {
+				case 22:
+					kept22 = append(kept22, k)
+				case 39:
+					kept39 = append(kept39, k)
+				}
+			}
+			if len(a.Close) != 0 || len(kept22) != 1 || !strings.Contains(kept22[0].Reason, cmArm[:19]) {
+				t.Errorf("a platform manifest without a report today blocks every close, by name; got %+v", a)
+			}
+			for _, r := range a.Reopen {
+				if r.Number == 39 {
+					t.Errorf("the only sighting is in the report of cert-manager's scanned manifest, which the skip line left unattested today, so #39 must not reopen; got %+v", r)
+				}
+			}
+			if len(kept39) != 1 || !strings.Contains(kept39[0].Reason, cmAmd[:19]) {
+				t.Errorf("the held reopen of #39 is kept once, its reason naming cert-manager's scanned platform manifest %s; got %+v", cmAmd[:19], a.Kept)
+			}
+			var held22, held39 bool
+			for _, h := range a.Held {
+				held22 = held22 || h.Number == 22
+				held39 = held39 || h.Number == 39
+			}
+			if !held39 {
+				t.Errorf("the reopen of #39 waits on an attested report, so it is held (FR-4); got %+v", a.Held)
+			}
+			if held22 {
+				t.Errorf("the close of #22 is kept for the partial scan, an ordinary keep the scan step already reports, not a held action; got %+v", a.Held)
+			}
+		})
 	}
 }
 
