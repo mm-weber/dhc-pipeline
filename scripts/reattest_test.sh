@@ -934,5 +934,70 @@ fi
 name="a report with the attested one's findings, one day later and from another database version: the attested one is kept, nothing is signed for the manifest, and the record counts it (Req 6.42)"
 if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
 
+# 26: every doubt signs (Req 6.42 as amended 2026-12-21; FR-2). Each row is
+#     case 25's sandbox, in which the attested report is kept, with one thing
+#     changed: today's report is then attested once with --replace, the
+#     attested one was read once and never again, the record counts one
+#     attested and none kept, and one log line says why. Two policy files that
+#     cannot answer the question are refused before any cosign call, and
+#     --dry-run keeps what a real run keeps.
+kept_setup() { # case 25's sandbox: the manifest's attested report is yesterday's and says what today's says
+  fresh; envelope build "$FIRST"
+  vuln_envelope "$INDEX" "$M1" "2026-12-20T06:00:00.123456789Z" "2026-10-14T07:10:08.755380281Z"
+  VULN_FILE="$SB/verify-vuln-${M1#sha256:}.jsonl"
+}
+verdict() { # <name>: passes when the row's wrong list is empty
+  if [ "${#wrong[@]}" -eq 0 ]; then pass "$1"; else fail "$1" "${wrong[@]}" "calls: $(grep '^cosign ' "$STUB_ARGV" || echo none)" "output: $out"; fi
+}
+report_calls() { # <attest calls wanted> <[reports_attested, reports_kept] wanted>: the exit code, the one read and the record of a run that ends well
+  local n
+  [ "$rc" -eq 0 ] || wrong+=("exit=$rc, want 0")
+  n=$(calls '^cosign attest .*--type vuln '); [ "$n" -eq "$1" ] || wrong+=("$n cosign attest --type vuln call(s), want $1")
+  n=$(calls '^cosign verify-attestation .*--type vuln '); [ "$n" -eq 1 ] || wrong+=("$n read(s) of the attested report, want 1")
+  n=$(rec '[.reports_attested, .reports_kept] | @json'); [ "$n" = "$2" ] || wrong+=("record: [reports_attested, reports_kept] $n, want $2")
+}
+doubt_signs() { # <what differs from case 25> <the reason in the log line> [<jq filter on the attested envelope; without one there is no attested report>]
+  local why
+  kept_setup; wrong=()
+  if [ $# -gt 2 ]; then
+    jq -c 'def predicate(f): .payload |= (@base64d | fromjson | .predicate |= f | tojson | @base64); '"$3" "$VULN_FILE" > "$SB/edited" \
+      && mv "$SB/edited" "$VULN_FILE" || wrong+=("the attested envelope could not be edited")
+  else rm "$VULN_FILE"; fi
+  out=$(DHC_TODAY=2026-12-21 run); rc=$?
+  report_calls 1 '[1,0]'
+  [ "$(calls "^cosign attest .*--type vuln .*--replace .*ghcr.io/acme/dhc/grafana@${M1}\$")" -eq 1 ] || wrong+=("no attest of today's report with --replace to the manifest")
+  why=$(grep -F "attesting today's scan report:" <<<"$out")
+  [ "$(grep -c . <<<"$why")" -eq 1 ] && [[ "$why" == *"ghcr.io/acme/dhc/grafana@${M1}: attesting today's scan report: "*"$2"* ]] \
+    || wrong+=("log line: ${why:-none}, want one naming the manifest and: $2")
+  verdict "$1: today's report is signed, once, and the log says why"
+}
+doubt_signs "a finding today that the attested report does not have" "changed: findings" \
+  'predicate(.scanner.result.Results[0].Vulnerabilities = [])'
+doubt_signs "an attested report made 7 days ago, the policy's maximum" "changed: age" \
+  'predicate(.metadata = {scanStartedOn: "2026-12-14T06:00:00Z", scanFinishedOn: "2026-12-14T06:00:00Z"})'
+doubt_signs "two attested reports, each of which alone would be kept" "2 attested reports, not one" '., .'
+doubt_signs "no attested report" "no readable attested report: no matching attestations"
+doubt_signs "an attested envelope whose payload is not base64 JSON" "no readable attested report" '.payload = "not base64 JSON"'
+doubt_signs "an attested predicate without a scan result, a comparison that failed" "(comparison exit 2)" \
+  'predicate(del(.scanner.result))'
+
+while IFS='|' read -r hole edit cause; do
+  kept_setup; sed -i "$edit" "$SB/root/catalogue-policy.yaml"; wrong=()
+  out=$(PATH="$SB/bin:$PATH" DHC_TODAY=2026-12-21 "$REATTEST" "$SB/root" "$SB/enum.tsv" "$SB/out" 2>&1 >/dev/null); rc=$?   # stderr alone, which run mixes with stdout
+  [ "$rc" -eq 2 ] || wrong+=("exit=$rc, want 2")
+  [ "$(calls '^cosign ')" -eq 0 ] || wrong+=("$(calls '^cosign ') cosign call(s), want none")
+  grep '^::error::' <<<"$out" | grep -qF -- "$cause" || wrong+=("no error line on stderr says: $cause")
+  verdict "$hole: the run is refused with exit 2 before any cosign call, and stderr names the cause"
+done <<'EOF'
+a policy without report_max_age|/^  report_max_age: /d|report_max_age is missing
+a policy where no role attests vuln|s/, vuln//|no role that attests vuln
+EOF
+
+kept_setup; wrong=()
+out=$(DHC_TODAY=2026-12-21 run --dry-run); rc=$?
+report_calls 0 '[0,1]'
+! grep -q 'would run: cosign attest .*--type vuln ' <<<"$out" || wrong+=("the dry run says it would attest the report")
+verdict "--dry-run with a report to keep: nothing is attested and the record counts it as kept"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
