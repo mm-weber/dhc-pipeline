@@ -569,6 +569,24 @@ expect "a release-time scan step with continue-on-error: true is refused by name
 an ::error line names the scan step and continue-on-error and ends (F48, Req 2.26): $named" \
   "::error lines: 1" "an ::error line names the scan step and continue-on-error and ends (F48, Req 2.26): yes"
 
+# 12: Req 5.11, finding F48, the release's start. 10 and 11 cover the scan and
+#    the steps after it; the step with id smokerel stands before the scan, so
+#    their rule does not judge it. With continue-on-error: true an image that
+#    does not start on some platform counts as started, success() stays true,
+#    and the digest is scanned, signed, attested and tagged all the same. The
+#    key is the only deviation; the shape is otherwise the accepted one of 3
+#    and 4. It is refused by name: exit 1 and exactly one ::error line, which
+#    names smokerel and the key and ends with (F48, Req 5.11), matched as a
+#    line as in 6.
+REL_COE=${SMOKE_REL/$'        id: smokerel\n'/$'        id: smokerel\n        continue-on-error: true\n'}
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$REL_COE$STEP_RELSCAN"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*smokerel.*continue-on-error.*\(F48, Req 5\.11\)$' <<<"$out"; then named=yes; else named=no; fi
+expect "a smokerel step, the release's start, with continue-on-error: true is refused by name (F48, Req 5.11)" 1 "$rc" "$out
+::error lines: $(grep -c '^::error' <<<"$out")
+an ::error line names smokerel and continue-on-error and ends (F48, Req 5.11): $named" \
+  "::error lines: 1" "an ::error line names smokerel and continue-on-error and ends (F48, Req 5.11): yes"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-release-steps tests passed"
