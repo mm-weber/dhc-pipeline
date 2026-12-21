@@ -3,7 +3,7 @@
 **Track ID:** per-digest-lifecycle_20261218
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-18
-**Status:** [~] phase 0 merged (#561, 3508e8c); phase 1 in progress
+**Status:** [x] complete: phase 0 #561 (3508e8c), phase 1 #567 (f7a0fed9); the first two rescans on main read on 2026-12-21
 
 ## Overview
 
@@ -57,11 +57,11 @@ Dependency: phase 0 merged, the owner's go. Task 26.3.
   - [x] **1.8b** (545e5895; a guard, held by 1.8a's GREEN, proved by mutation: the earlier report ignored fails it) with an earlier attested report of that manifest that agrees, the issue reopens
   - [x] **1.8c** (f388a797, 293d063c) `read-earlier-reports.sh` reads the earlier reports of a supported digest the record names as skipped
   - [x] **1.8d** (b05d3f08) the documents: the manual, the design's note of 2026-12-18, ledger row 6.57, the LOG entry; the pull request's description
-- [ ] **1.7** The pull request; the owner merges (checkpoint)
+- [x] **1.7** The pull request; the owner merges (checkpoint) (#567, merged 2026-12-19 as f7a0fed9)
 
 ### Verification (orchestrator)
 
-- [ ] Every suite green; `scripts/render-verification.sh --check .` and the lints as validate runs them, green
+- [x] (on #567, every check green) Every suite green; `scripts/render-verification.sh --check .` and the lints as validate runs them, green
 
 ## Deviations log
 

@@ -6566,3 +6566,15 @@ to that manifest reports the finding and agrees with the day's scan;
 `scripts/read-earlier-reports.sh` reads those reports for a skipped
 supported digest too. Its closes stay held by the partial scan, as decided
 (FR-4b; slices 1.8a to 1.8c).
+
+## 2026-12-21: the first two rescans under the per-digest hold, the track complete (task 26.3)
+
+#567 was merged on 2026-12-19 as f7a0fed9. The two scheduled rescans on
+main since, 50487225970 (2026-12-19, on b6105afd) and 50625637185
+(2026-12-20, on 98a0263e), are green, the three lifecycle steps included:
+the earlier attested reports, the decision after the re-attestation, and
+the application. No annotation names a held action or a report that could
+not be read. No signing failed in either run, so the hold itself has run in
+the drill of 2026-12-18 only; the first rescan with a failed signing is
+still to be read, and rows 6.52, 6.53 and 6.57 of the ledger keep saying
+so. Track per-digest-lifecycle_20261218 is complete.
