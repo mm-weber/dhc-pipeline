@@ -122,17 +122,21 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
   - **Batch 5** (F42, F50, F51, F59, F63, F87, the owner's decisions of 2026-12-18, and F41, fixed by #529 before the re-reading; [spec](./spec.md#plan-24-batch-5-design-and-conventions-added-2026-12-18)): documents only, no requirement changes, the one code file a comment (`test/e2e/doc.go`); F42, F51, F87, F59 and F63 by option 1, F50 by option 2 (an "as built, corrected" note under Decision 6); one pull request, since cluster 3.15 is merged
     - [x] F41: fixed by #529 before the re-reading
     - [x] Documents: F42, F50 (option 2), F51, F87, F59, F63 in one pull request (#568, merged 2026-12-19)
-  - **Batch 6** (F45, F47, F48, F57, F62, F85, F86; the owner's decisions of 2026-12-21; [spec](./spec.md#plan-24-batch-6-workflow-and-release-added-2026-12-21)): Req 2.16, 7.6 and 7.7 reworded, documents first; then one code pull request, test-first; F45 by option 2, the others by option 1; F85 documents only
-    - [ ] Documents first: the decisions ticked in low-findings.md, the spec section, the criteria and their amendment note, ledger rows 2.16, 7.6 and 7.7
+  - **Batch 6** (F45, F47, F48, F57, F62, F85, F86; the owner's decisions of 2026-12-21; [spec](./spec.md#plan-24-batch-6-workflow-and-release-added-2026-12-21)): Req 2.16, 7.6, 7.7 and 7.10 reworded; three pull requests: the documents first, then the code, test-first, then a small follow-up for F57 (slice 79); F45 by option 2, the others by option 1; F85 documents only
+    - [ ] Documents first: the decisions ticked in low-findings.md, the spec section, the criteria and their amendment note, ledger rows 2.16, 7.6, 7.7 and 7.10
     - [ ] Slice 70: F47, the rescan's switch step reads each switch into a variable first, the shape held by lint-rescan-reads.sh
-    - [ ] Slice 71: F48, lint-release-steps.sh refuses `continue-on-error` on the release-time scan and on every step after it
-    - [ ] Slice 72: F48, the same on the release's start-up check (`smokerel`)
+    - [ ] Slice 71: F48, lint-release-steps.sh refuses `continue-on-error` on every step after the release-time scan
+    - [ ] Slice 72: F48, the same on the scan itself (`relscan`)
+    - [ ] Slice 72b: F48, the same on the release's start-up check (`smokerel`)
     - [ ] Slice 73: F45, package-set-diff.sh names every platform whose list cannot be read and shows the difference of the readable ones
-    - [ ] Slice 74: F45, differing platform sets: the difference for the platforms both sides have
+    - [ ] Slice 74: F45, differing platform sets: both sets named, and the platforms both sides have still compared, an unreadable one named with its own reason
+    - [ ] Slice 74b: F45, an attested list that verifies but holds no package list counts as one that cannot be read (added 2026-12-21)
     - [ ] Slice 75: F86, a drill option without a `triage.drills` address fails validation by name
     - [ ] Slice 76: F86, a `triage.drills` address without a drill option fails the same way
-    - [ ] Slice 77: F62, `test/go.mod` and `test/go.sum` in e2e.yml's harness pattern; F57, `crds.enabled: true` in cert-manager's overlay with its README row; the e2e's extra argument goes in the next pull request, once main's overlay has the key (the upgrade test installs main's overlay first)
+    - [ ] Slice 77: F62, `test/go.mod` and `test/go.sum` in e2e.yml's harness pattern; F57, `crds.enabled: true` in cert-manager's overlay with its README row; the e2e keeps its extra argument here (slice 79 removes it)
+    - [ ] Drill for F86, on the code pull request before it merges: a commit deletes `kev-synthetic` from `triage.drills`, validate goes red naming it (Req 7.10), the next commit restores it; recorded in the LOG and in ledger rows 7.7 and 7.10
     - [ ] Slice 78: the documents of the code, the ledger, a review round
+    - [ ] Slice 79: F57, the follow-up pull request, once the code is on main (the upgrade test installs main's overlay first, which then has the key): the cert-manager e2e loses its `ExtraArgs`, and chart/cert-manager/README.md says so, a change under chart/cert-manager/ that makes the cert-manager e2e run
 
 ## Phase 3: the fixes (task 20.3)
 

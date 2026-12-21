@@ -11,6 +11,7 @@
 - Partly fixed: 3 (F44, F54, F88).
 - Still open: 24 (F39, F40, F42, F43, F45, F47, F48, F49, F50, F51, F55, F56, F57, F59, F61, F62, F63, F79, F82, F83, F85, F86, F87, F89); F43 and F82 are wider.
 - Decided on 2026-12-18, and counted above by what the code does today: the six of batch 4 (F43, F49, F54, F55, F79, F88) and the six of batch 5 (F42, F50, F51, F59, F63, F87).
+- Decided on 2026-12-21, and counted above the same way: the seven of batch 6 (F45, F47, F48, F57, F62, F85, F86).
 
 ## Status on 2026-12-10
 
@@ -127,7 +128,7 @@ Release and workflow behaviour: a malformed switch that stays green, the release
 | F85 | A newer major of a pinned tool waits for dashboard approval | open |
 | F86 | Two dispatch inputs have no allowed values, and drill substitutes are checked only at dispatch | open |
 
-**Decided 2026-12-21** by the owner, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 6". Req 2.16, 7.6 and 7.7 are reworded, documents first; F85 is documents only, the other six need the code pull request.
+**Decided 2026-12-21** by the owner, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 6". Req 2.16, 7.6, 7.7 and 7.10 are reworded, documents first; F85 is documents only, the other six need the code pull request, and F57 a small follow-up pull request after it.
 
 ### Batch 7. Lint gaps
 
@@ -409,7 +410,7 @@ Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples 
 
 **Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
 
-Decided 2026-12-21 (owner): option 2, code, with Req 2.16 reworded to match; the owner chose it over option 3, narrowing the requirement alone. scripts/package-set-diff.sh compares every platform it can: an unreadable attested list no longer ends the loop (:174-177), every unreadable platform is named and the readable ones still show their difference; when the platform sets differ (:152-155), the platforms both sides have are compared. The verdict stays "different" with the same reason, and every such case publishes as today. Req 2.16 asks for the difference for each platform whose published list can be read, and the reason for each that cannot. Plan: spec.md, "Plan 2.4, batch 6".
+Decided 2026-12-21 (owner): option 2, code, with Req 2.16 reworded to match; the owner chose it over option 3, narrowing the requirement alone. scripts/package-set-diff.sh compares every platform it can: an unreadable attested list no longer ends the loop (:174-177), every unreadable platform is named and the readable ones still show their difference; when the platform sets differ (:152-155), both sets are named and the platforms both sides have are compared. The verdict stays "different" with the same reason, and every such case publishes as today. An attested list that verifies but holds no package list counts as unreadable too (slice 74b); today it stops the script with an error. Req 2.16 asks for a publish whenever equality is not shown, both platform sets when they differ, and, for each platform both sides have, the difference where the published list can be read and the reason where it cannot. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F46: The tag step moves every tag before it checks any
 
@@ -460,7 +461,7 @@ Decided 2026-12-21 (owner): option 2, code, with Req 2.16 reworded to match; the
 
 **Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
 
-Decided 2026-12-21 (owner): option 1, code. The rescan's step "release switches (Req 7.7)" (rescan.yml:163-167) reads each switch into a variable on its own line first, the shape build.yml:284-289 uses, so a malformed value fails the run there by name. scripts/lint-rescan-reads.sh holds the shape. Plan: spec.md, "Plan 2.4, batch 6".
+Decided 2026-12-21 (owner): option 1, code. The rescan's step "release switches (Req 7.7)" (rescan.yml:162-167) reads each switch into a variable on its own line first, the shape build.yml:284-289 uses, so a malformed value fails the run there by name. scripts/lint-rescan-reads.sh holds the shape. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F48: The release-step lint does not see continue-on-error
 
@@ -721,7 +722,7 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 
 **Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
 
-Decided 2026-12-21 (owner): option 1. `crds.enabled: true` moves into chart/cert-manager/config/values-hardened.yaml, with a row in the README's deviations table (chart/cert-manager/README.md:32-36), and the e2e drops its extra argument (test/e2e/components_test.go:30-31), so the test installs what the README says. Plan: spec.md, "Plan 2.4, batch 6".
+Decided 2026-12-21 (owner): option 1. `crds.enabled: true` moves into chart/cert-manager/config/values-hardened.yaml, with a row in the README's deviations table (chart/cert-manager/README.md:32-36), in the code pull request. The e2e drops its extra argument (test/e2e/components_test.go:30-31) in a follow-up pull request (slice 79), once main's overlay has the key; that one also touches chart/cert-manager/README.md, so that the cert-manager e2e runs and installs what the README says. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F58: Two cases skip the daily compat-lapse report
 
@@ -1453,7 +1454,7 @@ Decided 2026-12-21 (owner): option 1, docs only, in the documents pull request o
 
 **Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
 
-Decided 2026-12-21 (owner): option 1, docs and code. Req 7.7 admits a free-text dispatch input that a run refuses against a declared list, as build.yml:105-107 does for `image` and e2e.yml:66-68 for `component`. validate also checks that every drill option other than `none` has a `triage.drills` entry, and the reverse. Plan: spec.md, "Plan 2.4, batch 6".
+Decided 2026-12-21 (owner): option 1, docs and code. Req 7.7 admits a free-text dispatch input that a run refuses against a declared list, as build.yml:105-107 does for `image` and e2e.yml:66-68 for `component`. validate also checks that every drill option other than `none` has a `triage.drills` entry, and the reverse (Req 7.10). Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F87: CONVENTIONS.md says the frontend compiles every definition on each PR build
 
