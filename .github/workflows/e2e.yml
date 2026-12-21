@@ -84,9 +84,10 @@ jobs:
                 names="$names $c"
               fi
             done < "${RUNNER_TEMP}/components"
-            # When the e2e harness itself changes (this workflow or the Go suite),
+            # When the e2e harness itself changes (this workflow, the Go suite, or
+            # the module's dependencies, test/go.mod and test/go.sum; finding F62),
             # smoke-test it on the simplest component so a harness edit is exercised.
-            if printf '%s\n' "$changed" | grep -qE '^\.github/workflows/e2e\.yml$|^test/(e2e|checks|install|harness)/'; then
+            if printf '%s\n' "$changed" | grep -qE '^\.github/workflows/e2e\.yml$|^test/(e2e|checks|install|harness)/|^test/go\.(mod|sum)$'; then
               names="$names $simplest"
             fi
           fi

@@ -655,8 +655,9 @@ suite's job.
 ### e2e — the kind suite
 
 For each component a PR touches (chart *or* any active definition it
-deploys; a change to the harness itself smoke-tests on hardened-app, or the
-first component if that is inactive), the workflow provisions an ephemeral
+deploys; a change to the harness itself, `test/go.mod` and `test/go.sum`
+included, smoke-tests on hardened-app, or the first component if that is
+inactive), the workflow provisions an ephemeral
 kind cluster and runs the Ginkgo suite (Req 5.2). A component is a chart
 directory whose `deploys:` list in `chart/<c>/chart.yaml` names an active
 definition (Req 1.14; task 14.2): that list, not a name prefix, is how a
