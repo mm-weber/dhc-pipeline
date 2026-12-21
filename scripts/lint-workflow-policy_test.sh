@@ -1603,6 +1603,65 @@ EOF
   if steer_error "job 'scan'" "$step" "$name"; then pass "$t"; else fail "$t" "exit=$rc" "$out"; fi
 done
 
+# 39 (F86, Req 7.7): rescan.yml's dispatch input drill offers options, and
+# triage.drills in the policy file holds the substitute feed address of each
+# one but none, which substitutes nothing. An option with no entry there can
+# be picked on the run form and has no address to fetch, so it is refused,
+# naming the option and triage.drills. The option lists of the workflow and
+# its declaration stay equal, so the comparison of case 11 has nothing to
+# say. The sandbox passes first with an entry for both drills; then the entry
+# of kev-synthetic goes, and that is the only fault left.
+fresh
+cat > "$SB/.github/workflows/rescan.yml" <<'EOF'
+name: rescan
+on:
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "a drill, this run only"
+        type: choice
+        options: [none, kev-outage, kev-synthetic]
+        default: none
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps: [{run: "true"}]
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  rescan.yml:
+    schedule: null
+    inputs:
+      drill:
+        type: choice
+        options: [none, kev-outage, kev-synthetic]
+        default: none
+    permissions:
+      contents: read
+triage:
+  drills:
+    kev-outage: https://kev-outage.invalid/feed.json
+    kev-synthetic: https://feeds.example/kev-synthetic.json
+EOF
+t="a drill option with no entry under triage.drills fails naming the option and triage.drills"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox with an entry for every drill does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    kev-synthetic: /d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'list(y["triage"]["drills"]) == ["kev-outage"]'; then
+    fail "$t" "the sandbox edit did not go in: triage.drills does not hold kev-outage alone"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "rescan.yml" | grep -F "drill option 'kev-synthetic'" \
+      | grep -F "triage.drills" | grep -qF "(F86, Req 7.7)"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

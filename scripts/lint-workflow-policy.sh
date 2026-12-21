@@ -81,6 +81,12 @@
 # text, not the shell's execution: what that cannot see is listed in the
 # manual's scan gate, step 5 (docs/user-manual.md).
 #
+# Since F86 (Req 7.7): each option of rescan.yml's dispatch input `drill`,
+# other than `none`, must have an entry under `triage.drills` in the policy
+# file, which holds the substitute feed address the drill fetches. An option
+# without one fails by name here, not only when someone dispatches it. Only
+# rescan.yml is held to this.
+#
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
 set -euo pipefail
@@ -101,9 +107,9 @@ declared = policy.get("workflows") or {}
 default_runner = policy.get("runner")
 
 failures = 0
-def err(wf, msg):
+def err(wf, msg, req="Req 7.10"):
     global failures
-    print(f"::error file=.github/workflows/{wf}::lint-workflow-policy: {wf}: {msg} (Req 7.10)")
+    print(f"::error file=.github/workflows/{wf}::lint-workflow-policy: {wf}: {msg} ({req})")
     failures += 1
 
 # The top-level `runner` (task 21.5, Req 7.10 as amended) is the runner of
@@ -171,6 +177,14 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             # The D3 direction: a declared input the workflow lacks is drift
             # that silently drops a declared value.
             err(wf, f"declares workflow_dispatch input '{name}' in catalogue-policy.yaml but the workflow carries no such input")
+
+    # Drill substitutes (F86, Req 7.7): an option of rescan.yml's drill input
+    # other than none fetches the address triage.drills holds for it.
+    if wf == "rescan.yml":
+        drills = (policy.get("triage") or {}).get("drills") or {}
+        for option in (inputs.get("drill") or {}).get("options") or []:
+            if option != "none" and option not in drills:
+                err(wf, f"drill option '{option}' has no entry under triage.drills in catalogue-policy.yaml, so it has no substitute address to fetch", "F86, Req 7.7")
 
     # Environment values (task 21.3, Req 7.10 as amended): a variable of the
     # top-level `env:` block is a declared value like a cron, listed by name
