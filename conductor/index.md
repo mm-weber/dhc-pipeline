@@ -26,7 +26,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 | --- | --- | --- | --- | --- |
 | status-record-size_20261218 | pending | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
 | attest-on-change_20261218 | in progress | medium | [spec](./tracks/attest-on-change_20261218/spec.md) | [plan](./tracks/attest-on-change_20261218/plan.md) |
-| per-digest-lifecycle_20261218 | in progress | medium | [spec](./tracks/per-digest-lifecycle_20261218/spec.md) | [plan](./tracks/per-digest-lifecycle_20261218/plan.md) |
+| per-digest-lifecycle_20261218 | completed | medium | [spec](./tracks/per-digest-lifecycle_20261218/spec.md) | [plan](./tracks/per-digest-lifecycle_20261218/plan.md) |
 | recipe-declared-types_20261217 | completed | low | [spec](./tracks/recipe-declared-types_20261217/spec.md) | [plan](./tracks/recipe-declared-types_20261217/plan.md) |
 | provenance-value-escapes_20261217 | completed | low | [spec](./tracks/provenance-value-escapes_20261217/spec.md) | [plan](./tracks/provenance-value-escapes_20261217/plan.md) |
 | smoke-proof_20261215 | completed | medium | [spec](./tracks/smoke-proof_20261215/spec.md) | [plan](./tracks/smoke-proof_20261215/plan.md) |
@@ -128,3 +128,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-18 | status-record-size_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council, and redrawn at the owner's correction of that day for 100 to 1,000 images: task 26.1 |
 | 2026-12-18 | attest-on-change_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.2 |
 | 2026-12-18 | per-digest-lifecycle_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.3 |
+| 2026-12-21 | per-digest-lifecycle_20261218 | Track completed: a failed re-attestation holds only the findings its evidence bears on (#567); the first two rescans on main green, no signing failed in them, so the hold itself is drilled and not yet exercised live |

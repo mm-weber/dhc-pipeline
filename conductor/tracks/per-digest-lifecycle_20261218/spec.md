@@ -33,8 +33,8 @@ IF the re-attestation of a supported digest fails at its definition or at its sc
 
 **Acceptance criteria:**
 
-- [ ] The lifecycle tool reads the re-attestation record; its suite: a scan report failure on a supported digest, with no earlier report read, keeps the close of a finding absent there; an OpenVEX failure on a supported digest keeps nothing; a failure of a digest not supported keeps nothing; a relabel applies beside a scan report failure; each case seen failing first
-- [ ] The apply step no longer holds the whole catalogue; the workflow lints' cases changed test first
+- [x] The lifecycle tool reads the re-attestation record; its suite: a scan report failure on a supported digest, with no earlier report read, keeps the close of a finding absent there; an OpenVEX failure on a supported digest keeps nothing; a failure of a digest not supported keeps nothing; a relabel applies beside a scan report failure; each case seen failing first
+- [x] The apply step no longer holds the whole catalogue; the workflow lints' cases changed test first
 
 ### FR-3: The latest attested report counts where it agrees (Req 6.52, 6.53, 6.54, 6.57)
 
@@ -42,9 +42,9 @@ WHEN a supported platform manifest has no scan report attested that day THE Scan
 
 **Acceptance criteria:**
 
-- [ ] The tool's suite: an earlier report that agrees closes; one that disagrees keeps; one whose database predates the issue keeps; a closed issue whose finding an earlier report and the day's scan both report reopens; each case seen failing first
-- [ ] The read: a script with its suite, reading the attested scan reports of the platform manifests of every supported digest the record names as failed at its definition or scan reports, refusing by name an attestation that does not verify; a refused or missing read leaves that manifest without evidence
-- [ ] The design's passage on review D2 amended with a dated note; no criterion reworded: the evidence stays an attested scan report, and the day's unattested scan can only keep a close, never make one
+- [x] The tool's suite: an earlier report that agrees closes; one that disagrees keeps; one whose database predates the issue keeps; a closed issue whose finding an earlier report and the day's scan both report reopens; each case seen failing first
+- [x] The read: a script with its suite, reading the attested scan reports of the platform manifests of every supported digest the record names as failed at its definition or scan reports, refusing by name an attestation that does not verify; a refused or missing read leaves that manifest without evidence
+- [x] The design's passage on review D2 amended with a dated note; no criterion reworded: the evidence stays an attested scan report, and the day's unattested scan can only keep a close, never make one
 
 ### FR-4: Held per finding, by name (Req 6.52 to 6.57, 6.63)
 
@@ -52,8 +52,8 @@ IF a finding has no counted evidence on a supported platform manifest THEN THE S
 
 **Acceptance criteria:**
 
-- [ ] The tool's suite: on a failed digest whose earlier report disagrees with the day's scan on one finding and agrees on another, the first close is kept and the second applies; the kept issue's reason names the manifest; seen failing first
-- [ ] The run's error line names the held actions and the manifests
+- [x] The tool's suite: on a failed digest whose earlier report disagrees with the day's scan on one finding and agrees on another, the first close is kept and the second applies; the kept issue's reason names the manifest; seen failing first
+- [x] The run's error line names the held actions and the manifests
 
 ### FR-4b: A digest not scanned completely reopens nothing on its own sighting (Req 6.57)
 
@@ -71,7 +71,7 @@ WHEN a close counts a scan report attested before that day THE Scan Pipeline SHA
 
 **Acceptance criteria:**
 
-- [ ] The tool's suite: the comment of a close counting an earlier report names it as FR-5 asks; seen failing first
+- [x] The tool's suite: the comment of a close counting an earlier report names it as FR-5 asks; seen failing first
 
 ### FR-6: The evidence (Req 7.11)
 
@@ -79,8 +79,8 @@ THE Repository SHALL record the measurement, the owner's answers and the change.
 
 **Acceptance criteria:**
 
-- [ ] Ledger rows 6.52, 6.53 and 6.57 name the change; the manual's lifecycle section; one LOG entry
-- [ ] A drill on the pull request: the lifecycle's inputs with one supported digest's scan reports failed, replayed through the built tool; the first real failure on main read if one comes within the track
+- [x] Ledger rows 6.52, 6.53 and 6.57 name the change; the manual's lifecycle section; one LOG entry
+- [x] (drilled; no failed signing on main yet, see the LOG entry of 2026-12-21) A drill on the pull request: the lifecycle's inputs with one supported digest's scan reports failed, replayed through the built tool; the first real failure on main read if one comes within the track
 
 ## Scope
 

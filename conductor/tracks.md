@@ -24,7 +24,7 @@
 
 ---
 
-### [~] per-digest-lifecycle_20261218: A failed re-attestation holds back only the findings its evidence bears on
+### [x] per-digest-lifecycle_20261218: A failed re-attestation holds back only the findings its evidence bears on
 
 **Description:** The lifecycle step applies nothing on a day the re-attestation of any digest failed; measured over 125 rescans, it held the close of #460 twice on 2026-12-11, the first time on a failure that touched none of its evidence. Each platform manifest's evidence becomes its latest attested report, counted for a finding where the day's scan agrees; OpenVEX failures and digests not supported hold nothing (the owner's answers of 2026-12-18 after the second council; no criterion reworded; task 26.3)
 **Priority:** medium (no clock)
