@@ -320,6 +320,46 @@ else
   fail "an unreadable platform is named and the readable one is still compared" "rc=$rc" "$(cat "$SB/verdict")" "$out"
 fi
 
+# 12 (F45, a pin on case 11's behaviour): an equal platform never covers for
+#     an unreadable one. linux/amd64 is equal and linux/arm64, which comes
+#     after it in the index, has no attestation: the verdict is different with
+#     the unreadable reason, never equal, because equality was not proven for
+#     every platform.
+fresh
+jq --arg d "$ARM64_DIGEST" '.manifests |= (.[:1] + [.[0] | .digest = $d | .platform.architecture = "arm64"] + .[1:])' \
+  "$SB/index.json" > "$SB/index.two.json" && mv "$SB/index.two.json" "$SB/index.json"
+out=$(run - "linux/amd64=$SB/loc.cdx.json" "linux/arm64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=attestation-unreadable" ] \
+  && grep -qF "linux/amd64: equal (" <<<"$out" \
+  && grep -q "no CycloneDX attestation on linux/arm64" <<<"$out"; then
+  pass "an equal platform beside an unreadable one is different, never equal"
+else
+  fail "an equal platform beside an unreadable one is different, never equal" "rc=$rc" "$(cat "$SB/verdict")" "$out"
+fi
+
+# 13 (F45): platform sets that differ do not hide a package change on a
+#     platform both sides have. The published index holds linux/amd64 only,
+#     the rebuild brings linux/amd64 with one changed package and linux/arm64:
+#     the output names both sets and still shows the linux/amd64 difference.
+#     The verdict file carries one verdict and one reason, and the reason is
+#     the platform sets.
+fresh
+cdx "$SB/loc-amd64.cdx.json" "$APK_A_NEWVERSION" "$GO_STD"
+out=$(run - "linux/amd64=$SB/loc-amd64.cdx.json" "linux/arm64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=platform-set-differs" ] \
+  && grep -qF "rebuilt [linux/amd64,linux/arm64] vs published [linux/amd64]" <<<"$out" \
+  && grep -qF "linux/amd64: package set differs (published vs rebuilt)" <<<"$out" \
+  && grep -q "^-pkg:apk/alpine/alpine-baselayout-data@3.7.2-r0" <<<"$out" \
+  && grep -q "^+pkg:apk/alpine/alpine-baselayout-data@3.7.3-r0" <<<"$out"; then
+  pass "differing platform sets are named and the shared platform is still compared"
+else
+  fail "differing platform sets are named and the shared platform is still compared" "rc=$rc" "$(cat "$SB/verdict")" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all package-set-diff tests passed"
