@@ -323,8 +323,10 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    read is not scanned under a guessed name: it is named, counted as
    unscanned and fails the run
    ([the manual](../docs/user-manual.md#which-definition-a-digest-belongs-to)).
-2. **Attest and re-attest.** Today's report replaces yesterday's on each
-   platform manifest (`cosign attest --type vuln --replace`, Req 6.42). The
+2. **Attest and re-attest.** Today's report replaces the attested one on
+   each platform manifest (`cosign attest --type vuln --replace`, Req 6.42)
+   when its findings changed or the attested one is `triage.report_max_age`
+   old (7 days); otherwise the attested one is kept. The
    document is compiled again from source, exceptions, today's reports, the
    previously attested document and the open-issue map (Req 6.37); when its
    statement set differs, or a digest carries a number of OpenVEX attestations

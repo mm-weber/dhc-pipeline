@@ -3,16 +3,19 @@
 #
 # The one reader of catalogue-policy.yaml's `triage` section (task 10.1,
 # Req 6.49): the decision aperture, the exception ceilings, the KEV ceiling,
-# the expiry warning window and the KEV feed. Every consumer reads through
-# this script (the accepted-risk lint, the exception tiering in both arms,
-# scan-image.sh's --severity, the workflows' counts and the issue filer's
-# ranking), so a fork edits one file and every gate follows (Req 7.7).
+# the expiry warning window, the scan report's maximum age and the KEV feed.
+# Every consumer reads through this script (the accepted-risk lint, the
+# exception tiering in both arms, scan-image.sh's --severity, the workflows'
+# counts and the issue filer's ranking), so a fork edits one file and every
+# gate follows (Req 7.7).
 #
 #   aperture           severities in rank order, comma-joined (CRITICAL,HIGH)
 #   ceiling <SEV>      exception ceiling for one aperture severity, in days
 #   largest-ceiling    the outer bound the lint enforces from decided_at
 #   kev-ceiling        the ceiling for a finding listed in CISA KEV, in days
 #   expiry-warning     the window the rescan reports lapsing exceptions in
+#   report-max-age     the age a kept scan report is signed again at, in days
+#                      (Req 6.42)
 #   kev-feed           the KEV catalogue URL both arms fetch
 #   trivy-db           feeds.trivy-db, the Trivy database's address, the one
 #                      value trivy-env-check.sh lets TRIVY_DB_REPOSITORY hold
@@ -42,7 +45,7 @@ set -euo pipefail
 
 err() { printf '::error::triage-policy: %s\n' "$1" >&2; }
 if [ "$#" -lt 2 ]; then
-  err "usage: triage-policy.sh <root> <aperture|ceiling <SEV>|largest-ceiling|kev-ceiling|expiry-warning|kev-feed|trivy-db|drill-feed <name>|resolved-labels|support|consumers|authoritative-consumer|other-consumers|consumer-gating>"
+  err "usage: triage-policy.sh <root> <aperture|ceiling <SEV>|largest-ceiling|kev-ceiling|expiry-warning|report-max-age|kev-feed|trivy-db|drill-feed <name>|resolved-labels|support|consumers|authoritative-consumer|other-consumers|consumer-gating>"
   exit 2
 fi
 ROOT="$1"; QUERY="$2"; ARG="${3:-}"
@@ -84,6 +87,9 @@ elif query == "kev-ceiling":
 elif query == "expiry-warning":
     if "expiry_warning" not in t: refuse("expiry_warning is missing")
     print(days("expiry_warning", t["expiry_warning"]))
+elif query == "report-max-age":
+    if "report_max_age" not in t: refuse("report_max_age is missing")
+    print(days("report_max_age", t["report_max_age"]))
 elif query == "kev-feed":
     if not t.get("kev_feed"): refuse("kev_feed is missing")
     print(t["kev_feed"])

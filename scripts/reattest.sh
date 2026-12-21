@@ -4,9 +4,20 @@
 # The rescan's re-attestation, replacing (task 10.3; Req 6.42, 6.43, 6.55,
 # 6.58; ADR 0004). For every tag-referenced digest in the enumeration:
 #
-#   1. attest today's scan report to each platform manifest with
-#      `cosign attest --type vuln --replace` (Req 6.42), taken with
-#      --show-suppressed so covered findings stay visible (Req 6.55);
+#   1. convert today's scan report of each platform manifest, taken with
+#      --show-suppressed so covered findings stay visible (Req 6.55), and
+#      attest it with `cosign attest --type vuln --replace` when it says
+#      something new (Req 6.42 as amended 2026-12-21). The attested report is
+#      read once, not retried, with `cosign verify-attestation --offline`
+#      against one pattern of all the identities the policy file admits for
+#      vuln: one read per identity would cost as much as signing. It is kept
+#      and nothing is signed for the manifest only when exactly one verified
+#      report comes back and scripts/compare-scan-reports.sh answers
+#      "unchanged": the same findings, and younger than the policy file's
+#      triage.report_max_age. A newer scanner or database version alone is no
+#      change. Everything else signs, one line saying why: changed findings,
+#      the age, no readable report, more than one, a comparison that failed.
+#      A doubt never keeps. report_max_age: 0d signs on every rescan;
 #   2. read the previously attested OpenVEX document(s) only through
 #      `cosign verify-attestation` against the role identities the policy file
 #      admits for openvex (Req 6.58); several are merged with vexctl into the
@@ -77,8 +88,9 @@
 # and a previous document the registry shows,
 # or could not say whether there is one, that could not be read through
 # verification; 2 on unusable inputs (no
-# enumeration, no policy file, no issuer or openvex role, no address of the
-# log under verification.rekor).
+# enumeration, no policy file, no issuer, no role that attests openvex or
+# none that attests vuln, no address of the log under verification.rekor, no
+# usable triage.report_max_age).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEFINITION_OF="${REATTEST_DEFINITION_OF:-$HERE/definition-of.sh}"
@@ -112,6 +124,12 @@ mapfile -t OPENVEX_IDS < <(ids_for openvex)
 # The log's address is declared or the run ends here: no key, a key without a
 # value (YAML null) and an empty string are one hole, read above as empty.
 [ -n "$REKOR" ] || { echo "::error::reattest: catalogue-policy.yaml verification.rekor is missing or empty, and this script keeps no default of its own (Req 7.13)" >&2; exit 2; }
+# One anchored pattern of the identities that attest vuln, each escaped, so one
+# read covers them all. Empty when no role attests vuln.
+VULN_IDENTITY=$(ids_for vuln | python3 -c 'import re,sys; ids = sys.stdin.read().splitlines(); print("^(" + "|".join(map(re.escape, ids)) + ")$" if ids else "")')
+[ -n "$VULN_IDENTITY" ] || { echo "::error::reattest: catalogue-policy.yaml names no role that attests vuln: the attested scan reports cannot be read through verification (Req 6.42)" >&2; exit 2; }
+# The age an attested report is signed again at; the helper names its refusal.
+REPORT_MAX_AGE=$("$HERE/triage-policy.sh" "$ROOT" report-max-age) || exit 2
 
 # <repo> <digest> -> JSON: {"openvex": n, "rekor": [logIndex...]} read from the
 # .att tag. n is 0 only when the registry answers the read with its error code
@@ -164,6 +182,27 @@ attest() { # <vuln|openvex> <ref> <cosign attest args...>: up to ATTEMPTS attemp
   done
   return 1
 }
+# <repo@manifest> <today's predicate.json> <work file prefix>: exit 0 when the
+# attested report is kept; otherwise exit 1, and the reason to sign on stdout.
+keeps_attested_report() {
+  local ref="$1" today="$2" prefix="$3" n answer rc
+  if ! cosign verify-attestation --type vuln --offline --certificate-oidc-issuer "$ISSUER" --certificate-identity-regexp "$VULN_IDENTITY" \
+         "$ref" < /dev/null > "$prefix-envelopes.jsonl" 2> "$prefix-read.err"; then
+    echo "no readable attested report: $(grep . "$prefix-read.err" | tail -n 1)"; return 1
+  fi
+  if ! jq -c '.payload | @base64d | fromjson | select(.predicateType == "https://cosign.sigstore.dev/attestation/vuln/v1") | .predicate' \
+         "$prefix-envelopes.jsonl" > "$prefix.json" 2> "$prefix-read.err"; then
+    echo "no readable attested report: $(grep . "$prefix-read.err" | tail -n 1)"; return 1
+  fi
+  n=$(grep -c . "$prefix.json")
+  [ "$n" != 0 ] || { echo "no readable attested report: none of the vuln type came back"; return 1; }
+  [ "$n" = 1 ] || { echo "$n attested reports, not one"; return 1; }
+  answer=$("$HERE/compare-scan-reports.sh" "$prefix.json" "$today" "$REPORT_MAX_AGE" 2>&1); rc=$?
+  [ "$rc" -ne 0 ] || [ "$answer" != unchanged ] || return 0
+  # The last line is the comparison's own reason; its error marker is dropped,
+  # because a comparison that failed leads to a signature, not to a failure.
+  answer="${answer##*$'\n'}"; echo "${answer#::error::} (comparison exit $rc)"; return 1
+}
 
 declare -A tags_of=() manifests_of=() platform_of=() status_of=()
 while IFS=$'\t' read -r repo tag digest platform manifest status; do
@@ -176,7 +215,7 @@ while IFS=$'\t' read -r repo tag digest platform manifest status; do
   : "${status_of[$key]:=superseded}"
 done < "$TSV"
 
-digests=0; reattested=0; skipped=0; failed=0; retried_total=0
+digests=0; reattested=0; skipped=0; failed=0; retried_total=0; kept_total=0; attested_total=0
 for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
   repo="${key%@*}"; digest="${key#*@}"; name="${repo##*/}"
   read -r -a tags <<< "${tags_of[$key]}"
@@ -216,8 +255,9 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
     echo "::endgroup::"; continue
   fi
 
-  # 1. today's scan reports, attested with --replace (Req 6.42)
-  reports_attested=0; ok=true
+  # 1. today's scan reports, attested with --replace unless the attested one
+  #    says the same and is young enough (Req 6.42)
+  reports_attested=0; reports_kept=0; ok=true
   for i in "${!manifests[@]}"; do
     m="${manifests[$i]}"; f="${reports[$i]}"
     if ! "$HERE/convert-vuln-report.sh" "$f" "$work/vuln-${m#sha256:}.json" "$ROOT"; then
@@ -232,8 +272,13 @@ for key in $(printf '%s\n' "${!tags_of[@]}" | sort); do
     if ! "$HERE/fill-scanner-db.sh" "$work/vuln-${m#sha256:}.json"; then
       echo "::error::reattest: fill-scanner-db failed for $work/vuln-${m#sha256:}.json"; ok=false; break
     fi
+    if why=$(keeps_attested_report "${repo}@${m}" "$work/vuln-${m#sha256:}.json" "$work/attested-vuln-${m#sha256:}"); then
+      echo "reattest: ${repo}@${m}: the attested scan report has today's findings and is younger than ${REPORT_MAX_AGE} day(s), kept (Req 6.42)"
+      reports_kept=$((reports_kept + 1)); kept_total=$((kept_total + 1)); continue
+    fi
+    echo "reattest: ${repo}@${m}: attesting today's scan report: ${why}"
     if attest vuln "${repo}@${m}" --yes --type vuln --replace --predicate "$work/vuln-${m#sha256:}.json" "${repo}@${m}"; then
-      reports_attested=$((reports_attested + 1))
+      reports_attested=$((reports_attested + 1)); attested_total=$((attested_total + 1))
     else
       echo "::error::reattest: cosign attest --type vuln --replace failed for ${repo}@${m}"; ok=false; break
     fi
@@ -360,13 +405,13 @@ PY
   jq -cn --arg repo "$repo" --arg digest "$digest" --arg status "${status_of[$key]}" \
      --argjson tags "$(printf '%s\n' "${tags[@]}" | jq -R . | jq -s -c .)" \
      --argjson manifests "$(printf '%s\n' "${manifests[@]}" | jq -R . | jq -s -c .)" \
-     --argjson reports "$reports_attested" --argjson previous "$previous_n" \
+     --argjson reports "$reports_attested" --argjson kept "$reports_kept" --argjson previous "$previous_n" \
      --argjson before_index "$before_index" --argjson before_manifests "$before_manifests" \
      --argjson differs "$differs" --argjson wrong_count "$wrong_count" --argjson reattested "$did" \
      --argjson after_index "$after_index" --argjson rekor_retained "$retained" --argjson dry "$([ -n "$DRY" ] && echo true || echo false)" \
      --argjson retries "$retries" --slurpfile compile "$work/compile-report.json" \
      '{repository:$repo, digest:$digest, status:$status, tags:$tags, manifests:$manifests,
-       reports_attested:$reports, previous_documents:$previous, retries:$retries,
+       reports_attested:$reports, reports_kept:$kept, previous_documents:$previous, retries:$retries,
        openvex_before:{index:$before_index, manifests:$before_manifests},
        differs:$differs, wrong_count:$wrong_count, reattested:$reattested, dry_run:$dry,
        openvex_after:{index:$after_index}, rekor_retained:$rekor_retained,
@@ -374,5 +419,5 @@ PY
   echo "::endgroup::"
 done
 
-echo "reattest: ${digests} tag-referenced digest(s): ${reattested} re-attested, $((digests - reattested - skipped - failed)) unchanged, ${skipped} skipped, ${failed} failed, ${retried_total} retried write(s)"
+echo "reattest: ${digests} tag-referenced digest(s): ${reattested} re-attested, $((digests - reattested - skipped - failed)) unchanged, ${skipped} skipped, ${failed} failed, ${retried_total} retried write(s); scan reports: ${kept_total} kept, ${attested_total} attested"
 [ "$failed" -eq 0 ] || exit 1

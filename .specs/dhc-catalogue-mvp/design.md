@@ -60,7 +60,7 @@ graph TB
         REN["Renovate cron, at most every 6 h (Req 3.1), configured every 4 h"]
         CI[PR gates: schema, build, ct, kind e2e, trivy+VEX, kyverno]
         REL["release on main: a merge, the daily rebuild or a dispatch; build, push by digest, scan, sign, SBOM + VEX + SLSA provenance attest, tag"]
-        SCAN["daily rescan: re-attest scan reports and VEX, issues"]
+        SCAN["daily rescan: re-attest scan reports and VEX on change, issues"]
     end
 
     GHCR[(ghcr.io/mm-weber/dhc)]
@@ -483,13 +483,15 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      nondeterministically, so exactly one attestation per digest and platform manifest is an
      invariant (Req 6.44) proven daily (Req 6.45); history is Rekor plus recompute, and the
      consumer recipe is a single `verify-attestation`. The rescan attests its own scan report
-     first, replacing yesterday's (Req 6.42), so Req 6.37's inputs are complete before it
+     first, replacing yesterday's (Req 6.42; since 2026-12-21 only when it says something
+     new, the note of that day below), so Req 6.37's inputs are complete before it
      compiles. A carried-forward statement keeps its `timestamp` as *first seen* for life and
      records changes in `last_updated` (Req 6.40); a lapsed exception re-emits
      `under_investigation` with the original timestamp and a status note (Req 6.41), so the
      decision clock restarts without losing first seen. The numbers live in the `triage`
      section of `catalogue-policy.yaml` (Req 6.49): the decision aperture, ceilings per
-     severity as durations, a KEV ceiling, the warning window; `validate` enforces the outer
+     severity as durations, a KEV ceiling, the warning window and, since 2026-12-21, the age
+     an attested scan report is signed again at; `validate` enforces the outer
      ceiling from `decided_at` (Req 6.11), the gate enforces the tier per finding with the
      KEV feed it now fetches (Req 6.50), and the rescan re-evaluates daily because KEV
      status changes after the fact (Req 6.51). The clocks are computed from attestations and
@@ -528,7 +530,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      dashboard now (presentation before the data exists). The daily cost is stated rather
      than implied: today's tag-referenced set is 16 digests with 24 platform manifests
      (measured 2026-08-24), so Req 6.42 is roughly 24 scans (about 35 seconds each) and 24
-     keyless scan-report attestations per day, each a transparency-log entry, growing with
+     keyless scan-report attestations per day (since 2026-12-21 the scans only, the note of
+     that day below), each a transparency-log entry, growing with
      every release until cluster D decides tag retention; the memo records the industry's
      two poles for that decision (Chainguard's 180-day EOL grace against DHI's paid
      five-year extended support). The greenfield successor (Decision 9) resets that
@@ -647,6 +650,30 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      (cases 65 to 79) is retired, held now by the Go tests
      `TestLoadReattestRecord_RefusesALineCutOff` and
      `TestRescanLifecycle_ReadsTheRecordAndTheEarlierReports`.
+   - **As built, amended 2026-12-21 (task 26.2, track attest-on-change_20261218)**: the
+     rescan signed every tag-referenced platform manifest's scan report again on every run,
+     mostly to say the same. Measured over 16 scheduled rescans, 2026-12-05 to 2026-12-20
+     (`data/attest-on-change-2026-12-21.md`): the findings of an unchanged supported digest
+     were those of the rescan before in 52 of 61 comparisons, and the attest step, OpenVEX
+     included, took 10.6 of 29.2 minutes on average. The owner's answer C of 2026-12-21, now
+     Req 6.42: a report is signed again when its findings change or when the signed one is as
+     old as `triage.report_max_age` (7 days); a newer scanner or database version alone is no
+     change, since with it nearly every report would be signed every day. `reattest.sh` reads
+     the attested report once (about 2.6 s, no retry), through `cosign verify-attestation
+     --type vuln --offline` against the policy's role identities (Req 6.58), and
+     `compare-scan-reports.sh` compares the findings whole, reported and suppressed, and then
+     the age in UTC days. Any doubt signs: no readable report, more than one, a scan time
+     that cannot be trusted, a comparison that failed. `0d` signs on every rescan. Every
+     manifest is still scanned daily, and a kept report is recorded as re-checked:
+     `reports_kept` in `reattest.jsonl`, in the status data per supported digest and in the
+     run's summary. The gain is some minutes and mainly fewer writes to the transparency log,
+     the calls that failed on 2026-12-11. The price is that the attested report can be up to
+     about a week old, with that scan's scanner and database versions (Req 6.55). The
+     lifecycle still decides on the day's scan, whose findings a kept report has. For a
+     failed or skipped digest the earlier attested report can now be that old too; for a
+     failed one the bound on a close (the report's database at least as new as the day the
+     issue was filed) then holds the close until the digest's re-attestation succeeds again,
+     and a skipped one's closes stay held by the partial scan, as before.
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
@@ -1563,7 +1590,9 @@ The issue lifecycle is decided and applied only after the re-attestation, and on
 supported digest's scan reports were not attested it holds, by name, only the closes and
 reopens for which a manifest of that digest has no evidence that counts, the report
 attested to it earlier counting where it agrees with the day's scan (6.54, review D2;
-task 26.3, 2026-12-18). Every step after the scan runs under `always()` with its producer's outcome as
+task 26.3, 2026-12-18). A scan report counts as attested that day when the re-attestation
+signed it or kept the attested one, which has the same findings and is younger than
+`triage.report_max_age` (6.42, task 26.2, 2026-12-21). Every step after the scan runs under `always()` with its producer's outcome as
 its only condition, refusing by name on a missing input (review D1); the run fails once,
 naming every promise not kept that day.
 
@@ -2705,7 +2734,7 @@ ports:
 
 ### Live drills (Req 7.11, Decision 13)
 - `docs/live-evidence.md`: one row per mechanism the criteria name, its first live exercise and the evidence (run, issue, pull request, registry state). Task group 16 fills the empty rows through the drill definition and one-run switch flips; a row no drill reaches without harming consumers names its reason instead.
-- Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run attests today's reports as any dispatch does; what else it publishes depends on the drill. With `kev-outage` the fetch fails, the run is red by name and publishes no issue set, status or page. With `kev-synthetic` the feed is read, and the issue set, the status and the page publish with the KEV column from that feed; the run is red only when an exception breaches the 14-day KEV tier, by name. The next scheduled run reads the declared feed and publishes (docs/user-manual.md, "Crons and cadence"). The gate's half is a drill branch, never merged, whose policy file names the outage address.
+- Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run attests scan reports as any dispatch does; what else it publishes depends on the drill. With `kev-outage` the fetch fails, the run is red by name and publishes no issue set, status or page. With `kev-synthetic` the feed is read, and the issue set, the status and the page publish with the KEV column from that feed; the run is red only when an exception breaches the 14-day KEV tier, by name. The next scheduled run reads the declared feed and publishes (docs/user-manual.md, "Crons and cadence"). The gate's half is a drill branch, never merged, whose policy file names the outage address.
 
 ## Security Considerations
 

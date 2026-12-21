@@ -6578,3 +6578,55 @@ not be read. No signing failed in either run, so the hold itself has run in
 the drill of 2026-12-18 only; the first rescan with a failed signing is
 still to be read, and rows 6.52, 6.53 and 6.57 of the ledger keep saying
 so. Track per-digest-lifecycle_20261218 is complete.
+
+## 2026-12-21: a scan report is signed again when it changes, not every day (task 26.2)
+
+**Measured first** (`data/attest-on-change-2026-12-21.md`), read from the
+status issue's edit history, nothing attested for it. Every rescan signed
+every tag-referenced platform manifest's scan report again, each signature
+one write to Sigstore's public transparency log. Over the 16 scheduled
+rescans from 2026-12-05 to 2026-12-20 the findings of an unchanged supported
+digest were the same as the rescan before in 52 of 61 comparisons; the nine
+changes fell on three days, each a new vulnerability reaching the images. The
+attest step, which also handles the OpenVEX documents, took 10.6 of 29.2
+minutes on average. One attested report read back through verification took
+about 2.6 s. Not measured: the older digests a tag still reaches, and single
+platform manifests, since the status joins a digest's platforms.
+
+**Decided** by the owner on 2026-12-21, answer C: a report is signed again
+when its findings change or when the signed one is 7 days old. A newer
+scanner or database version alone is no change: the days' scans use different
+databases, so counting it would sign nearly every report every day, as
+before. Req 6.42 is reworded to say so. The price: the attested report a
+consumer reads can be up to about a week old and names the scanner and
+database it was made with. The image was still scanned every day since, and
+the status data says so per supported digest. The main gain is fewer writes
+to the transparency log, the calls that failed on 2026-12-11; the minutes
+come second. Signatures, SBOMs, OpenVEX documents and SLSA provenance are
+untouched.
+
+**Built** test first (track attest-on-change_20261218).
+`triage.report_max_age: 7d` in `catalogue-policy.yaml`, read by
+`triage-policy.sh report-max-age`; `0d` signs on every rescan.
+`scripts/compare-scan-reports.sh` compares two reports' findings whole,
+reported and suppressed, then the age in UTC days. `scripts/reattest.sh`
+reads the attested report once, through verification and offline, and keeps it
+when it is the only one, its findings are the day's and it is younger than
+the maximum. Everything else signs as before, with one line saying why: a
+doubt never keeps. A kept report is recorded as re-checked: `reports_kept` in
+`reattest.jsonl`, in the status data per supported digest, and in the run's
+summary.
+
+**The issue lifecycle** still decides on the day's scan, whose findings a
+kept report has. For a digest whose re-attestation failed or was skipped, the
+report attested earlier can now be up to about a week old. For a failed one a
+close counts it only when its database is at least as new as the day the
+issue was filed (task 26.3), so such a close is held until the digest's
+re-attestation succeeds again. A skipped one's closes stay held by the
+partial scan, as before.
+
+**What reads it next**: the first two rescans on main after the merge. The
+first shows how many reports are kept and how long the attest step takes
+against the 10.6 minutes; the second reads reports the first one signed or
+kept. Ledger rows 6.42 and 6.55 say until then that no rescan has kept a
+report yet.
