@@ -21,8 +21,12 @@ Dependency: phase 0 merged, the owner's go. Task 26.2.
 ### Tasks
 
 - [x] **1.1** Measured first: seven rescans, the changed and unchanged reports per day, the attest step's time (2026-12-21, `data/attest-on-change-2026-12-21.md`: 16 scheduled rescans, 52 of 61 comparisons unchanged)
-- [ ] **1.2** The owner's answer to what counts as a change, with the measurement
-- [ ] **1.3** Attested on change, test first: an unchanged report kept and recorded as re-checked, a changed one attested; Req 6.42 amended
+- [x] **1.2** The owner's answer to what counts as a change, with the measurement (2026-12-21: C, the findings change or the signed report is 7 days old); Req 6.42 amended
+- [ ] **1.3 Attested on change, test first:**
+  - [ ] **1.3a** `scripts/compare-scan-reports.sh`: two predicates, today and the maximum age in days; unchanged, or changed with the reason in one line
+  - [ ] **1.3b** the policy key `triage.report_max_age` (7d), read by `scripts/triage-policy.sh report-max-age`, held by the schema
+  - [ ] **1.3c** `scripts/reattest.sh` reads the attested report through verification and signs only on a change; an unreadable or second report signs
+  - [ ] **1.3d** the record and the status data say how many of a digest's reports were kept and re-checked; the run's summary counts them
 - [ ] **1.4** The documents and the record; the first rescans after the merge read, the step's time before and after
 - [ ] **1.5** The pull request; the owner merges (checkpoint)
 

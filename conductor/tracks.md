@@ -16,7 +16,7 @@
 
 ---
 
-### [ ] attest-on-change_20261218: A scan report is attested when its findings change, not on every run
+### [~] attest-on-change_20261218: A scan report is attested when its findings change, not on every run
 
 **Description:** Every rescan attests every platform manifest's scan report (Req 6.42), 13.6 of the 38.5 minutes of run 50087212880, each through the public transparency log that failed six digests on 2026-12-11 (the owner's request of 2026-12-18 after the scalability council; Req 6.42 amended; task 26.2)
 **Priority:** medium (no clock)
