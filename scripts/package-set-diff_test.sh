@@ -294,6 +294,171 @@ grep -qF "docker buildx imagetools inspect --raw $REF" "$SB/argv" \
 grep -qF "cosign verify-attestation --type cyclonedx --certificate-oidc-issuer https://issuer.example/oidc --certificate-identity https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main ghcr.io/mm-weber/dhc/hardened-app@${AMD64_DIGEST}" "$SB/argv" \
   && pass "verifies the attestation by manifest digest against the admitted identity" || fail "verifies the attestation by manifest digest against the admitted identity" "$(cat "$SB/argv")"
 
+# 11 (F45): one platform whose attestation cannot be read does not hide the
+#     others. linux/amd64 comes first in the index and is unreadable,
+#     linux/arm64 is readable and has one changed package: the output names
+#     the first and still shows the difference of the second. The verdict
+#     file carries one verdict and one reason, because the workflow reads it
+#     as key=value lines.
+fresh
+ARM64_DIGEST="sha256:2962962962962962962962962962962962962962962962962962962962962962"
+jq --arg d "$ARM64_DIGEST" '.manifests |= (.[:1] + [.[0] | .digest = $d | .platform.architecture = "arm64"] + .[1:])' \
+  "$SB/index.json" > "$SB/index.two.json" && mv "$SB/index.two.json" "$SB/index.json"
+cp "$SB/att/${AMD64_DIGEST#sha256:}.jsonl" "$SB/att/${ARM64_DIGEST#sha256:}.jsonl"
+rm "$SB/att/${AMD64_DIGEST#sha256:}.jsonl"
+cdx "$SB/loc-arm64.cdx.json" "$APK_A_NEWVERSION" "$GO_STD"
+out=$(run - "linux/amd64=$SB/loc.cdx.json" "linux/arm64=$SB/loc-arm64.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=attestation-unreadable" ] \
+  && grep -q "no CycloneDX attestation on linux/amd64" <<<"$out" \
+  && grep -qF "linux/arm64: package set differs (published vs rebuilt)" <<<"$out" \
+  && grep -q "^-pkg:apk/alpine/alpine-baselayout-data@3.7.2-r0" <<<"$out" \
+  && grep -q "^+pkg:apk/alpine/alpine-baselayout-data@3.7.3-r0" <<<"$out"; then
+  pass "an unreadable platform is named and the readable one is still compared"
+else
+  fail "an unreadable platform is named and the readable one is still compared" "rc=$rc" "$(cat "$SB/verdict")" "$out"
+fi
+
+# 12 (F45, a pin on case 11's behaviour): an equal platform never covers for
+#     an unreadable one. linux/amd64 is equal and linux/arm64, which comes
+#     after it in the index, has no attestation: the verdict is different with
+#     the unreadable reason, never equal, because equality was not proven for
+#     every platform.
+fresh
+jq --arg d "$ARM64_DIGEST" '.manifests |= (.[:1] + [.[0] | .digest = $d | .platform.architecture = "arm64"] + .[1:])' \
+  "$SB/index.json" > "$SB/index.two.json" && mv "$SB/index.two.json" "$SB/index.json"
+out=$(run - "linux/amd64=$SB/loc.cdx.json" "linux/arm64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=attestation-unreadable" ] \
+  && grep -qF "linux/amd64: equal (" <<<"$out" \
+  && grep -q "no CycloneDX attestation on linux/arm64" <<<"$out"; then
+  pass "an equal platform beside an unreadable one is different, never equal"
+else
+  fail "an equal platform beside an unreadable one is different, never equal" "rc=$rc" "$(cat "$SB/verdict")" "$out"
+fi
+
+# 13 (F45): platform sets that differ do not hide a package change on a
+#     platform both sides have. The published index holds linux/amd64 only,
+#     the rebuild brings linux/amd64 with one changed package and linux/arm64:
+#     the output names both sets and still shows the linux/amd64 difference.
+#     The verdict file carries one verdict and one reason, and the reason is
+#     the platform sets.
+fresh
+cdx "$SB/loc-amd64.cdx.json" "$APK_A_NEWVERSION" "$GO_STD"
+out=$(run - "linux/amd64=$SB/loc-amd64.cdx.json" "linux/arm64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=platform-set-differs" ] \
+  && grep -qF "rebuilt [linux/amd64,linux/arm64] vs published [linux/amd64]" <<<"$out" \
+  && grep -qF "linux/amd64: package set differs (published vs rebuilt)" <<<"$out" \
+  && grep -q "^-pkg:apk/alpine/alpine-baselayout-data@3.7.2-r0" <<<"$out" \
+  && grep -q "^+pkg:apk/alpine/alpine-baselayout-data@3.7.3-r0" <<<"$out"; then
+  pass "differing platform sets are named and the shared platform is still compared"
+else
+  fail "differing platform sets are named and the shared platform is still compared" "rc=$rc" "$(cat "$SB/verdict")" "$out"
+fi
+
+# 14 (F45): a published attestation that verifies but whose document holds no
+#     components list is a list that cannot be read. The published index holds
+#     linux/amd64 only, the rebuild brings linux/amd64 and linux/arm64: the
+#     output names both sets and names linux/amd64 as unreadable, and never
+#     shows it as a package difference. The script exits 0 and the verdict
+#     file carries one verdict and one reason, the platform sets.
+fresh
+echo '{"bomFormat":"CycloneDX","specVersion":"1.6"}' > "$SB/no-components.cdx.json"
+dsse "https://cyclonedx.org/bom" "$SB/no-components.cdx.json" > "$SB/att/${AMD64_DIGEST#sha256:}.jsonl"
+out=$(run - "linux/amd64=$SB/loc.cdx.json" "linux/arm64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=platform-set-differs" ] \
+  && grep -qF "rebuilt [linux/amd64,linux/arm64] vs published [linux/amd64]" <<<"$out" \
+  && grep -q "DIFFERENT (attestation-unreadable): .*linux/amd64" <<<"$out" \
+  && ! grep -qF "linux/amd64: package set differs" <<<"$out"; then
+  pass "an attested document without components is named as unreadable beside differing platform sets"
+else
+  fail "an attested document without components is named as unreadable beside differing platform sets" "rc=$rc" "verdict file: [$(cat "$SB/verdict")]" "$out"
+fi
+
+# 15 (F45, review S2, a pin on case 14's behaviour): the platform sets are the
+#     same on both sides, so only the unreadable document itself can keep the
+#     verdict from being equal. The attestation on linux/amd64 verifies but its
+#     document holds no components list: the verdict is different with the
+#     unreadable reason, never equal.
+fresh
+echo '{"bomFormat":"CycloneDX","specVersion":"1.6"}' > "$SB/no-components.cdx.json"
+dsse "https://cyclonedx.org/bom" "$SB/no-components.cdx.json" > "$SB/att/${AMD64_DIGEST#sha256:}.jsonl"
+out=$(run - "linux/amd64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=attestation-unreadable" ] \
+  && grep -q "DIFFERENT (attestation-unreadable): .*linux/amd64" <<<"$out"; then
+  pass "an attested document without components is different when the platform sets match, never equal"
+else
+  fail "an attested document without components is different when the platform sets match, never equal" "rc=$rc" "verdict file: [$(cat "$SB/verdict")]" "$out"
+fi
+
+# 16 (F45, review N1, a pin): a published platform that was not rebuilt has
+#     nothing to be compared with. The published index holds linux/amd64 and
+#     linux/arm64, both with a readable attestation, and the rebuild brings
+#     linux/amd64 only: linux/arm64 is named in the line with both sets and
+#     nowhere else, linux/amd64 is still compared, and the verdict is
+#     different although every compared platform is equal.
+fresh
+jq --arg d "$ARM64_DIGEST" '.manifests |= (.[:1] + [.[0] | .digest = $d | .platform.architecture = "arm64"] + .[1:])' \
+  "$SB/index.json" > "$SB/index.two.json" && mv "$SB/index.two.json" "$SB/index.json"
+cp "$SB/att/${AMD64_DIGEST#sha256:}.jsonl" "$SB/att/${ARM64_DIGEST#sha256:}.jsonl"
+out=$(run - "linux/amd64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=platform-set-differs" ] \
+  && grep -qF "rebuilt [linux/amd64] vs published [linux/amd64,linux/arm64]" <<<"$out" \
+  && grep -qF "linux/amd64: equal (" <<<"$out" \
+  && [ "$(grep -cF "linux/arm64" <<<"$out")" -eq 1 ]; then
+  pass "a published platform that was not rebuilt is named in the sets line and skipped"
+else
+  fail "a published platform that was not rebuilt is named in the sets line and skipped" "rc=$rc" "verdict file: [$(cat "$SB/verdict")]" "$out"
+fi
+
+# 17 (F45, review N2, a pin): components has to be a list. Here it is an
+#     object whose values are the very packages of the rebuild, so a check that
+#     only asks whether components is there would read an equal package set:
+#     the document is unreadable and the verdict is different, never equal.
+fresh
+jq '.components |= (to_entries | map({key: "c\(.key)", value: .value}) | from_entries)' \
+  "$SB/pub.cdx.json" > "$SB/object-components.cdx.json"
+dsse "https://cyclonedx.org/bom" "$SB/object-components.cdx.json" > "$SB/att/${AMD64_DIGEST#sha256:}.jsonl"
+out=$(run - "linux/amd64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=attestation-unreadable" ] \
+  && grep -q "DIFFERENT (attestation-unreadable): .*linux/amd64" <<<"$out"; then
+  pass "attested components that are an object, not a list, are unreadable"
+else
+  fail "attested components that are an object, not a list, are unreadable" "rc=$rc" "verdict file: [$(cat "$SB/verdict")]" "$out"
+fi
+
+# 18 (F45, review S1): a components list whose entries are not components
+#     cannot be read either. The attestation on linux/amd64 verifies and
+#     components is a list, but it holds a number and a string: the output
+#     names linux/amd64 as unreadable, like a missing list, and never shows it
+#     as a package difference. The script exits 0 and the verdict file carries
+#     one verdict and one reason.
+fresh
+echo '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[1,"x"]}' > "$SB/bad-entries.cdx.json"
+dsse "https://cyclonedx.org/bom" "$SB/bad-entries.cdx.json" > "$SB/att/${AMD64_DIGEST#sha256:}.jsonl"
+out=$(run - "linux/amd64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=attestation-unreadable" ] \
+  && grep -q "DIFFERENT (attestation-unreadable): .*linux/amd64" <<<"$out" \
+  && ! grep -qF "linux/amd64: package set differs" <<<"$out"; then
+  pass "an attested components list that cannot be projected is named as unreadable"
+else
+  fail "an attested components list that cannot be projected is named as unreadable" "rc=$rc" "verdict file: [$(cat "$SB/verdict")]" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all package-set-diff tests passed"

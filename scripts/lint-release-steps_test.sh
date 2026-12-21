@@ -530,6 +530,135 @@ expect "a detect step that does not write the base's policy file smoke_changed r
 an ::error line names detect and ends (Req 5.14): $named" \
   "::error lines: 1" "an ::error line names detect and ends (Req 5.14): yes"
 
+# 10: Req 2.26, finding F48: continue-on-error is the other way past a failed
+#    step. With the key set to true GitHub counts the failed step as passed,
+#    so success() stays true for every step after it, although no condition
+#    was touched. On the fail-closed gate, the step after the scan, that means
+#    the gate finds an uncovered finding, exits 1, and the digest is signed,
+#    attested and tagged all the same. The gate step here carries its real
+#    condition, which keeps the default success(), so the key is the only
+#    deviation; the shape is otherwise the accepted one of 3 and 4. It is
+#    refused by name: exit 1 and exactly one ::error line, which names the
+#    step and the key and ends with (F48, Req 2.26), matched as a line as
+#    in 6.
+GATE_COE=$'      - name: fail-closed release gate (Req 2.13)\n        if: github.ref == \'refs/heads/main\' && (github.event_name != \'schedule\' || steps.psd.outputs.publish == \'true\') && steps.meta.outputs.fail_closed == \'true\' && steps.relscan.outputs.uncovered != \'0\'\n        continue-on-error: true\n        run: exit 1\n'
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$GOOD_STEPS$GATE_COE"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*fail-closed release gate.*continue-on-error.*\(F48, Req 2\.26\)$' <<<"$out"; then named=yes; else named=no; fi
+expect "a fail-closed gate step with continue-on-error: true is refused by name (F48, Req 2.26)" 1 "$rc" "$out
+::error lines: $(grep -c '^::error' <<<"$out")
+an ::error line names the step and continue-on-error and ends (F48, Req 2.26): $named" \
+  "::error lines: 1" "an ::error line names the step and continue-on-error and ends (F48, Req 2.26): yes"
+
+# 11: Req 2.26, finding F48, the scan step itself. 10 covers the steps after
+#    the scan; the same key on the step with id relscan opens the boundary
+#    they are measured from. With continue-on-error: true a scan that fails,
+#    having produced no report or left a platform manifest unscanned, counts
+#    as passed, so success() stays true and no later step is stopped by it,
+#    although every one of them keeps the default condition. The key is the
+#    only deviation; the shape is otherwise the accepted one of 3 and 4. It is
+#    refused by name: exit 1 and exactly one ::error line, which names the
+#    scan step and the key and ends with (F48, Req 2.26), matched as a line as
+#    in 6.
+SCAN_COE=${STEP_RELSCAN/$'        id: relscan\n'/$'        id: relscan\n        continue-on-error: true\n'}
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$SMOKE_REL$SCAN_COE"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*release-time scan of the pushed digest.*continue-on-error.*\(F48, Req 2\.26\)$' <<<"$out"; then named=yes; else named=no; fi
+expect "a release-time scan step with continue-on-error: true is refused by name (F48, Req 2.26)" 1 "$rc" "$out
+::error lines: $(grep -c '^::error' <<<"$out")
+an ::error line names the scan step and continue-on-error and ends (F48, Req 2.26): $named" \
+  "::error lines: 1" "an ::error line names the scan step and continue-on-error and ends (F48, Req 2.26): yes"
+
+# 12: Req 5.11, finding F48, the release's start. 10 and 11 cover the scan and
+#    the steps after it; the step with id smokerel stands before the scan, so
+#    their rule does not judge it. With continue-on-error: true an image that
+#    does not start on some platform counts as started, success() stays true,
+#    and the digest is scanned, signed, attested and tagged all the same. The
+#    key is the only deviation; the shape is otherwise the accepted one of 3
+#    and 4. It is refused by name: exit 1 and exactly one ::error line, which
+#    names smokerel and the key and ends with (F48, Req 5.11), matched as a
+#    line as in 6.
+REL_COE=${SMOKE_REL/$'        id: smokerel\n'/$'        id: smokerel\n        continue-on-error: true\n'}
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$REL_COE$STEP_RELSCAN"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*smokerel.*continue-on-error.*\(F48, Req 5\.11\)$' <<<"$out"; then named=yes; else named=no; fi
+expect "a smokerel step, the release's start, with continue-on-error: true is refused by name (F48, Req 5.11)" 1 "$rc" "$out
+::error lines: $(grep -c '^::error' <<<"$out")
+an ::error line names smokerel and continue-on-error and ends (F48, Req 5.11): $named" \
+  "::error lines: 1" "an ::error line names smokerel and continue-on-error and ends (F48, Req 5.11): yes"
+
+# coe_judge <shape> <wanted exit> <name the line must hold> <Req>: runs the
+# lint on $SB/build.yml, counts in $wrong an exit other than the one wanted,
+# and adds to $report the exit, the number of ::error lines and whether one
+# line names the step and the key and ends with (F48, Req <Req>)
+coe_judge() {
+  local shape="$1" want="$2" step="$3" req="$4" out rc named
+  out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+  [ "$rc" -eq "$want" ] || wrong=$((wrong+1))
+  if grep -qE "^::error file=.*::lint-release-steps: .*$step.*continue-on-error.*\(F48, Req $req\)\$" <<<"$out"; then named=yes; else named=no; fi
+  report="$report
+$shape: exit $rc
+$shape: ::error lines: $(grep -c '^::error' <<<"$out")
+$shape: the line names the step, the key and Req $req: $named
+$shape: said: $out"
+}
+# coe_wf <where> <value>: writes the accepted shape of 3 and 4, with the gate
+# step after the scan, and the key with that value on one step: later (the
+# gate), scan (relscan) or smokerel
+coe_wf() {
+  local key="        continue-on-error: $2"$'\n' gate="$GATE_COE" scan="$STEP_RELSCAN" rel="$SMOKE_REL"
+  gate=${gate/$'        continue-on-error: true\n'/}
+  case "$1" in
+    later)    gate=${GATE_COE/$'        continue-on-error: true\n'/"$key"} ;;
+    scan)     scan=${STEP_RELSCAN/$'        id: relscan\n'/$'        id: relscan\n'"$key"} ;;
+    smokerel) rel=${SMOKE_REL/$'        id: smokerel\n'/$'        id: smokerel\n'"$key"} ;;
+  esac
+  fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$rel$scan$gate"
+}
+
+# 13: Req 2.26 and 5.11, finding F48, an expression as the value. GitHub
+#    evaluates it when the job runs, so the lint cannot know that it is false:
+#    this one is true on every nightly, and a lint that refused only the
+#    literal true would let the nightly publish past a failed step. It is
+#    refused on each of the three places 10 to 12 cover: a step after the
+#    scan, the scan and smokerel. The key is the only deviation each time.
+report=""; wrong=0
+COE_EXPR=$'${{ github.event_name == \'schedule\' }}'
+coe_wf later "$COE_EXPR";    coe_judge later 1 "fail-closed release gate" 2.26
+coe_wf scan "$COE_EXPR";     coe_judge scan 1 "release-time scan of the pushed digest" 2.26
+coe_wf smokerel "$COE_EXPR"; coe_judge smokerel 1 "smokerel" 5.11
+# The exit slot carries how many shapes got an exit other than 1, so it is 0.
+expect "continue-on-error with an expression is refused on a later step, the scan and smokerel (F48, Req 2.26, 5.11)" 0 "$wrong" "$report" \
+  "later: exit 1" "later: ::error lines: 1" "later: the line names the step, the key and Req 2.26: yes" \
+  "scan: exit 1" "scan: ::error lines: 1" "scan: the line names the step, the key and Req 2.26: yes" \
+  "smokerel: exit 1" "smokerel: ::error lines: 1" "smokerel: the line names the step, the key and Req 5.11: yes"
+
+# 14: Req 2.26, finding F48, the last step of the job. In 10 the key stands on
+#    the step right after the scan, so a lint that judged only that one would
+#    pass it. Here the gate and the tag step stand in between without the key,
+#    and the last step carries it. It is refused by name.
+report=""; wrong=0
+LAST_COE=$'      - name: the last step of the release\n        if: github.ref == \'refs/heads/main\'\n        continue-on-error: true\n        run: true\n'
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "$LAST_COE" "$GOOD_STEPS${GATE_COE/$'        continue-on-error: true\n'/}"
+coe_judge last 1 "the last step of the release" 2.26
+expect "continue-on-error on the last step after the scan is refused, not only on the next one (F48, Req 2.26)" 0 "$wrong" "$report" \
+  "last: exit 1" "last: ::error lines: 1" "last: the line names the step, the key and Req 2.26: yes"
+
+# 15: Req 2.26 and 5.11, finding F48, the literal false. It is GitHub's own
+#    default written out, so a failed step still stops the release. The rule
+#    is about the value, not about the key being there: on each of the three
+#    places the workflow is accepted, exit 0 and no ::error line.
+report=""; wrong=0
+for where in later scan smokerel; do
+  coe_wf "$where" false; coe_judge "$where" 0 "" ""
+  if grep -q 'continue-on-error: false' "$SB/build.yml"; then report="$report
+$where: carries the key: yes"; fi
+done
+expect "continue-on-error: false is accepted on a later step, the scan and smokerel (F48, Req 2.26, 5.11)" 0 "$wrong" "$report" \
+  "later: exit 0" "later: ::error lines: 0" "later: carries the key: yes" \
+  "scan: exit 0" "scan: ::error lines: 0" "scan: carries the key: yes" \
+  "smokerel: exit 0" "smokerel: ::error lines: 0" "smokerel: carries the key: yes"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-release-steps tests passed"

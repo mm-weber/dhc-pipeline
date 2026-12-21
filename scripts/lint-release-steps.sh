@@ -12,8 +12,16 @@
 # failed scan. The rule this lint holds: every step after the step whose id is
 # `relscan` keeps that default, so none of them declares a condition
 # containing `always()`, `failure()`, `!cancelled()` or `success() ||`, each of
-# which would publish the digest anyway. Steps before the scan are the
-# producers (metadata, build, manifest enumeration) and are not judged.
+# which would publish the digest anyway. Nor does any of them, or the scan
+# step itself, carry `continue-on-error:` with a value other than a literal
+# false (F48): GitHub counts such a step as passed when it fails, so success()
+# stays true and the steps after a failed scan or a failed gate would publish
+# the digest all the same. An expression is refused too, since its value is
+# not known here. The scan step's own condition is not judged by the first
+# rule. Steps before the scan are not judged by these two rules: most are the
+# producers (metadata, build, manifest enumeration), and the start-up check
+# `smokerel` has its own contract below, which refuses `continue-on-error:`
+# there too (F48, Req 5.11).
 #
 # The same job, the release job that runs the definitions matrix, is held to
 # two more rules. Req 2.33: no two runs tag one definition at once, so the job
@@ -79,7 +87,9 @@
 #   exit "$rc"
 # blanks around the whole stripped, so every platform is started, even after
 # one fails (GitHub's default shell is bash -e), and the step fails if any
-# did.
+# did; and it carries no `continue-on-error:` with a value other than a
+# literal false (F48), since GitHub would count the failed step as passed and
+# the release would scan, sign and tag an image that did not start.
 #
 # Req 5.14: on a pull request a changed check builds its definition, as an
 # accepted-risk file builds its image (Req 6.9). The job holding the step
@@ -135,6 +145,13 @@ for s in later:
     hit = next((e for e in ESCAPES if e.replace(" ", "") in compact), None)
     if hit:
         print(f"::error file={path}::lint-release-steps: step '{name}' has if: '{cond}', whose {hit} escapes GitHub's default success() condition; every step after `relscan` stays stopped by a failed release-time scan, because a digest whose scan produced no report is signed by nothing, attested by nothing and carries no tag (Req 2.26)")
+        violations += 1
+# The scan step is judged here too: its failure is what stops the later steps.
+for s in steps[scan:]:
+    name = s.get("name") or s.get("uses") or "<unnamed>"
+    coe = s.get("continue-on-error", False)
+    if coe is not False and coe != "false":
+        print(f"::error file={path}::lint-release-steps: step '{name}' has continue-on-error: '{coe}', so GitHub counts it as passed when it fails and success() stays true for every step after it; neither `relscan` nor any step after it carries the key with a value other than false, because a digest a failed step should have stopped would be signed, attested and tagged all the same (F48, Req 2.26)")
         violations += 1
 
 def err(msg):
@@ -273,6 +290,9 @@ else:
         err(f"step '{rname}' (id: smokerel) sets NAME to '{renv.get('NAME') or ''}'; it is ${{{{ matrix.name }}}}, the definition whose check the start must print and whose name its failure carries (Req 5.12)")
     if str(rel.get("run") or "").strip() != REL_RUN:
         err(f"step '{rname}' (id: smokerel) must run exactly the three lines {REL_RUN!r}, so every declared platform is started, even after one fails, and the step fails if any did (Req 5.11)")
+    rcoe = rel.get("continue-on-error", False)
+    if rcoe is not False and rcoe != "false":
+        err(f"step '{rname}' (id: smokerel) has continue-on-error: '{rcoe}', so GitHub counts it as passed when a platform does not start, and the digest is scanned, signed, attested and tagged all the same; it does not carry the key with a value other than false (F48, Req 5.11)")
 
 # Req 5.14: on a pull request a changed check builds its definition.
 BASE_POLICY = 'git show "origin/${BASE_REF}:catalogue-policy.yaml" > "${RUNNER_TEMP}/base-policy.yaml"'
@@ -290,7 +310,7 @@ else:
 if violations:
     print(f"lint-release-steps: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-release-steps: {len(later)} step(s) after the release-time scan keep the default success() condition; a failed scan stops the gate, the attestations, the signing and the tag (Req 2.26)")
+print(f"lint-release-steps: {len(later)} step(s) after the release-time scan keep the default success() condition, and neither they nor the scan step carry continue-on-error with a value other than false; a failed scan stops the gate, the attestations, the signing and the tag (Req 2.26)")
 print(f"lint-release-steps: job '{scan_job}' releases one definition at a time on refs/heads/main, its concurrency group keyed by matrix.name there and by matrix.name and run elsewhere, so a pull request's leg never shares a release queue, with cancel-in-progress false and queue: max (Req 2.33)")
 print(f"lint-release-steps: step '{steps[ti].get('name')}' runs scripts/apply-tags.sh only on main with IMAGE, DIGEST and TAGS from steps.meta and steps.build, NAME from matrix.name and RUN_SHA from github.sha, after crane is installed (Req 2.34 to 2.36)")
 print(f"lint-release-steps: step '{steps[si].get('name')}' starts the image the build loaded, by its id, on a pull request alone, after the build and before the local registry, running scripts/smoke.sh with NAME from matrix.name on linux/amd64 (Req 5.11, 5.12)")

@@ -1603,6 +1603,181 @@ EOF
   if steer_error "job 'scan'" "$step" "$name"; then pass "$t"; else fail "$t" "exit=$rc" "$out"; fi
 done
 
+# 39 (F86, Req 7.7): rescan.yml's dispatch input drill offers options, and
+# triage.drills in the policy file holds the substitute feed address of each
+# one but none, which substitutes nothing. An option with no entry there can
+# be picked on the run form and has no address to fetch, so it is refused,
+# naming the option and triage.drills. The option lists of the workflow and
+# its declaration stay equal, so the comparison of case 11 has nothing to
+# say. The sandbox passes first with an entry for both drills; then the entry
+# of kev-synthetic goes, and that is the only fault left.
+fresh
+cat > "$SB/.github/workflows/rescan.yml" <<'EOF'
+name: rescan
+on:
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "a drill, this run only"
+        type: choice
+        options: [none, kev-outage, kev-synthetic]
+        default: none
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps: [{run: "true"}]
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  rescan.yml:
+    schedule: null
+    inputs:
+      drill:
+        type: choice
+        options: [none, kev-outage, kev-synthetic]
+        default: none
+    permissions:
+      contents: read
+triage:
+  drills:
+    kev-outage: https://kev-outage.invalid/feed.json
+    kev-synthetic: https://feeds.example/kev-synthetic.json
+EOF
+t="a drill option with no entry under triage.drills fails naming the option and triage.drills"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox with an entry for every drill does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    kev-synthetic: /d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'list(y["triage"]["drills"]) == ["kev-outage"]'; then
+    fail "$t" "the sandbox edit did not go in: triage.drills does not hold kev-outage alone"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "rescan.yml" | grep -F "drill option 'kev-synthetic'" \
+      | grep -F "triage.drills" | grep -qF "(F86, Req 7.7)"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
+# 40 (F86, Req 7.7): the reverse of case 39. An entry under triage.drills
+# that rescan.yml's drill input does not offer as an option can never be
+# chosen on the run form, so its address is declared and never fetched. It is
+# refused, naming the entry and triage.drills. The option lists of the
+# workflow and its declaration stay equal, and every option but none keeps
+# its entry, so neither case 11 nor case 39 has anything to say. The sandbox
+# passes first with an option for the one entry; then the entry kev-extra is
+# added, and that is the only fault.
+fresh
+cat > "$SB/.github/workflows/rescan.yml" <<'EOF'
+name: rescan
+on:
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "a drill, this run only"
+        type: choice
+        options: [none, kev-outage]
+        default: none
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps: [{run: "true"}]
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  rescan.yml:
+    schedule: null
+    inputs:
+      drill:
+        type: choice
+        options: [none, kev-outage]
+        default: none
+    permissions:
+      contents: read
+triage:
+  drills:
+    kev-outage: https://kev-outage.invalid/feed.json
+EOF
+t="an entry under triage.drills that the drill input does not offer fails naming the entry and triage.drills"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox with an option for every entry does not pass: exit=$rc" "$out"
+else
+  echo '    kev-extra: https://feeds.example/kev-extra.json' >> "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'list(y["triage"]["drills"]) == ["kev-outage", "kev-extra"]'; then
+    fail "$t" "the sandbox edit did not go in: triage.drills does not hold kev-outage and kev-extra"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "rescan.yml" | grep -F "drill entry 'kev-extra'" \
+      | grep -F "triage.drills" | grep -q "(F86, Req 7\.7)$"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
+# 41 (F86, Req 7.7): the option none substitutes nothing, and Req 7.7 allows
+# a substitute for every option other than none and for no other name. An
+# entry none under triage.drills is therefore refused although the drill
+# input offers none as an option, which is why case 40's comparison lets it
+# through. The error names the entry and triage.drills, and does not claim
+# that none is missing from the options. The sandbox passes first with an
+# entry for kev-outage alone; then the entry none is added, and that is the
+# only fault.
+fresh
+cat > "$SB/.github/workflows/rescan.yml" <<'EOF'
+name: rescan
+on:
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "a drill, this run only"
+        type: choice
+        options: [none, kev-outage]
+        default: none
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps: [{run: "true"}]
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  rescan.yml:
+    schedule: null
+    inputs:
+      drill:
+        type: choice
+        options: [none, kev-outage]
+        default: none
+    permissions:
+      contents: read
+triage:
+  drills:
+    kev-outage: https://kev-outage.invalid/feed.json
+EOF
+t="an entry none under triage.drills fails naming the entry and triage.drills"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox without an entry none does not pass: exit=$rc" "$out"
+else
+  echo '    none: https://feeds.example/none.json' >> "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'list(y["triage"]["drills"]) == ["kev-outage", "none"]'; then
+    fail "$t" "the sandbox edit did not go in: triage.drills does not hold kev-outage and none"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "rescan.yml" | grep -F "drill entry 'none'" \
+      | grep -F "triage.drills" | grep -vF "is not an option" | grep -q "(F86, Req 7\.7)$"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

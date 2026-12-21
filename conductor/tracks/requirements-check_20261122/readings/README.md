@@ -58,3 +58,7 @@ The re-checkers saw only each finding's title and verified it from the code them
 ## The review of batch 6's documents pull request, 2026-12-21
 
 [batch6-docs-review-2026-12-21/](./batch6-docs-review-2026-12-21/SHA256SUMS) holds the read-only review of commit `e5368cca` (batch 6's requirements and decisions), saved as the agent wrote it, unedited. Its findings and what was done with each are in the pull request's description.
+
+## The review of batch 6's code pull request, 2026-12-21
+
+[batch6-code-review-2026-12-21/](./batch6-code-review-2026-12-21/SHA256SUMS) holds the read-only review of commit `b94fcc11` (batch 6's code), saved as the agent wrote it, unedited. Its findings and what was done with each are in the pull request's description.

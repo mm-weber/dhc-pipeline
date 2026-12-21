@@ -6,6 +6,11 @@
 # chart-pin manager (task 8.7) keeps tag and digest current; hand-bumps are
 # CVE-only. The three pins move together (one upstream release, grouped PR).
 
+# The chart installs no CRDs by default, and cert-manager cannot issue a
+# certificate without them, so this overlay asks for them (finding F57).
+crds:
+  enabled: true
+
 # --- controller (top-level image + pod securityContext) ---
 image:
   repository: ghcr.io/mm-weber/dhc/cert-manager-controller

@@ -4,14 +4,14 @@
 
 ## Status on 2026-12-18
 
-**What changed.** Batch 3 is complete. F64, F66 and F68 are fixed by #536 (pull request A, merged 2026-12-16, 0806c42), and F65 by #536 and #545 (pull request B, merged 2026-12-17, 4dc4801, the owner's answers of 2026-12-16, with #544 widening Req 7.10); F67 by its own track, `go-function-presence_20261210`; F73, F74 and F77 by the documents pull request of batch 3, #512 (merged 2026-12-10, 636facb), whose text is still on main. The 28 findings of batches 4 to 7 were read again on 2026-12-18 against main b68ecea3 by four read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-18/` ([readings/README.md](./readings/README.md)): batch4.md to batch7.md, the 46 commits since f127ebf in commits-since-f127ebf.txt and the checksums in SHA256SUMS. One of the 28 was fixed on the way: #529 rewrote the CONVENTIONS.md sentence of F41. F43 and F82 are wider than on 2026-12-08. Batch 4 was decided by the owner the same day. Batch 4's documents merged as #565 on 2026-12-18 (78aa535), and batch 5 was decided by the owner the same day. Batch 5's documents merged as #568 on 2026-12-19 (b6105af), and batch 6 was decided by the owner on 2026-12-21. Each finding of batches 4 to 7 carries a status line of 2026-12-18 above the one of 2026-12-08, and F73, F74 and F77 one above their line of 2026-12-10.
+**What changed.** Batch 3 is complete. F64, F66 and F68 are fixed by #536 (pull request A, merged 2026-12-16, 0806c42), and F65 by #536 and #545 (pull request B, merged 2026-12-17, 4dc4801, the owner's answers of 2026-12-16, with #544 widening Req 7.10); F67 by its own track, `go-function-presence_20261210`; F73, F74 and F77 by the documents pull request of batch 3, #512 (merged 2026-12-10, 636facb), whose text is still on main. The 28 findings of batches 4 to 7 were read again on 2026-12-18 against main b68ecea3 by four read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-18/` ([readings/README.md](./readings/README.md)): batch4.md to batch7.md, the 46 commits since f127ebf in commits-since-f127ebf.txt and the checksums in SHA256SUMS. One of the 28 was fixed on the way: #529 rewrote the CONVENTIONS.md sentence of F41. F43 and F82 are wider than on 2026-12-08. Batch 4 was decided by the owner the same day. Batch 4's documents merged as #565 on 2026-12-18 (78aa535), and batch 5 was decided by the owner the same day. Batch 5's documents merged as #568 on 2026-12-19 (b6105af), and batch 6 was decided by the owner on 2026-12-21. Batch 6's documents merged as #575 the same day (cee816a), and its code is built in #577. Each finding of batches 4 to 7 carries a status line of 2026-12-18 above the one of 2026-12-08, and F73, F74 and F77 one above their line of 2026-12-10.
 
 **Counts of the 28**, by what main b68ecea3 does.
 - Fixed: 1 (F41).
 - Partly fixed: 3 (F44, F54, F88).
 - Still open: 24 (F39, F40, F42, F43, F45, F47, F48, F49, F50, F51, F55, F56, F57, F59, F61, F62, F63, F79, F82, F83, F85, F86, F87, F89); F43 and F82 are wider.
 - Decided on 2026-12-18, and counted above by what the code does today: the six of batch 4 (F43, F49, F54, F55, F79, F88) and the six of batch 5 (F42, F50, F51, F59, F63, F87).
-- Decided on 2026-12-21, and counted above the same way: the seven of batch 6 (F45, F47, F48, F57, F62, F85, F86).
+- Decided on 2026-12-21, and counted above the same way: the seven of batch 6 (F45, F47, F48, F57, F62, F85, F86). Since then 1 is done by #575 (F85) and 6 are built in #577 (F45, F47, F48, F57, F62, F86); of F57 the e2e's own flag is left for slice 79.
 
 ## Status on 2026-12-10
 
@@ -386,6 +386,8 @@ Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples 
 
 ## F45: Two publish reasons publish without showing what changed in the package set
 
+**Status 2026-12-21: built in #577 (batch 6's code pull request), option 2.** scripts/package-set-diff.sh names every platform whose attested list cannot be read, with its reason, and still shows the difference of the others; when the platform sets differ it names both sets and compares the platforms both sides have. A list that verifies but holds no package list, or an entry that cannot be read, counts as unreadable. The rebuild is published in each case, and the verdict file still carries one reason. Not yet run live (ledger row 2.16).
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** scripts/package-set-diff.sh and its suite have no commit since f127ebf, the three build steps around it are identical, and run today the two reasons still end the script with one line and no diff.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Not changed since 2026-12-03.
@@ -436,6 +438,8 @@ Decided 2026-12-21 (owner): option 2, code, with Req 2.16 reworded to match; the
 
 ## F47: The rescan's switch step cannot fail on a malformed switch
 
+**Status 2026-12-21: built in #577 (batch 6's code pull request), option 1.** The rescan's step "release switches (Req 7.7)" reads each switch by a plain assignment before it writes either, so a malformed value fails the step by name; scripts/lint-rescan-reads.sh holds the shape (rule R11).
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** The switch step (rescan.yml:160-167) is byte for byte as at f127ebf, and run today on a malformed policy file it still exits 0 and writes empty switches.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Not changed since 2026-12-03.
@@ -464,6 +468,8 @@ Decided 2026-12-21 (owner): option 2, code, with Req 2.16 reworded to match; the
 Decided 2026-12-21 (owner): option 1, code. The rescan's step "release switches (Req 7.7)" (rescan.yml:162-167) reads each switch into a variable on its own line first, the shape build.yml:284-289 uses, so a malformed value fails the run there by name. scripts/lint-rescan-reads.sh holds the shape. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F48: The release-step lint does not see continue-on-error
+
+**Status 2026-12-21: built in #577 (batch 6's code pull request), option 1, widened to the start-up check.** scripts/lint-release-steps.sh refuses a `continue-on-error` other than a literal false on `smokerel`, on `relscan` and on every step after it, an expression included; nine steps follow the scan today.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** scripts/lint-release-steps.sh still reads only `if:` on the steps after `relscan` (:128-135); #531 added three more rules to it, none for `continue-on-error`, and run today it accepts the key on the scan step, on the gate step and on the new start step before the scan.
 
@@ -699,6 +705,8 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 
 ## F57: cert-manager's CRD install flag is a deviation the README does not list
 
+**Status 2026-12-21: built in #577 (batch 6's code pull request), option 1; the test's flag goes in slice 79.** chart/cert-manager/config/values-hardened.yaml sets `crds.enabled: true`, with a row in the README's deviations table. The e2e still passes the same value itself (test/e2e/components_test.go:31) until the follow-up pull request.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** The e2e test still passes `--set crds.enabled=true` (test/e2e/components_test.go:31), the overlay still has no `crds` key, and neither README, manual nor `chart.yaml` carries the flag.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Not changed since 2026-12-03.
@@ -822,6 +830,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
 
 ## F62: A pull request changing only test/go.mod runs no e2e test, though the documents say a harness change smoke-tests
+
+**Status 2026-12-21: built in #577 (batch 6's code pull request), option 1.** The harness pattern of e2e.yml matches `test/go.mod` and `test/go.sum`, so a pull request that changes only them runs the cluster test of the simplest component.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** The harness pattern (e2e.yml:87-89) is unchanged, and the workflow's own selection step, run today with `test/go.mod` and `test/go.sum` changed, selects no component.
 
@@ -1405,6 +1415,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 
 ## F85: A newer major of a pinned tool waits for dashboard approval
 
+**Status 2026-12-21: done by #575 (batch 6's documents pull request, merged 2026-12-21), option 1.** Req 7.6 says a new major version of a pinned tool waits for approval on the Dependency Dashboard; Renovate's rule is unchanged.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** Both requirement sentences (Req 3.4 and 7.6) and the rule are as on 2026-12-08; the comment beside the rule now names a second live case.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch6.md)): still open.** Both requirement sentences and the rule are as on 2026-12-03.
@@ -1430,6 +1442,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 Decided 2026-12-21 (owner): option 1, docs only, in the documents pull request of batch 6. Req 7.6 says a new major version waits for Dependency Dashboard approval (Req 3.4); Renovate's rule (renovate.json5:402-407) stays. Example: cosign v3, held until the re-measure of 2027-03-01 (docs/CONVENTIONS.md:904, register row M5). Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F86: Two dispatch inputs have no allowed values, and drill substitutes are checked only at dispatch
+
+**Status 2026-12-21: built in #577 (batch 6's code pull request), option 1.** scripts/lint-workflow-policy.sh refuses a `drill` option other than `none` without an address under `triage.drills`, an address no option offers, and an address named `none`. Validate run 50828021606 red on the drill commit 8949dd67. Req 7.7 admits the two free-text inputs since #575.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch6.md)): still open.** Req 7.7's sentence grew three more times, but its clause on dispatch inputs and drills is unchanged; the two inputs are still free text, and no validate check pairs drill options with substitutes (run today).
 
