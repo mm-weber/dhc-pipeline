@@ -313,6 +313,7 @@ triage:
   # feed of one entry, the drill definition's HIGH, for task 16.3 (Req 6.51).
   drills:
     kev-outage: https://kev-feed.invalid/known_exploited_vulnerabilities.json
+    kev-synthetic: https://raw.githubusercontent.com/mm-weber/dhc-pipeline/main/triage/drills/kev-synthetic.json
   # The labels the rescan closes cve issues with, one per evidence grade
   # (task 10.6, Req 6.56): fixed and removed on the attested SBOMs,
   # not_affected and accepted on a covering statement or exception, absent
