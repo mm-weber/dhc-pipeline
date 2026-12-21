@@ -12,7 +12,7 @@ Two phases, two pull requests. Phase 0 is this pull request: the track and task 
 ## Phase 0: the track (this pull request)
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`; task 26.2
-- [ ] **0.2** The pull request; the owner merges (checkpoint)
+- [x] **0.2** The pull request; the owner merges (checkpoint) (#561)
 
 ## Phase 1: measured, then built (one pull request)
 
@@ -27,12 +27,12 @@ Dependency: phase 0 merged, the owner's go. Task 26.2.
   - [x] **1.3b** (2f03fccf, a04db81d) the policy key `triage.report_max_age` (7d), read by `scripts/triage-policy.sh report-max-age`, held by the schema
   - [x] **1.3c** (0c67a6b9, 4c6739ad; every doubt signs, guarded in 212b87be, proved by three mutations) `scripts/reattest.sh` reads the attested report through verification and signs only on a change; an unreadable or second report signs
   - [x] **1.3d** (03b16853, 08b72b0e) the record and the status data say how many of a digest's reports were kept and re-checked; the run's summary counts them
-- [ ] **1.4** The documents and the record; the first rescans after the merge read, the step's time before and after
+- [ ] **1.4** The documents and the record (done, 46f634d9); the first rescans after the merge read, the step's time before and after (open until then)
 - [ ] **1.5** The pull request; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] Every suite green; `scripts/render-verification.sh --check .` and the lints as validate runs them, green
+- [x] Every suite green; `scripts/render-verification.sh --check .` and the lints as validate runs them, green
 
 ## Deviations log
 
