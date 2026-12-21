@@ -163,8 +163,12 @@ jobs:
         id: switches
         run: |
           set -euo pipefail
-          echo "page=$(scripts/release-policy.sh . page)" >> "$GITHUB_OUTPUT"
-          echo "provenance=$(scripts/release-policy.sh . provenance)" >> "$GITHUB_OUTPUT"
+          page=$(scripts/release-policy.sh . page)
+          provenance=$(scripts/release-policy.sh . provenance)
+          {
+            echo "page=$page"
+            echo "provenance=$provenance"
+          } >> "$GITHUB_OUTPUT"
 
       - name: log in to ghcr.io
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0

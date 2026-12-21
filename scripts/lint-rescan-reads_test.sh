@@ -2293,6 +2293,49 @@ else
   expect "$name" 0 "$rc" "$out"
 fi
 
+# 84: the release switches are read as plain assignments (F47, Req 7.7;
+#     R11). Step switches reads page and provenance through
+#     scripts/release-policy.sh, which refuses a malformed switch with exit
+#     2 and its '::error' line. Read inside an echo, as in
+#     'echo "page=$(scripts/release-policy.sh . page)" >> "$GITHUB_OUTPUT"',
+#     that exit code is lost, also under 'set -euo pipefail': the line exits
+#     with the echo's own status, 0. Example: catalogue-policy.yaml says
+#     'page: yes'; the step prints the refusal, writes 'page=' and stays
+#     green. The accepted shape, as in build.yml's step meta, is the
+#     assignment on its own line after 'set -euo pipefail', then the echo of
+#     the variable. A workflow reading both switches that way passes (one
+#     that does not fails this case with its own message); the same
+#     workflow with page alone read inside the echo is refused with exactly
+#     one line starting '::error' that names step 'switches', the switch
+#     'page', the lost exit code, the assignment to write and
+#     "(F47, Req 7.7, R11)"
+SWITCH_PAGE_READ='page=$(scripts/release-policy.sh . page)'
+SWITCH_PAGE_GOOD="$SWITCH_PAGE_READ${NL}${IND}"'echo "page=$page" >> "$GITHUB_OUTPUT"'
+SWITCH_PAGE_ECHO='echo "page=$(scripts/release-policy.sh . page)" >> "$GITHUB_OUTPUT"'
+switches_wf() { # the lines reading page; writes $SB/rescan.yml, the good workflow with step switches before step scan
+  local step l
+  step=$(printf '%s\n' '      - name: release switches (Req 7.7)' '        id: switches' '        run: |' "${IND}set -euo pipefail" "$IND$1" \
+    "$IND"'provenance=$(scripts/release-policy.sh . provenance)' "$IND"'echo "provenance=$provenance" >> "$GITHUB_OUTPUT"')
+  fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
+  while IFS= read -r l; do
+    [ "$l" != '      - name: scan' ] || printf '%s\n' "$step"
+    printf '%s\n' "$l"
+  done < "$SB/rescan.yml" > "$SB/switches.yml"
+  mv "$SB/switches.yml" "$SB/rescan.yml"
+}
+name="R11 (F47): the switch page read inside an echo ('$SWITCH_PAGE_ECHO', a malformed switch leaves the step green) fails naming switches, page and the plain assignment"
+switches_wf "$SWITCH_PAGE_GOOD"
+good_out=$("$LINT" "$SB/rescan.yml" 2>&1); good_rc=$?
+switches_wf "$SWITCH_PAGE_ECHO"
+if [ "$good_rc" -ne 0 ]; then
+  fail "$name" "the workflow reading both switches as plain assignments is refused (exit=$good_rc), wanted 0; the variant was not judged" "$good_out"
+elif ! grep -qxF -- '        id: switches' "$SB/rescan.yml" || ! grep -qxF -- "$IND$SWITCH_PAGE_ECHO" "$SB/rescan.yml"; then
+  fail "$name" "the variant does not hold step switches with the line '$SWITCH_PAGE_ECHO' at the run block's indent; fix the fixture, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect_one_error "$name" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'switches'" "switch 'page'" "exit code" "'$SWITCH_PAGE_READ'" "(F47, Req 7.7, R11)"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-rescan-reads tests passed"
