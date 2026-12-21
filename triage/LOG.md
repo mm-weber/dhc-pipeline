@@ -6630,3 +6630,21 @@ first shows how many reports are kept and how long the attest step takes
 against the 10.6 minutes; the second reads reports the first one signed or
 kept. Ledger rows 6.42 and 6.55 say until then that no rescan has kept a
 report yet.
+
+## 2026-12-21: a rescan drill without its substitute address fails validate, live (low finding F86, #577)
+
+*Images: none (validate only). Req 7.7 and 7.10 as reworded by #575.*
+
+**The rule.** Every option of rescan.yml's dispatch input `drill` other than
+`none` has an address under `triage.drills` in `catalogue-policy.yaml`, and
+every address there has its option. `lint-workflow-policy.sh` refuses either
+without the other, and an address named `none`.
+
+**The drill, on #577.** Commit 8949dd67 removed the address of `kev-synthetic`
+and left the option. Validate run 50828021606 went red at the step "workflow
+settings vs policy file (Req 7.10)" with `drill option 'kev-synthetic' has no
+entry under triage.drills in catalogue-policy.yaml`. Commit 6d77f094 restored
+it, and validate run 50828552953 on b3eee25e was green.
+
+**Not seen live.** An address that no option offers, and an address named
+`none`: the lint's own tests hold both.
