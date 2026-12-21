@@ -50,6 +50,15 @@ envelope() { # <identity: build|rescan> <document.json> -> one DSSE-shaped line 
     | { read -r stmt; printf '{"payloadType":"application/vnd.in-toto+json","payload":"%s","signatures":[]}\n' "$(printf '%s' "$stmt" | base64 -w0)"; } \
     >> "$SB/verify-${who}.jsonl"
 }
+vuln_envelope() { # <digest> <manifest> <scan time> <database version> -> today's report of the digest as the manifest's attested one, one DSSE line for the cosign stub
+  local d="$1" m="$2" at="$3" db="$4" pred="$SB/attested-vuln.json"
+  STUB_ARGV=/dev/null "$SB/bin/trivy" convert --output "$pred" "$SB/out/trivy/grafana__${d:7:12}__linux-amd64.json"
+  jq -c --arg at "$at" --arg uri "$DB_REPO" --arg db "$db" '
+    .scanner.db = {uri: $uri, version: $db} | .metadata = {scanStartedOn: $at, scanFinishedOn: $at}
+    | {payloadType: "application/vnd.in-toto+json", signatures: [],
+       payload: ({predicateType: "https://cosign.sigstore.dev/attestation/vuln/v1", predicate: .} | tojson | @base64)}' "$pred" \
+    >> "$SB/verify-vuln-${m#sha256:}.jsonl"
+}
 report() { # [<digest>, INDEX by default] writes today's report for its one manifest: one uncovered finding
   local d="${1:-$INDEX}"
   mkdir -p "$SB/out/trivy"
@@ -79,6 +88,7 @@ triage:
   ceilings: {CRITICAL: 30d, HIGH: 90d}
   kev_ceiling: 14d
   expiry_warning: 14d
+  report_max_age: 7d
   kev_feed: https://example.invalid/kev.json
 feeds:
   trivy-db: $DB_REPO
@@ -90,6 +100,14 @@ EOF2
 printf 'cosign %s\n' "$*" >> "${STUB_ARGV}"
 case "$1" in
   verify-attestation)
+    # A read of a manifest's attested scan report (--type vuln) is answered
+    # from a file of its own, $STUB_DIR/verify-vuln-<manifest hex>.jsonl, and
+    # never counts against STUB_VERIFY_FAIL_FIRST. Inert unless a case writes it.
+    if [[ " $* " == *" --type vuln "* ]]; then
+      last="${*: -1}"; f="${STUB_DIR}/verify-vuln-${last##*@sha256:}.jsonl"
+      [ -f "$f" ] && cat "$f" && exit 0
+      echo "no matching attestations" >&2; exit 1
+    fi
     for a in "$@"; do case "$a" in *build.yml*) f="${STUB_DIR}/verify-build.jsonl";; *rescan.yml*) f="${STUB_DIR}/verify-rescan.jsonl";; esac; done
     # A read that fails the way a registry or Sigstore blip does for the first
     # STUB_VERIFY_FAIL_FIRST calls per identity, then answers. Inert unless set.
@@ -125,7 +143,9 @@ STUB
 printf 'trivy %s\n' "$*" >> "${STUB_ARGV}"
 # The one query that is not a conversion: the vulnerability database's
 # UpdatedAt (Req 6.55). Matched on that exact argument shape, so every other
-# invocation stays the conversion below, which copies its input to --output.
+# invocation stays the conversion below, which writes its input to --output in
+# the shape of a cosign-vuln predicate: the report under scanner.result, and
+# scanner.db empty, as trivy leaves it.
 if [ "$*" = "version --format json" ]; then
   printf '{"Version":"0.75.0","VulnerabilityDB":{"Version":2,"UpdatedAt":"%s"}}\n' "$STUB_DB_UPDATED"
   exit 0
@@ -134,7 +154,9 @@ fi
 # loses an empty argument.
 printf '%s\n' "$@" > "${STUB_DIR}/trivy-convert-args"
 out=""; while [ $# -gt 0 ]; do case "$1" in --output) out="$2"; shift;; esac; last="$1"; shift; done
-cp "$last" "$out"
+jq '{invocation: {parameters: null, uri: "", event_id: "", "builder.id": ""},
+     scanner: {uri: "pkg:github/aquasecurity/trivy@0.75.0", version: "0.75.0", db: {uri: "", version: ""}, result: .},
+     metadata: {scanStartedOn: .CreatedAt, scanFinishedOn: .CreatedAt}}' "$last" > "$out"
 STUB
   cat > "$SB/bin/crane" <<'STUB'
 #!/usr/bin/env bash
@@ -860,6 +882,56 @@ grep '^::error::convert-vuln-report: ' <<<"$out" | grep -qF "TRIVY_SEVERITY" && 
 [ "$(calls '^trivy convert')" -eq 0 ] && pass "trivy convert never ran" || fail "trivy convert never ran" "$(cat "$STUB_ARGV")"
 ! grep -qF "trivy convert failed" <<<"$own" && grep -F "$conv_report" <<<"$own" | grep -qF "conversion" \
   && pass "its own error line names the conversion of the report, not a failed trivy convert" || fail "its own error line names the conversion of the report, not a failed trivy convert" "own lines: $own"
+
+# 25: a scan report that says what the attested one says is not signed again
+#     (Req 6.42 as amended 2026-12-21; track attest-on-change_20261218, FR-2).
+#     The manifest's attested report was made yesterday, against another
+#     database version, and holds today's findings: it is kept. It is read
+#     once, offline, against one anchored pattern of the two role identities
+#     that attest vuln; the pattern is tried on identities rather than compared
+#     as text, so how it escapes them is free. The OpenVEX document is
+#     unchanged too, so its part of the run is case 2's: read once per
+#     identity, nothing written.
+fresh; envelope build "$FIRST"
+vuln_envelope "$INDEX" "$M1" "2026-12-20T06:00:00.123456789Z" "2026-10-14T07:10:08.755380281Z"
+out=$(DHC_TODAY=2026-12-21 run); rc=$?
+wrong=()
+[ "$rc" -eq 0 ] || wrong+=("exit=$rc, want 0" "$out")
+[ "$(calls '^cosign attest .*--type vuln ')" -eq 0 ] || wrong+=("$(calls '^cosign attest .*--type vuln ') cosign attest --type vuln call(s), want none")
+vuln_reads=$(grep '^cosign verify-attestation .*--type vuln ' "$STUB_ARGV" || true)
+if [ "$(grep -c . <<<"$vuln_reads")" -ne 1 ]; then
+  wrong+=("$(grep -c . <<<"$vuln_reads") read(s) of the attested report (cosign verify-attestation --type vuln), want 1")
+else
+  why=$(python3 - "$vuln_reads" "ghcr.io/acme/dhc/grafana@$M1" "$BUILD_ID" "$RESCAN_ID" <<'PY'
+import re, sys
+args, ref, ids = sys.argv[1].split(" "), sys.argv[2], sys.argv[3:]
+def value(flag):
+    return args[args.index(flag) + 1] if flag in args[:-1] else ""
+if "--offline" not in args:
+    print("the read has no --offline")
+if args[-1] != ref:
+    print(f"the read is of {args[-1]}, want {ref}")
+if value("--certificate-oidc-issuer") != "https://token.actions.githubusercontent.com":
+    print("the read does not name the policy's issuer")
+pattern = value("--certificate-identity-regexp")
+if not (pattern.startswith("^(") and pattern.endswith(")$")):
+    print(f"the identity pattern is not anchored as ^(...)$: '{pattern}'")
+for i in ids:
+    if not re.search(pattern, i):
+        print(f"the identity pattern does not admit {i}")
+    for other in ("x" + i, i + "x", i.replace(".yml", "xyml"), i.replace("github.com", "githubxcom")):
+        if re.search(pattern, other):
+            print(f"the identity pattern admits {other}")
+PY
+) || why="the read's arguments could not be checked"
+  [ -z "$why" ] || wrong+=("$why" "read: $vuln_reads")
+fi
+[ "$(calls '^cosign verify-attestation --type openvex ')" -eq 2 ] && [ "$(calls '^cosign attest .*--type openvex ')" -eq 0 ] \
+  && [ "$(rec '[.previous_documents, .differs, .reattested] | @json')" = '[1,false,false]' ] \
+  || wrong+=("the OpenVEX part is not case 2's: $(calls '^cosign verify-attestation --type openvex ') read(s), want 2; $(calls '^cosign attest .*--type openvex ') attest call(s), want 0; [previous_documents, differs, reattested] $(rec '[.previous_documents, .differs, .reattested] | @json'), want [1,false,false]")
+[ "$(rec '[.reports_attested, .reports_kept] | @json')" = '[0,1]' ] || wrong+=("record: [reports_attested, reports_kept] $(rec '[.reports_attested, .reports_kept] | @json'), want [0,1]")
+name="a report with the attested one's findings, one day later and from another database version: the attested one is kept, nothing is signed for the manifest, and the record counts it (Req 6.42)"
+if [ "${#wrong[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "${wrong[@]}"; fi
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all reattest tests passed"
