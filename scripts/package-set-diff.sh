@@ -44,7 +44,9 @@
 #                        When the platform sets differ, both sets are named
 #                        and the platforms both sides have are still
 #                        compared. An unreadable platform is named and the
-#                        loop goes on. Either way the differences of the
+#                        loop goes on; an attested document that verifies but
+#                        holds no components list is unreadable too, never an
+#                        empty package set. Either way the differences of the
 #                        platforms that can be compared are printed. The
 #                        verdict file carries one reason: platform-set-differs
 #                        wins over attestation-unreadable, which wins over
@@ -187,6 +189,13 @@ while IFS=$'\t' read -r platform digest; do
   if [ ! -s "$WORK/pub.cdx.json" ]; then
     any_unreadable=1
     echo "package-set-diff: ${NAME}: DIFFERENT (attestation-unreadable): no CycloneDX attestation on ${platform} (${repo}@${digest}) verifies against an admitted identity ($(printf '%s, ' "${IDS[@]}" | sed 's/, $//')): $(grep -v '^$' "$WORK/cosign.err" | tail -n1 | tr -d '\n')"
+    continue
+  fi
+  # The same check the local SBOMs get: a document without a components list
+  # is unreadable, never an empty package set.
+  if ! jq -e '.components | type == "array"' "$WORK/pub.cdx.json" >/dev/null 2>&1; then
+    any_unreadable=1
+    echo "package-set-diff: ${NAME}: DIFFERENT (attestation-unreadable): the CycloneDX attestation on ${platform} (${repo}@${digest}) verifies, but its document holds no components list"
     continue
   fi
   project "$WORK/pub.cdx.json" > "$WORK/pub-${platform//\//-}.set"

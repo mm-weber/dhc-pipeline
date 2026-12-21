@@ -360,6 +360,27 @@ else
   fail "differing platform sets are named and the shared platform is still compared" "rc=$rc" "$(cat "$SB/verdict")" "$out"
 fi
 
+# 14 (F45): a published attestation that verifies but whose document holds no
+#     components list is a list that cannot be read. The published index holds
+#     linux/amd64 only, the rebuild brings linux/amd64 and linux/arm64: the
+#     output names both sets and names linux/amd64 as unreadable, and never
+#     shows it as a package difference. The script exits 0 and the verdict
+#     file carries one verdict and one reason, the platform sets.
+fresh
+echo '{"bomFormat":"CycloneDX","specVersion":"1.6"}' > "$SB/no-components.cdx.json"
+dsse "https://cyclonedx.org/bom" "$SB/no-components.cdx.json" > "$SB/att/${AMD64_DIGEST#sha256:}.jsonl"
+out=$(run - "linux/amd64=$SB/loc.cdx.json" "linux/arm64=$SB/loc.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=platform-set-differs" ] \
+  && grep -qF "rebuilt [linux/amd64,linux/arm64] vs published [linux/amd64]" <<<"$out" \
+  && grep -q "DIFFERENT (attestation-unreadable): .*linux/amd64" <<<"$out" \
+  && ! grep -qF "linux/amd64: package set differs" <<<"$out"; then
+  pass "an attested document without components is named as unreadable beside differing platform sets"
+else
+  fail "an attested document without components is named as unreadable beside differing platform sets" "rc=$rc" "verdict file: [$(cat "$SB/verdict")]" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all package-set-diff tests passed"
