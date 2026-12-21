@@ -116,5 +116,39 @@ findings_row "the suppressed finding gone" changed "del($SUPPRESSED)"
 findings_row "two reported findings in another order" unchanged "$REPORTED |= reverse" "$SECOND"
 findings_row "two targets in another order" unchanged '.scanner.result.Results |= reverse' "$SECOND_TARGET"
 
+# 3: the same findings, but the attested record is as old as the maximum age or
+#    older: a change. The age is whole calendar days in UTC, today's day minus
+#    the day of the attested .metadata.scanFinishedOn, so the hour a rescan
+#    runs at does not matter. An age that cannot be read or trusted (no time,
+#    no readable time, a time in the future) is never "unchanged". Only
+#    scanFinishedOn moves: every other time in the record stays one day old.
+# age_row <name> <changed|unchanged> <maximum age> <filter on the attested>
+age_row() {
+  local out rc
+  fresh
+  predicate "$SB/attested.json" 2026-12-15 "$4"
+  predicate "$SB/today.json" "$TODAY"
+  out=$(run "$3"); rc=$?
+  if [ "$2" = changed ]; then
+    [ "$rc" -eq 1 ] && [[ "$out" == "changed: age"* ]] && [[ "$out" != *$'\n'* ]] \
+      && pass "$1: changed" \
+      || fail "$1: rc=$rc, expected 1 and one line 'changed: age...'" "$out"
+  else
+    [ "$rc" -eq 0 ] && [ "$out" = "unchanged" ] \
+      && pass "$1: unchanged" \
+      || fail "$1: rc=$rc, expected 0 and 'unchanged'" "$out"
+  fi
+  rm -rf "$SB"
+}
+FINISHED='.metadata.scanFinishedOn'
+age_row "attested 6 days before, at 00:00:01Z, maximum 7" unchanged 7 "$FINISHED = \"2026-12-10T00:00:01Z\""
+age_row "attested 7 days before, at 23:59:59Z, maximum 7" changed 7 "$FINISHED = \"2026-12-09T23:59:59Z\""
+age_row "attested 30 days before, maximum 7" changed 7 "$FINISHED = \"2026-11-16T02:13:36.914014438Z\""
+age_row "attested at +02:00, 7 days before by its UTC day, maximum 7" changed 7 "$FINISHED = \"2026-12-10T01:00:00+02:00\""
+age_row "attested without a scan time" changed 7 "del($FINISHED)"
+age_row "attested with a scan time that is no time" changed 7 "$FINISHED = \"not a time\""
+age_row "attested tomorrow" changed 7 "$FINISHED = \"2026-12-17T00:00:01Z\""
+age_row "attested today, maximum 0" changed 0 "$FINISHED = \"2026-12-16T00:00:01Z\""
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all compare-scan-reports tests passed"
