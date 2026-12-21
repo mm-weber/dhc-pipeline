@@ -70,7 +70,8 @@ report() { # [<digest>, INDEX by default] writes today's report for its one mani
 JSON
 }
 fresh() {
-  SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/root/image/grafana" "$SB/root/triage/vex" "$SB/out"
+  SB=$(mktemp -d) || { echo "FAIL no sandbox"; exit 1; }
+  mkdir -p "$SB/bin" "$SB/root/image/grafana" "$SB/root/triage/vex" "$SB/out"
   cat > "$SB/root/catalogue-policy.yaml" <<EOF2
 verification:
   registry: ghcr.io/acme/dhc
