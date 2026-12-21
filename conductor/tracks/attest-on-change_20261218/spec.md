@@ -27,7 +27,9 @@ THE Repository SHALL measure, before any change, over at least seven consecutive
 
 ### FR-2: Attested on change (Req 6.42 amended, 6.54, 6.55)
 
-WHEN a scheduled rescan's scan report for a tag-referenced platform manifest differs from that manifest's attested scan report in its set of findings, reported or suppressed, THE Scan Pipeline SHALL attest it to that manifest, replacing the attested one; and WHERE it does not differ THE Scan Pipeline SHALL keep the attested one and SHALL record in that run's status data that manifest's report as re-checked that day, with that day's scanner and database versions (open question 1).
+WHEN a scheduled rescan's scan report for a tag-referenced platform manifest differs in its findings, reported or suppressed, from that manifest's attested scan report, that attested report was made that catalogue policy file's declared number of days earlier or more, or a number of attested scan reports of that manifest other than one can be read through verification THE Scan Pipeline SHALL attest that rescan's scan report to that manifest, replacing the attested one; and in every other case SHALL keep the attested one and SHALL record in that run's status data that it was re-checked that day.
+
+A finding is compared whole: vulnerability, package, installed and fixed version, severity, and for a suppressed one its status, source and statement. The age is counted in UTC days from the scan time the signed record carries (`scanFinishedOn`, seconds before the signing). Any doubt signs: the old report unreadable, two of them, an unreadable date.
 
 **Acceptance criteria:**
 
@@ -62,12 +64,12 @@ THE Repository SHALL record the measurement, the change and the first rescans af
 
 | Risk | Mitigation |
 | --- | --- |
-| An attestation weeks old serves as the day's evidence, and a reader takes its database version for today's | FR-2 records the day's re-check and its versions in the status data; the page shows both dates |
+| An attestation weeks old serves as the day's evidence, and a reader takes its database version for today's | FR-2 records in the status data, per digest, how many reports were kept and re-checked that day; the manual tells the reader a signed report can be about a week old |
 | "Same findings" is computed wrong and a changed report is not attested | FR-2's suite cases, and the lifecycle reading the attested report, which a mismatch would show as a finding open on one side only |
 
 ## Open questions (the owner's calls)
 
-1. **What counts as a change.** Drafted: the set of findings, reported and suppressed, each a vulnerability on a package with its status; a new scanner or database version alone is no change, and is recorded as the re-check. The other choice: a new database version is a change too, which attests nearly every day and saves little.
+None. Answered on 2026-12-21: C, a report is signed again when its findings change or when the signed one is 7 days old; a new scanner or database version alone is no change.
 
 ## References
 

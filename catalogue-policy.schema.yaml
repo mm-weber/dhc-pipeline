@@ -160,6 +160,7 @@ triage:
   # reader strips it before it matches.
   kev_ceiling: regex(r'^\s*\d+d\s*$')
   expiry_warning: regex(r'^\s*\d+d\s*$')
+  report_max_age: regex(r'^\s*\d+d\s*$')
   # The schema's own rule: the address starts with https://. The reader
   # prints whatever is written here, so on this key the schema is the
   # stricter of the two.

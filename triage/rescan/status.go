@@ -94,6 +94,10 @@ type SupportedDigest struct {
 	// last.
 	Attestation       string
 	AttestationFailed string
+	// ReportsKept is the record's reports_kept: how many of the digest's
+	// attested scan reports were kept because today's scan found the same
+	// (Req 6.42 as amended 2026-12-21).
+	ReportsKept int
 }
 
 type StatusInputs struct {
@@ -302,6 +306,10 @@ type DigestStatus struct {
 	// (F69, Req 6.64). Document stays for the reader of older data.
 	Attestation       string `json:"attestation,omitempty"`
 	AttestationFailed string `json:"attestation_failed,omitempty"`
+	// ReportsKept is how many of the digest's attested scan reports were
+	// kept because that day's scan found the same, so re-checked that day
+	// (Req 6.42 as amended 2026-12-21); absent when none was.
+	ReportsKept int `json:"reports_kept,omitempty"`
 	// Admitted is the day's admission proof for this digest (verify-catalogue,
 	// Req 2.23): true when the verification policy admitted it, false when it
 	// did not, absent when no proof was read (task 15.8).
@@ -751,7 +759,7 @@ func BuildStatus(in StatusInputs) StatusData {
 		complete, _ := d.scanState()
 		repos[d.Repository].Digests = append(repos[d.Repository].Digests, DigestStatus{
 			Digest: d.Digest, Tags: d.Tags, Platforms: d.Platforms, Scanned: complete, Document: d.Document != nil,
-			Attestation: d.Attestation, AttestationFailed: d.AttestationFailed})
+			Attestation: d.Attestation, AttestationFailed: d.AttestationFailed, ReportsKept: d.ReportsKept})
 		// A repository counts as looked at only when every platform manifest
 		// of every supported digest has a report: absence read from half a
 		// scan would be a fix date invented.
