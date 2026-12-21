@@ -24,7 +24,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.2.
 - [x] **1.2** The owner's answer to what counts as a change, with the measurement (2026-12-21: C, the findings change or the signed report is 7 days old); Req 6.42 amended
 - [ ] **1.3 Attested on change, test first:**
   - [ ] **1.3a** `scripts/compare-scan-reports.sh`: two predicates, today and the maximum age in days; unchanged, or changed with the reason in one line
-  - [ ] **1.3b** the policy key `triage.report_max_age` (7d), read by `scripts/triage-policy.sh report-max-age`, held by the schema
+  - [x] **1.3b** (2f03fccf, a04db81d) the policy key `triage.report_max_age` (7d), read by `scripts/triage-policy.sh report-max-age`, held by the schema
   - [ ] **1.3c** `scripts/reattest.sh` reads the attested report through verification and signs only on a change; an unreadable or second report signs
   - [ ] **1.3d** the record and the status data say how many of a digest's reports were kept and re-checked; the run's summary counts them
 - [ ] **1.4** The documents and the record; the first rescans after the merge read, the step's time before and after
