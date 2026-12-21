@@ -530,6 +530,26 @@ expect "a detect step that does not write the base's policy file smoke_changed r
 an ::error line names detect and ends (Req 5.14): $named" \
   "::error lines: 1" "an ::error line names detect and ends (Req 5.14): yes"
 
+# 10: Req 2.26, finding F48: continue-on-error is the other way past a failed
+#    step. With the key set to true GitHub counts the failed step as passed,
+#    so success() stays true for every step after it, although no condition
+#    was touched. On the fail-closed gate, the step after the scan, that means
+#    the gate finds an uncovered finding, exits 1, and the digest is signed,
+#    attested and tagged all the same. The gate step here carries its real
+#    condition, which keeps the default success(), so the key is the only
+#    deviation; the shape is otherwise the accepted one of 3 and 4. It is
+#    refused by name: exit 1 and exactly one ::error line, which names the
+#    step and the key and ends with (F48, Req 2.26), matched as a line as
+#    in 6.
+GATE_COE=$'      - name: fail-closed release gate (Req 2.13)\n        if: github.ref == \'refs/heads/main\' && (github.event_name != \'schedule\' || steps.psd.outputs.publish == \'true\') && steps.meta.outputs.fail_closed == \'true\' && steps.relscan.outputs.uncovered != \'0\'\n        continue-on-error: true\n        run: exit 1\n'
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$GOOD_STEPS$GATE_COE"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*fail-closed release gate.*continue-on-error.*\(F48, Req 2\.26\)$' <<<"$out"; then named=yes; else named=no; fi
+expect "a fail-closed gate step with continue-on-error: true is refused by name (F48, Req 2.26)" 1 "$rc" "$out
+::error lines: $(grep -c '^::error' <<<"$out")
+an ::error line names the step and continue-on-error and ends (F48, Req 2.26): $named" \
+  "::error lines: 1" "an ::error line names the step and continue-on-error and ends (F48, Req 2.26): yes"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-release-steps tests passed"
