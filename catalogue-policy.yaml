@@ -302,6 +302,10 @@ triage:
   kev_ceiling: 14d
   # The rescan reports every exception lapsing within this window (Req 6.10).
   expiry_warning: 14d
+  # A scan report's attestation is kept while its findings do not change and
+  # signed again once the signed record is this old, so a consumer never finds
+  # one much older (Req 6.42 as amended 2026-12-21, the owner's answer C).
+  report_max_age: 7d
   # The KEV catalogue both arms fetch; an outage fails the pull request and
   # the rescan by name rather than evaluating without it (Req 6.59, 6.60).
   kev_feed: &kev_feed https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
