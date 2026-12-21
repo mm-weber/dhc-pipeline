@@ -150,5 +150,42 @@ age_row "attested with a scan time that is no time" changed 7 "$FINISHED = \"not
 age_row "attested tomorrow" changed 7 "$FINISHED = \"2026-12-17T00:00:01Z\""
 age_row "attested today, maximum 0" changed 0 "$FINISHED = \"2026-12-16T00:00:01Z\""
 
+# 4: a damaged predicate, on either side, never answers "unchanged": exit 2 and
+#    an ::error:: line. A list of another type is damage too, also when both
+#    sides carry the same damage and so compare equal. A list that is absent or
+#    null is none: Trivy omits it when it is empty.
+# damage <file> <empty|broken|jq filter>: damages one predicate in place.
+damage() {
+  case "$2" in
+    empty) : > "$1" ;;
+    broken) echo '{"scanner": {"result": ' > "$1" ;;
+    *) jq "$2" "$1" > "$1.damaged" && mv "$1.damaged" "$1" ;;
+  esac
+}
+# damaged_row <name> <damage> <side>...: one check per side, attested, today or both
+damaged_row() {
+  local name="$1" how="$2" side out rc
+  shift 2
+  for side in "$@"; do
+    fresh
+    predicate "$SB/attested.json" 2026-12-15
+    predicate "$SB/today.json" "$TODAY"
+    [ "$side" = today ] || damage "$SB/attested.json" "$how"
+    [ "$side" = attested ] || damage "$SB/today.json" "$how"
+    out=$(run 7); rc=$?
+    [ "$rc" -eq 2 ] && grep -q '^::error::compare-scan-reports:' <<< "$out" && ! grep -qx 'unchanged' <<< "$out" \
+      && pass "$name, $side: refused" \
+      || fail "$name, $side: rc=$rc, expected 2 and a line '::error::compare-scan-reports:...'" "$out"
+    rm -rf "$SB"
+  done
+}
+damaged_row "an empty file" empty attested today
+damaged_row "broken JSON" broken attested today
+damaged_row "no .scanner.result" 'del(.scanner.result)' attested today
+damaged_row "Results a string" '.scanner.result.Results = "none"' attested today both
+damaged_row "Vulnerabilities a string" "$REPORTED = \"none\"" attested today both
+damaged_row "ExperimentalModifiedFindings an object" "$SUPPRESSED |= {first: .[0]}" attested today both
+findings_row "no Results on both sides" unchanged . 'del(.scanner.result.Results)'
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all compare-scan-reports tests passed"
