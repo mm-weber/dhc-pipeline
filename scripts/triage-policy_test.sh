@@ -20,6 +20,7 @@ triage:
     HIGH: 90d
   kev_ceiling: 14d
   expiry_warning: 14d
+  report_max_age: 7d
   kev_feed: https://example.invalid/kev.json
   drills:
     kev-outage: https://kev-feed.invalid/kev.json
@@ -34,10 +35,18 @@ fresh
 [ "$(q largest-ceiling)" = "90" ] && pass "the largest ceiling is the outer bound the lint uses" || fail "the largest ceiling" "$(q largest-ceiling)"
 [ "$(q kev-ceiling)" = "14" ] && pass "the KEV ceiling" || fail "the KEV ceiling" "$(q kev-ceiling)"
 [ "$(q expiry-warning)" = "14" ] && pass "the expiry warning window" || fail "the expiry warning window" "$(q expiry-warning)"
+[ "$(q report-max-age)" = "7" ] && pass "the age a kept scan report is signed again at" || fail "the age a kept scan report is signed again at" "$(q report-max-age)"
 [ "$(q kev-feed)" = "https://example.invalid/kev.json" ] && pass "the KEV feed URL" || fail "the KEV feed URL" "$(q kev-feed)"
 # The drill substitutes (task 16.8, Req 7.7): what a dispatched rescan fetches
 # in place of the KEV feed is a declared value, read here and nowhere else.
 [ "$(q drill-feed kev-outage)" = "https://kev-feed.invalid/kev.json" ] && pass "a drill substitute reads by name" || fail "a drill substitute reads by name" "$(q drill-feed kev-outage)"
+
+# The report's maximum age (Req 6.42 as amended 2026-12-21): a missing key is
+# a hole, refused by name, never a default age.
+fresh
+sed -i '/^  report_max_age:/d' "$SB/catalogue-policy.yaml"
+out=$(q report-max-age); rc=$?
+[ "$rc" -eq 2 ] && grep -q "report_max_age is missing" <<<"$out" && pass "report-max-age refuses a missing key by name" || fail "report-max-age refuses a missing key by name" "rc=$rc" "$out"
 
 # A drill name is a declared value (task 16.8): none is no drill, never a
 # feed, and an undeclared name or a missing drills map is a hole, refused by

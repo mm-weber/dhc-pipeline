@@ -139,3 +139,29 @@ Two things the first days taught, both fixed the same day:
 One expected replace stays: the release job compiles without the open-issue
 map, so the first rescan after a build adds the issue links and replaces that
 document once (grafana 13.1.5 on 2026-09-04, rebuilt that morning).
+
+## Amendment (2026-12-21): a scan report is replaced when it changes, not every day
+
+Decision 1 has the rescan replace yesterday's scan report with today's. Since
+task 26.2 (Req 6.42 as amended, the owner's answer C of 2026-12-21) it does so
+only when today's report says something new. The rescan reads the attested
+report once, through verification and offline, and keeps it when it is the only
+one, its findings are the day's, compared whole, and it is younger than
+`triage.report_max_age` in `catalogue-policy.yaml` (7 days; `0d` replaces on
+every rescan). A newer scanner or database version alone is no change. Every
+other case, any doubt included, replaces as before.
+
+Measured first (`data/attest-on-change-2026-12-21.md`): over 16 scheduled
+rescans the findings of an unchanged supported digest were those of the rescan
+before in 52 of 61 comparisons. "A replace that changes nothing is a Rekor
+entry for nothing" was said above of the OpenVEX document; it held for most
+scan reports too, and the writes to the log are the calls that failed on
+2026-12-11.
+
+What stands: a write is a replace, never an append, the OpenVEX document
+follows its own rule (Req 6.43), and history is Rekor plus recompute. What a
+consumer sees differently: the attested scan report can be up to about a week
+old and names the scanner and database it was made with. Every manifest is
+still scanned daily, and a kept report is recorded as re-checked
+(`reports_kept` in `reattest.jsonl`, in the status data per supported digest,
+and in the run's summary).
