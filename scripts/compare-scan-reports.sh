@@ -32,12 +32,14 @@ done
 findings() {
   jq -cs '
     def fields: [.VulnerabilityID, .PkgName, .PkgIdentifier.PURL, .InstalledVersion, .FixedVersion, .Severity];
+    # Trivy omits an empty list; any other type is damage, not "no findings".
+    def items: if . == null then empty elif type == "array" then .[] else error("a \(type) where a list belongs") end;
     if length == 1 and (.[0].scanner.result | type) == "object" then .[0].scanner.result
     else error("no single predicate with an object at .scanner.result") end
-    | .Results[]?
+    | .Results | items
     | .Target as $target
-    | (.Vulnerabilities[]? | [$target, "reported"] + fields),
-      (.ExperimentalModifiedFindings[]?
+    | (.Vulnerabilities | items | [$target, "reported"] + fields),
+      (.ExperimentalModifiedFindings | items
         | [$target, "suppressed"] + (.Finding | fields) + [.Status, .Source, .Statement])
   ' < "$1" | LC_ALL=C sort \
     || { echo "::error::compare-scan-reports: predicate '$1' cannot be read as a scan report" >&2; return 2; }
