@@ -3,7 +3,7 @@
 **Track ID:** attest-on-change_20261218
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-18
-**Status:** [ ] pending: phase 0 is this pull request
+**Status:** [~] phase 0 merged (#561, 3508e8c); phase 1 in progress
 
 ## Overview
 
@@ -20,7 +20,7 @@ Dependency: phase 0 merged, the owner's go. Task 26.2.
 
 ### Tasks
 
-- [ ] **1.1** Measured first: seven rescans, the changed and unchanged reports per day, the attest step's time
+- [x] **1.1** Measured first: seven rescans, the changed and unchanged reports per day, the attest step's time (2026-12-21, `data/attest-on-change-2026-12-21.md`: 16 scheduled rescans, 52 of 61 comparisons unchanged)
 - [ ] **1.2** The owner's answer to what counts as a change, with the measurement
 - [ ] **1.3** Attested on change, test first: an unchanged report kept and recorded as re-checked, a changed one attested; Req 6.42 amended
 - [ ] **1.4** The documents and the record; the first rescans after the merge read, the step's time before and after
@@ -34,5 +34,6 @@ Dependency: phase 0 merged, the owner's go. Task 26.2.
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
+| 2026-12-21 | 1.1 | Measured from the status issue's edit history, per repository and for supported digests, not per platform manifest over seven new rescans | The history already holds 16 scheduled rescans; the token cannot list old attestations in the registry | The note says what stays unmeasured: older tag-referenced digests and single platforms |
 
 ---

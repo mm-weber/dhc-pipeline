@@ -1,0 +1,16 @@
+2026-12-06T16:11 47668952402 nothing changed
+2026-12-07T20:41 47904258141 nothing changed
+2026-12-08T19:04 48133414496 cert-manager-cainjector:new digest; cert-manager-controller:new digest; cert-manager-webhook:new digest; hardened-app:new digest; valkey:new digest
+2026-12-09T21:41 48407304558 nothing changed
+2026-12-10T23:21 48668160998 nothing changed
+2026-12-12T00:04 48899929318 grafana:new digest
+2026-12-12T22:52 49034141609 cert-manager-cainjector:+1-0; cert-manager-controller:+1-0; cert-manager-webhook:+1-0
+2026-12-13T22:19 49168824963 nothing changed
+2026-12-15T02:27 49443551483 cert-manager-cainjector:new digest; cert-manager-controller:new digest; cert-manager-webhook:new digest; valkey:new digest
+2026-12-16T02:56 49701578081 cert-manager-cainjector:new digest; cert-manager-controller:new digest; cert-manager-webhook:new digest; grafana:new digest; hardened-app:new digest
+2026-12-16T17:56 49858268400 cert-manager-cainjector:+7-0; cert-manager-controller:+7-0; cert-manager-webhook:+7-0; grafana:+7-0; hardened-app:+5-0
+2026-12-17T13:58 50062878822 cert-manager-cainjector:new digest; cert-manager-controller:new digest; cert-manager-webhook:new digest; grafana:+1-0; hardened-app:new digest; valkey:new digest
+2026-12-18T13:24 50299952213 cert-manager-cainjector:new digest; cert-manager-controller:new digest; cert-manager-webhook:new digest; hardened-app:new digest; valkey:new digest
+2026-12-19T12:50 50487225970 cert-manager-cainjector:new digest; cert-manager-controller:new digest; cert-manager-webhook:new digest; valkey:new digest
+2026-12-20T12:57 50625637185 nothing changed
+16 scheduled statuses; {'pairs': 61, 'same': 52, 'pres': 9, 'dec': 0, 'newdig': 29}
