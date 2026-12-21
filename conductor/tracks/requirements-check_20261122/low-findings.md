@@ -4,7 +4,7 @@
 
 ## Status on 2026-12-18
 
-**What changed.** Batch 3 is complete. F64, F66 and F68 are fixed by #536 (pull request A, merged 2026-12-16, 0806c42), and F65 by #536 and #545 (pull request B, merged 2026-12-17, 4dc4801, the owner's answers of 2026-12-16, with #544 widening Req 7.10); F67 by its own track, `go-function-presence_20261210`; F73, F74 and F77 by the documents pull request of batch 3, #512 (merged 2026-12-10, 636facb), whose text is still on main. The 28 findings of batches 4 to 7 were read again on 2026-12-18 against main b68ecea3 by four read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-18/` ([readings/README.md](./readings/README.md)): batch4.md to batch7.md, the 46 commits since f127ebf in commits-since-f127ebf.txt and the checksums in SHA256SUMS. One of the 28 was fixed on the way: #529 rewrote the CONVENTIONS.md sentence of F41. F43 and F82 are wider than on 2026-12-08. Batch 4 was decided by the owner the same day. Batch 4's documents merged as #565 on 2026-12-18 (78aa535), and batch 5 was decided by the owner the same day. Each finding of batches 4 to 7 carries a status line of 2026-12-18 above the one of 2026-12-08, and F73, F74 and F77 one above their line of 2026-12-10.
+**What changed.** Batch 3 is complete. F64, F66 and F68 are fixed by #536 (pull request A, merged 2026-12-16, 0806c42), and F65 by #536 and #545 (pull request B, merged 2026-12-17, 4dc4801, the owner's answers of 2026-12-16, with #544 widening Req 7.10); F67 by its own track, `go-function-presence_20261210`; F73, F74 and F77 by the documents pull request of batch 3, #512 (merged 2026-12-10, 636facb), whose text is still on main. The 28 findings of batches 4 to 7 were read again on 2026-12-18 against main b68ecea3 by four read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-18/` ([readings/README.md](./readings/README.md)): batch4.md to batch7.md, the 46 commits since f127ebf in commits-since-f127ebf.txt and the checksums in SHA256SUMS. One of the 28 was fixed on the way: #529 rewrote the CONVENTIONS.md sentence of F41. F43 and F82 are wider than on 2026-12-08. Batch 4 was decided by the owner the same day. Batch 4's documents merged as #565 on 2026-12-18 (78aa535), and batch 5 was decided by the owner the same day. Batch 5's documents merged as #568 on 2026-12-19 (b6105af), and batch 6 was decided by the owner on 2026-12-21. Each finding of batches 4 to 7 carries a status line of 2026-12-18 above the one of 2026-12-08, and F73, F74 and F77 one above their line of 2026-12-10.
 
 **Counts of the 28**, by what main b68ecea3 does.
 - Fixed: 1 (F41).
@@ -126,6 +126,8 @@ Release and workflow behaviour: a malformed switch that stays green, the release
 | F57 | cert-manager's CRD install flag is a deviation the README does not list | open |
 | F85 | A newer major of a pinned tool waits for dashboard approval | open |
 | F86 | Two dispatch inputs have no allowed values, and drill substitutes are checked only at dispatch | open |
+
+**Decided 2026-12-21** by the owner, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 6". Req 2.16, 7.6 and 7.7 are reworded, documents first; F85 is documents only, the other six need the code pull request.
 
 ### Batch 7. Lint gaps
 
@@ -405,7 +407,9 @@ Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples 
 2. **Show the diff for the shared platforms.** For `platform-set-differs`, diff the platforms both sides have; for `attestation-unreadable`, keep looping and name every unreadable platform, diffing the readable ones. Cost: two test-first slices. Risk: low; the verdict stays "different".
 3. **Narrow Req 2.16.** "Report its package-set difference where both sets can be read, and the reason otherwise." Docs only.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-21 (owner): option 2, code, with Req 2.16 reworded to match; the owner chose it over option 3, narrowing the requirement alone. scripts/package-set-diff.sh compares every platform it can: an unreadable attested list no longer ends the loop (:174-177), every unreadable platform is named and the readable ones still show their difference; when the platform sets differ (:152-155), the platforms both sides have are compared. The verdict stays "different" with the same reason, and every such case publishes as today. Req 2.16 asks for the difference for each platform whose published list can be read, and the reason for each that cannot. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F46: The tag step moves every tag before it checks any
 
@@ -454,7 +458,9 @@ Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples 
 2. **Docs only.** The comment says what lanes.md:755 says. Risk: the page can still go dark silently after a bypass.
 3. **Leave it.** validate holds the value on every PR.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-21 (owner): option 1, code. The rescan's step "release switches (Req 7.7)" (rescan.yml:163-167) reads each switch into a variable on its own line first, the shape build.yml:284-289 uses, so a malformed value fails the run there by name. scripts/lint-rescan-reads.sh holds the shape. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F48: The release-step lint does not see continue-on-error
 
@@ -477,7 +483,9 @@ Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples 
 1. **The lint also refuses `continue-on-error`** on the scan step and every step after it. Cost: one test-first slice in an existing lint and its suite. Risk: none.
 2. **Leave it.** The data dependency holds the rule. Risk: a later change that removes the dependency (e.g. a step that tolerates a missing report) would open the gap with the lint green.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-21 (owner): option 1, code, widened by one step. scripts/lint-release-steps.sh refuses `continue-on-error` on the scan (`relscan`, build.yml:1262), on every step after it, and on the release's start-up check before it (`smokerel`, :1245), which #531 added after the option was written. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F49: The manual's cron table names one publish reason of several
 
@@ -711,7 +719,9 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 2. **Docs only.** The deviations table, the README command and the manual's command gain the flag, with the reason from components_test.go:30. Cost: docs only. Risk: the rule "all deltas live in the overlay" stays untrue, and F28's check cannot see it.
 3. **Leave it.** Risk: the consumer path differs from the tested one.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-21 (owner): option 1. `crds.enabled: true` moves into chart/cert-manager/config/values-hardened.yaml, with a row in the README's deviations table (chart/cert-manager/README.md:32-36), and the e2e drops its extra argument (test/e2e/components_test.go:30-31), so the test installs what the README says. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F58: Two cases skip the daily compat-lapse report
 
@@ -834,7 +844,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Docs only.** The manual and lanes.md say a change to test/go.mod alone runs the module's unit tests, not a cluster. Risk: Renovate's gomod bumps to client-go reach main untested on a cluster.
 3. **Leave it.**
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-21 (owner): option 1. `test/go.mod` and `test/go.sum` join the harness pattern of e2e.yml:89, so a pull request that changes only them smoke-tests on the simplest component. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F63: design.md says e2e-framework creates the kind cluster; in CI the workflow does
 
@@ -1412,7 +1424,9 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 2. **Exempt tools from the major gate.** The rule gets a scope so tool pins open major pull requests directly. Cost: one slice with a managers.test.mjs fixture. Risk: cosign v3 and similar majors arrive as pull requests that must be closed by hand until the tool is ready.
 3. **Leave it.** The comment at renovate.json5:337 explains it.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-21 (owner): option 1, docs only, in the documents pull request of batch 6. Req 7.6 says a new major version waits for Dependency Dashboard approval (Req 3.4); Renovate's rule (renovate.json5:402-407) stays. Example: cosign v3, held until the re-measure of 2027-03-01 (docs/CONVENTIONS.md:904, register row M5). Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F86: Two dispatch inputs have no allowed values, and drill substitutes are checked only at dispatch
 
@@ -1437,7 +1451,9 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 2. **Narrow Req 7.7 only.** Docs only; a missing substitute stays a dispatch-time refusal.
 3. **Make the two inputs choices.** `options:` listing the active definitions and components. Cost: the workflow files must change with every activation, and the lint keeps them equal; more churn than the finding is worth.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [x] 1  [ ] 2  [ ] 3   Notes:
+
+Decided 2026-12-21 (owner): option 1, docs and code. Req 7.7 admits a free-text dispatch input that a run refuses against a declared list, as build.yml:105-107 does for `image` and e2e.yml:66-68 for `component`. validate also checks that every drill option other than `none` has a `triage.drills` entry, and the reverse. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F87: CONVENTIONS.md says the frontend compiles every definition on each PR build
 
