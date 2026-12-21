@@ -1720,6 +1720,64 @@ else
   fi
 fi
 
+# 41 (F86, Req 7.7): the option none substitutes nothing, and Req 7.7 allows
+# a substitute for every option other than none and for no other name. An
+# entry none under triage.drills is therefore refused although the drill
+# input offers none as an option, which is why case 40's comparison lets it
+# through. The error names the entry and triage.drills, and does not claim
+# that none is missing from the options. The sandbox passes first with an
+# entry for kev-outage alone; then the entry none is added, and that is the
+# only fault.
+fresh
+cat > "$SB/.github/workflows/rescan.yml" <<'EOF'
+name: rescan
+on:
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "a drill, this run only"
+        type: choice
+        options: [none, kev-outage]
+        default: none
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps: [{run: "true"}]
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  rescan.yml:
+    schedule: null
+    inputs:
+      drill:
+        type: choice
+        options: [none, kev-outage]
+        default: none
+    permissions:
+      contents: read
+triage:
+  drills:
+    kev-outage: https://kev-outage.invalid/feed.json
+EOF
+t="an entry none under triage.drills fails naming the entry and triage.drills"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox without an entry none does not pass: exit=$rc" "$out"
+else
+  echo '    none: https://feeds.example/none.json' >> "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'list(y["triage"]["drills"]) == ["kev-outage", "none"]'; then
+    fail "$t" "the sandbox edit did not go in: triage.drills does not hold kev-outage and none"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "rescan.yml" | grep -F "drill entry 'none'" \
+      | grep -F "triage.drills" | grep -vF "is not an option" | grep -q "(F86, Req 7\.7)$"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

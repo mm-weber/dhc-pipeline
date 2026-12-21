@@ -45,9 +45,11 @@
 #                        and the platforms both sides have are still
 #                        compared. An unreadable platform is named and the
 #                        loop goes on; an attested document that verifies but
-#                        holds no components list is unreadable too, never an
-#                        empty package set. Either way the differences of the
-#                        platforms that can be compared are printed. The
+#                        holds no components list, or a list the projection
+#                        cannot read (an entry that is a number, say), is
+#                        unreadable too, never an empty package set. Either
+#                        way the differences of the platforms that can be
+#                        compared are printed. The
 #                        verdict file carries one reason: platform-set-differs
 #                        wins over attestation-unreadable, which wins over
 #                        package-set-differs.
@@ -198,7 +200,13 @@ while IFS=$'\t' read -r platform digest; do
     echo "package-set-diff: ${NAME}: DIFFERENT (attestation-unreadable): the CycloneDX attestation on ${platform} (${repo}@${digest}) verifies, but its document holds no components list"
     continue
   fi
-  project "$WORK/pub.cdx.json" > "$WORK/pub-${platform//\//-}.set"
+  # A list with an entry the projection cannot read fails jq, and pipefail
+  # hands that failure out of project: unreadable too, and the loop goes on.
+  if ! project "$WORK/pub.cdx.json" > "$WORK/pub-${platform//\//-}.set"; then
+    any_unreadable=1
+    echo "package-set-diff: ${NAME}: DIFFERENT (attestation-unreadable): the CycloneDX attestation on ${platform} (${repo}@${digest}) verifies, but its components list holds an entry that cannot be read"
+    continue
+  fi
 
   if cmp -s "$WORK/pub-${platform//\//-}.set" "$WORK/local-${platform//\//-}.set"; then
     echo "package-set-diff: ${NAME} ${platform}: equal ($(wc -l < "$WORK/local-${platform//\//-}.set") packages)"

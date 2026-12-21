@@ -414,8 +414,9 @@
 #   scripts/check-authenticity_test.sh, not here.
 #   For R11 also: that a 'set -e...' line stands before the assignments, that
 #   the variable is then written to GITHUB_OUTPUT, a call spelled other than
-#   'scripts/release-policy.sh . <switch>', and a read of a switch in another
-#   step are not found.
+#   'scripts/release-policy.sh . <switch>', a read of a switch in another
+#   step, and a swapped switch, one read into the other's variable
+#   ('page=$(scripts/release-policy.sh . provenance)'), are not found.
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else

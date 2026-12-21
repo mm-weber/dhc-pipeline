@@ -232,6 +232,8 @@ jobs:
       # repository's name is never handed to either: two definitions can
       # publish to one repository (image/valkey-compat publishes to
       # .../valkey), so the name stays the key of the digest's files only.
+      # The release switches are held too (F47, rule R11): each is read by a
+      # plain assignment, so a malformed switch fails the step.
       # The workflow is not run by any test, so the shape is held here.
       - name: rescan reads fail closed, the unscanned record is written and read back, a digest's definition is read (F4, F9, F18, F19, F24, F25)
         run: scripts/lint-rescan-reads.sh
@@ -249,7 +251,9 @@ jobs:
       # The mirror rule for the release path (Req 2.26): every step after the
       # release-time scan keeps GitHub's default success() condition, so a scan
       # that produced no report signs nothing, attests nothing and tags
-      # nothing. An always() on any of them would publish the digest anyway.
+      # nothing. An always() on any of them would publish the digest anyway,
+      # and so would a continue-on-error on one of them or on the scan itself
+      # (F48): anything but a literal false is refused.
       - name: release steps stay stopped by a failed scan (Req 2.26)
         run: scripts/lint-release-steps.sh
 

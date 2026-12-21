@@ -87,8 +87,9 @@
 # without one fails by name here, not only when someone dispatches it. The
 # other direction holds too: an entry under `triage.drills` that the input
 # does not offer as an option fails by name, because nobody can choose it on
-# the run form and its address is never fetched. Only rescan.yml is held to
-# this.
+# the run form and its address is never fetched. An entry named `none` fails
+# by name too, although the input offers `none`: that option substitutes
+# nothing, so it may hold no address. Only rescan.yml is held to this.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -183,7 +184,8 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
 
     # Drill substitutes (F86, Req 7.7): an option of rescan.yml's drill input
     # other than none fetches the address triage.drills holds for it, and an
-    # entry there that the input does not offer can never be chosen.
+    # entry there that the input does not offer can never be chosen. The
+    # option none substitutes nothing, so an entry of that name is refused.
     if wf == "rescan.yml":
         drills = (policy.get("triage") or {}).get("drills") or {}
         options = (inputs.get("drill") or {}).get("options") or []
@@ -191,7 +193,9 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             if option != "none" and option not in drills:
                 err(wf, f"drill option '{option}' has no entry under triage.drills in catalogue-policy.yaml, so it has no substitute address to fetch", "F86, Req 7.7")
         for entry in drills:
-            if entry not in options:
+            if entry == "none":
+                err(wf, "drill entry 'none' under triage.drills in catalogue-policy.yaml is not allowed, because the option none substitutes nothing and so has no substitute address", "F86, Req 7.7")
+            elif entry not in options:
                 err(wf, f"drill entry '{entry}' under triage.drills in catalogue-policy.yaml is not an option of the drill input, so its address is never fetched", "F86, Req 7.7")
 
     # Environment values (task 21.3, Req 7.10 as amended): a variable of the
