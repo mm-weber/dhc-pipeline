@@ -124,8 +124,10 @@ func LoadDocuments(reattestDir string, digests []rescan.SupportedDigest) error {
 // .att tag (openvex_before.index.openvex 1 or more:
 // [rescan.DigestAttestedEarlier], 0: [rescan.DigestNotAttested], -1 or
 // absent: [rescan.DigestAttestationUnknown]); any other line (re-attested or
-// unchanged) is [rescan.DigestAttested]. A digest of the enumeration with no
-// line is an error naming it: a missing line is not a guess.
+// unchanged) is [rescan.DigestAttested], with its count of scan reports kept
+// (reports_kept, Req 6.42 as amended 2026-12-21; absent reads 0). A digest of
+// the enumeration with no line is an error naming it: a missing line is not a
+// guess.
 func LoadReattestRecord(path string, digests []rescan.SupportedDigest) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -136,6 +138,7 @@ func LoadReattestRecord(path string, digests []rescan.SupportedDigest) error {
 		Digest        string `json:"digest"`
 		Skipped       string `json:"skipped"`
 		Failed        string `json:"failed"`
+		ReportsKept   int    `json:"reports_kept"`
 		OpenVEXBefore struct {
 			Index struct {
 				OpenVEX *int `json:"openvex"`
@@ -174,7 +177,7 @@ func LoadReattestRecord(path string, digests []rescan.SupportedDigest) error {
 				d.Attestation = rescan.DigestAttestationUnknown
 			}
 		default:
-			d.Attestation = rescan.DigestAttested
+			d.Attestation, d.ReportsKept = rescan.DigestAttested, l.ReportsKept
 		}
 	}
 	if len(missing) > 0 {

@@ -415,6 +415,8 @@ jobs:
           echo "reattested=$(jq -s '[.[] | select(.reattested == true)] | length' "$OUT/reattest.jsonl")" >> "$GITHUB_OUTPUT"
           echo "unchanged=$(jq -s '[.[] | select(.reattested == false and .skipped == null and .failed == null)] | length' "$OUT/reattest.jsonl")" >> "$GITHUB_OUTPUT"
           echo "skipped=$(jq -s '[.[] | select(.skipped != null)] | length' "$OUT/reattest.jsonl")" >> "$GITHUB_OUTPUT"
+          echo "reports_kept=$(jq -s '[.[].reports_kept // 0] | add // 0' "$OUT/reattest.jsonl")" >> "$GITHUB_OUTPUT"
+          echo "reports_attested=$(jq -s '[.[].reports_attested // 0] | add // 0' "$OUT/reattest.jsonl")" >> "$GITHUB_OUTPUT"
           exit "$rc"
 
       # Req 6.58 (track per-digest-lifecycle_20261218, FR-3): for each
@@ -1430,9 +1432,10 @@ jobs:
             echo
             if [ -f "$OUT/reattest.jsonl" ]; then
               echo "- re-attested: ${{ steps.reattest.outputs.reattested || 0 }}, unchanged: ${{ steps.reattest.outputs.unchanged || 0 }}, skipped: ${{ steps.reattest.outputs.skipped || 0 }}"
+              echo "- scan reports kept: ${{ steps.reattest.outputs.reports_kept || 0 }}, attested: ${{ steps.reattest.outputs.reports_attested || 0 }} (skipped and failed digests not counted)"
               echo
-              echo "| Digest | Reports attested | Previous docs | OpenVEX before (index) | Differs | Re-attested | Rekor retained |"
-              echo "|---|---|---|---|---|---|---|"
+              echo "| Digest | Reports attested | Reports kept | Previous docs | OpenVEX before (index) | Differs | Re-attested | Rekor retained |"
+              echo "|---|---|---|---|---|---|---|---|"
               # A line jq fails on (a re-attestation killed while writing
               # leaves a last line cut off; on a whole line, jq names the
               # line in the step's log and goes on with the next): the rows
@@ -1440,9 +1443,9 @@ jobs:
               # is not read as a row) says the record could not be read
               # whole, and the step does not fail on it (F71, Req 6.63;
               # scripts/lint-rescan-reads.sh, R6).
-              jq -r 'if .skipped then "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | – | – | – | – | skipped: \(.skipped) | – |"
-                     elif .failed then "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | – | – | – | – | **failed: \(.failed)** | – |"
-                     else "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | \(.reports_attested) | \(.previous_documents) | \(.openvex_before.index.openvex) | \(.differs) | \(.reattested)\(if .wrong_count then " (count repaired)" else "" end) | \([.rekor_retained[] | .retained] | if length == 0 then "–" elif all then "yes" else "NO" end) |"
+              jq -r 'if .skipped then "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | - | – | – | – | – | skipped: \(.skipped) | – |"
+                     elif .failed then "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | - | – | – | – | – | **failed: \(.failed)** | – |"
+                     else "| `\(.repository | split("/") | last)@\(.digest[0:19])…` | \(.reports_attested) | \(.reports_kept // 0) | \(.previous_documents) | \(.openvex_before.index.openvex) | \(.differs) | \(.reattested)\(if .wrong_count then " (count repaired)" else "" end) | \([.rekor_retained[] | .retained] | if length == 0 then "–" elif all then "yes" else "NO" end) |"
                      end' "$OUT/reattest.jsonl" || { echo; echo "_the re-attestation record could not be read whole (jq failed on a line of it; the step's log names the line): rows may be missing_"; }
             else
               echo "_the re-attestation step did not run_"
