@@ -71,5 +71,50 @@ out=$(run 7); rc=$?
   || fail "same findings, one day old: rc=$rc, expected 0 and 'unchanged'" "$out"
 rm -rf "$SB"
 
+# 2: the findings are compared whole. Each row is one jq filter on today's
+#    predicate against the one attested the day before. Any field of a finding,
+#    reported or suppressed, that is another, and any finding more or fewer, is
+#    a change; the order the scanner lists them in is none.
+# findings_row <name> <changed|unchanged> <filter on today's> [filter on both]
+findings_row() {
+  local both="${4:-.}" out rc
+  fresh
+  predicate "$SB/attested.json" 2026-12-15 "$both"
+  predicate "$SB/today.json" "$TODAY" "$both | $3"
+  out=$(run 7); rc=$?
+  if [ "$2" = changed ]; then
+    [ "$rc" -eq 1 ] && [[ "$out" == "changed: findings"* ]] && [[ "$out" != *$'\n'* ]] \
+      && pass "$1: changed" \
+      || fail "$1: rc=$rc, expected 1 and one line 'changed: findings...'" "$out"
+  else
+    [ "$rc" -eq 0 ] && [ "$out" = "unchanged" ] \
+      && pass "$1: unchanged" \
+      || fail "$1: rc=$rc, expected 0 and 'unchanged'" "$out"
+  fi
+  rm -rf "$SB"
+}
+REPORTED='.scanner.result.Results[0].Vulnerabilities'
+SUPPRESSED='.scanner.result.Results[0].ExperimentalModifiedFindings'
+SECOND="$REPORTED += [$REPORTED[0] | .VulnerabilityID = \"CVE-2026-3003\"]"
+SECOND_TARGET='.scanner.result.Results += [.scanner.result.Results[0]
+  | .Target = "usr/share/grafana/bin/grafana-cli"
+  | .Vulnerabilities[0].VulnerabilityID = "CVE-2026-3003"
+  | del(.ExperimentalModifiedFindings)]'
+findings_row "a reported finding added" changed "$SECOND"
+findings_row "the reported finding gone" changed "del($REPORTED)"
+findings_row "reported, another VulnerabilityID" changed "$REPORTED[0].VulnerabilityID = \"CVE-2026-3003\""
+findings_row "reported, another PURL" changed "$REPORTED[0].PkgIdentifier.PURL = \"pkg:golang/golang.org/x/net@v0.50.0#http2\""
+findings_row "reported, another PkgName" changed "$REPORTED[0].PkgName = \"golang.org/x/crypto\""
+findings_row "reported, another InstalledVersion" changed "$REPORTED[0].InstalledVersion = \"v0.49.0\""
+findings_row "reported, another FixedVersion" changed "$REPORTED[0].FixedVersion = \"0.52.0\""
+findings_row "reported, another Severity" changed "$REPORTED[0].Severity = \"HIGH\""
+findings_row "the reported finding now suppressed" changed "$SUPPRESSED += [{Type: \"vulnerability\", Status: \"not_affected\", Source: \"OpenVEX\", Statement: \"vulnerable_code_not_in_execute_path\", Finding: $REPORTED[0]}] | del($REPORTED)"
+findings_row "suppressed, another Status" changed "$SUPPRESSED[0].Status = \"fixed\""
+findings_row "suppressed, another Source" changed "$SUPPRESSED[0].Source = \".trivyignore.yaml\""
+findings_row "suppressed, another Statement" changed "$SUPPRESSED[0].Statement = \"vulnerable_code_not_present\""
+findings_row "the suppressed finding gone" changed "del($SUPPRESSED)"
+findings_row "two reported findings in another order" unchanged "$REPORTED |= reverse" "$SECOND"
+findings_row "two targets in another order" unchanged '.scanner.result.Results |= reverse' "$SECOND_TARGET"
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all compare-scan-reports tests passed"
