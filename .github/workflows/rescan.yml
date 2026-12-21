@@ -85,8 +85,9 @@ concurrency:
 
 permissions:
   contents: read
-  # Task 10.3 (Req 6.42, 6.43): the rescan attests today's scan reports and,
-  # on change, the OpenVEX document to the published digests, replacing. That
+  # Task 10.3 (Req 6.42, 6.43): the rescan attests, on change, the scan
+  # reports (or at triage.report_max_age) and the OpenVEX document to the
+  # published digests, replacing. That
   # is a push to the .att manifests (packages: write) signed keyless
   # (id-token: write), as the re-attester role in catalogue-policy.yaml, which
   # attests openvex and vuln only; it cannot mint a signed digest (Req 2.23).
@@ -392,7 +393,9 @@ jobs:
           echo "open cve issues mapped: $(jq 'length' "$OUT/issues.json")"
 
       # Req 6.42, 6.43 (task 10.3; ADR 0004): every tag-referenced digest gets
-      # today's scan reports attested with --replace, and its OpenVEX document
+      # today's scan reports attested with --replace when their findings
+      # changed or the attested ones are triage.report_max_age old (amended
+      # 2026-12-21; kept otherwise), and its OpenVEX document
       # re-attested with --replace only when the statement set changed or a
       # count is wrong. The previous document is read through
       # cosign verify-attestation against the policy's role identities and

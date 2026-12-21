@@ -338,7 +338,7 @@ triage:
   # (review D7): the statement and the status cannot disagree.
   support:
     supported_set: "the digests each definition's current tags: reference"
-    superseded: "scanned and attested daily; outside issue scope"
+    superseded: "scanned daily, its scan report signed again when it changes; outside issue scope"
 
 # Finding F36 (requirements check; the owner's decision of 2026-11-29): the
 # feeds the catalogue reads at run time, each name with the address the code
