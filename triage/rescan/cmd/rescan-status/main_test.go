@@ -746,3 +746,113 @@ func TestRescanStatus_ARemovedListThatCannotBeReadIsNamed(t *testing.T) {
 		}
 	}
 }
+
+// Req 6.42 as amended 2026-12-21 (track attest-on-change_20261218 FR-2): a
+// platform manifest whose attested scan report was kept, because today's
+// scan found the same, was still re-checked today. The status data says so
+// per digest: "reports_kept" is the number in the digest's own line of the
+// re-attestation record, and it is left out when that number is 0. A digest
+// whose reports were kept reads "attested" like one whose reports were
+// attested anew.
+//
+// The example (made up): on 2026-12-21 grafana@sha256:9f8e... keeps the
+// reports of both its platform manifests, valkey@sha256:1a2b... has both
+// attested anew.
+func TestRescanStatus_ADigestsKeptReportsAreRecorded(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		grafana       = "ghcr.io/mm-weber/dhc/grafana"
+		valkey        = "ghcr.io/mm-weber/dhc/valkey"
+		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
+		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
+		grafanaARM64  = "sha256:3d1f0c5a7e92b8461d5ce07f9a3b28e4c61f7d0592ab4e83f6c9d1702b5e8a34"
+		valkeyDigest  = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
+		valkeyAMD64   = "sha256:5beeedeb1e23ebdbdf003f129a737fec7788d736967d8fc3c88f8110479307df"
+		valkeyARM64   = "sha256:8e4b6a2d90c7f15334ae8bd1076f5c29e3b1d84a62f70c9b5d18e7a3460fc2b9"
+
+		healthyDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-21T06:05:00Z","version":1,"statements":[]}`
+	)
+
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		must(os.MkdirAll(filepath.Dir(p), 0o755))
+		must(os.WriteFile(p, []byte(content), 0o644))
+	}
+	var enumeration, record strings.Builder
+	for _, d := range []struct{ name, repository, tag, digest, amd64, arm64, reports string }{
+		{"grafana", grafana, "13.1.5-alpine3.23", grafanaDigest, grafanaAMD64, grafanaARM64, `"reports_attested":0,"reports_kept":2`},
+		{"valkey", valkey, "9-alpine3.23", valkeyDigest, valkeyAMD64, valkeyARM64, `"reports_attested":2,"reports_kept":0`},
+	} {
+		work := d.name + "__" + strings.TrimPrefix(d.digest, "sha256:")[:12]
+		write(filepath.Join("reattest", work, "out", d.name+".openvex.json"), healthyDoc)
+		for _, p := range [][2]string{{"amd64", d.amd64}, {"arm64", d.arm64}} {
+			enumeration.WriteString(d.repository + "\t" + d.tag + "\t" + d.digest + "\tlinux/" + p[0] + "\t" + p[1] + "\tsupported\n")
+			write(filepath.Join("trivy", work+"__linux-"+p[0]+".json"),
+				`{"CreatedAt":"2026-12-21T06:00:00Z","ArtifactName":"`+d.repository+"@"+p[1]+`","Results":[{"Target":"`+d.name+`","Vulnerabilities":[]}]}`)
+		}
+		// the closing line, as scripts/reattest.sh writes it
+		record.WriteString(`{"repository":"` + d.repository + `","digest":"` + d.digest + `","status":"supported","tags":["` + d.tag + `"],"manifests":["` + d.amd64 + `","` + d.arm64 + `"],` +
+			d.reports + `,"previous_documents":1,"retries":0,"differs":false,"reattested":true,"dry_run":false}` + "\n")
+	}
+	write("enumeration.tsv", enumeration.String())
+	write("reattest.jsonl", record.String())
+
+	cmd := exec.Command(bin,
+		"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+		"--reattest", filepath.Join(dir, "reattest"),
+		"--reattest-record", filepath.Join(dir, "reattest.jsonl"),
+		"--reports", filepath.Join(dir, "trivy"),
+		"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+		"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+		"--today", "2026-12-21",
+		"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v; want exit 0\n%s", err, out)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+	must(err)
+	// the digest objects as raw keys: an absent key is not a 0
+	var s struct {
+		Repositories []struct {
+			Repository string                       `json:"repository"`
+			Digests    []map[string]json.RawMessage `json:"digests"`
+		} `json:"repositories"`
+	}
+	must(json.Unmarshal(data, &s))
+	digests := map[string]map[string]json.RawMessage{}
+	for _, r := range s.Repositories {
+		for _, d := range r.Digests {
+			var digest string
+			must(json.Unmarshal(d["digest"], &digest))
+			digests[r.Repository+"@"+digest] = d
+		}
+	}
+	for _, ref := range []string{grafana + "@" + grafanaDigest, valkey + "@" + valkeyDigest} {
+		if digests[ref] == nil {
+			t.Fatalf("no digest object for %s in metrics.json; got:\n%s", ref, data)
+		}
+		if got := string(digests[ref]["attestation"]); got != `"attested"` {
+			t.Errorf("%s: attestation %s; want \"attested\", its reports were re-checked today", ref, got)
+		}
+	}
+	if got, ok := digests[grafana+"@"+grafanaDigest]["reports_kept"]; !ok || string(got) != "2" {
+		t.Errorf("grafana@%s: reports_kept %q (present: %t); want 2, as its record line says", grafanaDigest, got, ok)
+	}
+	if got, ok := digests[valkey+"@"+valkeyDigest]["reports_kept"]; ok {
+		t.Errorf("valkey@%s: reports_kept %s; want no such key, its record line kept 0", valkeyDigest, got)
+	}
+}
