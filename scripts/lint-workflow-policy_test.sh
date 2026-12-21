@@ -1662,6 +1662,64 @@ else
   fi
 fi
 
+# 40 (F86, Req 7.7): the reverse of case 39. An entry under triage.drills
+# that rescan.yml's drill input does not offer as an option can never be
+# chosen on the run form, so its address is declared and never fetched. It is
+# refused, naming the entry and triage.drills. The option lists of the
+# workflow and its declaration stay equal, and every option but none keeps
+# its entry, so neither case 11 nor case 39 has anything to say. The sandbox
+# passes first with an option for the one entry; then the entry kev-extra is
+# added, and that is the only fault.
+fresh
+cat > "$SB/.github/workflows/rescan.yml" <<'EOF'
+name: rescan
+on:
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "a drill, this run only"
+        type: choice
+        options: [none, kev-outage]
+        default: none
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps: [{run: "true"}]
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  rescan.yml:
+    schedule: null
+    inputs:
+      drill:
+        type: choice
+        options: [none, kev-outage]
+        default: none
+    permissions:
+      contents: read
+triage:
+  drills:
+    kev-outage: https://kev-outage.invalid/feed.json
+EOF
+t="an entry under triage.drills that the drill input does not offer fails naming the entry and triage.drills"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox with an option for every entry does not pass: exit=$rc" "$out"
+else
+  echo '    kev-extra: https://feeds.example/kev-extra.json' >> "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'list(y["triage"]["drills"]) == ["kev-outage", "kev-extra"]'; then
+    fail "$t" "the sandbox edit did not go in: triage.drills does not hold kev-outage and kev-extra"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "rescan.yml" | grep -F "drill entry 'kev-extra'" \
+      | grep -F "triage.drills" | grep -q "(F86, Req 7\.7)$"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

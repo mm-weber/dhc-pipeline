@@ -84,8 +84,11 @@
 # Since F86 (Req 7.7): each option of rescan.yml's dispatch input `drill`,
 # other than `none`, must have an entry under `triage.drills` in the policy
 # file, which holds the substitute feed address the drill fetches. An option
-# without one fails by name here, not only when someone dispatches it. Only
-# rescan.yml is held to this.
+# without one fails by name here, not only when someone dispatches it. The
+# other direction holds too: an entry under `triage.drills` that the input
+# does not offer as an option fails by name, because nobody can choose it on
+# the run form and its address is never fetched. Only rescan.yml is held to
+# this.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -179,12 +182,17 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             err(wf, f"declares workflow_dispatch input '{name}' in catalogue-policy.yaml but the workflow carries no such input")
 
     # Drill substitutes (F86, Req 7.7): an option of rescan.yml's drill input
-    # other than none fetches the address triage.drills holds for it.
+    # other than none fetches the address triage.drills holds for it, and an
+    # entry there that the input does not offer can never be chosen.
     if wf == "rescan.yml":
         drills = (policy.get("triage") or {}).get("drills") or {}
-        for option in (inputs.get("drill") or {}).get("options") or []:
+        options = (inputs.get("drill") or {}).get("options") or []
+        for option in options:
             if option != "none" and option not in drills:
                 err(wf, f"drill option '{option}' has no entry under triage.drills in catalogue-policy.yaml, so it has no substitute address to fetch", "F86, Req 7.7")
+        for entry in drills:
+            if entry not in options:
+                err(wf, f"drill entry '{entry}' under triage.drills in catalogue-policy.yaml is not an option of the drill input, so its address is never fetched", "F86, Req 7.7")
 
     # Environment values (task 21.3, Req 7.10 as amended): a variable of the
     # top-level `env:` block is a declared value like a cron, listed by name
@@ -505,5 +513,5 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
     sys.exit(1)
-print("lint-workflow-policy: every workflow schedule, dispatch input, environment value, permissions block and job runner matches catalogue-policy.yaml")
+print("lint-workflow-policy: every workflow schedule, dispatch input, environment value, permissions block and job runner matches catalogue-policy.yaml, and rescan.yml's drill options match its triage.drills")
 PY
