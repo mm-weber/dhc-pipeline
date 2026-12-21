@@ -12,13 +12,14 @@
 # failed scan. The rule this lint holds: every step after the step whose id is
 # `relscan` keeps that default, so none of them declares a condition
 # containing `always()`, `failure()`, `!cancelled()` or `success() ||`, each of
-# which would publish the digest anyway. Nor does any of them carry
-# `continue-on-error:` with a value other than a literal false (F48): GitHub
-# counts such a step as passed when it fails, so success() stays true and the
-# steps after a failed gate would publish the digest all the same. An
-# expression is refused too, since its value is not known here. Steps before
-# the scan are the producers (metadata, build, manifest enumeration) and are
-# not judged by these two rules, and neither is the scan step itself.
+# which would publish the digest anyway. Nor does any of them, or the scan
+# step itself, carry `continue-on-error:` with a value other than a literal
+# false (F48): GitHub counts such a step as passed when it fails, so success()
+# stays true and the steps after a failed scan or a failed gate would publish
+# the digest all the same. An expression is refused too, since its value is
+# not known here. The scan step's own condition is not judged by the first
+# rule. Steps before the scan are the producers (metadata, build, manifest
+# enumeration) and are not judged by these two rules.
 #
 # The same job, the release job that runs the definitions matrix, is held to
 # two more rules. Req 2.33: no two runs tag one definition at once, so the job
@@ -141,9 +142,12 @@ for s in later:
     if hit:
         print(f"::error file={path}::lint-release-steps: step '{name}' has if: '{cond}', whose {hit} escapes GitHub's default success() condition; every step after `relscan` stays stopped by a failed release-time scan, because a digest whose scan produced no report is signed by nothing, attested by nothing and carries no tag (Req 2.26)")
         violations += 1
+# The scan step is judged here too: its failure is what stops the later steps.
+for s in steps[scan:]:
+    name = s.get("name") or s.get("uses") or "<unnamed>"
     coe = s.get("continue-on-error", False)
     if coe is not False and coe != "false":
-        print(f"::error file={path}::lint-release-steps: step '{name}' has continue-on-error: '{coe}', so GitHub counts it as passed when it fails and success() stays true for every step after it; no step after `relscan` carries the key with a value other than false, because a digest a failed step should have stopped would be signed, attested and tagged all the same (F48, Req 2.26)")
+        print(f"::error file={path}::lint-release-steps: step '{name}' has continue-on-error: '{coe}', so GitHub counts it as passed when it fails and success() stays true for every step after it; neither `relscan` nor any step after it carries the key with a value other than false, because a digest a failed step should have stopped would be signed, attested and tagged all the same (F48, Req 2.26)")
         violations += 1
 
 def err(msg):

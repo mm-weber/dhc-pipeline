@@ -550,6 +550,25 @@ expect "a fail-closed gate step with continue-on-error: true is refused by name 
 an ::error line names the step and continue-on-error and ends (F48, Req 2.26): $named" \
   "::error lines: 1" "an ::error line names the step and continue-on-error and ends (F48, Req 2.26): yes"
 
+# 11: Req 2.26, finding F48, the scan step itself. 10 covers the steps after
+#    the scan; the same key on the step with id relscan opens the boundary
+#    they are measured from. With continue-on-error: true a scan that fails,
+#    having produced no report or left a platform manifest unscanned, counts
+#    as passed, so success() stays true and no later step is stopped by it,
+#    although every one of them keeps the default condition. The key is the
+#    only deviation; the shape is otherwise the accepted one of 3 and 4. It is
+#    refused by name: exit 1 and exactly one ::error line, which names the
+#    scan step and the key and ends with (F48, Req 2.26), matched as a line as
+#    in 6.
+SCAN_COE=${STEP_RELSCAN/$'        id: relscan\n'/$'        id: relscan\n        continue-on-error: true\n'}
+fresh; release_wf "$GOOD_TOP" "$GOOD_CONC" "$GOOD_CRANE" "$GOOD_TAG" "" "$STEP_META$STEP_BUILD$SMOKE_PR$STEP_LOCALREG$STEP_MANIFESTS$SMOKE_REL$SCAN_COE"
+out=$("$LINT" "$SB/build.yml" 2>&1); rc=$?
+if grep -qE '^::error file=.*::lint-release-steps: .*release-time scan of the pushed digest.*continue-on-error.*\(F48, Req 2\.26\)$' <<<"$out"; then named=yes; else named=no; fi
+expect "a release-time scan step with continue-on-error: true is refused by name (F48, Req 2.26)" 1 "$rc" "$out
+::error lines: $(grep -c '^::error' <<<"$out")
+an ::error line names the scan step and continue-on-error and ends (F48, Req 2.26): $named" \
+  "::error lines: 1" "an ::error line names the scan step and continue-on-error and ends (F48, Req 2.26): yes"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-release-steps tests passed"
