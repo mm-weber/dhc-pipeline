@@ -294,6 +294,32 @@ grep -qF "docker buildx imagetools inspect --raw $REF" "$SB/argv" \
 grep -qF "cosign verify-attestation --type cyclonedx --certificate-oidc-issuer https://issuer.example/oidc --certificate-identity https://github.com/acme/repo/.github/workflows/build.yml@refs/heads/main ghcr.io/mm-weber/dhc/hardened-app@${AMD64_DIGEST}" "$SB/argv" \
   && pass "verifies the attestation by manifest digest against the admitted identity" || fail "verifies the attestation by manifest digest against the admitted identity" "$(cat "$SB/argv")"
 
+# 11 (F45): one platform whose attestation cannot be read does not hide the
+#     others. linux/amd64 comes first in the index and is unreadable,
+#     linux/arm64 is readable and has one changed package: the output names
+#     the first and still shows the difference of the second. The verdict
+#     file carries one verdict and one reason, because the workflow reads it
+#     as key=value lines.
+fresh
+ARM64_DIGEST="sha256:2962962962962962962962962962962962962962962962962962962962962962"
+jq --arg d "$ARM64_DIGEST" '.manifests |= (.[:1] + [.[0] | .digest = $d | .platform.architecture = "arm64"] + .[1:])' \
+  "$SB/index.json" > "$SB/index.two.json" && mv "$SB/index.two.json" "$SB/index.json"
+cp "$SB/att/${AMD64_DIGEST#sha256:}.jsonl" "$SB/att/${ARM64_DIGEST#sha256:}.jsonl"
+rm "$SB/att/${AMD64_DIGEST#sha256:}.jsonl"
+cdx "$SB/loc-arm64.cdx.json" "$APK_A_NEWVERSION" "$GO_STD"
+out=$(run - "linux/amd64=$SB/loc.cdx.json" "linux/arm64=$SB/loc-arm64.cdx.json"); rc=$?
+if [ "$rc" -eq 0 ] \
+  && [ "$(grep '^verdict=' "$SB/verdict")" = "verdict=different" ] \
+  && [ "$(grep '^reason=' "$SB/verdict")" = "reason=attestation-unreadable" ] \
+  && grep -q "no CycloneDX attestation on linux/amd64" <<<"$out" \
+  && grep -qF "linux/arm64: package set differs (published vs rebuilt)" <<<"$out" \
+  && grep -q "^-pkg:apk/alpine/alpine-baselayout-data@3.7.2-r0" <<<"$out" \
+  && grep -q "^+pkg:apk/alpine/alpine-baselayout-data@3.7.3-r0" <<<"$out"; then
+  pass "an unreadable platform is named and the readable one is still compared"
+else
+  fail "an unreadable platform is named and the readable one is still compared" "rc=$rc" "$(cat "$SB/verdict")" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all package-set-diff tests passed"

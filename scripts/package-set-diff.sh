@@ -41,6 +41,11 @@
 #                        so equality must be PROVEN: an unresolvable tag, a
 #                        missing CycloneDX attestation or mismatched platform
 #                        sets all publish (Req 2.16), with the reason named.
+#                        An unreadable platform is named and the loop goes
+#                        on, so the readable platforms are still compared
+#                        and their differences printed. The verdict file
+#                        then carries reason=attestation-unreadable once,
+#                        whatever the readable platforms show.
 #
 # Exit 0 for either verdict. Exit 2 refuses: bad usage, a local SBOM that
 # does not parse, a policy file naming no issuer or no role that attests
@@ -156,6 +161,7 @@ fi
 
 repo="${REF%:*}"
 any_diff=""
+any_unreadable=""
 while IFS=$'\t' read -r platform digest; do
   # The attested CycloneDX document for this platform manifest, read only
   # through verification against an admitted identity (D2, the fetch-sboms
@@ -172,8 +178,9 @@ while IFS=$'\t' read -r platform digest; do
     : > "$WORK/pub.cdx.json"
   done
   if [ ! -s "$WORK/pub.cdx.json" ]; then
-    different attestation-unreadable \
-      "no CycloneDX attestation on ${platform} (${repo}@${digest}) verifies against an admitted identity ($(printf '%s, ' "${IDS[@]}" | sed 's/, $//')): $(grep -v '^$' "$WORK/cosign.err" | tail -n1 | tr -d '\n')"
+    any_unreadable=1
+    echo "package-set-diff: ${NAME}: DIFFERENT (attestation-unreadable): no CycloneDX attestation on ${platform} (${repo}@${digest}) verifies against an admitted identity ($(printf '%s, ' "${IDS[@]}" | sed 's/, $//')): $(grep -v '^$' "$WORK/cosign.err" | tail -n1 | tr -d '\n')"
+    continue
   fi
   project "$WORK/pub.cdx.json" > "$WORK/pub-${platform//\//-}.set"
 
@@ -187,6 +194,12 @@ while IFS=$'\t' read -r platform digest; do
       "$WORK/pub-${platform//\//-}.set" "$WORK/local-${platform//\//-}.set" || true
   fi
 done < "$WORK/pub-manifests"
+
+# One reason only, and the unreadable platform wins: the verdict file is read
+# as key=value lines, and equality was not proven for every platform.
+if [ -n "$any_unreadable" ]; then
+  different attestation-unreadable "at least one platform could not be compared; each is named above"
+fi
 
 if [ -n "$any_diff" ]; then
   emit verdict different
