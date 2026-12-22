@@ -16,6 +16,7 @@
 //	  [--month YYYY-MM [--rollover] [--previous-issue N]] [--removed removed.txt] \
 //	  --out-json metrics.json --out-body issue.md
 //
+// --out-dir writes the same data split into one file per definition, and an index.json (Req 6.47).
 // --month names the UTC month the status issue covers (Req 6.66): the body
 // carries its marker and the data its month. --rollover starts that month
 // from the previous status's open findings: its fixed rows and the rows it
@@ -91,13 +92,13 @@ func main() {
 	runURL := flag.String("run", "", "the run's URL, recorded in the data (optional)")
 	revocationsFile := flag.String("revocations", "", "the revocation record as JSON, scripts/check-revocations.sh's output; its revocations list is carried into the status (optional)")
 	supportFlag := flag.String("support", "", "the support statement as JSON {supported_set, superseded}, scripts/triage-policy.sh's support output; published in the issue (required)")
-	definitionsFile := flag.String("definitions", "", "the definitions list for the catalogue page: name, active|inactive, repository, tags comma-joined, tab-separated (required with --out-html)")
+	definitionsFile := flag.String("definitions", "", "the definitions list for the catalogue page: name, active|inactive, repository, tags comma-joined, tab-separated (required with --out-html and --out-dir)")
 	admissionFile := flag.String("admission", "", "scripts/verify-catalogue.sh's record; the verdict per digest joins the data and the page (optional)")
 	provenanceMode := flag.String("provenance-mode", "", "the policy file's release.provenance: off, report or required; with it the provenance coverage joins the data and the issue (optional; Req 2.29, 2.30)")
 	provenanceFile := flag.String("provenance", "", "what scripts/check-provenance.sh printed on stdout under that mode, one line per reference (required with --provenance-mode report or required)")
 	expiriesFile := flag.String("expiries", "", "scripts/lint-accepted-risk.sh's report as the expiries step keeps it; lapsing exceptions join the page (optional)")
 	outHTML := flag.String("out-html", "", "where to write the catalogue page, index.html (optional; Req 6.61)")
-	_ = flag.String("out-dir", "", "where to write the status data split by definition: definitions/<name>.json, unowned/<name>.json and index.json (optional; Req 6.47)")
+	outDir := flag.String("out-dir", "", "where to write the status data split by definition: definitions/<name>.json, unowned/<name>.json and index.json (optional; Req 6.47)")
 	sourceURL := flag.String("source-url", "", "the base the repository's files are served under (<server>/<owner>/<repo>/blob/<ref>); with it, the files a statement's notes name become links (optional; task 15.9)")
 	statementsDir := flag.String("statements", "", "the hand-written statements directory (triage/vex): a <CVE>.openvex.json there is linked as the decision's source (optional; task 15.9)")
 	monthFlag := flag.String("month", "", "YYYY-MM, the UTC month the status issue covers; its marker joins the body and month the data (optional; Req 6.66)")
@@ -302,9 +303,45 @@ func main() {
 			fatal(err.Error())
 		}
 	}
+	if *outDir != "" {
+		if *definitionsFile == "" {
+			fatal("--out-dir needs --definitions: the status is split by definition (Req 6.47)")
+		}
+		defs, err := inputs.LoadDefinitions(*definitionsFile)
+		if err != nil {
+			fatal("definitions: " + err.Error())
+		}
+		if err := writeSplit(*outDir, status, defs); err != nil {
+			fatal("out-dir: " + err.Error())
+		}
+	}
 	ag := status.Aggregates
 	fmt.Printf("rescan-status: %d finding(s) over %d supported digest(s): %d undecided (%d over ceiling), %d decided, %d fixed\n",
 		ag.Findings, len(digests), ag.Undecided, ag.OverCeiling, ag.Decided, ag.Fixed)
+}
+
+// writeSplit writes the status split by definition under dir. The index is
+// written last, so it never names a file that is not there.
+func writeSplit(dir string, status rescan.StatusData, defs []rescan.Definition) error {
+	write := func(name string, v any) error {
+		data, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(path, append(data, '\n'), 0o644)
+	}
+	files := rescan.SplitStatus(status, defs)
+	idx := rescan.IndexStatus(status, files)
+	for i, f := range files {
+		if err := write(idx.Files[i].File, f); err != nil {
+			return err
+		}
+	}
+	return write("index.json", idx)
 }
 
 // latestReportDay is the UTC date of the newest report, the day the
