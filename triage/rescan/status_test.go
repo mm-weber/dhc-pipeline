@@ -4340,6 +4340,103 @@ func TestBuildStatus_TheEarlierMonthsAreKeptThroughTheMonth(t *testing.T) {
 	}
 }
 
+// A month starts once (Req 6.47, 6.66; task 26.1). When an earlier run of the
+// month committed its status data and its issue was not created, the issue
+// lookup still answers rollover, and the previous status is of the month
+// being built. The status is then built as on any later day of that month: a
+// row fixed this month stays, a removed one is read as outside a rollover, and
+// the earlier months are those the previous status carries, none listed twice.
+// Example: January's data of 2027-01-01, rolled over from #479, has no issue
+// yet; on 2027-01-02 the run is told to roll over from #479 again. A previous
+// status of another month, or one that names none, still starts the month.
+func TestBuildStatus_AMonthStartsOnce(t *testing.T) {
+	const (
+		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list
+		smoke = "ghcr.io/mm-weber/dhc/smoke-app" // shown as removed, its entry since gone from the list
+
+		grafanaOpen  = "CVE-2026-100391" // in grafana's report today
+		grafanaFixed = "CVE-2026-100392" // fixed on 2027-01-01
+		drillRemoved = "CVE-2026-100393"
+		smokeRemoved = "CVE-2026-100394"
+	)
+	januaryList := []EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}
+	// the status data of 2027-01-01, saying the given month
+	previous := func(month string) *StatusData {
+		return &StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-01T06:00:00Z", Month: month,
+			PreviousIssue: 479, EarlierIssues: []EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}},
+			Findings: []FindingClock{
+				{Repository: drill, ID: drillRemoved, Severity: "HIGH", Status: "removed", FirstSeen: "2026-12-10T00:00:00Z"},
+				{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx}, Status: "undecided", FirstSeen: "2026-12-10T00:00:00Z"},
+				{Repository: grafanaRepo, ID: grafanaFixed, Severity: "HIGH", Status: "fixed", FirstSeen: "2026-12-10T00:00:00Z", Fixed: "2027-01-01"},
+				{Repository: smoke, ID: smokeRemoved, Severity: "HIGH", Status: "removed", FirstSeen: "2026-12-10T00:00:00Z"},
+			}}
+	}
+	inputs := func(today, month string, prev *StatusData, previousIssue int) StatusInputs {
+		in := policyInputs(today)
+		in.Now = time.Date(2027, 2, 1, 6, 20, 0, 0, time.UTC) // the same for every build, so two can be compared
+		in.Month, in.Rollover, in.PreviousIssue, in.Previous = month, true, previousIssue, prev
+		in.Removed = map[string]bool{drill: true}
+		in.Digests = []SupportedDigest{{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"}, Attestation: DigestAttested,
+			Document: doc(stmt(grafanaOpen, "under_investigation", "2026-12-10T00:00:00Z")),
+			Reports:  []TrivyReport{present(today+"T06:20:00Z", []TrivyVuln{high(grafanaOpen)}, nil)}}}
+		return in
+	}
+	// each row as "repository id status fix-date", in the status's order
+	rows := func(s StatusData) []string {
+		out := []string{}
+		for _, f := range s.Findings {
+			out = append(out, strings.TrimSpace(shortName(f.Repository)+" "+f.ID+" "+f.Status+" "+f.Fixed))
+		}
+		return out
+	}
+	check := func(t *testing.T, s StatusData, wantRows []string, wantIssue int, wantEarlier []EarlierIssue) {
+		t.Helper()
+		if got := rows(s); !reflect.DeepEqual(got, wantRows) {
+			t.Errorf("the status's rows;\n got  %q\n want %q", got, wantRows)
+		}
+		if s.PreviousIssue != wantIssue {
+			t.Errorf("previous_issue; got %d, want %d", s.PreviousIssue, wantIssue)
+		}
+		if !reflect.DeepEqual(s.EarlierIssues, wantEarlier) {
+			t.Errorf("earlier_issues;\n got  %+v\n want %+v", s.EarlierIssues, wantEarlier)
+		}
+	}
+
+	t.Run("the previous status is of the same month: built as on any later day of it", func(t *testing.T) {
+		// the earlier issue passed again, and none passed
+		for _, passed := range []int{479, 0} {
+			t.Run(fmt.Sprintf("previous issue %d", passed), func(t *testing.T) {
+				in := inputs("2027-01-02", "2027-01", previous("2027-01"), passed)
+				s := BuildStatus(in)
+				check(t, s, []string{
+					"drill-app " + drillRemoved + " removed",
+					"grafana " + grafanaOpen + " undecided",
+					"grafana " + grafanaFixed + " fixed 2027-01-01",
+					"smoke-app " + smokeRemoved + " undecided",
+				}, 479, januaryList)
+
+				in.Rollover, in.PreviousIssue = false, 0
+				if later := BuildStatus(in); !reflect.DeepEqual(s, later) {
+					t.Errorf("the status is the one a later day of the month builds;\n got  %+v\n want %+v", s, later)
+				}
+			})
+		}
+	})
+
+	// guards: the month starts from the open findings, and #520 heads the list
+	for _, c := range []struct{ name, month, previousMonth string }{
+		{"the previous status is of another month", "2027-02", "2027-01"},
+		{"the previous status names no month", "2027-02", ""},
+		{"neither names a month", "", ""},
+	} {
+		t.Run(c.name+": the month starts", func(t *testing.T) {
+			s := BuildStatus(inputs("2027-02-01", c.month, previous(c.previousMonth), 520))
+			check(t, s, []string{"grafana " + grafanaOpen + " undecided"}, 520,
+				append([]EarlierIssue{{Number: 520, Month: c.previousMonth}}, januaryList...))
+		})
+	}
+}
+
 // A row shown as removed is a finding again once its repository has left the
 // removed list (Req 6.68: the rule holds only WHILE the policy file's removed
 // list names the repository; review of PR G, finding 1). A pair published
