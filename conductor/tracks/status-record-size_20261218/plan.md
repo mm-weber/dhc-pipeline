@@ -23,8 +23,8 @@ Dependency: phase 0 merged with the owner's answers to the two open questions (o
 - [~] **1.1** The amendments (Req 6.68 added to the four: its removed rows sat in the issue): Req 6.47, 6.61, 6.66 and 6.67 reworded with dated notes, each new text passing the EARS check
 - [ ] **1.2 RED and GREEN:** the status tool writes one file per definition and an index (FR-1), a slice per property:
     - [x] 1.2a a definition's file holds only its own digests and findings; a finding of a shared repository is in the file of each definition whose digest carries it, one naming no digest in every file of the repository (the page's rule, `BuildPage`)
-    - [ ] 1.2b the index names each definition's file with its counts, and its aggregates equal the status data's
-    - [ ] 1.2c every finding and digest that no definition's file holds goes to a file of its own: a removed repository's rows, and a finding on a digest no definition's tags reference (found by slice 1.2a), so no clock is lost
+    - [x] 1.2b the index names each definition's file with its counts, and its aggregates equal the status data's
+    - [ ] 1.2c every finding and digest that no definition's file holds goes to a file of its repository's own (`unowned/<name>.json`): a removed repository's rows, and a finding on a digest no definition's tags reference (found by slice 1.2a), so no clock is lost
     - [ ] 1.2d the command writes the files, the definition files before the index
 - [ ] **1.3 RED and GREEN:** (1.3a the join of an index and its files gives back the status data, a shared finding once; 1.3b a missing file refused by name; 1.3c the command reads them; 1.3d `check-inactive-digests.sh`, Req 1.15, reads its baseline from them too, no longer from the issue) the read-back from the declared place (FR-2): clocks carried forward; a definition added or retired; a file the index names but which is missing, refused by name
 - [ ] **1.4 RED and GREEN:** the move (FR-5): no index there, the issue's JSON read once and every file written; no clock lost
