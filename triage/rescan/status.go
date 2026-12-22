@@ -10,7 +10,6 @@ package rescan
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -1200,12 +1199,8 @@ func median(xs []float64) *float64 {
 	return &m
 }
 
-// ---- the status issue (Req 6.47) ----
+// ---- the cells of the status issue and the page (Req 6.47) ----
 
-// RenderStatusIssue is the issue body: the marker, the numbers, the open
-// findings against their ceilings, the fixed ones folded away, the removed
-// ones folded apart when there are any (Req 6.68), and the metrics JSON in a
-// fenced block the next run reads back (ExtractFencedJSON).
 // shortDigest renders sha256:<64 hex> as sha256:<12 hex>, the table's width.
 func shortDigest(d string) string {
 	const prefix = "sha256:"
@@ -1215,107 +1210,9 @@ func shortDigest(d string) string {
 	return d
 }
 
-func RenderStatusIssue(s StatusData) string {
-	var b strings.Builder
-	writeStatusHead(&b, s)
-	b.WriteString("The clocks over the supported set (Req 6.46, 6.47), read from the attested OpenVEX statements and today's attested scan reports: ")
-	b.WriteString("first seen is the statement's timestamp, decided its decision time, fixed the first day a finding was absent, reported and suppressed alike, from every supported digest of its repository. ")
-	b.WriteString("Ages of undecided findings are measured against the policy file's ceilings. Maintained by the daily rescan; the JSON block below is the same data as the `catalogue-status` artifact.\n\n")
-	writeSupport(&b, s.Support)
-	writeCounts(&b, s)
-	writeProvenance(&b, s.Provenance, math.MaxInt)
-	writeRevocations(&b, s.Revocations, math.MaxInt)
-
-	open := []FindingClock{}
-	fixed := []FindingClock{}
-	removed := []FindingClock{}
-	for _, f := range s.Findings {
-		switch f.Status {
-		case "fixed":
-			fixed = append(fixed, f)
-		case "removed":
-			removed = append(removed, f)
-		default:
-			open = append(open, f)
-		}
-	}
-	sort.SliceStable(open, func(i, j int) bool {
-		a, c := open[i], open[j]
-		if (a.Status == "undecided") != (c.Status == "undecided") {
-			return a.Status == "undecided"
-		}
-		if a.Status == "undecided" {
-			if a.OverCeiling != c.OverCeiling {
-				return a.OverCeiling
-			}
-			if age(a) != age(c) {
-				return age(a) > age(c)
-			}
-		}
-		if a.Repository != c.Repository {
-			return a.Repository < c.Repository
-		}
-		return a.ID < c.ID
-	})
-
-	b.WriteString("| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|\n")
-	if len(open) == 0 {
-		b.WriteString("| n/a | nothing undecided or decided-and-present today | | | | | | | | |\n")
-	}
-	for _, f := range open {
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), f.StatusCell(), day(f.FirstSeen), day(f.Decided), ageCell(f), decisionCell(f.Attested))
-	}
-	b.WriteString("\n")
-
-	fmt.Fprintf(&b, "<details><summary>fixed (%d)</summary>\n\n", len(fixed))
-	if len(fixed) > 0 {
-		b.WriteString("| Repository | Finding | Package | Severity | First seen | Decided | Fixed | Days to fix | Last decision |\n")
-		b.WriteString("|---|---|---|---|---|---|---|---|---|\n")
-		for _, f := range fixed {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-				shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, day(f.FirstSeen), day(f.Decided), orNA(f.Fixed), intOrNA(f.DaysToFix), decisionCell(f.Attested))
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString("</details>\n\n")
-
-	// A removed repository's rows follow, apart and folded (Req 6.68); with
-	// none there is no block, and the body reads as before.
-	if len(removed) > 0 {
-		fmt.Fprintf(&b, "<details><summary>removed (%d)</summary>\n\n", len(removed))
-		b.WriteString("Findings of repositories on the policy file's removed list that no definition publishes to, as last published: counted in none of the numbers above (Req 6.68) and not carried into the next month's issue (Req 6.66).\n\n")
-		b.WriteString("| Repository | Finding | Package | Severity | First seen | Decided | Last decision |\n")
-		b.WriteString("|---|---|---|---|---|---|---|\n")
-		for _, f := range removed {
-			// A row that carries no decision reads "undecided when removed",
-			// then its record's links: nothing is awaited for a repository
-			// that left the catalogue, so the record's "awaiting a triage
-			// decision" does not fit (Req 6.68; the owner's decision of
-			// 2026-12-06). A decided row keeps its decision as attested.
-			last := decisionCell(f.Attested)
-			if f.Decision == "" {
-				last = "undecided when removed"
-				if f.Attested != nil {
-					last += linksCell(f.Attested.Links)
-				}
-			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n",
-				shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, day(f.FirstSeen), day(f.Decided), last)
-		}
-		b.WriteString("\n</details>\n\n")
-	}
-
-	data, _ := json.MarshalIndent(s, "", " ")
-	b.WriteString("```json\n")
-	b.Write(data)
-	b.WriteString("\n```\n")
-	return b.String()
-}
-
 // ExtractFencedJSON returns the last ```json block after the marker (or in
-// the whole text when the marker is absent): the previously published data.
+// the whole text when the marker is absent): the status data an issue carried
+// before it moved to the status files (Req 6.67).
 func ExtractFencedJSON(body string) ([]byte, bool) {
 	from := 0
 	if i := strings.Index(body, StatusMarker); i >= 0 {
@@ -1381,7 +1278,7 @@ func num(f *float64) string {
 	return fmt.Sprintf("%g", *f)
 }
 
-// StatusCell is the Status column of the open findings: the status with its
+// StatusCell is the Status column of the page's open findings: the status with its
 // decision, then for a held row since when and why, "decided (affected),
 // held since 2026-12-10, not re-attested today", and for a row that is not
 // held its mark, "undecided, not re-attested today" (Req 6.47, 6.63, 6.64 as
@@ -1403,13 +1300,13 @@ func (f FindingClock) StatusCell() string {
 	return cell
 }
 
-// packageCell is the Package column of the issue's tables: the package as
+// packageCell is the Package column of the issue's table: the package as
 // a reader sees it, with a pipe escaped so it cannot end the cell.
 func packageCell(pkg string) string {
 	return strings.ReplaceAll(packageLabel(pkg), "|", "\\|")
 }
 
-// decisionCell is the Decision column of the issue's tables: the short form
+// decisionCell is the Decision column of the issue's table: the short form
 // and the statement's links as Markdown; "n/a" for a finding that never had
 // a statement. The full statement stays on the page (task 15.9).
 func decisionCell(d *AttestedDecision) string {
@@ -1419,7 +1316,7 @@ func decisionCell(d *AttestedDecision) string {
 	return strings.ReplaceAll(d.Summary, "|", "\\|") + linksCell(d.Links)
 }
 
-// linksCell is a decision's links as the issue's tables write them after
+// linksCell is a decision's links as the issue's table writes them after
 // the cell's words, " ([label](url), ...)"; "" for none.
 func linksCell(links []Link) string {
 	if len(links) == 0 {

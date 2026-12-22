@@ -2,6 +2,7 @@ package rescan
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -2135,7 +2136,7 @@ func TestBuildStatus_DeterministicOrder(t *testing.T) {
 	}
 }
 
-func TestRenderStatusIssue_RoundTrip(t *testing.T) {
+func TestRenderStatusSummary_MarkerRowAndCountsAndTheDataRoundTrips(t *testing.T) {
 	in := policyInputs("2026-09-05")
 	in.KEV["CVE-2026-00031"] = true
 	in.Previous = previousWith(FindingClock{Repository: grafanaRepo, ID: "CVE-2026-00033", Severity: "HIGH",
@@ -2146,42 +2147,37 @@ func TestRenderStatusIssue_RoundTrip(t *testing.T) {
 			stmt("CVE-2026-00031", "under_investigation", "2026-08-01T00:00:00Z")),
 		Reports: []TrivyReport{present("2026-09-05T06:00:00Z", []TrivyVuln{high("CVE-2026-00031")}, []TrivyVuln{high("CVE-2026-00030")})}}}
 	s := BuildStatus(in)
-	body := RenderStatusIssue(s)
+	body := summaryBody(s)
 
 	if !strings.Contains(body, StatusMarker) {
 		t.Errorf("the body carries the hidden marker the workflow finds the issue by")
 	}
-	for _, want := range []string{"| grafana | CVE-2026-00031 | n/a | HIGH | yes | undecided |", "35 / 14", "| grafana | CVE-2026-00030 | n/a | HIGH | no | decided (affected) |", "2026-09-03", "fixed (1)"} {
+	for _, want := range []string{
+		"| grafana | CVE-2026-00031 | n/a | HIGH | yes | 2026-08-01 | **35 / 14** |",
+		"- findings: 3; undecided: 1 (over ceiling: 1, oldest: 35 days); decided: 1; fixed: 1\n",
+	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("table row missing %q in:\n%s", want, body)
+			t.Errorf("missing %q in:\n%s", want, body)
 		}
 	}
-	raw, ok := ExtractFencedJSON(body)
-	if !ok {
-		t.Fatalf("no fenced json block in:\n%s", body)
-	}
-	back, err := ParseStatus(raw)
-	if err != nil {
-		t.Fatalf("fenced block does not parse: %v", err)
+	if f := clock(t, s, grafanaRepo, "CVE-2026-00030"); f.StatusCell() != "decided (affected)" || f.Severity != "HIGH" || f.KEV || f.Package != "" || day(f.Decided) != "2026-09-03" {
+		t.Errorf("the decided row is in the data: HIGH, not KEV, no package, affected on 2026-09-03; got %+v", f)
 	}
 	want, _ := json.Marshal(s)
-	got, _ := json.Marshal(back)
+	got, _ := json.Marshal(readBack(t, s))
 	if string(want) != string(got) {
-		t.Errorf("the fenced block is the metrics JSON verbatim:\n%s\n!=\n%s", got, want)
-	}
-	if !strings.Contains(body, "over ceiling: 1") {
-		t.Errorf("aggregates are in the prose: %s", body)
+		t.Errorf("the data survives being published and read:\n%s\n!=\n%s", got, want)
 	}
 }
 
 // The status issue names the package of each row (the owner's decision of
-// 2026-11-29: one row per repository, CVE id and package). Both tables carry
+// 2026-11-29: one row per repository, CVE id and package). The table carries
 // a "Package" column directly after "Finding": the package identity without
 // the leading "pkg:", and "n/a" for a row whose report named no purl. Two
 // packages of one CVE id are two table lines. A pipe in a package is escaped
-// as in the Decision cell, so it cannot break the table. The fenced JSON
-// keeps the package of every row through render, extract and parse.
-func TestRenderStatusIssue_ShowsThePackageOfEachRow(t *testing.T) {
+// as in the Decision cell, so it cannot break the table. The published data
+// keeps the package of every row, the fixed ones included.
+func TestRenderStatusSummary_ShowsThePackageOfEachRow(t *testing.T) {
 	const (
 		cve      = "CVE-2026-00040"
 		pkgA     = "pkg:golang/example.com/a"
@@ -2201,35 +2197,24 @@ func TestRenderStatusIssue_ShowsThePackageOfEachRow(t *testing.T) {
 		open(cve, pkgA), open(cve, pkgB), open("CVE-2026-00042", pkgPipe), open("CVE-2026-00043", ""),
 		gone(fixedCVE, pkgA), gone(fixedCVE, ""),
 	}}
-	body := RenderStatusIssue(s)
+	body := summaryBody(s)
 
 	for _, want := range []string{
-		// the table of the undecided and the decided: header, its rule, one line per package
-		"| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n|---|---|---|---|---|---|---|---|---|---|\n",
-		"| grafana | " + cve + " | golang/example.com/a | HIGH | no | undecided |",
-		"| grafana | " + cve + " | golang/example.com/b | HIGH | no | undecided |",
-		"| grafana | CVE-2026-00042 | generic/odd\\|name | HIGH | no | undecided |",
-		"| grafana | CVE-2026-00043 | n/a | HIGH | no | undecided |",
-		// the table of the fixed
-		"| Repository | Finding | Package | Severity | First seen | Decided | Fixed | Days to fix | Last decision |\n|---|---|---|---|---|---|---|---|---|\n",
-		"| grafana | " + fixedCVE + " | golang/example.com/a | HIGH | 2026-08-01 | n/a | 2026-08-11 | 10 | n/a |",
-		"| grafana | " + fixedCVE + " | n/a | HIGH | 2026-08-01 | n/a | 2026-08-11 | 10 | n/a |",
+		// header, its rule, one line per package
+		"| Repository | Finding | Package | Severity | KEV | First seen | Age / ceiling | Decision |\n|---|---|---|---|---|---|---|---|\n",
+		"| grafana | " + cve + " | golang/example.com/a | HIGH | no | 2026-09-01 | 4 / 90 |",
+		"| grafana | " + cve + " | golang/example.com/b | HIGH | no | 2026-09-01 | 4 / 90 |",
+		"| grafana | CVE-2026-00042 | generic/odd\\|name | HIGH | no | 2026-09-01 | 4 / 90 |",
+		"| grafana | CVE-2026-00043 | n/a | HIGH | no | 2026-09-01 | 4 / 90 |",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in:\n%s", want, body)
 		}
 	}
 
-	raw, ok := ExtractFencedJSON(body)
-	if !ok {
-		t.Fatalf("no fenced json block in:\n%s", body)
-	}
-	back, err := ParseStatus(raw)
-	if err != nil {
-		t.Fatalf("fenced block does not parse: %v", err)
-	}
+	back := readBack(t, s)
 	for _, f := range s.Findings {
-		if _, ok := packageClock(back, f.Repository, f.ID, f.Package); !ok {
+		if _, ok := packageClock(*back, f.Repository, f.ID, f.Package); !ok {
 			t.Errorf("the row of %s on package %q did not survive the round trip: %+v", f.ID, f.Package, back.Findings)
 		}
 	}
@@ -2451,9 +2436,9 @@ func TestBuildStatus_PartialScanInventsNoAbsence(t *testing.T) {
 	}
 }
 
-func TestRenderStatusIssue_ListsRevocations(t *testing.T) {
+func TestRenderStatusSummary_ListsRevocations(t *testing.T) {
 	s := StatusData{SchemaVersion: 1, GeneratedAt: "2026-09-07T06:17:00Z"}
-	body := RenderStatusIssue(s)
+	body := summaryBody(s)
 	if !strings.Contains(body, "- revocations: none") {
 		t.Fatalf("an empty record must read as none:\n%s", body)
 	}
@@ -2467,7 +2452,7 @@ func TestRenderStatusIssue_ListsRevocations(t *testing.T) {
 		Reason: "withdrawn, no fixed upstream release exists", Replacement: "none", Withdrawal: "delete-version",
 		Advisory: "https://github.com/acme/dhc/security/advisories/GHSA-1111-2222-3333", Date: "2026-09-07",
 	}}
-	body = RenderStatusIssue(s)
+	body = summaryBody(s)
 	for _, want := range []string{
 		"- revocations: 2 (Req 9.5), listed below",
 		"| solo | `sha256:aaaaaaaaaaaa` | 2026-09-07 | the 1.0.0 build shipped a compromised upstream tarball | replaced by `sha256:bbbbbbbbbbbb` | [GHSA-abcd-ef12-3456](https://github.com/acme/dhc/security/advisories/GHSA-abcd-ef12-3456) |",
@@ -2477,38 +2462,24 @@ func TestRenderStatusIssue_ListsRevocations(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, body)
 		}
 	}
-	raw, ok := ExtractFencedJSON(body)
-	if !ok {
-		t.Fatal("no fenced JSON")
-	}
-	var back StatusData
-	if err := json.Unmarshal([]byte(raw), &back); err != nil {
-		t.Fatal(err)
-	}
+	back := readBack(t, s)
 	if len(back.Revocations) != 2 || back.Revocations[1].Withdrawal != "delete-version" {
 		t.Fatalf("revocations did not round-trip: %+v", back.Revocations)
 	}
 }
 
-func TestRenderStatusIssue_PublishesTheSupportStatement(t *testing.T) {
+func TestRenderStatusSummary_PublishesTheSupportStatement(t *testing.T) {
 	s := StatusData{SchemaVersion: 1, GeneratedAt: "2026-09-09T06:17:00Z"}
-	if body := RenderStatusIssue(s); strings.Contains(body, "support statement") {
+	if body := summaryBody(s); strings.Contains(body, "support statement") {
 		t.Fatalf("without a statement nothing is claimed:\n%s", body)
 	}
 	s.Support = &SupportStatement{SupportedSet: "the digests each definition's current tags: reference", Superseded: "scanned and attested daily; outside issue scope"}
-	body := RenderStatusIssue(s)
+	body := summaryBody(s)
 	want := "The supported set is the digests each definition's current tags: reference; a superseded tag-referenced digest is scanned and attested daily; outside issue scope (the support statement, `catalogue-policy.yaml` `triage.support`, Req 6.49)."
 	if !strings.Contains(body, want) {
 		t.Errorf("the statement is published as declared; want %q in:\n%s", want, body)
 	}
-	raw, ok := ExtractFencedJSON(body)
-	if !ok {
-		t.Fatalf("no fenced json block in:\n%s", body)
-	}
-	back, err := ParseStatus(raw)
-	if err != nil {
-		t.Fatalf("fenced block does not parse: %v", err)
-	}
+	back := readBack(t, s)
 	if back.Support == nil || *back.Support != *s.Support {
 		t.Errorf("the statement round-trips through the data: got %+v", back.Support)
 	}
@@ -2517,7 +2488,7 @@ func TestRenderStatusIssue_PublishesTheSupportStatement(t *testing.T) {
 // The provenance coverage in the status issue (task 18.4, plan 3.3.2; Req
 // 2.29): one line in the summary list, directly after the medians, naming
 // what is not covered; the data carries the same numbers back.
-func TestRenderStatusIssue_PublishesTheProvenanceCoverage(t *testing.T) {
+func TestRenderStatusSummary_PublishesTheProvenanceCoverage(t *testing.T) {
 	const (
 		valkeyArm  = "ghcr.io/acme/dhc/valkey@sha256:505b98c4b31828bb25b20d2ca56047b127e6bfc480857fecd65f3089fb8ac714"
 		grafanaArm = "ghcr.io/acme/dhc/grafana@sha256:837727cbdb7058ee72e8a67c78cd2110677746127cc4da969abc2733ec514569"
@@ -2539,7 +2510,7 @@ func TestRenderStatusIssue_PublishesTheProvenanceCoverage(t *testing.T) {
 	}
 
 	base := StatusData{SchemaVersion: 1, GeneratedAt: "2026-11-19T06:17:00Z"}
-	if lines, _, _ := provenanceLines(RenderStatusIssue(base)); len(lines) != 0 {
+	if lines, _, _ := provenanceLines(summaryBody(base)); len(lines) != 0 {
 		t.Fatalf("without a coverage nothing is claimed: %q", lines)
 	}
 
@@ -2569,7 +2540,7 @@ func TestRenderStatusIssue_PublishesTheProvenanceCoverage(t *testing.T) {
 			s := base
 			p := tc.provenance
 			s.Provenance = &p
-			body := RenderStatusIssue(s)
+			body := summaryBody(s)
 			lines, before, after := provenanceLines(body)
 			if len(lines) != 1 {
 				t.Fatalf("one provenance line in the summary list, got %d %q in:\n%s", len(lines), lines, body)
@@ -2583,14 +2554,7 @@ func TestRenderStatusIssue_PublishesTheProvenanceCoverage(t *testing.T) {
 			if !strings.HasPrefix(after, "- revocations:") {
 				t.Errorf("the line stands directly before the revocations, got after it: %q", after)
 			}
-			raw, ok := ExtractFencedJSON(body)
-			if !ok {
-				t.Fatalf("no fenced json block in:\n%s", body)
-			}
-			back, err := ParseStatus(raw)
-			if err != nil {
-				t.Fatalf("fenced block does not parse: %v", err)
-			}
+			back := readBack(t, s)
 			if back.Provenance == nil || !reflect.DeepEqual(*back.Provenance, p) {
 				t.Errorf("the coverage round-trips through the data: want %+v, got %+v", p, back.Provenance)
 			}
@@ -2601,7 +2565,7 @@ func TestRenderStatusIssue_PublishesTheProvenanceCoverage(t *testing.T) {
 // The provenance line for the mode off (task 18.4, plan 3.3.3; Req 2.30):
 // the statement that nothing was verified, at the coverage line's place,
 // with no count and no list; a mode the tool does not know writes no line.
-func TestRenderStatusIssue_PublishesProvenanceOff(t *testing.T) {
+func TestRenderStatusSummary_PublishesProvenanceOff(t *testing.T) {
 	const (
 		offLine   = "- provenance: off, releases attest no SLSA provenance and none was verified (mode off, Req 2.30)"
 		valkeyArm = "ghcr.io/acme/dhc/valkey@sha256:505b98c4b31828bb25b20d2ca56047b127e6bfc480857fecd65f3089fb8ac714"
@@ -2637,7 +2601,7 @@ func TestRenderStatusIssue_PublishesProvenanceOff(t *testing.T) {
 			s := base
 			p := tc.provenance
 			s.Provenance = &p
-			body := RenderStatusIssue(s)
+			body := summaryBody(s)
 			lines, before, after := provenanceLines(body)
 			if len(lines) != 1 {
 				t.Fatalf("one provenance line in the summary list, got %d %q in:\n%s", len(lines), lines, body)
@@ -2651,20 +2615,12 @@ func TestRenderStatusIssue_PublishesProvenanceOff(t *testing.T) {
 			if !strings.HasPrefix(after, "- revocations:") {
 				t.Errorf("the line stands directly before the revocations, got after it: %q", after)
 			}
-			summary, _, _ := strings.Cut(body, "```json\n")
 			for _, never := range []string{"not covered", "carry an admissible SLSA provenance attestation", "Req 2.29"} {
-				if strings.Contains(summary, never) {
-					t.Errorf("the mode off publishes no coverage, found %q in:\n%s", never, summary)
+				if strings.Contains(body, never) {
+					t.Errorf("the mode off publishes no coverage, found %q in:\n%s", never, body)
 				}
 			}
-			raw, ok := ExtractFencedJSON(body)
-			if !ok {
-				t.Fatalf("no fenced json block in:\n%s", body)
-			}
-			back, err := ParseStatus(raw)
-			if err != nil {
-				t.Fatalf("fenced block does not parse: %v", err)
-			}
+			back := readBack(t, s)
 			if back.Provenance == nil || !reflect.DeepEqual(*back.Provenance, p) {
 				t.Errorf("the mode off round-trips through the data: want %+v, got %+v", p, back.Provenance)
 			}
@@ -2677,18 +2633,11 @@ func TestRenderStatusIssue_PublishesProvenanceOff(t *testing.T) {
 			s := base
 			p := ProvenanceStatus{Mode: mode, Covered: 0, Total: 0, Uncovered: []string{}}
 			s.Provenance = &p
-			body := RenderStatusIssue(s)
+			body := summaryBody(s)
 			if lines, _, _ := provenanceLines(body); len(lines) != 0 {
 				t.Errorf("a mode the tool does not know writes no provenance line, got %q", lines)
 			}
-			raw, ok := ExtractFencedJSON(body)
-			if !ok {
-				t.Fatalf("no fenced json block in:\n%s", body)
-			}
-			back, err := ParseStatus(raw)
-			if err != nil {
-				t.Fatalf("fenced block does not parse: %v", err)
-			}
+			back := readBack(t, s)
 			if back.Provenance == nil || !reflect.DeepEqual(*back.Provenance, p) {
 				t.Errorf("the data keeps the mode as given: want %+v, got %+v", p, back.Provenance)
 			}
@@ -2812,31 +2761,23 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 		t.Errorf("the status carries its month; got %q", s.Month)
 	}
 
-	body := RenderStatusIssue(s)
-	for _, want := range []string{StatusMarker, "<!-- catalogue-status-month: 2027-01 -->", "Earlier months: #500", "fixed (1)"} {
+	body := summaryBody(s)
+	for _, want := range []string{StatusMarker, "<!-- catalogue-status-month: 2027-01 -->", "Earlier months: #500", "; fixed: 1\n"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the January body carries %q; got:\n%s", want, body)
 		}
 	}
-	raw, ok := ExtractFencedJSON(body)
-	if !ok {
-		t.Fatalf("no fenced json block in:\n%s", body)
+	if month := dataKeys(t, s)["month"]; month != "2027-01" {
+		t.Errorf("month joins the JSON; got %v", month)
 	}
-	var data map[string]any
-	if err := json.Unmarshal(raw, &data); err != nil {
-		t.Fatalf("fenced block does not parse: %v", err)
-	}
-	if data["month"] != "2027-01" {
-		t.Errorf("month joins the JSON; got %v in:\n%s", data["month"], raw)
-	}
-	if back, err := ParseStatus(raw); err != nil || back.Month != "2027-01" {
-		t.Errorf("the month round-trips through the data; got %q, %v", back.Month, err)
+	if back := readBack(t, s); back.Month != "2027-01" {
+		t.Errorf("the month round-trips through the data; got %q", back.Month)
 	}
 
 	// a status naming no earlier issue, by previous_issue or by the list, has no "Earlier months" line
 	s.PreviousIssue = 0
 	s.EarlierIssues = nil
-	if body := RenderStatusIssue(s); strings.Contains(body, "Earlier months") {
+	if body := summaryBody(s); strings.Contains(body, "Earlier months") {
 		t.Errorf("no earlier issue given, none named; got:\n%s", body)
 	}
 
@@ -2847,7 +2788,7 @@ func TestBuildStatus_RolloverStartsTheMonthFromThePreviousOpenFindings(t *testin
 	}
 
 	// a rollover without --previous-issue links nothing, not December's #400
-	if unlinked := january(true, 0); unlinked.PreviousIssue != 0 || strings.Contains(RenderStatusIssue(unlinked), "Earlier months") {
+	if unlinked := january(true, 0); unlinked.PreviousIssue != 0 || strings.Contains(summaryBody(unlinked), "Earlier months") {
 		t.Errorf("a rollover without --previous-issue does not carry the previous status's #400; got %d", unlinked.PreviousIssue)
 	}
 }
@@ -2867,20 +2808,7 @@ func TestBuildStatus_PreviousIssueIsCarriedForwardInTheData(t *testing.T) {
 	// publish renders the body and reads back the data the next run is given
 	publish := func(s StatusData) (string, map[string]any, StatusData) {
 		t.Helper()
-		body := RenderStatusIssue(s)
-		raw, ok := ExtractFencedJSON(body)
-		if !ok {
-			t.Fatalf("no fenced json block in:\n%s", body)
-		}
-		var data map[string]any
-		if err := json.Unmarshal(raw, &data); err != nil {
-			t.Fatalf("fenced block does not parse: %v", err)
-		}
-		back, err := ParseStatus(raw)
-		if err != nil {
-			t.Fatalf("the data does not parse back: %v", err)
-		}
-		return body, data, back
+		return summaryBody(s), dataKeys(t, s), *readBack(t, s)
 	}
 
 	// before any rollover: no earlier issue, no key in the data; built
@@ -3106,25 +3034,12 @@ func TestBuildStatus_NewFindingOnAFailedDigestIsUndecidedAndMarked(t *testing.T)
 // still fails (F71, Req 6.63, PR C item 18: the previous row is kept
 // unchanged). Day 1's row is new on the failed digest and is marked "not
 // re-attested today"; on day 2 the same digest fails again and the row is
-// carried from day 1's published status, read back from the issue body's
-// JSON as the next run reads it. It keeps the mark, its status and its
+// carried from day 1's published status, read back as the next run reads it.
+// It keeps the mark, its status and its
 // first seen. Example: valkey@sha256:1a2b... fails with "compile" on
 // 2026-12-06 and again on 2026-12-07; CVE-2026-31004 is new on it on day 1.
 func TestBuildStatus_NewFindingOnAFailedDigestKeepsItsMarkWhileTheDigestStillFails(t *testing.T) {
 	const cve = "CVE-2026-31004"
-	// publish renders the body and reads back the data the next run is given
-	publish := func(s StatusData) StatusData {
-		t.Helper()
-		raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
-		if !ok {
-			t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
-		}
-		back, err := ParseStatus(raw)
-		if err != nil {
-			t.Fatalf("the data does not parse back: %v", err)
-		}
-		return back
-	}
 	// the failed digest of one day: its re-attestation failed at the compile
 	// step, its report of that day lists the finding, no document is read
 	failedOn := func(reportAt string) SupportedDigest {
@@ -3136,15 +3051,15 @@ func TestBuildStatus_NewFindingOnAFailedDigestKeepsItsMarkWhileTheDigestStillFai
 	// 2026-12-06: new on the failed digest, no previous row
 	in := policyInputs("2026-12-06")
 	in.Digests = []SupportedDigest{failedOn("2026-12-06T06:20:00Z")}
-	dec6 := publish(BuildStatus(in))
-	first := clock(t, dec6, valkeyRepo, cve)
+	dec6 := readBack(t, BuildStatus(in))
+	first := clock(t, *dec6, valkeyRepo, cve)
 	if first.Status != "undecided" || first.FirstSeen != "2026-12-06T06:20:00Z" || first.Attestation != "not re-attested today" {
 		t.Fatalf("day 1: the new finding is undecided, first seen 2026-12-06T06:20:00Z, marked \"not re-attested today\" in the published data; got %+v", first)
 	}
 
 	// 2026-12-07: the same digest fails again; the row is the previous one
 	in = policyInputs("2026-12-07")
-	in.Previous = &dec6
+	in.Previous = dec6
 	in.Digests = []SupportedDigest{failedOn("2026-12-07T06:20:00Z")}
 	f := clock(t, BuildStatus(in), valkeyRepo, cve)
 	if f.Status != "undecided" || f.FirstSeen != "2026-12-06T06:20:00Z" {
@@ -3603,32 +3518,19 @@ func TestBuildStatus_MarkedRowKeepsItsMarkOnASkippedDay(t *testing.T) {
 // marked row a report of that day still carries does. Day 1's row is new on
 // the skipped digest and marked; on day 2 the digest is skipped again, its
 // remaining report no longer lists the finding, and the row is carried from
-// day 1's published status, read back from the issue body's JSON as the next
-// run reads it. Example: grafana@sha256:9f8e... misses its arm64 report on
+// day 1's published status, read back as the next run reads it.
+// Example: grafana@sha256:9f8e... misses its arm64 report on
 // 2026-12-08 and again on 2026-12-09; CVE-2026-99001 is new in its amd64
 // report on day 1 and no longer in it on day 2.
 func TestBuildStatus_MarkedRowInNoReportKeepsItsMarkWhileItsDigestIsStillSkipped(t *testing.T) {
 	const cve = "CVE-2026-99001"
-	// publish renders the body and reads back the data the next run is given
-	publish := func(s StatusData) StatusData {
-		t.Helper()
-		raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
-		if !ok {
-			t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
-		}
-		back, err := ParseStatus(raw)
-		if err != nil {
-			t.Fatalf("the data does not parse back: %v", err)
-		}
-		return back
-	}
 
 	// 2026-12-08: new on the skipped digest, no previous row
 	in := policyInputs("2026-12-08")
 	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
 		present("2026-12-08T06:20:00Z", []TrivyVuln{high(cve)}, nil))}
-	dec8 := publish(BuildStatus(in))
-	first := clock(t, dec8, grafanaRepo, cve)
+	dec8 := readBack(t, BuildStatus(in))
+	first := clock(t, *dec8, grafanaRepo, cve)
 	if first.Status != "undecided" || first.FirstSeen != "2026-12-08T06:20:00Z" || first.Attestation != "not re-attested today" {
 		t.Fatalf("day 1: the new finding is undecided, first seen 2026-12-08T06:20:00Z, marked \"not re-attested today\" in the published data; got %+v", first)
 	}
@@ -3636,7 +3538,7 @@ func TestBuildStatus_MarkedRowInNoReportKeepsItsMarkWhileItsDigestIsStillSkipped
 	// 2026-12-09: the same digest is skipped again; its amd64 report no
 	// longer carries the finding, so no report of the day does
 	in = policyInputs("2026-12-09")
-	in.Previous = &dec8
+	in.Previous = dec8
 	in.Digests = []SupportedDigest{skippedGrafana("attested earlier, not re-checked today",
 		present("2026-12-09T06:20:00Z", nil, nil))}
 	f := clock(t, BuildStatus(in), grafanaRepo, cve)
@@ -4223,133 +4125,51 @@ func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) 
 	}
 }
 
-// The status issue lists a removed repository's rows apart (Req 6.68, added
-// 2026-12-06; PR G item 38). A row with status "removed" is not in the table
-// of open findings. After the folded block of fixed rows and before the
-// fenced JSON, the body carries a second folded block "removed (N)": one
-// sentence saying these are findings of repositories on the policy file's
-// removed list, as last published, counted in none of the numbers above (Req
-// 6.68) and not carried into the next month's issue (Req 6.66 as amended
-// 2026-12-06), then a table with the columns Repository, Finding, Package,
-// Severity, First seen, Decided and Last decision, one line per removed row,
-// its cells rendered as the fixed table renders them, except the last column
-// of a row never decided, which reads "undecided when removed" (Req 6.68; the
-// owner's decision B of 2026-12-06). A status without a removed row has no
-// such block and reads as before; a status whose only rows
-// not fixed are removed shows the open table's "nothing undecided or
-// decided-and-present today" line.
-// Example: on 2027-01-20 drill-app, on the removed list since 2026-11-08,
-// has CVE-2025-30204 (golang-jwt) removed, first seen 2026-10-18 and never
-// decided, and CVE-2025-22869 (x/crypto) removed, first seen 2026-10-18 and
-// decided not_affected on 2026-10-25; its CVE-2025-22871 (stdlib) is fixed
-// on 2026-11-02. grafana's CVE-2026-100360, undecided since 2027-01-10, is
-// the one open finding.
-func TestRenderStatusIssue_RemovedRowsAreListedApartAndFolded(t *testing.T) {
+// The status issue's table lists no row of a removed repository (Req 6.68,
+// added 2026-12-06), decided or not, and no fixed one; a status whose only
+// rows are removed or fixed says that no finding is undecided. Example: on
+// 2027-01-20 drill-app, on the removed list since 2026-11-08, has
+// CVE-2025-30204 (golang-jwt) removed and never decided, CVE-2025-22869
+// (x/crypto) removed and decided not_affected on 2026-10-25, and
+// CVE-2025-22871 (stdlib) fixed on 2026-11-02. grafana's CVE-2026-100360,
+// undecided since 2027-01-10, is the one row.
+func TestRenderStatusSummary_ListsNoRemovedRow(t *testing.T) {
 	const (
 		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
 
-		jwtRemoved    = "CVE-2025-30204"  // drill-app, HIGH, removed, first seen 2026-10-18, never decided
-		cryptoRemoved = "CVE-2025-22869"  // drill-app, HIGH, removed, decided not_affected on 2026-10-25
-		stdlibFixed   = "CVE-2025-22871"  // drill-app, CRITICAL, fixed on 2026-11-02
-		grafanaOpen   = "CVE-2026-100360" // grafana, HIGH, undecided since 2027-01-10
-		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
-		xcrypto       = "pkg:golang/golang.org/x/crypto"
-		stdlib        = "pkg:golang/stdlib"
-
-		openHeader    = "| Repository | Finding | Package | Severity | KEV | Status | First seen | Decided | Age / ceiling | Decision |\n"
-		removedHeader = "| Repository | Finding | Package | Severity | First seen | Decided | Last decision |\n|---|---|---|---|---|---|---|\n"
-		nothingOpen   = "| n/a | nothing undecided or decided-and-present today | | | | | | | | |"
-		fixedStart    = "<details><summary>fixed ("
-		removedStart  = "<details><summary>removed (2)</summary>"
-		jsonFence     = "```json\n"
+		jwtRemoved    = "CVE-2025-30204"
+		cryptoRemoved = "CVE-2025-22869"
+		stdlibFixed   = "CVE-2025-22871"
+		grafanaOpen   = "CVE-2026-100360"
 	)
-	jwtRow := FindingClock{Repository: drill, ID: jwtRemoved, Package: jwt, Severity: "HIGH",
+	jwtRow := FindingClock{Repository: drill, ID: jwtRemoved, Package: "pkg:golang/github.com/golang-jwt/jwt/v5", Severity: "HIGH",
 		Status: "removed", FirstSeen: "2026-10-18T00:00:00Z",
 		Attested: &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision"}}
-	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: xcrypto, Severity: "HIGH",
+	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: "pkg:golang/golang.org/x/crypto", Severity: "HIGH",
 		Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7),
 		Attested: &AttestedDecision{Status: "not_affected", Justification: "vulnerable_code_not_in_execute_path",
 			Statement: "drill-app runs no SSH server", Summary: "not_affected, vulnerable code not in execute path"}}
-	fixedRow := FindingClock{Repository: drill, ID: stdlibFixed, Package: stdlib, Severity: "CRITICAL",
+	fixedRow := FindingClock{Repository: drill, ID: stdlibFixed, Package: "pkg:golang/stdlib", Severity: "CRITICAL",
 		Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15)}
 	openRow := FindingClock{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
 		Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90)}
-	status := func(findings ...FindingClock) StatusData {
-		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings}
-	}
-	jwtLine := "| drill-app | " + jwtRemoved + " | golang/github.com/golang-jwt/jwt/v5 | HIGH | 2026-10-18 | n/a | undecided when removed |"
-	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not_affected, vulnerable code not in execute path |"
-	// parts cuts the body into the open table (everything before the fixed
-	// block), the fixed block, and what follows it up to the JSON fence
-	parts := func(body string) (open, fixed, between string) {
-		t.Helper()
-		f := strings.Index(body, fixedStart)
-		j := strings.Index(body, jsonFence)
-		if f < 0 || j < f {
-			t.Fatalf("the body carries the fixed block before the json fence:\n%s", body)
-		}
-		end := strings.Index(body[f:], "</details>")
-		if end < 0 || f+end > j {
-			t.Fatalf("the fixed block ends before the json fence:\n%s", body)
-		}
-		end += f + len("</details>")
-		return body[:f], body[f:end], body[end:j]
+	body := func(findings ...FindingClock) string {
+		return summaryBody(StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings})
 	}
 
-	body := RenderStatusIssue(status(openRow, jwtRow, cryptoRow, fixedRow))
-	open, fixed, between := parts(body)
-	for _, id := range []string{jwtRemoved, cryptoRemoved} {
-		if strings.Contains(open, id) {
-			t.Errorf("the removed %s is not in the table of open findings; got:\n%s", id, open)
-		}
+	withOpen, without := body(openRow, jwtRow, cryptoRow, fixedRow), body(jwtRow, cryptoRow, fixedRow)
+	if !strings.Contains(withOpen, "| grafana | "+grafanaOpen+" | n/a | HIGH | no | 2027-01-10 | 10 / 90 |") {
+		t.Errorf("grafana's undecided row is in the table; got:\n%s", withOpen)
 	}
-	if !strings.Contains(open, openHeader) || !strings.Contains(open, "| grafana | "+grafanaOpen+" | n/a | HIGH | no | undecided |") {
-		t.Errorf("grafana's open row is in the table of open findings, as before; got:\n%s", open)
+	if !strings.Contains(without, "No finding is undecided.") {
+		t.Errorf("with every row removed or fixed the body says no finding is undecided; got:\n%s", without)
 	}
-	if !strings.Contains(fixed, "| drill-app | "+stdlibFixed+" | golang/stdlib | CRITICAL | 2026-10-18 | n/a | 2026-11-02 | 15 | n/a |") {
-		t.Errorf("drill-app's fixed row stays in the fixed block; got:\n%s", fixed)
-	}
-	// the removed block: from its summary to its </details>, after the fixed
-	// block and before the json fence
-	at := strings.Index(between, removedStart)
-	end := -1
-	if at >= 0 {
-		end = strings.Index(between[at:], "</details>")
-	}
-	if at < 0 || end < 0 {
-		t.Errorf("after the fixed block and before the json fence the body carries %q, closed by </details>; got between them:\n%s", removedStart, between)
-	} else {
-		block := between[at : at+end+len("</details>")]
-		for _, want := range []string{"Req 6.68", "removed list", removedHeader, jwtLine, cryptoLine} {
-			if !strings.Contains(block, want) {
-				t.Errorf("the removed block carries %q; got:\n%s", want, block)
+	for _, b := range []string{withOpen, without} {
+		for _, id := range []string{jwtRemoved, cryptoRemoved, stdlibFixed} {
+			if strings.Contains(b, id) {
+				t.Errorf("drill-app's %s is not listed; got:\n%s", id, b)
 			}
 		}
-		for _, id := range []string{grafanaOpen, stdlibFixed} {
-			if strings.Contains(block, id) {
-				t.Errorf("the removed block lists the removed rows alone, not %s; got:\n%s", id, block)
-			}
-		}
-	}
-
-	// without a removed row there is no such block: the body reads as before
-	if body := RenderStatusIssue(status(openRow, fixedRow)); strings.Contains(body, "removed (") {
-		t.Errorf("a status without a removed row has no removed block; got:\n%s", body)
-	}
-
-	// with removed rows the only ones not fixed, the open table says nothing is open
-	body = RenderStatusIssue(status(jwtRow, cryptoRow, fixedRow))
-	open, _, between = parts(body)
-	if !strings.Contains(open, nothingOpen) {
-		t.Errorf("with every row not fixed removed, the open table shows %q; got:\n%s", nothingOpen, open)
-	}
-	for _, id := range []string{jwtRemoved, cryptoRemoved} {
-		if strings.Contains(open, id) {
-			t.Errorf("the removed %s is not in the table of open findings; got:\n%s", id, open)
-		}
-	}
-	if !strings.Contains(between, removedStart) || !strings.Contains(between, jwtLine) || !strings.Contains(between, cryptoLine) {
-		t.Errorf("the two removed rows are in the removed block after the fixed one; got between the fixed block and the json fence:\n%s", between)
 	}
 }
 
@@ -4377,20 +4197,7 @@ func TestBuildStatus_ARolloverLinksEveryEarlierMonth(t *testing.T) {
 	// publish renders the body and reads back the data the next run is given
 	publish := func(s StatusData) (string, map[string]any, StatusData) {
 		t.Helper()
-		body := RenderStatusIssue(s)
-		raw, ok := ExtractFencedJSON(body)
-		if !ok {
-			t.Fatalf("no fenced json block in:\n%s", body)
-		}
-		var data map[string]any
-		if err := json.Unmarshal(raw, &data); err != nil {
-			t.Fatalf("fenced block does not parse: %v", err)
-		}
-		back, err := ParseStatus(raw)
-		if err != nil {
-			t.Fatalf("the data does not parse back: %v", err)
-		}
-		return body, data, back
+		return summaryBody(s), dataKeys(t, s), *readBack(t, s)
 	}
 
 	// #479, December's status as published before this change: month 2026-12,
@@ -4457,16 +4264,7 @@ func TestBuildStatus_TheEarlierMonthsAreKeptThroughTheMonth(t *testing.T) {
 	// publish renders the body and reads back the data the next run is given
 	publish := func(s StatusData) (string, StatusData) {
 		t.Helper()
-		body := RenderStatusIssue(s)
-		raw, ok := ExtractFencedJSON(body)
-		if !ok {
-			t.Fatalf("no fenced json block in:\n%s", body)
-		}
-		back, err := ParseStatus(raw)
-		if err != nil {
-			t.Fatalf("the data does not parse back: %v", err)
-		}
-		return body, back
+		return summaryBody(s), *readBack(t, s)
 	}
 	januaryList := []EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}
 	const januaryLine = "\nEarlier months: #479 (2026-12), #151\n"
@@ -4690,187 +4488,94 @@ func TestBuildStatus_ARowShownAsRemovedIsAFindingAgainOnceItsRepositoryLeftTheLi
 // The line of earlier months is written from the list (Req 6.66 as amended
 // 2026-12-06: the month's issue links "on one line" every earlier status
 // issue; review of PR G, finding 7, and the owner's decision of 2026-12-06:
-// the line is written whenever the list is there). RenderStatusIssue writes
+// the line is written whenever the list is there). The summary writes
 // the line whenever the status names at least one earlier issue, by its
 // EarlierIssues or by its PreviousIssue. Data that carries EarlierIssues
 // [{479, "2026-12"}, {151, ""}] and no PreviousIssue reads "Earlier months:
 // #479 (2026-12), #151"; data with only PreviousIssue 151 reads "Earlier
 // months: #151", as before; data with neither has no line of earlier months.
-func TestRenderStatusIssue_TheLineOfEarlierMonthsIsWrittenFromTheList(t *testing.T) {
+func TestRenderStatusSummary_TheLineOfEarlierMonthsIsWrittenFromTheList(t *testing.T) {
 	status := func(earlier []EarlierIssue, previousIssue int) StatusData {
 		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-02T06:00:00Z", Month: "2027-01",
 			EarlierIssues: earlier, PreviousIssue: previousIssue}
 	}
 
 	// the list alone, no previous_issue: the line names the list
-	body := RenderStatusIssue(status([]EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}, 0))
+	body := summaryBody(status([]EarlierIssue{{Number: 479, Month: "2026-12"}, {Number: 151}}, 0))
 	if line := "\nEarlier months: #479 (2026-12), #151\n"; !strings.Contains(body, line) {
 		t.Errorf("data with earlier_issues and no previous_issue carries the line %q; got:\n%s", line, body)
 	}
 
 	// previous_issue alone, no list: the line names that one number, as before
-	body = RenderStatusIssue(status(nil, 151))
+	body = summaryBody(status(nil, 151))
 	if line := "\nEarlier months: #151\n"; !strings.Contains(body, line) {
 		t.Errorf("data with only previous_issue 151 carries the line %q; got:\n%s", line, body)
 	}
 
 	// neither: no line of earlier months
-	body = RenderStatusIssue(status(nil, 0))
+	body = summaryBody(status(nil, 0))
 	if strings.Contains(body, "Earlier months") {
 		t.Errorf("data naming no earlier issue has no line of earlier months; got:\n%s", body)
 	}
 }
 
-// A removed row that was never decided says so (Req 6.68; the owner's
-// decision B of 2026-12-06; PR H item 46). In the folded list "removed (N)" a
-// row that carries no decision reads "undecided when removed" in its last
-// column, followed by the links its attested record carries as decisionCell
-// writes them; with no links, the words alone. Nothing is awaited for a
-// repository that left the catalogue, so "awaiting a triage decision" is
-// nowhere in the removed block. A removed row that was decided keeps its
-// decision as attested. The open findings and the fixed list are untouched,
-// and the JSON block carries the row's data as published.
-// Example: drill-app's CVE-2025-30204, removed, HIGH, first seen 2026-10-18,
-// never decided, attested under_investigation ("undecided, awaiting a triage
-// decision"), reads "| drill-app | CVE-2025-30204 | n/a | HIGH | 2026-10-18 |
-// n/a | undecided when removed |", and with its record's link #262 "...
-// | undecided when removed ([#262](https://github.com/mm-weber/dhc-pipeline/issues/262)) |".
-// drill-app's CVE-2025-22869, decided not_affected on 2026-10-25, keeps its
-// decision; drill-app's CVE-2025-22871, fixed on 2026-11-02 and never
-// decided, and grafana's CVE-2026-100360, undecided since 2027-01-10, still
-// read "undecided, awaiting a triage decision".
-func TestRenderStatusIssue_ARemovedRowNeverDecidedReadsUndecidedWhenRemoved(t *testing.T) {
+// The Decision cell of an undecided row is its attested record's short form,
+// a "|" escaped so it cannot end the cell, then the record's links in its
+// order, each "[label](url)", joined by ", "; "n/a" without a record.
+func TestRenderStatusSummary_DecisionCell(t *testing.T) {
 	const (
-		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
-
-		jwtRemoved    = "CVE-2025-30204"  // drill-app, HIGH, removed, first seen 2026-10-18, never decided
-		cryptoRemoved = "CVE-2025-22869"  // drill-app, HIGH, removed, decided not_affected on 2026-10-25
-		stdlibFixed   = "CVE-2025-22871"  // drill-app, CRITICAL, fixed on 2026-11-02, never decided
-		grafanaOpen   = "CVE-2026-100360" // grafana, HIGH, undecided since 2027-01-10
-
-		awaiting     = "undecided, awaiting a triage decision"
-		issue262     = "https://github.com/mm-weber/dhc-pipeline/issues/262"
-		logBlob      = "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
-		cryptoVEX    = "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/" + cryptoRemoved + ".openvex.json"
-		fixedStart   = "<details><summary>fixed ("
-		removedStart = "<details><summary>removed (2)</summary>"
+		awaiting = "undecided, awaiting a triage decision"
+		issue262 = "https://github.com/mm-weber/dhc-pipeline/issues/262"
+		logBlob  = "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
 	)
-	undecided := func(links ...Link) *AttestedDecision {
-		return &AttestedDecision{Status: "under_investigation", Summary: awaiting, Links: links}
-	}
-	jwtRow := func(links ...Link) FindingClock {
-		return FindingClock{Repository: drill, ID: jwtRemoved, Severity: "HIGH",
-			Status: "removed", FirstSeen: "2026-10-18T00:00:00Z", Attested: undecided(links...)}
-	}
-	// the decided row's summary is summarise's for a statement without a
-	// justification, and it carries a "|"; its record carries one link
-	cryptoRow := FindingClock{Repository: drill, ID: cryptoRemoved, Package: "pkg:golang/golang.org/x/crypto", Severity: "HIGH",
-		Status: "removed", Decision: "not_affected", FirstSeen: "2026-10-18T00:00:00Z", Decided: "2026-10-25T00:00:00Z", DaysToDecision: days(7),
-		Attested: &AttestedDecision{Status: "not_affected", Statement: "drill-app runs no SSH server | x/crypto/ssh is not linked.",
-			Summary: "not affected: drill-app runs no SSH server | x/crypto/ssh is not linked",
-			Links:   []Link{{Label: "statement", URL: cryptoVEX}}}}
-	fixedRow := FindingClock{Repository: drill, ID: stdlibFixed, Package: "pkg:golang/stdlib", Severity: "CRITICAL",
-		Status: "fixed", FirstSeen: "2026-10-18T00:00:00Z", Fixed: "2026-11-02", DaysToFix: days(15), Attested: undecided()}
-	openRow := FindingClock{Repository: grafanaRepo, ID: grafanaOpen, Severity: "HIGH", Digests: []string{grafanaIdx},
-		Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90), Attested: undecided()}
-	status := func(findings ...FindingClock) StatusData {
-		return StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Month: "2027-01", Findings: findings}
-	}
-
-	// the decided row's cell as decisionCell writes it: the summary with its
-	// "|" escaped, then the link
-	cryptoLine := "| drill-app | " + cryptoRemoved + " | golang/golang.org/x/crypto | HIGH | 2026-10-18 | 2026-10-25 | not affected: drill-app runs no SSH server \\| x/crypto/ssh is not linked ([statement](" + cryptoVEX + ")) |"
-	fixedLine := "| drill-app | " + stdlibFixed + " | golang/stdlib | CRITICAL | 2026-10-18 | n/a | 2026-11-02 | 15 | " + awaiting + " |"
-	openLine := "| grafana | " + grafanaOpen + " | n/a | HIGH | no | undecided | 2027-01-10 | n/a | 10 / 90 | " + awaiting + " |"
-
-	// check renders the status and reads its parts: the open table before the
-	// fixed block, the fixed block, the removed block from its summary to its
-	// </details>, and the data of the JSON block
-	check := func(name, jwtLine string, jwt FindingClock) {
-		t.Helper()
-		body := RenderStatusIssue(status(openRow, jwt, cryptoRow, fixedRow))
-		f := strings.Index(body, fixedStart)
-		if f < 0 {
-			t.Fatalf("%s: the body carries the fixed block:\n%s", name, body)
-		}
-		open := body[:f]
-		fixedEnd := strings.Index(body[f:], "</details>")
-		if fixedEnd < 0 {
-			t.Fatalf("%s: the fixed block is closed by </details>:\n%s", name, body)
-		}
-		fixed := body[f : f+fixedEnd]
-		at := strings.Index(body, removedStart)
-		end := -1
-		if at >= 0 {
-			end = strings.Index(body[at:], "</details>")
-		}
-		if at < 0 || end < 0 {
-			t.Fatalf("%s: the body carries %q, closed by </details>; got:\n%s", name, removedStart, body)
-		}
-		block := body[at : at+end+len("</details>")]
-
-		// the removed block: the never-decided row says so, the decided one keeps its decision
-		if !strings.Contains(block, jwtLine) {
-			t.Errorf("%s: in the removed block drill-app's never-decided %s reads %q; got:\n%s", name, jwtRemoved, jwtLine, block)
-		}
-		if !strings.Contains(block, cryptoLine) {
-			t.Errorf("%s: in the removed block drill-app's decided %s keeps its decision, %q; got:\n%s", name, cryptoRemoved, cryptoLine, block)
-		}
-		if strings.Contains(block, "awaiting a triage decision") {
-			t.Errorf("%s: nothing is awaited for a repository that left the catalogue: the removed block does not carry \"awaiting a triage decision\"; got:\n%s", name, block)
-		}
-
-		// the open table and the fixed list are untouched
-		if !strings.Contains(open, openLine) {
-			t.Errorf("%s: grafana's undecided row in the open table still reads %q; got:\n%s", name, openLine, open)
-		}
-		if strings.Contains(open, "undecided when removed") {
-			t.Errorf("%s: the open table does not carry \"undecided when removed\"; got:\n%s", name, open)
-		}
-		if !strings.Contains(fixed, fixedLine) {
-			t.Errorf("%s: drill-app's fixed row still reads %q; got:\n%s", name, fixedLine, fixed)
-		}
-
-		// the JSON block carries the removed row's record as published
-		raw, ok := ExtractFencedJSON(body)
-		if !ok {
-			t.Fatalf("%s: no fenced json block in:\n%s", name, body)
-		}
-		back, err := ParseStatus(raw)
-		if err != nil {
-			t.Fatalf("%s: the data does not parse back: %v", name, err)
-		}
-		var got *FindingClock
-		for i := range back.Findings {
-			if back.Findings[i].ID == jwtRemoved {
-				got = &back.Findings[i]
+	link262, linkLOG := Link{Label: "#262", URL: issue262}, Link{Label: "LOG", URL: logBlob}
+	for _, tc := range []struct {
+		name     string
+		attested *AttestedDecision
+		want     string
+	}{
+		{"without links", &AttestedDecision{Summary: awaiting}, awaiting},
+		{"two links", &AttestedDecision{Summary: awaiting, Links: []Link{link262, linkLOG}},
+			awaiting + " ([#262](" + issue262 + "), [LOG](" + logBlob + "))"},
+		{"a pipe and one link", &AttestedDecision{Summary: "no SSH server | x/crypto/ssh is not linked", Links: []Link{linkLOG}},
+			"no SSH server \\| x/crypto/ssh is not linked ([LOG](" + logBlob + "))"},
+		{"without an attested record", nil, "n/a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := summaryBody(StatusData{SchemaVersion: 1, GeneratedAt: "2027-01-20T06:17:00Z", Findings: []FindingClock{
+				{Repository: grafanaRepo, ID: "CVE-2026-100360", Severity: "HIGH", Digests: []string{grafanaIdx},
+					Status: "undecided", FirstSeen: "2027-01-10T00:00:00Z", AgeDays: days(10), CeilingDays: days(90), Attested: tc.attested}}})
+			if want := "| grafana | CVE-2026-100360 | n/a | HIGH | no | 2027-01-10 | 10 / 90 | " + tc.want + " |\n"; !strings.Contains(body, want) {
+				t.Errorf("the row reads %q; got:\n%s", want, body)
 			}
-		}
-		if got == nil {
-			t.Fatalf("%s: the data carries %s; got:\n%s", name, jwtRemoved, raw)
-		}
-		// as published: its record with the summary as attested, or none
-		// where the row has none
-		if !reflect.DeepEqual(got.Attested, jwt.Attested) || (jwt.Attested != nil && got.Attested.Summary != awaiting) {
-			t.Errorf("%s: the data carries %s's attested record as published (%+v), summary %q where it has one; got %+v", name, jwtRemoved, jwt.Attested, awaiting, got.Attested)
-		}
+		})
 	}
+}
 
-	// no links: the words alone
-	check("without links",
-		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
-		jwtRow())
-	// two links: the words, then the links as decisionCell writes them, in
-	// the record's order, each "[label](url)", joined by ", "
-	check("with the links #262 and LOG",
-		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed ([#262]("+issue262+"), [LOG]("+logBlob+")) |",
-		jwtRow(Link{Label: "#262", URL: issue262}, Link{Label: "LOG", URL: logBlob}))
-	// no attested record at all: the words, never "n/a"
-	noRecord := jwtRow()
-	noRecord.Attested = nil
-	check("without an attested record",
-		"| drill-app | "+jwtRemoved+" | n/a | HIGH | 2026-10-18 | n/a | undecided when removed |",
-		noRecord)
+// The published data carries a removed row's attested record as it was: its
+// summary and links, or none where the row has none (Req 6.68).
+func TestStatusData_ARemovedRowKeepsItsAttestedRecord(t *testing.T) {
+	record := func(links ...Link) *AttestedDecision {
+		return &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision", Links: links}
+	}
+	for _, tc := range []struct {
+		name     string
+		attested *AttestedDecision
+	}{
+		{"without links", record()},
+		{"with links", record(Link{Label: "#262", URL: "https://github.com/mm-weber/dhc-pipeline/issues/262"},
+			Link{Label: "LOG", URL: "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"})},
+		{"without an attested record", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const drill, id = "ghcr.io/mm-weber/dhc/drill-app", "CVE-2025-30204"
+			back := readBack(t, StatusData{SchemaVersion: 1, Findings: []FindingClock{
+				{Repository: drill, ID: id, Severity: "HIGH", Status: "removed", FirstSeen: "2026-10-18T00:00:00Z", Attested: tc.attested}}})
+			if got := clock(t, *back, drill, id).Attested; !reflect.DeepEqual(got, tc.attested) {
+				t.Errorf("the attested record as published: want %+v, got %+v", tc.attested, got)
+			}
+		})
+	}
 }
 
 // -----------------------------------------------------------------------------
@@ -4944,19 +4649,38 @@ func heldGrafanaMorning() StatusInputs {
 	return in
 }
 
-// readBack renders a status's issue body and reads its data back, as the next
-// run is given it.
+// readBack publishes a status's data as JSON and parses it, as the next run is
+// given it.
 func readBack(t *testing.T, s StatusData) *StatusData {
 	t.Helper()
-	raw, ok := ExtractFencedJSON(RenderStatusIssue(s))
-	if !ok {
-		t.Fatalf("no fenced json block in:\n%s", RenderStatusIssue(s))
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
 	}
-	back, err := ParseStatus(raw)
+	back, err := ParseStatus(data)
 	if err != nil {
 		t.Fatalf("the data does not parse back: %v", err)
 	}
 	return &back
+}
+
+// dataKeys is a status's published JSON as its reader sees it, by key.
+func dataKeys(t *testing.T, s StatusData) map[string]any {
+	t.Helper()
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]any
+	if err := json.Unmarshal(data, &keys); err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
+// summaryBody is the status issue's body with the policy's limit of 20 rows.
+func summaryBody(s StatusData) string {
+	return RenderStatusSummary(s, SummaryOptions{Findings: 20, IndexURL: "https://example.org/status/index.json"})
 }
 
 // A finding only a digest not re-attested today carries is held at its last
@@ -5380,19 +5104,17 @@ func TestBuildStatus_RowHeldOnAMonthsFirstRunKeepsItsDay(t *testing.T) {
 	}
 }
 
-// The status issue's open table says after a row's status that it is held,
-// since when and why (Req 6.47, 6.63, 6.64 as amended 2026-12-11), and that
-// a row drawn from a report alone was not re-attested today, which Req 6.63
-// and 6.64 have asked for since 2026-12-06 and only the JSON said. On
-// 2026-12-11 the table showed grafana's CVE-2026-111943 as "decided
-// (affected)", like a row of that day. A row that is both held and marked
-// says the held words alone, its mark being of an earlier day, a held row
-// whose day is not known says no day, and a row computed that day reads as
-// before. Invented, on the event's digest: the morning with no row published
-// before, the day after it, 13.1.11 failed again or its arm64 scan missing,
-// the previous status whose time does not parse, and 13.1.11 re-attested
-// that morning.
-func TestRenderStatusIssue_OpenRowSaysItIsHeldOrNotReattested(t *testing.T) {
+// A row's status cell, which the catalogue page shows, says after the status
+// that the row is held, since when and why (Req 6.47, 6.63, 6.64 as amended
+// 2026-12-11), and that a row drawn from a report alone was not re-attested
+// today. A row that is both held and marked says the held words alone, its
+// mark being of an earlier day, a held row whose day is not known says no
+// day, and a row computed that day reads as before. The status issue lists
+// the undecided ones, without the status cell. Invented, on the event's
+// digest: the morning with no row published before, the day after it, 13.1.11
+// failed again or its arm64 scan missing, the previous status whose time does
+// not parse, and 13.1.11 re-attested that morning.
+func TestStatusCell_SaysItIsHeldOrNotReattested(t *testing.T) {
 	// nothing published before: the reports' three findings are new
 	fresh := heldGrafanaMorning()
 	fresh.Previous.Findings = nil
@@ -5421,7 +5143,7 @@ func TestRenderStatusIssue_OpenRowSaysItIsHeldOrNotReattested(t *testing.T) {
 		name   string
 		status StatusData
 		row    string // how the row starts, up to its package
-		rest   string // the rest of it, its status cell third
+		rest   string // the rest of it, its status cell third, then first seen, decided, age / ceiling and decision
 	}{
 		{"held, in no report", BuildStatus(heldGrafanaMorning()), stdlib,
 			" HIGH | no | decided (affected), held since 2026-12-10, not re-attested today | 2026-10-21 | 2026-11-10 | n/a | n/a |"},
@@ -5440,13 +5162,23 @@ func TestRenderStatusIssue_OpenRowSaysItIsHeldOrNotReattested(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var rows []string
-			for _, line := range strings.Split(RenderStatusIssue(c.status), "\n") {
-				if strings.HasPrefix(line, c.row) {
-					rows = append(rows, line)
+			for _, f := range c.status.Findings {
+				row := fmt.Sprintf("| %s | %s | %s |", shortName(f.Repository), f.ID, packageCell(f.Package))
+				if row != c.row {
+					continue
+				}
+				rows = append(rows, row+fmt.Sprintf(" %s | %s | %s | %s | %s | %s | %s |",
+					f.Severity, yesNo(f.KEV), f.StatusCell(), day(f.FirstSeen), day(f.Decided), ageCell(f), decisionCell(f.Attested)))
+				listed := 0
+				if f.Status == "undecided" {
+					listed = 1
+				}
+				if got := strings.Count(summaryBody(c.status), "\n"+c.row); got != listed {
+					t.Errorf("the issue lists the row %d times; want %d", got, listed)
 				}
 			}
 			if want := []string{c.row + c.rest}; !reflect.DeepEqual(rows, want) {
-				t.Errorf("the open table's row reads\n  %s\ngot\n  %s", want[0], strings.Join(rows, "\n  "))
+				t.Errorf("the row reads\n  %s\ngot\n  %s", want[0], strings.Join(rows, "\n  "))
 			}
 		})
 	}

@@ -513,8 +513,8 @@ func TestRescanStatus_ASkippedDigestsDocumentIsNotRead(t *testing.T) {
 // removed_unpublished prints them (an empty file: none), and hands them to
 // BuildStatus as StatusInputs.Removed. A row of such a repository that is not
 // fixed then reads removed in metrics.json, counts in none of the aggregates,
-// and the issue body lists it in its folded block "removed (N)". The same run
-// with an empty file shows the row as before: undecided and counted.
+// and the issue body does not name it. The same run with an empty file shows the row as before:
+// undecided and counted.
 //
 // The example: on 2026-12-06 the previous status shows drill-app's
 // CVE-2025-30204 (HIGH, golang-jwt) undecided since 2026-10-18; the
@@ -1204,8 +1204,8 @@ func TestRescanStatus_WithoutAnIndexTheIssueIsReadOnce(t *testing.T) {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 
-	// writeBody writes the issue of the fixture's earlier status, changed by
-	// edit, and returns its path.
+	// writeBody writes an older issue of the fixture's earlier status, changed
+	// by edit, its data in a fenced block, and returns its path.
 	writeBody := func(t *testing.T, dir string, edit func(*rescan.StatusData)) string {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(dir, "previous.json"))
@@ -1213,8 +1213,10 @@ func TestRescanStatus_WithoutAnIndexTheIssueIsReadOnce(t *testing.T) {
 		var s rescan.StatusData
 		must(json.Unmarshal(data, &s))
 		edit(&s)
+		data, err = json.MarshalIndent(s, "", " ")
+		must(err)
 		path := filepath.Join(dir, "previous-body.md")
-		must(os.WriteFile(path, []byte(rescan.RenderStatusIssue(s)), 0o644))
+		must(os.WriteFile(path, []byte(rescan.StatusMarker+"\n```json\n"+string(data)+"\n```\n"), 0o644))
 		return path
 	}
 	asIs := func(*rescan.StatusData) {}
