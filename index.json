@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-22T23:10:31Z",
+  "month": "2026-12",
+  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/51190707946",
+  "policy": {
+    "aperture": [
+      "CRITICAL",
+      "HIGH"
+    ],
+    "ceilings_days": {
+      "CRITICAL": 30,
+      "HIGH": 90
+    },
+    "kev_ceiling_days": 14
+  },
+  "aggregates": {
+    "findings": 56,
+    "undecided": 6,
+    "over_ceiling": 0,
+    "decided": 3,
+    "fixed": 47,
+    "oldest_undecided_days": 6,
+    "median_days_to_decision": 5,
+    "median_days_to_fix": 1
+  },
+  "revocations": [
+    {
+      "image": "ghcr.io/mm-weber/dhc/drill-app",
+      "digest": "sha256:cf147012fad2c088997e4142b5c21abc386a716501f6440efb05efb0d0a8792f",
+      "reason": "drill: task 16.12 executes the revocation runbook on the drill fixture; nothing was compromised",
+      "replacement": "none",
+      "withdrawal": "delete-version",
+      "advisory": "https://github.com/mm-weber/dhc-pipeline/security/advisories/GHSA-mxcv-w9jx-vj6j",
+      "date": "2026-11-05"
+    }
+  ],
+  "support": {
+    "supported_set": "the digests each definition's current tags: reference",
+    "superseded": "scanned daily, its scan report signed again when it changes; outside issue scope"
+  },
+  "superseded_tags": 35,
+  "provenance": {
+    "mode": "report",
+    "covered": 21,
+    "total": 21,
+    "uncovered": []
+  },
+  "previous_issue": 151,
+  "earlier_issues": [
+    {
+      "number": 151
+    }
+  ],
+  "files": [
+    {
+      "definition": "hardened-app",
+      "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+      "file": "definitions/hardened-app.json",
+      "undecided": 0,
+      "over_ceiling": 0,
+      "decided": 0,
+      "fixed": 6
+    },
+    {
+      "definition": "cert-manager-controller",
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-controller",
+      "file": "definitions/cert-manager-controller.json",
+      "undecided": 0,
+      "over_ceiling": 0,
+      "decided": 0,
+      "fixed": 9
+    },
+    {
+      "definition": "cert-manager-webhook",
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "file": "definitions/cert-manager-webhook.json",
+      "undecided": 0,
+      "over_ceiling": 0,
+      "decided": 0,
+      "fixed": 9
+    },
+    {
+      "definition": "cert-manager-cainjector",
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-cainjector",
+      "file": "definitions/cert-manager-cainjector.json",
+      "undecided": 0,
+      "over_ceiling": 0,
+      "decided": 0,
+      "fixed": 9
+    },
+    {
+      "definition": "grafana",
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "file": "definitions/grafana.json",
+      "undecided": 6,
+      "over_ceiling": 0,
+      "decided": 3,
+      "fixed": 14
+    },
+    {
+      "definition": "valkey",
+      "repository": "ghcr.io/mm-weber/dhc/valkey",
+      "file": "definitions/valkey.json",
+      "undecided": 0,
+      "over_ceiling": 0,
+      "decided": 0,
+      "fixed": 0
+    },
+    {
+      "definition": "valkey-compat",
+      "repository": "ghcr.io/mm-weber/dhc/valkey",
+      "file": "definitions/valkey-compat.json",
+      "undecided": 0,
+      "over_ceiling": 0,
+      "decided": 0,
+      "fixed": 0
+    },
+    {
+      "definition": "",
+      "repository": "ghcr.io/mm-weber/dhc/drill-app",
+      "file": "unowned/drill-app.json",
+      "undecided": 0,
+      "over_ceiling": 0,
+      "decided": 0,
+      "fixed": 0
+    }
+  ]
+}

@@ -1,0 +1,734 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-22T23:10:31Z",
+  "definition": "grafana",
+  "repository": "ghcr.io/mm-weber/dhc/grafana",
+  "digests": [
+    {
+      "digest": "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693",
+      "tags": [
+        "13-alpine3.23",
+        "13.1-alpine3.23",
+        "13.1.11-alpine3.23"
+      ],
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "scanned": true,
+      "document": true,
+      "attestation": "attested",
+      "reports_kept": 2,
+      "admitted": true
+    }
+  ],
+  "findings": [
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-100349",
+      "package": "pkg:golang/github.com/getkin/kin-openapi",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "not_affected",
+      "first_seen": "2026-10-18T11:20:17.263009915Z",
+      "decided": "2026-10-21T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_in_execute_path",
+        "statement": "CVE-2026-100349 (GHSA-74vm-87hj-r66f): a nil-pointer panic in kin-openapi's response validator, the openapi3filter package. When an OpenAPI document declares a response header with content instead of schema, a document openapi3 accepts as valid, ValidateResponse passes the header's nil schema from validateResponseHeader to decodeValue in openapi3filter/req_resp_decoder.go, which dereferences it; declaring the header is enough, so every validated response of that operation panics the validating goroutine. This image never runs that validator. The server binary links kin-openapi for its openapi3 schema package only (1,125 functions and 50 source files, the schema validation of alerting rules through Schema.VisitJSON) and carries no function, no type symbol and no source file of openapi3filter: ValidateResponse, validateResponseHeader and decodeValue are absent, as are validate_response.go and req_resp_decoder.go; routers/gorillamux is linked for its init alone. The bundled zipkin and elasticsearch datasource plugins link no kin-openapi package at all. No binary in the image validates an HTTP response through kin-openapi, so no document, its own or another's, reaches the code that dereferences the header schema.",
+        "notes": "Scoped to 13.1.7-alpine3.23, the release this image is frozen at (grafana left the active set on 2026-10-19): the claim rests on what this build links. Measured on the published 13.1.7 binaries (index sha256:89c5680a868b, the linux/amd64 manifest sha256:e4f626e9): the pclntab function table and file table read with debug/gosym, the server's symbol table with go tool nm, and strings as the cross-check, with openapi3's schema functions and files as the control that the readers find kin-openapi names in the same binary; the measurement of CVE-2026-100351 and CVE-2026-100353, re-run for this statement. govulncheck has no report for this CVE yet (golang/vulndb#6804, open since 2026-10-16, a report in review), so it could measure nothing; the pull request gate never runs for an inactive definition. See triage/LOG.md#2026-10-21-not-affected-cve-2026-100349-the-grafana-server-links-no-response-validator-287.",
+        "summary": "not affected: vulnerable code not in execute path",
+        "links": [
+          {
+            "label": "LOG",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-100349.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 3,
+      "days_to_fix": 54
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-100351",
+      "package": "pkg:golang/github.com/getkin/kin-openapi",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "not_affected",
+      "first_seen": "2026-10-16T11:34:25.476940571Z",
+      "decided": "2026-10-21T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_in_execute_path",
+        "statement": "CVE-2026-100351 (GHSA-23vg-4cjm-66q5): kin-openapi's request-validation middleware, openapi3filter.ValidationHandler.Middleware, validates a request against the OpenAPI operation its legacy router selects from the decoded URL path, while a downstream gorilla/mux router configured with UseEncodedPath dispatches on the encoded path; a request carrying an encoded path separator can therefore be validated as a public operation and served by a protected one, with the configured authentication callback never invoked. This image never runs that middleware. The server binary links kin-openapi for its openapi3 schema package only (1,125 functions, the schema validation of alerting rules through Schema.VisitJSON) and carries no function, no type symbol and no source file of openapi3filter or of routers/legacy; the routers/gorillamux package is linked for its init alone and its NewRouter is absent. The bundled zipkin and elasticsearch datasource plugins link no kin-openapi package at all. No binary in the image constructs a ValidationHandler, so no request reaches the code that selects an operation for validation.",
+        "notes": "Scoped to 13.1.7-alpine3.23, the release this image is frozen at (grafana left the active set on 2026-10-19): the claim rests on what this build links. Measured on the published 13.1.7 binaries (index sha256:89c5680a868b, the linux/amd64 manifest sha256:e4f626e9): the pclntab function table read with debug/gosym, the server's symbol table with go tool nm, and strings as the reader for the file table, with openapi3's schema functions as the control that the readers find kin-openapi names in the same binary. govulncheck has no report for this CVE yet (golang/vulndb#6769, open since 2026-10-15), so it could measure nothing; the pull request gate never runs for an inactive definition. See triage/LOG.md#2026-10-21-not-affected-cve-2026-100351-the-grafana-server-links-no-request-validation-middleware-274.",
+        "summary": "not affected: vulnerable code not in execute path",
+        "links": [
+          {
+            "label": "LOG",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-100351.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 5,
+      "days_to_fix": 56
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-100352",
+      "package": "pkg:golang/github.com/getkin/kin-openapi",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "not_affected",
+      "first_seen": "2026-10-16T11:34:25.476940571Z",
+      "decided": "2026-10-23T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_in_execute_path",
+        "statement": "CVE-2026-100352 (GHSA-rj39-cv6w-8wv7): kin-openapi's JSON Schema 2020-12 validation path, the one Schema.VisitJSON takes when a caller passes the EnableJSONSchema2020 option (the option the library documents for OpenAPI 3.1 documents), hands the value to santhosh-tekuri/jsonschema/v6 v6.0.2 without the NaN and Inf guard of the built-in visitor; there numValidate parses the number into a *big.Rat, gets nil for NaN or Inf, and dereferences it in Rat.Cmp, a panic of the validating goroutine whenever the schema carries a numeric constraint. This image never selects that path. The server binary links kin-openapi for one purpose, the schema validation of alerting rules: a disassembly of the whole binary finds exactly two direct calls into the module from outside it, the grafana-app-sdk loading grafana's own generated kind schema (AsOpenAPI3 to Loader.LoadFromData, a document declared openapi 3.0.0 and never validated) and the alerting rules validator calling Schema.VisitJSON with the MultiErrors option alone (ValidateOpenAPISpec), so the setting that selects the 2020-12 validator stays false and the built-in visitor with its guard runs instead. The only closure in the binary that can switch the setting on is the option inlined into kin-openapi's own example validation (validateExampleValue.EnableJSONSchema2020.func4), which runs under spec-time Validate, which no function in the binary calls; nothing outside kin-openapi calls jsonschema/v6 at all, and no YAML body decoder is linked. A second wall stands in front: the validator marshals the typed rule spec with encoding/json and decodes it back before the visit, and encoding/json refuses NaN and Inf in both directions, so no such value reaches any visitor. The bundled plugins link no kin-openapi package.",
+        "notes": "Scoped to 13.1.7-alpine3.23, the release this image is frozen at (grafana left the active set on 2026-10-19): the claim rests on what this build links and calls. Measured on the published 13.1.7 server binary (index sha256:89c5680a868b, the linux/amd64 manifest sha256:e4f626e9): a disassembly of the whole binary with go tool objdump for every direct call into kin-openapi and into jsonschema/v6 and for the callers of the functions the advisory names, and the symbol table with go tool nm for the option closures, with the pclntab readers of the three earlier kin-openapi statements as the control (triage/upstream/checks/grafana-kin-openapi-callers.sh and grafana-kin-openapi-symbols.sh). govulncheck has no report for this CVE yet (golang/vulndb#6795, open since 2026-10-15), so it could measure nothing; the pull request gate never runs for an inactive definition. See triage/LOG.md#2026-10-23-not-affected-cve-2026-100352-the-grafana-server-never-selects-kin-openapis-json-schema-2020-12-validator-275.",
+        "summary": "not affected: vulnerable code not in execute path",
+        "links": [
+          {
+            "label": "LOG",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-100352.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 7,
+      "days_to_fix": 56
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-100353",
+      "package": "pkg:golang/github.com/getkin/kin-openapi",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "not_affected",
+      "first_seen": "2026-10-16T11:34:25.476940571Z",
+      "decided": "2026-10-21T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_in_execute_path",
+        "statement": "CVE-2026-100353 (GHSA-vrcc-3ch7-hppw): three nil-pointer panic paths in kin-openapi's request decoder, the openapi3filter package, left open by the fix for GHSA-p6wj-qrr4-pgh5: a query parameter declared as an array without items, the same inside a deepObject parameter, and a form-encoded body whose array sits in an allOf, anyOf or oneOf sub-schema. Each reaches urlValuesDecoder.parseArray or buildResObj in openapi3filter/req_resp_decoder.go, which hand the absent items schema to code that dereferences it, so one crafted request to an application that validates requests against such an OpenAPI 3.1 document panics the validating goroutine. This image never runs that decoder. The server binary links kin-openapi for its openapi3 schema package only (1,125 functions and 50 source files, the schema validation of alerting rules through Schema.VisitJSON) and carries no function, no type symbol and no source file of openapi3filter: both fix sites, the decoder chain down from ValidateRequest, and ValidateResponse itself are absent; routers/gorillamux is linked for its init alone. The bundled zipkin and elasticsearch datasource plugins link no kin-openapi package at all. No binary in the image decodes a request parameter or body through kin-openapi, so no request reaches the code that dereferences the items schema.",
+        "notes": "Scoped to 13.1.7-alpine3.23, the release this image is frozen at (grafana left the active set on 2026-10-19): the claim rests on what this build links. Measured on the published 13.1.7 binaries (index sha256:89c5680a868b, the linux/amd64 manifest sha256:e4f626e9): the pclntab function table and file table read with debug/gosym, the server's symbol table with go tool nm, and strings as the cross-check, with openapi3's schema functions and files as the control that the readers find kin-openapi names in the same binary. govulncheck has no report for this CVE yet (golang/vulndb#6800, open since 2026-10-16), so it could measure nothing; the pull request gate never runs for an inactive definition. See triage/LOG.md#2026-10-21-not-affected-cve-2026-100353-the-grafana-server-links-no-request-decoder-276.",
+        "summary": "not affected: vulnerable code not in execute path",
+        "links": [
+          {
+            "label": "LOG",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-100353.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 5,
+      "days_to_fix": 56
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-100354",
+      "package": "pkg:golang/github.com/getkin/kin-openapi",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "not_affected",
+      "first_seen": "2026-10-16T11:34:25.476940571Z",
+      "decided": "2026-10-23T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+        "statement": "CVE-2026-100354 (GHSA-g8cf-rcjf-c8cf): kin-openapi's runtime visitor recurses through allOf, anyOf and oneOf without the cycle check its spec-time Validate has, so a schema whose combinator chain refers back to itself, which Validate accepts, drives visitJSON and visitXOFOperations into unbounded recursion on the first value visited, a fatal stack overflow that no recover catches and that ends the process; the same gap sits in decodeValue of openapi3filter's request decoder. In this image the visitor runs, on every create and update of an alerting rule, recording rule and rule sequence, but only ever over a schema the server built from itself: the kind schema generated into the binary at build time, loaded by the grafana-app-sdk and rebuilt by its CRD resolver into a fresh tree in which every reference is inlined, a reference met again on the same branch becomes a plain object that preserves unknown fields, and allOf, anyOf and oneOf are rewritten into leaf schemas listing required fields. No schema in this image comes from a request: the three generated schemas carry one oneOf, no allOf, no anyOf and no reference cycle, and what a client controls is the rule value the visitor walks, which selects, loads and alters no schema. The server links nothing of openapi3filter, where the decoder site of the same advisory lives, and the bundled plugins link no kin-openapi package.",
+        "notes": "Scoped to 13.1.7-alpine3.23, the release this image is frozen at (grafana left the active set on 2026-10-19): the claim rests on the schemas this build generates and the resolver and callers this build links. Measured on the published 13.1.7 server binary (index sha256:89c5680a868b, the linux/amd64 manifest sha256:e4f626e9): a disassembly of the whole binary with go tool objdump for every direct call into kin-openapi (two, both named in the LOG entry; triage/upstream/checks/grafana-kin-openapi-callers.sh), the symbol and file tables for the absent request decoder (grafana-kin-openapi-symbols.sh), and a parse of the three kind schemas embedded in grafana v13.1.7 and of the grafana-app-sdk v0.56.2 resolver that rebuilds them. The justification is vulnerable_code_cannot_be_controlled_by_adversary because the visitor does run: the input that triggers the flaw is the schema, not the value, and the schema is the server's own. govulncheck has no report for this CVE yet (golang/vulndb#6785, open since 2026-10-15), so it could measure nothing; the pull request gate never runs for an inactive definition. See triage/LOG.md#2026-10-23-not-affected-cve-2026-100354-the-grafana-server-validates-only-its-own-acyclic-schema-277.",
+        "summary": "not affected: vulnerable code cannot be controlled by adversary",
+        "links": [
+          {
+            "label": "LOG",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-100354.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 7,
+      "days_to_fix": 56
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-111943",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "affected",
+      "first_seen": "2026-10-21T12:02:12.16127734Z",
+      "decided": "2026-11-10T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "affected",
+        "statement": "accept: Go 1.26.10 is released in this lane as 13.1.9 and the repackage bump is queued; this covers the interval until it lands Binaries: usr/share/grafana/bin/grafana. Expires: 2026-12-12.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8)",
+        "treatment": "accept",
+        "expires": "2026-12-12",
+        "summary": "accept, accepted risk, expires 2026-12-12",
+        "links": [
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 20,
+      "days_to_fix": 51
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-116587",
+      "package": "pkg:golang/github.com/go-jose/go-jose/v4",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "affected",
+      "first_seen": "2026-10-28T13:10:15.997757576Z",
+      "decided": "2026-11-10T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "affected",
+        "statement": "accept: the fix reaches grafana only in 13.3.0, which this lane does not follow, and no 13.1.x release carries it Binaries: usr/share/grafana/bin/grafana. Expires: 2026-12-12.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8)",
+        "treatment": "accept",
+        "expires": "2026-12-12",
+        "summary": "accept, accepted risk, expires 2026-12-12",
+        "links": [
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 13,
+      "days_to_fix": 44
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-137181",
+      "package": "pkg:golang/github.com/openfga/openfga",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "decided",
+      "decision": "affected",
+      "first_seen": "2026-12-02T02:56:54.032357888Z",
+      "decided": "2026-12-11T00:00:00Z",
+      "attested": {
+        "status": "affected",
+        "statement": "transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218) Upstream issue: https://github.com/grafana/grafana/issues/140218. Binaries: usr/share/grafana/bin/grafana. Expires: 2027-02-08.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8)",
+        "treatment": "transfer",
+        "expires": "2027-02-08",
+        "summary": "transfer, accepted risk, expires 2027-02-08",
+        "links": [
+          {
+            "label": "grafana#140218",
+            "url": "https://github.com/grafana/grafana/issues/140218"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 9
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-21728",
+      "package": "pkg:golang/github.com/grafana/tempo",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "decided",
+      "decision": "fixed",
+      "first_seen": "2026-08-05T00:00:00Z",
+      "decided": "2026-12-10T23:00:00Z",
+      "attested": {
+        "status": "fixed",
+        "statement": "Grafana 13.1.11 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information of its bin/grafana on 2026-12-10 (no replacement), the commit 13.1.1 to 13.1.7 pinned. Tempo's module path carries no /v2 suffix while its releases are v2.x and v3.x, so Grafana tracks tempo's main by commit on the v1 line, and the advisory's affected range, \u003e= 1.3.0 \u003c 2.8.4, sorts every v1-line pseudo-version below the fix by semver however recent the commit is. The fix is commit 650eb1985a0776789c8564122990f588a742356f (PR #6525, 2026-02-20, 'set default max_result_limit for search to 256*1024'); GitHub's compare of it against the pinned 525d1bab07e0 reports ahead_by 337 with behind_by 0 (triage/LOG.md 2026-08-05): the pinned tree contains it. Scoped to 13.1.11-alpine3.23, the release this was read on.",
+        "notes": "Commit ancestry against the pinned source, not a version comparison; see triage/LOG.md 2026-08-05 and 2026-12-10.",
+        "summary": "fixed: Grafana 13.1.11 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information…",
+        "links": [
+          {
+            "label": "LOG",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-21728.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 127
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-28377",
+      "package": "pkg:golang/github.com/grafana/tempo",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "decided",
+      "decision": "fixed",
+      "first_seen": "2026-08-05T00:00:00Z",
+      "decided": "2026-12-10T23:00:00Z",
+      "attested": {
+        "status": "fixed",
+        "statement": "Grafana 13.1.11 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information of its bin/grafana on 2026-12-10 (no replacement), the commit 13.1.1 to 13.1.7 pinned. Tempo's module path carries no /v2 suffix while its releases are v2.x and v3.x, so Grafana tracks tempo's main by commit on the v1 line, and the advisory's affected range, \u003c 2.10.3, sorts every v1-line pseudo-version below the fix by semver however recent the commit is. The fix is commit bb8ca663db34a0980c9758b40d918fda3b4dbec3 (PR #6711, 2026-03-17, 'fix(s3): treat SSE-C encryption_key as a secret'); GitHub's compare of it against the pinned 525d1bab07e0 reports ahead_by 218 with behind_by 0 (triage/LOG.md 2026-08-05): the pinned tree contains it. Scoped to 13.1.11-alpine3.23, the release this was read on.",
+        "notes": "Commit ancestry against the pinned source, not a version comparison; see triage/LOG.md 2026-08-05 and 2026-12-10.",
+        "summary": "fixed: Grafana 13.1.11 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information…",
+        "links": [
+          {
+            "label": "LOG",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-28377.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 127
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-78661",
+      "package": "pkg:golang/golang.org/x/net",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "affected",
+      "first_seen": "2026-11-07T10:10:45.774750446Z",
+      "decided": "2026-11-10T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "affected",
+        "statement": "transfer: waiting on a 13.1.x release carrying golang.org/x/net v0.62.0 (grafana/grafana#136276, on main since 2026-10-28) Upstream issue: https://github.com/grafana/grafana/pull/136276. Binaries: usr/share/grafana/bin/grafana. Expires: 2026-12-12. Also: transfer: waiting on a grafana release bundling an elasticsearch build on x/net v0.62.0+ (grafana/grafana-elasticsearch-datasource#450) Upstream issue: https://github.com/grafana/grafana-elasticsearch-datasource/issues/450. Binaries: usr/share/grafana/data/plugins-bundled/elasticsearch/*. Expires: 2026-12-12. Also: transfer: waiting on a grafana release bundling a zipkin build on x/net v0.62.0+ (grafana/grafana-zipkin-datasource#94) Upstream issue: https://github.com/grafana/grafana-zipkin-datasource/issues/94. Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2026-12-12.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8)",
+        "treatment": "transfer",
+        "expires": "2026-12-12",
+        "summary": "transfer, accepted risk, expires 2026-12-12",
+        "links": [
+          {
+            "label": "grafana#136276",
+            "url": "https://github.com/grafana/grafana/pull/136276"
+          },
+          {
+            "label": "grafana-elasticsearch-datasource#450",
+            "url": "https://github.com/grafana/grafana-elasticsearch-datasource/issues/450"
+          },
+          {
+            "label": "grafana-zipkin-datasource#94",
+            "url": "https://github.com/grafana/grafana-zipkin-datasource/issues/94"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 3,
+      "days_to_fix": 34
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-78667",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "affected",
+      "first_seen": "2026-10-09T13:28:12.337955667Z",
+      "decided": "2026-10-13T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "affected",
+        "statement": "transfer: waiting on grafana 13.1.8, whose release branch carries Go 1.26.9 (grafana/grafana#134622) Upstream issue: https://github.com/grafana/grafana/pull/134622. Binaries: usr/share/grafana/bin/grafana. Expires: 2026-12-12.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8)",
+        "treatment": "transfer",
+        "expires": "2026-12-12",
+        "summary": "transfer, accepted risk, expires 2026-12-12",
+        "links": [
+          {
+            "label": "grafana#134622",
+            "url": "https://github.com/grafana/grafana/pull/134622"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 4,
+      "days_to_fix": 63
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-78669",
+      "package": "pkg:golang/golang.org/x/net",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "affected",
+      "first_seen": "2026-10-10T12:42:56.133077298Z",
+      "decided": "2026-10-13T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "affected",
+        "statement": "transfer: waiting on grafana 13.1.8, whose release branch carries x/net v0.60.0 and Go 1.26.9 (grafana/grafana#134613, #134622) Upstream issue: https://github.com/grafana/grafana/pull/134613. Binaries: usr/share/grafana/bin/grafana. Expires: 2026-12-12. Also: transfer: waiting on a grafana release bundling an elasticsearch build on Go 1.26.9+ and x/net v0.60.0 (grafana/grafana-elasticsearch-datasource#450) Upstream issue: https://github.com/grafana/grafana-elasticsearch-datasource/issues/450. Binaries: usr/share/grafana/data/plugins-bundled/elasticsearch/*. Expires: 2026-12-12. Also: transfer: waiting on a grafana release bundling a zipkin build on Go 1.26.9+ and x/net v0.60.0 (grafana/grafana-zipkin-datasource#94) Upstream issue: https://github.com/grafana/grafana-zipkin-datasource/issues/94. Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2026-12-12.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8)",
+        "treatment": "transfer",
+        "expires": "2026-12-12",
+        "summary": "transfer, accepted risk, expires 2026-12-12",
+        "links": [
+          {
+            "label": "grafana#134613",
+            "url": "https://github.com/grafana/grafana/pull/134613"
+          },
+          {
+            "label": "grafana-elasticsearch-datasource#450",
+            "url": "https://github.com/grafana/grafana-elasticsearch-datasource/issues/450"
+          },
+          {
+            "label": "grafana-zipkin-datasource#94",
+            "url": "https://github.com/grafana/grafana-zipkin-datasource/issues/94"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-78669.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 3,
+      "days_to_fix": 62
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-78669",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "affected",
+      "first_seen": "2026-10-10T12:42:56.133077298Z",
+      "decided": "2026-10-13T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "affected",
+        "statement": "transfer: waiting on grafana 13.1.8, whose release branch carries x/net v0.60.0 and Go 1.26.9 (grafana/grafana#134613, #134622) Upstream issue: https://github.com/grafana/grafana/pull/134613. Binaries: usr/share/grafana/bin/grafana. Expires: 2026-12-12.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8)",
+        "treatment": "transfer",
+        "expires": "2026-12-12",
+        "summary": "transfer, accepted risk, expires 2026-12-12",
+        "links": [
+          {
+            "label": "grafana#134613",
+            "url": "https://github.com/grafana/grafana/pull/134613"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
+          },
+          {
+            "label": "statement",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-78669.openvex.json"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 3,
+      "days_to_fix": 62
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97031",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "decision": "affected",
+      "first_seen": "2026-10-09T13:28:12.337955667Z",
+      "decided": "2026-10-13T00:00:00Z",
+      "fixed": "2026-12-11",
+      "attested": {
+        "status": "affected",
+        "statement": "transfer: waiting on grafana 13.1.8, whose release branch carries Go 1.26.9 (grafana/grafana#134622) Upstream issue: https://github.com/grafana/grafana/pull/134622. Binaries: usr/share/grafana/bin/grafana. Expires: 2026-12-12.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8)",
+        "treatment": "transfer",
+        "expires": "2026-12-12",
+        "summary": "transfer, accepted risk, expires 2026-12-12",
+        "links": [
+          {
+            "label": "grafana#134622",
+            "url": "https://github.com/grafana/grafana/pull/134622"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_decision": 4,
+      "days_to_fix": 63
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97044",
+      "package": "pkg:golang/golang.org/x/net",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "undecided",
+      "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#546",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/546"
+          }
+        ]
+      },
+      "age_days": 6,
+      "ceiling_days": 90,
+      "over_ceiling": false
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97044",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "undecided",
+      "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#546",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/546"
+          }
+        ]
+      },
+      "age_days": 6,
+      "ceiling_days": 90,
+      "over_ceiling": false
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97047",
+      "package": "pkg:golang/golang.org/x/net",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "fixed": "2026-12-21",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/547",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#547",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/547"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 5
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97047",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "fixed": "2026-12-21",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/547",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#547",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/547"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 5
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97048",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "undecided",
+      "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/548",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#548",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/548"
+          }
+        ]
+      },
+      "age_days": 6,
+      "ceiling_days": 90,
+      "over_ceiling": false
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97049",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "undecided",
+      "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/549",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#549",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/549"
+          }
+        ]
+      },
+      "age_days": 6,
+      "ceiling_days": 90,
+      "over_ceiling": false
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97050",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "undecided",
+      "first_seen": "2026-12-17T10:39:35.236868003Z",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/554",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#554",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/554"
+          }
+        ]
+      },
+      "age_days": 5,
+      "ceiling_days": 90,
+      "over_ceiling": false
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "id": "CVE-2026-97053",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "digests": [
+        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+      ],
+      "status": "undecided",
+      "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/550",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#550",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/550"
+          }
+        ]
+      },
+      "age_days": 6,
+      "ceiling_days": 90,
+      "over_ceiling": false
+    }
+  ]
+}

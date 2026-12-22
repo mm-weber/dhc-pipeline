@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-22T23:10:31Z",
+  "definition": "",
+  "repository": "ghcr.io/mm-weber/dhc/drill-app",
+  "digests": null,
+  "findings": [
+    {
+      "repository": "ghcr.io/mm-weber/dhc/drill-app",
+      "id": "CVE-2025-30204",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "removed",
+      "first_seen": "2026-10-18T22:38:56.822143423Z",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (drill-app__daeef9400b83__linux-amd64.json); awaiting a triage decision",
+        "summary": "undecided, awaiting a triage decision"
+      },
+      "over_ceiling": false
+    }
+  ]
+}

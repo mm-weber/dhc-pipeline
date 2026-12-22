@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-22T23:10:31Z",
+  "definition": "valkey",
+  "repository": "ghcr.io/mm-weber/dhc/valkey",
+  "digests": [
+    {
+      "digest": "sha256:578047ad1c0270c09a1587a098149332b8912d0527c285b9b66b18379d88c06f",
+      "tags": [
+        "9-alpine3.23",
+        "9.2-alpine3.23",
+        "9.2.2-alpine3.23"
+      ],
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "scanned": true,
+      "document": true,
+      "attestation": "attested",
+      "reports_kept": 2,
+      "admitted": true
+    }
+  ],
+  "findings": null
+}

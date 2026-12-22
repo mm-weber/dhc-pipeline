@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-22T23:10:31Z",
+  "definition": "hardened-app",
+  "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+  "digests": [
+    {
+      "digest": "sha256:88551b206f4deee865058eef2cb093f2931a5d6c6705f38de5f5a03175db0c77",
+      "tags": [
+        "0-alpine3.23",
+        "0.1-alpine3.23",
+        "0.1.1-alpine3.23"
+      ],
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "scanned": true,
+      "document": true,
+      "attestation": "attested",
+      "reports_kept": 2,
+      "admitted": true
+    }
+  ],
+  "findings": [
+    {
+      "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+      "id": "CVE-2026-97044",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:26:26.466512133Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (hardened-app__247a4ed004ca__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#546",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/546"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+      "id": "CVE-2026-97047",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:26:26.466512133Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (hardened-app__247a4ed004ca__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/547",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#547",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/547"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+      "id": "CVE-2026-97048",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:26:26.466512133Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (hardened-app__247a4ed004ca__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/548",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#548",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/548"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+      "id": "CVE-2026-97049",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:26:26.466512133Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (hardened-app__247a4ed004ca__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/549",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#549",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/549"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+      "id": "CVE-2026-97050",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-17T10:39:46.91345595Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (hardened-app__247a4ed004ca__linux-amd64.json); awaiting a triage decision",
+        "summary": "undecided, awaiting a triage decision"
+      },
+      "over_ceiling": false,
+      "days_to_fix": 0
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+      "id": "CVE-2026-97053",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:26:26.466512133Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (hardened-app__247a4ed004ca__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/550",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#550",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/550"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    }
+  ]
+}

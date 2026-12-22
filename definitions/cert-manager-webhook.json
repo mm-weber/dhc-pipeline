@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-22T23:10:31Z",
+  "definition": "cert-manager-webhook",
+  "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+  "digests": [
+    {
+      "digest": "sha256:687f4ff1bc766cff132bd8067344e3af8b70df1bfad39234af5409ae9ffbfb57",
+      "tags": [
+        "1-alpine3.23",
+        "1.21-alpine3.23",
+        "1.21.3-alpine3.23"
+      ],
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "scanned": true,
+      "document": true,
+      "attestation": "attested",
+      "reports_kept": 2,
+      "admitted": true
+    }
+  ],
+  "findings": [
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-85280",
+      "package": "pkg:golang/github.com/go-openapi/swag/yamlutils",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-12T22:26:21.431499386Z",
+      "fixed": "2026-12-15",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__9a625e9e2313__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/520",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#520",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/520"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 3
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-97044",
+      "package": "pkg:golang/golang.org/x/net",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:27:48.526012755Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__ed8c4b052631__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#546",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/546"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-97044",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:27:48.526012755Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__ed8c4b052631__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#546",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/546"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-97047",
+      "package": "pkg:golang/golang.org/x/net",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:27:48.526012755Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__ed8c4b052631__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/547",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#547",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/547"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-97047",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:27:48.526012755Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__ed8c4b052631__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/547",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#547",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/547"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-97048",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:27:48.526012755Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__ed8c4b052631__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/548",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#548",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/548"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-97049",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:27:48.526012755Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__ed8c4b052631__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/549",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#549",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/549"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-97050",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-17T10:41:09.684613202Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__ed8c4b052631__linux-amd64.json); awaiting a triage decision",
+        "summary": "undecided, awaiting a triage decision"
+      },
+      "over_ceiling": false,
+      "days_to_fix": 0
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "id": "CVE-2026-97053",
+      "package": "pkg:golang/stdlib",
+      "severity": "HIGH",
+      "kev": false,
+      "status": "fixed",
+      "first_seen": "2026-12-16T17:27:48.526012755Z",
+      "fixed": "2026-12-17",
+      "attested": {
+        "status": "under_investigation",
+        "notes": "uncovered at release time in this digest's attested release-time scan report (cert-manager-webhook__ed8c4b052631__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/550",
+        "summary": "undecided, awaiting a triage decision",
+        "links": [
+          {
+            "label": "dhc-pipeline#550",
+            "url": "https://github.com/mm-weber/dhc-pipeline/issues/550"
+          }
+        ]
+      },
+      "over_ceiling": false,
+      "days_to_fix": 1
+    }
+  ]
+}

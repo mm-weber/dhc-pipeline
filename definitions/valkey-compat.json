@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-22T23:10:31Z",
+  "definition": "valkey-compat",
+  "repository": "ghcr.io/mm-weber/dhc/valkey",
+  "digests": [
+    {
+      "digest": "sha256:850727a68aa81e55296dde7372b0a6026f9e795c0d1df4d1e2523d60d833b589",
+      "tags": [
+        "9-alpine3.23-compat",
+        "9.2-alpine3.23-compat",
+        "9.2.2-alpine3.23-compat"
+      ],
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "scanned": true,
+      "document": true,
+      "attestation": "attested",
+      "reports_kept": 2,
+      "admitted": true
+    }
+  ],
+  "findings": null
+}
