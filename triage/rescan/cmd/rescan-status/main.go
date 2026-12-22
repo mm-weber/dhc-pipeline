@@ -87,6 +87,7 @@ func main() {
 	ceilingsFlag := flag.String("ceilings", "", "exception ceilings in days per severity, SEV=days comma-separated (required)")
 	kevCeiling := flag.Int("kev-ceiling", 0, "ceiling in days for a KEV-listed finding (required)")
 	previousFile := flag.String("previous", "", "previously published metrics.json (optional)")
+	flag.String("previous-dir", "", "the previously published status split by definition, as --out-dir writes it; the clocks are read from it (optional; Req 6.67)")
 	previousBody := flag.String("previous-body", "", "the status issue's body, the fenced JSON block is read (optional)")
 	todayFlag := flag.String("today", "", "YYYY-MM-DD; default: the latest report's date, else now (UTC)")
 	runURL := flag.String("run", "", "the run's URL, recorded in the data (optional)")

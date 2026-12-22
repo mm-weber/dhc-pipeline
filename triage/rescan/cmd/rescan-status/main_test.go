@@ -1007,3 +1007,165 @@ func TestRescanStatus_TheStatusIsWrittenOneFilePerDefinition(t *testing.T) {
 		noIndex(t, dir)
 	})
 }
+
+// Req 6.67 (task 26.1): with --previous-dir the command reads the previous
+// status from the split files --out-dir writes. The clocks are the same as
+// from the equal metrics.json. A file that is missing or cut off ends the run
+// naming it, with no metrics.json: going on without it would restart the
+// clocks of its findings unseen.
+//
+// The example (made up): valkey's HIGH CVE-2026-31001 was first seen
+// 2026-11-02, and drill-app, which no definition publishes to, has a HIGH
+// first seen 2026-11-10. grafana is new in the catalogue: the earlier index
+// has no file for it, and its HIGH is first seen in today's report.
+func TestRescanStatus_ThePreviousStatusIsReadFromItsFiles(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		registry     = "ghcr.io/mm-weber/dhc/"
+		healthyDoc   = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-21T06:05:00Z","version":1,"statements":[]}`
+		drillDigest  = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
+		valkeyDigest = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
+	)
+	earlier := rescan.StatusData{
+		SchemaVersion: 1, GeneratedAt: "2026-12-20",
+		Repositories: []rescan.RepoStatus{
+			{Repository: registry + "drill-app", Digests: []rescan.DigestStatus{{Digest: drillDigest, Tags: []string{"1.0.0"}, Scanned: true, Document: true}}},
+			{Repository: registry + "valkey", Digests: []rescan.DigestStatus{{Digest: valkeyDigest, Tags: []string{"9-alpine3.23"}, Scanned: true, Document: true}}},
+		},
+		Findings: []rescan.FindingClock{
+			{Repository: registry + "drill-app", ID: "CVE-2026-31003", Severity: "HIGH", Digests: []string{drillDigest}, Status: "undecided", FirstSeen: "2026-11-10T00:00:00Z"},
+			{Repository: registry + "valkey", ID: "CVE-2026-31001", Severity: "HIGH", Digests: []string{valkeyDigest}, Status: "undecided", FirstSeen: "2026-11-02T00:00:00Z"},
+		},
+		EarlierIssues: []rescan.EarlierIssue{{Number: 479, Month: "2026-11"}},
+	}
+
+	cutInHalf := func(path string) error {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, data[:len(data)/2], 0o644)
+	}
+
+	// fixture writes today's inputs, and the earlier status both as
+	// previous.json and split under dir/previous. It returns the flags
+	// without the previous status.
+	fixture := func(t *testing.T) (dir string, args []string) {
+		t.Helper()
+		dir = t.TempDir()
+		write := func(rel, content string) {
+			t.Helper()
+			p := filepath.Join(dir, rel)
+			must(os.MkdirAll(filepath.Dir(p), 0o755))
+			must(os.WriteFile(p, []byte(content), 0o644))
+		}
+		writeJSON := func(rel string, v any) {
+			t.Helper()
+			data, err := json.MarshalIndent(v, "", "  ")
+			must(err)
+			write(rel, string(data))
+		}
+		var enumeration strings.Builder
+		for _, d := range []struct{ name, tag, digest, amd64, cve string }{
+			{"drill-app", "1.0.0", drillDigest, "sha256:3d1f0c5a7e92b8461d5ce07f9a3b28e4c61f7d0592ab4e83f6c9d1702b5e8a34", "CVE-2026-31003"},
+			{"grafana", "13.1.5-alpine3.23", "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e",
+				"sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170", "CVE-2026-31002"},
+			{"valkey", "9-alpine3.23", valkeyDigest, "sha256:5beeedeb1e23ebdbdf003f129a737fec7788d736967d8fc3c88f8110479307df", "CVE-2026-31001"},
+		} {
+			work := d.name + "__" + strings.TrimPrefix(d.digest, "sha256:")[:12]
+			enumeration.WriteString(registry + d.name + "\t" + d.tag + "\t" + d.digest + "\tlinux/amd64\t" + d.amd64 + "\tsupported\n")
+			write(filepath.Join("reattest", work, "out", d.name+".openvex.json"), healthyDoc)
+			write(filepath.Join("trivy", work+"__linux-amd64.json"),
+				`{"CreatedAt":"2026-12-21T06:00:00Z","ArtifactName":"`+registry+d.name+"@"+d.amd64+`","Results":[{"Target":"`+d.name+`","Vulnerabilities":[{"VulnerabilityID":"`+d.cve+`","PkgName":"stdlib","Severity":"HIGH"}]}]}`)
+		}
+		write("enumeration.tsv", enumeration.String())
+
+		writeJSON("previous.json", earlier)
+		files := rescan.SplitStatus(earlier, []rescan.Definition{{Name: "valkey", Active: true, Repository: registry + "valkey", Tags: []string{"9-alpine3.23"}}})
+		idx := rescan.IndexStatus(earlier, files)
+		for i, e := range idx.Files {
+			writeJSON(filepath.Join("previous", e.File), files[i])
+		}
+		writeJSON(filepath.Join("previous", "index.json"), idx)
+		return dir, []string{
+			"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+			"--reattest", filepath.Join(dir, "reattest"),
+			"--reports", filepath.Join(dir, "trivy"),
+			"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+			"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+			"--today", "2026-12-21",
+			"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+		}
+	}
+
+	t.Run("written then read", func(t *testing.T) {
+		dir, args := fixture(t)
+		run := func(flagName, previous string) []byte {
+			t.Helper()
+			if out, err := exec.Command(bin, append(slices.Clone(args), flagName, filepath.Join(dir, previous))...).CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v; want exit 0\n%s", flagName, err, out)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+			must(err)
+			return data
+		}
+		want := run("--previous", "previous.json")
+		got := run("--previous-dir", "previous")
+
+		var s, w rescan.StatusData
+		must(json.Unmarshal(got, &s))
+		must(json.Unmarshal(want, &w))
+		firstSeen := map[string]string{}
+		for _, f := range s.Findings {
+			firstSeen[f.ID] = f.FirstSeen
+		}
+		for _, c := range []struct{ id, day, why string }{
+			{"CVE-2026-31001", "2026-11-02", "valkey's, as in its earlier file"},
+			{"CVE-2026-31003", "2026-11-10", "drill-app's, as in its earlier file"},
+			{"CVE-2026-31002", "2026-12-21", "grafana's, new in the catalogue, as in today's report"},
+		} {
+			if !strings.HasPrefix(firstSeen[c.id], c.day) {
+				t.Errorf("%s: first_seen %q; want %s (%s)", c.id, firstSeen[c.id], c.day, c.why)
+			}
+		}
+		// generated_at is the time of each run, so it may differ by a second
+		got = bytes.Replace(got, []byte(s.GeneratedAt), []byte(w.GeneratedAt), 1)
+		if !bytes.Equal(got, want) {
+			t.Errorf("--previous-dir does not write the metrics.json --previous writes; got:\n%s\nwant:\n%s", got, want)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, file string
+		damage     func(path string) error
+	}{
+		{"missing", "definitions/valkey.json", os.Remove},
+		{"damaged", "definitions/valkey.json", cutInHalf},
+		{"damaged index", "index.json", cutInHalf},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, args := fixture(t)
+			must(tc.damage(filepath.Join(dir, "previous", tc.file)))
+			out, err := exec.Command(bin, append(args, "--previous-dir", filepath.Join(dir, "previous"))...).CombinedOutput()
+			if err == nil {
+				t.Errorf("exit 0; want a non-zero exit naming %s (output: %q)", tc.file, out)
+			}
+			if !strings.Contains(string(out), tc.file) {
+				t.Errorf("the output does not name %s: %q", tc.file, out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "metrics.json")); !os.IsNotExist(err) {
+				t.Errorf("metrics.json is there (stat error: %v); want none written", err)
+			}
+		})
+	}
+}
