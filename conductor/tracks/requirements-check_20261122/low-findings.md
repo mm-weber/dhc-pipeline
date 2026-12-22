@@ -11,7 +11,7 @@
 - Partly fixed: 3 (F44, F54, F88).
 - Still open: 24 (F39, F40, F42, F43, F45, F47, F48, F49, F50, F51, F55, F56, F57, F59, F61, F62, F63, F79, F82, F83, F85, F86, F87, F89); F43 and F82 are wider.
 - Decided on 2026-12-18, and counted above by what the code does today: the six of batch 4 (F43, F49, F54, F55, F79, F88) and the six of batch 5 (F42, F50, F51, F59, F63, F87).
-- Decided on 2026-12-21, and counted above the same way: the seven of batch 6 (F45, F47, F48, F57, F62, F85, F86). Since then 1 is done by #575 (F85) and 6 are built in #577 (F45, F47, F48, F57, F62, F86); of F57 the e2e's own flag is left for slice 79.
+- Decided on 2026-12-21, and counted above the same way: the seven of batch 6 (F45, F47, F48, F57, F62, F85, F86). Since then 1 is done by #575 (F85) and 6 are built in #577 (F45, F47, F48, F57, F62, F86); F57's last part, the e2e's own flag, goes in #578 (slice 79).
 
 ## Status on 2026-12-10
 
@@ -704,6 +704,8 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 **Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
 
 ## F57: cert-manager's CRD install flag is a deviation the README does not list
+
+**Status 2026-12-22: the test's own flag goes in #578 (slice 79), the last part of option 1.** The cert-manager e2e installs with chart/cert-manager/config/values-hardened.yaml alone, and no component can carry an install argument of its own any more. Rendered from the pinned v1.21.3 archive: 6 CRDs with the overlay, 0 without its `crds` key.
 
 **Status 2026-12-21: built in #577 (batch 6's code pull request), option 1; the test's flag goes in slice 79.** chart/cert-manager/config/values-hardened.yaml sets `crds.enabled: true`, with a row in the README's deviations table. The e2e still passes the same value itself (test/e2e/components_test.go:31) until the follow-up pull request.
 

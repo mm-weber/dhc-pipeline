@@ -534,7 +534,7 @@ Files: `.specs/dhc-catalogue-mvp/requirements.md`, docs/live-evidence.md, the sh
 
 ### The follow-up pull request of batch 6
 
-**F57, the e2e's extra argument** (slice 79), once the code pull request is on main. It removes `ExtraArgs` from the cert-manager entry (`test/e2e/components_test.go:30-31`) and says in `chart/cert-manager/README.md` that the e2e passes no argument of its own. The README change is needed for the proof: e2e.yml picks cert-manager only for a change under `chart/cert-manager/` or in one of its image definitions (:79-86), and a change under `test/e2e/` alone runs only hardened-app (:89-91). The cert-manager e2e of that pull request then proves the overlay alone, as a consumer installs it.
+**F57, the e2e's extra argument** (slice 79), once the code pull request is on main. It removes `ExtraArgs` from the cert-manager entry (`test/e2e/components_test.go:30-31`) and says in `chart/cert-manager/README.md` that the e2e passes no argument of its own. The README change is needed for the proof: e2e.yml picks cert-manager only for a change under `chart/cert-manager/` or in one of its image definitions (:79-86), and a change under `test/e2e/` alone runs only hardened-app (:89-91). The cert-manager e2e of that pull request then proves the overlay alone, as a consumer installs it. **As built (2026-12-22, #578):** cert-manager was the only user of the `ExtraArgs` field and of `Extra` in `test/install/install.go`, so both fields and the unit case for `Extra` go too.
 
 ## Scope
 

@@ -138,7 +138,7 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] Slice 77: F62, `test/go.mod` and `test/go.sum` in e2e.yml's harness pattern; F57, `crds.enabled: true` in cert-manager's overlay with its README row; the e2e keeps its extra argument here (slice 79 removes it) (#577)
     - [x] Drill for F86, on the code pull request before it merges: commit 8949dd67 deleted `kev-synthetic` from `triage.drills`, validate run 50828021606 went red naming it (2026-12-21), commit 6d77f094 restored it; recorded in ledger rows 7.7 and 7.10, LOG 2026-12-21 (#577)
     - [x] Slice 78: the documents of the code, the ledger, a review round (#577)
-    - [ ] Slice 79: F57, the follow-up pull request, once the code is on main (the upgrade test installs main's overlay first, which then has the key): the cert-manager e2e loses its `ExtraArgs`, and chart/cert-manager/README.md says so, a change under chart/cert-manager/ that makes the cert-manager e2e run
+    - [x] Slice 79: F57, the follow-up pull request, once the code is on main (the upgrade test installs main's overlay first, which then has the key): the cert-manager e2e loses its `ExtraArgs`, and chart/cert-manager/README.md says so, a change under chart/cert-manager/ that makes the cert-manager e2e run; the fields `ExtraArgs` and `install.Spec.Extra`, which nothing else used, go too (#578)
 
 ## Phase 3: the fixes (task 20.3)
 
