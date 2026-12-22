@@ -122,7 +122,7 @@ and the commit come from the platform and from no value the job's own steps
 write, and it is signed keyless under the release workflow's identity
 (Req 2.27). The release verifies it on every digest before any tag moves, and
 the daily rescan reports in the status issue how many supported digests and
-platform manifests carry it and names each that does not (Req 2.29).
+platform manifests carry it, and the status data names each that does not (Req 2.29).
 
 **Why the claim stays at L1.** The claim follows the provenance mode: Build
 L1 under `off` and `report`, Build L2 under `required` (Req 9.19). Build L1 is
@@ -233,8 +233,8 @@ tombstone), the advisory link and the date, schema-checked in CI. The runbook
 is the user manual's section
 [Revoke a digest](docs/user-manual.md#revoke-a-digest); it names the
 moves GHCR actually has. The daily rescan fails by name while any catalogue
-tag still references a recorded digest, and the status issue lists every
-entry. One digest has been revoked, in a drill: drill-app's
+tag still references a recorded digest, and the status data lists every
+entry, the status issue the newest. One digest has been revoked, in a drill: drill-app's
 `sha256:cf147012fad2...`, withdrawn on 2026-11-05 with no replacement and its
 version deleted, nothing compromised (drill 16.12, the only entry in
 [`triage/revocations.yaml`](triage/revocations.yaml)).
@@ -299,12 +299,16 @@ sponsored by or endorsed by Docker, Inc.
 
 ## Status
 
-The catalogue status issue, rewritten in place by every rescan, carries the
-clocks and the current counts:
-https://github.com/mm-weber/dhc-pipeline/issues/151. The same data, drawn as
-one card per definition with the clocks beneath, is the catalogue page the
-rescan deploys to GitHub Pages as a workflow artifact:
-https://mm-weber.github.io/dhc-pipeline/ (`metrics.json` beside it is the
-data the page was rendered from). The page loads nothing from anywhere and
-runs no code; a deployment that fails, or a page that serves any day's data
+Every rescan commits the status data, each finding's clocks and decision in one
+file per definition and an index, to the branch `status-data`, whose history is
+the record of each day:
+https://github.com/mm-weber/dhc-pipeline/blob/status-data/index.json. The
+month's catalogue status issue, rewritten in place by every rescan, sums it up:
+the current counts and the undecided findings furthest past their ceiling
+(https://github.com/mm-weber/dhc-pipeline/issues?q=label%3Astatus). The same
+data, drawn as an index and a page per definition with the clocks, is the
+catalogue page the rescan deploys to GitHub Pages as a workflow artifact:
+https://mm-weber.github.io/dhc-pipeline/ (`index.json` beside it names the
+files the pages were rendered from). The pages load nothing from anywhere and
+run no code; a deployment that fails, or a page that serves any day's data
 but the run's, fails the rescan by name.

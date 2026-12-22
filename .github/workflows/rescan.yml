@@ -1072,11 +1072,13 @@ jobs:
       # Task 10.4 (Req 6.46, 6.47): the clocks over the supported set, read
       # from the attested statements and today's reports, published to one
       # status issue maintained the way Renovate maintains its dashboard
-      # (found by a hidden marker, edited in place) and to a workflow
-      # artifact. The previous issue body is a named input: its fenced JSON
-      # block carries the fix dates forward, so a report replaced today does
-      # not erase the day a finding first went absent. The computation is the
-      # tested rescan Go package; these steps are its I/O.
+      # (found by a hidden marker, edited in place), to a workflow artifact
+      # and, by the job status-data below, to the status branch. The previous
+      # status is a named input: the files on that branch carry the fix dates
+      # forward, so a report replaced today does not erase the day a finding
+      # first went absent. On the run that finds no branch yet, the issue
+      # body's JSON block carries them. The computation is the tested rescan
+      # Go package; these steps are its I/O.
       # The read of the previous issue is scripts/status-issue.sh (F4): it
       # retries, and a lookup that still fails fails this step by name, so a
       # failed call never reads as "no status issue yet" and no second status
@@ -1108,6 +1110,11 @@ jobs:
           # marked issue still open and one 'legacy K' line per legacy issue
           # among them, and writes the body of N or M (empty with 'none').
           answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")
+          # The status data itself is on the status branch (Req 6.47, task
+          # 26.1). No branch yet is "absent"; a fetch that fails stops this
+          # step, so an outage never reads as a first run.
+          branch=$(scripts/triage-policy.sh . status-branch)
+          store=$(scripts/status-branch.sh fetch "$branch" "$OUT/status/previous")
           # The whole answer goes to the publish step in a file
           # (scripts/status-publish.sh reads its close and legacy lines).
           printf '%s\n' "$answer" > "$OUT/status/answer.txt"
@@ -1119,10 +1126,12 @@ jobs:
           esac
           close=$(sed -n 's/^close //p' <<<"$answer" | paste -sd ' ')
           echo "status issue for ${MONTH}: ${mode}${number:+ #${number}}${close:+, to close: ${close}}"
+          echo "status branch ${branch}: ${store}"
           {
             echo "month=${MONTH}"
             echo "mode=${mode}"
             echo "number=${number}"
+            echo "store=${store%% *}"
           } >> "$GITHUB_OUTPUT"
 
       # The detective half of Req 1.15 (review D7): an inactive definition's
@@ -1130,17 +1139,22 @@ jobs:
       # published status, and none appeared since. build.yml's changes job
       # is the preventive control; this asserts the outcome whatever the
       # path, against the one record that persists from day to day (the
-      # status issue's fenced JSON, fetched by the step above). Per tag, not
-      # per repository: the active sibling of a shared repository may move.
+      # status data on the status branch, or the issue's body while there is
+      # no branch, both fetched by the step above). Per tag, not per
+      # repository: the active sibling of a shared repository may move.
       - name: no inactive definition gained a digest or a tag (Req 1.15)
         id: inactive
         if: always() && steps.status_previous.outcome == 'success' && steps.enumerate.outcome == 'success'
+        env:
+          STORE: ${{ steps.status_previous.outputs.store }}
         run: |
           set -euo pipefail
           [ -s "$OUT/enumeration.tsv" ] || { echo "::error::inactive definitions: ${OUT}/enumeration.tsv is missing or empty; nothing was asserted today (Req 1.15)"; exit 1; }
-          [ -e "$OUT/status/previous.md" ] || { echo "::error::inactive definitions: ${OUT}/status/previous.md is missing (the step that fetches it reports why); nothing was asserted today (Req 1.15)"; exit 1; }
+          previous="$OUT/status/previous.md"
+          if [ "$STORE" = present ]; then previous="$OUT/status/previous"; fi
+          [ -e "$previous" ] || { echo "::error::inactive definitions: ${previous} is missing (the step that fetches it reports why); nothing was asserted today (Req 1.15)"; exit 1; }
           rc=0
-          scripts/check-inactive-digests.sh . "$OUT/enumeration.tsv" "$OUT/status/previous.md" "$OUT/inactive.json" || rc=$?
+          scripts/check-inactive-digests.sh . "$OUT/enumeration.tsv" "$previous" "$OUT/inactive.json" || rc=$?
           # The counts reach the summary whichever way the check went; the
           # record is written before the verdict except on a refusal.
           if [ -f "$OUT/inactive.json" ]; then
@@ -1157,6 +1171,7 @@ jobs:
         if: always() && steps.status_previous.outcome == 'success'
         env:
           PROVENANCE_MODE: ${{ steps.switches.outputs.provenance }}
+          PAGE_SWITCH: ${{ steps.switches.outputs.page }}
           MONTH: ${{ steps.status_previous.outputs.month }}
           STATUS_MODE: ${{ steps.status_previous.outputs.mode }}
           NUMBER: ${{ steps.status_previous.outputs.number }}
@@ -1233,27 +1248,39 @@ jobs:
           if [ "$STATUS_MODE" = rollover ]; then
             month+=(--rollover --previous-issue "$NUMBER")
           fi
+          # The issue lists the first open findings and links the rest: the
+          # index on the status branch, and the page when it is on (Req 6.66).
+          issue_findings=$(scripts/triage-policy.sh . issue-findings)
+          branch=$(scripts/triage-policy.sh . status-branch)
+          page=()
+          if [ "$PAGE_SWITCH" = true ]; then
+            page=(--page-url "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/")
+          fi
           go -C triage/rescan run ./cmd/rescan-status \
             --enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" \
             --kev "$OUT/kev.json" --aperture "$aperture" --ceilings "$ceilings" \
             --kev-ceiling "$(scripts/triage-policy.sh . kev-ceiling)" --support "$support" \
-            --previous-body "$OUT/status/previous.md" --revocations "$OUT/revocations.json" \
+            --previous-dir "$OUT/status/previous" --previous-body "$OUT/status/previous.md" --revocations "$OUT/revocations.json" \
             --run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             --definitions "$OUT/status/definitions.tsv" --admission "$OUT/verify-catalogue.json" --expiries "$OUT/accepted-risk.txt" \
             --removed "$OUT/status/removed.txt" \
             --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}" --statements "${GITHUB_WORKSPACE}/triage/vex" \
             ${provenance[@]+"${provenance[@]}"} "${month[@]}" \
-            --out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"
-          # The site is the page and the data it was drawn from, nothing else.
-          cp "$OUT/status/metrics.json" "$OUT/site/metrics.json"
+            --issue-findings "$issue_findings" \
+            --index-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${branch}/index.json" ${page[@]+"${page[@]}"} \
+            --out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" \
+            --out-dir "$OUT/status/data" --out-site "$OUT/site"
           for k in findings undecided over_ceiling decided fixed; do
             echo "${k}=$(jq ".aggregates.${k}" "$OUT/status/metrics.json")" >> "$GITHUB_OUTPUT"
           done
           echo "generated=$(jq -r .generated_at "$OUT/status/metrics.json")" >> "$GITHUB_OUTPUT"
 
+      # On the run that finds no status branch the issue still holds the only
+      # copy of the clocks, so it is left as it is; the job status-data then
+      # makes the branch, and the next run rewrites the issue as a summary.
       - name: catalogue status, published to the status issue (Req 6.47)
         id: status_publish
-        if: always() && steps.status.outcome == 'success'
+        if: always() && steps.status.outcome == 'success' && steps.status_previous.outputs.store == 'present'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MONTH: ${{ steps.status_previous.outputs.month }}
@@ -1270,17 +1297,19 @@ jobs:
           # scripts/lint-rescan-reads.sh (R6).
           scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"
 
+      # The index and the files it names, which the job status-data commits.
       - name: upload the status data (Req 6.47)
         id: status_upload
         if: always() && steps.status.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: catalogue-status
-          path: rescan-out/status/metrics.json
+          path: rescan-out/status/data
 
       # Req 6.61: the catalogue page and its data, as the Pages artifact the
-      # page job below deploys. An artifact, never a commit: everything else
-      # enters this repository as a pull request (design Decision 12).
+      # page job below deploys. An artifact, never a commit: only the status
+      # data is committed by a run, to a branch of its own, and everything
+      # else enters this repository as a pull request (design Decision 12).
       - name: upload the catalogue page (Req 6.61)
         id: site_upload
         if: always() && steps.status.outcome == 'success' && steps.switches.outputs.page == 'true'
@@ -1394,7 +1423,11 @@ jobs:
             fi
             notre_line=""
             [ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"
-            echo "- catalogue status: ${{ steps.status_publish.outputs.url || 'not published' }}, ${{ steps.status.outputs.undecided || 0 }} undecided (${{ steps.status.outputs.over_ceiling || 0 }} over ceiling), ${{ steps.status.outputs.decided || 0 }} decided, ${{ steps.status.outputs.fixed || 0 }} fixed${notre_line}${record_cut}"
+            published="${{ steps.status_publish.outputs.url || 'not published' }}"
+            if [ "${{ steps.status.outcome }}" = success ] && [ "${{ steps.status_previous.outputs.store }}" = absent ]; then
+              published="no status branch yet, so the issue is left as it is and becomes a summary on the next run after the job status-data has made the branch"
+            fi
+            echo "- catalogue status: ${published}, ${{ steps.status.outputs.undecided || 0 }} undecided (${{ steps.status.outputs.over_ceiling || 0 }} over ceiling), ${{ steps.status.outputs.decided || 0 }} decided, ${{ steps.status.outputs.fixed || 0 }} fixed${notre_line}${record_cut}"
             echo "- provenance: mode ${{ steps.switches.outputs.provenance || 'not read' }}, ${{ steps.provenance.outputs.covered || 0 }} of ${{ steps.provenance.outputs.total || 0 }} supported digests and platform manifests covered"
             echo "- inactive definitions: ${{ steps.inactive.outputs.inactive || 'not checked' }}, ${{ steps.inactive.outputs.asserted || 0 }} tag(s) held to the last status, ${{ steps.inactive.outputs.gains || 0 }} gain(s)"
             echo
@@ -1481,6 +1514,40 @@ jobs:
           set -euo pipefail
           scripts/check-unscanned.sh "$OUT/unscanned.tsv"
 
+  # Req 6.47, 6.67 (task 26.1): the day's status data goes to the status
+  # branch, one commit per run. A job of its own, so the rescan's token, which
+  # runs scanners over foreign images, never can push; this one holds
+  # contents: write and nothing else. It runs whatever the rescan's own result
+  # once the status step generated the data. The shape is held by
+  # scripts/lint-rescan-reads.sh (R6).
+  status-data:
+    name: commit the status data
+    needs: rescan
+    if: always() && needs.rescan.outputs.generated != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The checkout keeps its credentials: the script pushes with them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: the status data of the rescan job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: catalogue-status
+          path: status-data
+
+      - name: commit to the status branch (Req 6.47, 6.67)
+        env:
+          MESSAGE: "status: ${{ needs.rescan.outputs.generated }}, run ${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          branch=$(scripts/triage-policy.sh . status-branch)
+          {
+            scripts/status-branch.sh commit "$branch" status-data "$MESSAGE"
+          } > "${RUNNER_TEMP}/status-commit.txt"
+          echo "- status data, branch ${branch}: $(cat "${RUNNER_TEMP}/status-commit.txt")" >> "$GITHUB_STEP_SUMMARY"
+
   # Req 6.61, 6.62 (task 15.8; design Decision 12): the catalogue page goes
   # live. A job of its own so the rescan's token never holds pages: write;
   # this one holds nothing else. GitHub's github-pages environment is what
@@ -1519,7 +1586,7 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "$GENERATED" ] || { echo "::error::catalogue page: the rescan reported no generation time; nothing to read back against (Req 6.62)"; exit 1; }
-          url="${PAGE_URL%/}/metrics.json"
+          url="${PAGE_URL%/}/index.json"
           for i in $(seq 1 12); do
             served=$(curl -fsS -H 'Cache-Control: no-cache' "$url" | jq -r '.generated_at // empty' 2>/dev/null || true)
             if [ "$served" = "$GENERATED" ]; then

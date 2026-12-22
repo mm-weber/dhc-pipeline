@@ -306,6 +306,12 @@ triage:
   # signed again once the signed record is this old, so a consumer never finds
   # one much older (Req 6.42 as amended 2026-12-21, the owner's answer C).
   report_max_age: 7d
+  # The most undecided findings the status issue lists, the worst first; the
+  # status data holds every finding (Req 6.66). A whole number above 0.
+  status_issue_findings: 20
+  # The branch the rescan commits the status data to, one commit per run, and
+  # reads it back from; it holds nothing else and is never main (Req 6.47).
+  status_branch: status-data
   # The KEV catalogue both arms fetch; an outage fails the pull request and
   # the rescan by name rather than evaluating without it (Req 6.59, 6.60).
   kev_feed: &kev_feed https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
@@ -465,6 +471,9 @@ workflows:
         permissions:
           pages: write # the catalogue page deployment (task 15.8, Req 6.61)
           id-token: write # the deployment API's OIDC token
+      status-data:
+        permissions:
+          contents: write # commits the status data to triage.status_branch (task 26.1, Req 6.47, 6.67)
   renovate.yml:
     schedule: "0 */4 * * *"
     inputs:

@@ -30,12 +30,13 @@ adaptations, the tests, the published promise and its invariants. It is not
 affiliated with, sponsored by or endorsed by Docker, Inc.; the names are used
 to describe where the substrate comes from.
 
-The catalogue's picture of itself is one page, rendered by the daily rescan
+The catalogue's picture of itself is a small site, rendered by the daily rescan
 from its own outputs and published as a workflow artifact:
-https://mm-weber.github.io/dhc-pipeline/. One card per definition (tags,
-digests, platforms, whether each digest was scanned, attested and admitted by
-the verification policy that day, findings by severity, lapsing exceptions),
-the clocks beneath, the status data itself beside it.
+https://mm-weber.github.io/dhc-pipeline/. An index lists every definition with
+its counts, and each definition has a page (tags, digests, platforms, whether
+each digest was scanned, attested and admitted by the verification policy that
+day, findings by severity, lapsing exceptions, the clocks beneath), the status
+data itself beside them.
 
 **How it works, at a glance:** [the lanes](docs/lanes.md), one graph per lane
 of the pipeline, each step naming the requirement and the design decision it

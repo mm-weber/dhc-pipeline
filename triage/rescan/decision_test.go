@@ -144,17 +144,16 @@ func TestBuildStatus_LinksTheFilesTheNotesName(t *testing.T) {
 	}
 }
 
-func TestRenderStatusIssue_DecisionColumn(t *testing.T) {
+func TestRenderStatusSummary_DecisionColumn(t *testing.T) {
 	in := policyInputs("2026-09-09")
 	in.Digests = []SupportedDigest{{
 		Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"},
 		Document: doc(decided("CVE-2026-00001", "affected", "2026-09-08T09:44:19Z"), decided("CVE-2026-00004", "under_investigation", "2026-09-09T11:33:11Z")),
 		Reports:  []TrivyReport{present("2026-09-09T06:20:00Z", []TrivyVuln{high("CVE-2026-00004")}, []TrivyVuln{high("CVE-2026-00001")})},
 	}}
-	body := RenderStatusIssue(BuildStatus(in))
+	body := summaryBody(BuildStatus(in))
 	for _, want := range []string{
 		"| Age / ceiling | Decision |",
-		"| transfer, accepted risk, expires 2026-11-02 ([grafana-zipkin-datasource#94](https://github.com/grafana/grafana-zipkin-datasource/issues/94)) |",
 		"| undecided, awaiting a triage decision ([dhc-pipeline#186](https://github.com/mm-weber/dhc-pipeline/issues/186)) |",
 	} {
 		if !strings.Contains(body, want) {
@@ -163,7 +162,7 @@ func TestRenderStatusIssue_DecisionColumn(t *testing.T) {
 	}
 }
 
-func TestRenderCataloguePage_DecisionColumn(t *testing.T) {
+func TestRenderDefinitionPage_DecisionColumn(t *testing.T) {
 	in := policyInputs("2026-09-09")
 	in.SourceURL = "https://github.com/mm-weber/dhc-pipeline/blob/main"
 	in.Digests = []SupportedDigest{{
@@ -172,7 +171,7 @@ func TestRenderCataloguePage_DecisionColumn(t *testing.T) {
 		Reports:  []TrivyReport{present("2026-09-09T06:20:00Z", nil, []TrivyVuln{high("CVE-2026-00001"), high("CVE-2026-00002")})},
 	}}
 	s := BuildStatus(in)
-	html := RenderCataloguePage(BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}}}, nil))
+	html := definitionPage(t, s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}}}, "grafana", nil)
 	for _, want := range []string{
 		"<th>Decision</th>",
 		"transfer, accepted risk, expires 2026-11-02",

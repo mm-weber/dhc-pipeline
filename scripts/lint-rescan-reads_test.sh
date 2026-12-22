@@ -78,11 +78,37 @@ STATUS_IF="$STATUS_IF_GOOD"      # the status step's if:
 # overrides it for one variant and restores it.
 STATUS_SET_GOOD='set -euo pipefail'
 STATUS_SET="$STATUS_SET_GOOD"    # the status_previous step's line before the read
+NL=$'\n'                         # a new line inside a variable's value
 # The status_previous step's lines after the read (F72): the answer's mode,
 # number and close list handed to the publish step. Inert, no case overrides
-# it; it replaces the former 'echo "number=${number}"' of the one-number read.
-STATUS_HANDOFF='read -r mode number <<<"$(head -n 1 <<<"$answer")"; { echo "mode=${mode}"; echo "number=${number}"; echo "close=$(sed -n "s/^close //p" <<<"$answer" | paste -sd " ")"; } >> "$GITHUB_OUTPUT"'
-NL=$'\n'                         # a new line inside a variable's value
+# them; they replace the former 'echo "number=${number}"' of the one-number
+# read. The group they open is closed by STATUS_OUT_CLOSE below.
+STATUS_HANDOFF='read -r mode number <<<"$(head -n 1 <<<"$answer")"'"${NL}          "'{'"${NL}          "'  echo "mode=${mode}"; echo "number=${number}"; echo "close=$(sed -n "s/^close //p" <<<"$answer" | paste -sd " ")"'
+# The status branch (Req 6.47, 6.61, 6.62, 6.66, 6.67; task 26.1; R6). Step
+# status_previous reads the branch's name from the policy file, fetches the
+# branch beside the lookup and hands on whether it was there; the build gets
+# the fetched folder (in STATUS_BUILD_GOOD below); the issue is written only
+# when the branch was there; and a job of its own, status-data, commits the
+# day's status. reads_wf writes all of it by default; cases 86 to 90
+# override one variable for one variant each and restore it.
+BRANCH_READ_GOOD='branch=$(scripts/triage-policy.sh . status-branch)'
+STORE_FETCH_GOOD='store=$(scripts/status-branch.sh fetch "$branch" "$OUT/status/previous")'
+STORE_OUT_GOOD='echo "store=${store%% *}"'
+STATUS_OUT_CLOSE_GOOD='} >> "$GITHUB_OUTPUT"'
+BRANCH_READ="$BRANCH_READ_GOOD"  # the status_previous step's line reading the branch's name
+STORE_FETCH="$STORE_FETCH_GOOD"  # the status_previous step's line fetching the branch
+STORE_OUT="$STORE_OUT_GOOD"      # the status_previous step's line handing on present or absent
+STATUS_OUT_CLOSE="$STATUS_OUT_CLOSE_GOOD"  # the status_previous step's line closing the group that writes GITHUB_OUTPUT
+PUBLISH_IF_GOOD="always() && steps.status.outcome == 'success' && steps.status_previous.outputs.store == 'present'"
+PUBLISH_IF="$PUBLISH_IF_GOOD"    # the status_publish step's if:
+DATA_IF_GOOD="always() && needs.rescan.outputs.generated != ''"
+DATA_COMMIT_GOOD='scripts/status-branch.sh commit "$branch" status-data "$MESSAGE"'
+DATA_JOB=present                 # present | removed: whether the status-data job is there
+DATA_NEEDS='    needs: rescan'   # the status-data job's needs: line
+DATA_IF="$DATA_IF_GOOD"          # the status-data job's if:
+DATA_PERMISSIONS='      contents: write'  # the line(s) under the status-data job's permissions:
+DATA_BRANCH_READ="$BRANCH_READ_GOOD"  # the status-data job's line reading the branch's name
+DATA_COMMIT="$DATA_COMMIT_GOOD"  # the status-data job's line committing the day's status
 PUB_IND='            '  # a line inside one if/for level of the run block
 # The status_previous step's hand-off of the lookup's whole answer to the
 # publish step (F72; review of PR B, finding 3; R6). reads_wf writes it by
@@ -145,7 +171,7 @@ SUMMARY_COMPAT="$SUMMARY_COMPAT_GOOD"  # the summary step's lines reporting the 
 # writes them by default, so every good workflow of this file carries them;
 # a case overrides one variable for one variant and restores it.
 RECORD_GUARD_GOOD='[ -s "$OUT/reattest.jsonl" ] || { echo "::error::catalogue status: ${OUT}/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"; exit 1; }'
-STATUS_BUILD_GOOD='go -C triage/rescan run ./cmd/rescan-status \'"${NL}            "'--enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" --removed "$OUT/status/removed.txt" \'"${NL}            "'--out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"'
+STATUS_BUILD_GOOD='go -C triage/rescan run ./cmd/rescan-status \'"${NL}            "'--enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" --removed "$OUT/status/removed.txt" \'"${NL}            "'--previous-body "$OUT/status/previous.md" --previous-dir "$OUT/status/previous" \'"${NL}            "'--out-json "$OUT/status/metrics.json" --out-body "$OUT/status/issue.md" --out-html "$OUT/site/index.html"'
 SUMMARY_STATUS_GOOD='record_cut=""'"${NL}          "'notre=$(jq -r '"'"'select(.failed != null) | "\(.repository | split("/") | last)@\(.digest[0:19])"'"'"' "$OUT/reattest.jsonl" | sort -u) || record_cut="; the re-attestation record could not be read whole (jq failed on a line of it, as a re-attestation killed while writing leaves one cut off; the step'"'"'s log names the line), so digests may be missing here"'"${NL}          "'notre_line=""'"${NL}          "'[ -z "$notre" ] || notre_line="; $(grep -c . <<<"$notre") digest(s) not re-attested today: $(paste -sd, <<<"$notre") (Req 6.63)"'"${NL}          "'echo "- catalogue status: ${{ steps.status_publish.outputs.url }}${notre_line}${record_cut}"'
 RECORD_GUARD="$RECORD_GUARD_GOOD"    # the status step's refusal on a missing or empty record
 STATUS_BUILD="$STATUS_BUILD_GOOD"    # the status step's call of rescan-status
@@ -238,16 +264,22 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' "          $REFRESH_EPSS" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
      '      - name: previous status issue' '        id: status_previous' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
-     '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" "          $STATUS_ANSWER" "          $STATUS_HANDOFF" \
+     '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" "          $STATUS_ANSWER" \
+     "          $BRANCH_READ" "          $STORE_FETCH" "          $STATUS_HANDOFF" "            $STORE_OUT" "          $STATUS_OUT_CLOSE" \
      '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" \
      '        run: |' '          set -euo pipefail' "          $RECORD_GUARD" "          $REMOVED_WRITE" "          $STATUS_BUILD" \
-     '      - name: catalogue status, published' '        id: status_publish' "        if: always() && steps.status.outcome == 'success'" \
+     '      - name: catalogue status, published' '        id: status_publish' "        if: $PUBLISH_IF" \
      '        run: |' '          set -euo pipefail' "          $STATUS_PUBLISH" \
      '      - name: authenticity signals' '        id: authenticity' '        if: always()' \
      '        run: |' '          set -uo pipefail' "          $AUTH_CALL" "          $AUTH_LAPSED" "          $AUTH_UNEVAL" '          exit "$rc"' \
      '      - name: summary' '        id: summary' '        if: always()' \
      '        run: |' '          set -euo pipefail' "          $SUMMARY_OPEN" "          $SUMMARY_COMPAT" "          $SUMMARY_STATUS" "          $SUMMARY_CLOSE" \
      "${tail[@]}"
+  [ "$DATA_JOB" = present ] || return 0
+  printf '%s\n' '  status-data:' "$DATA_NEEDS" "    if: $DATA_IF" '    runs-on: ubuntu-latest' '    permissions:' "$DATA_PERMISSIONS" '    steps:' \
+    '      - name: the status data of the rescan job' '        uses: actions/download-artifact@v0' '        with:' '          name: status-data' '          path: status-data' \
+    '      - name: catalogue status, committed to the status branch' '        id: status_commit' '        env:' '          MESSAGE: status of the day' \
+    '        run: |' '          set -euo pipefail' "          $DATA_BRANCH_READ" "          $DATA_COMMIT" >> "$SB/rescan.yml"
 }
 
 # 1: the two reads of the open cve issues fail closed in the workflow: the
@@ -1897,7 +1929,7 @@ expect "R6 (F71): a comment line of step summary that names cmd/rescan-status is
 #     Req 6.63; R6; PR E, slice 29, the mutant run; a follow-up of case
 #     30). Case 30 puts the second build in the job that holds step status.
 #     The shape this refuses puts it in a job of its own: the good workflow
-#     with a second job, preview, whose one step (id status_preview) runs
+#     with one more job, preview, whose one step (id status_preview) runs
 #     'go -C triage/rescan run ./cmd/rescan-status --enumeration
 #     "$OUT/enumeration.tsv" --out-body "$OUT/status/preview.md"', with no
 #     guard and no record. A lint that looked at the job of step status
@@ -1905,16 +1937,16 @@ expect "R6 (F71): a comment line of step summary that names cmd/rescan-status is
 #     scripts/reattest.sh exits 2 builds a status from guesses, as the
 #     preview step of case 30 does. The variant is the file reads_wf writes
 #     with that job put at its end; when the file then does not hold exactly
-#     the jobs rescan and preview, this case fails with its own message. It
+#     the jobs rescan, status-data and preview, this case fails with its own message. It
 #     fails naming step 'status_preview' of job 'preview', cmd/rescan-status
 #     and the rule, "(F71, Req 6.63, R6)"
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 printf '%s\n' '  preview:' '    runs-on: ubuntu-latest' '    steps:' '      - name: catalogue status, preview' '        id: status_preview' '        run: |' '          set -euo pipefail' \
   '          go -C triage/rescan run ./cmd/rescan-status --enumeration "$OUT/enumeration.tsv" --out-body "$OUT/status/preview.md"' >> "$SB/rescan.yml"
 jobs=$(python3 -c 'import sys, yaml; print(" ".join(yaml.safe_load(open(sys.argv[1]))["jobs"]))' "$SB/rescan.yml" 2>&1)
-if [ "$jobs" != "rescan preview" ]; then
-  fail "R6 (F71): the variant of case 61 is the good workflow with a second job, preview, that calls cmd/rescan-status" \
-    "the file holds the job(s) '$jobs', wanted 'rescan preview': the appended job did not land as a job of its own; fix the edit in this case, the lint was not run on it"
+if [ "$jobs" != "rescan status-data preview" ]; then
+  fail "R6 (F71): the variant of case 61 is the good workflow with one more job, preview, that calls cmd/rescan-status" \
+    "the file holds the job(s) '$jobs', wanted 'rescan status-data preview': the appended job did not land as a job of its own; fix the edit in this case, the lint was not run on it"
 else
   out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
   expect "R6 (F71): a step of another job calling cmd/rescan-status (status_preview in job preview, no guard and no --reattest-record) fails naming that step, its job and cmd/rescan-status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_preview' of job 'preview'" "cmd/rescan-status" "(F71, Req 6.63, R6)"
@@ -2106,7 +2138,7 @@ fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 STATUS_BUILD="$STATUS_BUILD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
 expect_one_error "R6 (Req 6.68): --removed naming another file ('$other') fails naming status and the argument" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status'" "$REMOVED_ARG" "$REMOVED_RULE"
-STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}"'go -C triage/rescan run ./cmd/rescan-status --reattest-record "$OUT/reattest.jsonl" --out-body "$OUT/status/preview.md"'
+STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}"'go -C triage/rescan run ./cmd/rescan-status --reattest-record "$OUT/reattest.jsonl" --previous-body "$OUT/status/previous.md" --previous-dir "$OUT/status/previous" --out-body "$OUT/status/preview.md"'
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 STATUS_BUILD="$STATUS_BUILD_GOOD"
 out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
@@ -2366,6 +2398,116 @@ switch_refused "R11 (F47): the switch provenance read inside an echo ('$reading'
 reading="$SWITCH_PAGE_READ || true"
 switches_wf "$reading${NL}${IND}"'echo "page=$page" >> "$GITHUB_OUTPUT"'
 switch_refused "R11 (F47): the switch page read by an assignment with a fallback ('$reading', the exit code swallowed) fails naming switches, page and the plain assignment" page "$reading" "$SWITCH_PAGE_READ"
+
+# 86: step status_previous reads the status branch (Req 6.47, 6.67; task
+#     26.1; R6). After its 'set -e...' line it reads the branch's name from
+#     the policy file, then fetches the branch into "$OUT/status/previous",
+#     each a plain assignment without a fallback, and writes store=present
+#     or store=absent into GITHUB_OUTPUT. A fetch that fails must fail the
+#     step: read as "absent", it would restart every clock on an outage.
+#     Cases 86 to 90 each break one line of the good workflow, which passes
+#     (case 1), and hold the lint to exit 1 with one '::error' line that has
+#     every needle
+reads_wf_good() { fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"; }
+reads_wf_good; STORE_GOOD_WF="$SB/rescan.yml"  # the good workflow, to tell a variant from it
+store_refused() { # name, needles... (all on one '::error' line); judges the variant in $SB/rescan.yml
+  local name="$1" left n; shift
+  if cmp -s "$STORE_GOOD_WF" "$SB/rescan.yml"; then
+    fail "$name" "the variant is the good workflow unchanged; fix the edit in this case, the lint was not run on it"
+    return
+  fi
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  if [ "$rc" -ne 1 ]; then fail "$name" "exit=$rc, wanted 1" "$out"; return; fi
+  left=$(grep -F -- "::error file=$SB/rescan.yml::" <<<"$out")
+  for n in "$@"; do left=$(grep -F -- "$n" <<<"$left"); done
+  if [ -z "$left" ]; then fail "$name" "no '::error' line holds all of:" "$@" "the output:" "$out"; return; fi
+  pass "$name"
+}
+STORE_FETCH='true'; reads_wf_good; STORE_FETCH="$STORE_FETCH_GOOD"
+store_refused "R6 (task 26.1, a): a status_previous that never fetches the status branch fails naming the step and the command" "step 'status_previous'" "$STORE_FETCH_GOOD" "R6"
+STORE_FETCH="$STORE_FETCH_GOOD || store=absent"; reads_wf_good; STORE_FETCH="$STORE_FETCH_GOOD"
+store_refused "R6 (task 26.1, a): the fetch with '|| store=absent' behind it (an outage read as a first run) fails naming status_previous and the command" "step 'status_previous'" "$STORE_FETCH_GOOD" "||" "R6"
+BRANCH_READ='branch=status'; reads_wf_good; BRANCH_READ="$BRANCH_READ_GOOD"
+store_refused "R6 (task 26.1, a): the branch's name typed into status_previous fails naming the step and the read of the policy file" "step 'status_previous'" "$BRANCH_READ_GOOD" "R6"
+BRANCH_READ="$BRANCH_READ_GOOD || branch=status"; reads_wf_good; BRANCH_READ="$BRANCH_READ_GOOD"
+store_refused "R6 (task 26.1, a): the read of the branch's name with a fallback fails naming status_previous and the read" "step 'status_previous'" "$BRANCH_READ_GOOD" "||" "R6"
+BRANCH_READ="$STORE_FETCH_GOOD"; STORE_FETCH="$BRANCH_READ_GOOD"; reads_wf_good; BRANCH_READ="$BRANCH_READ_GOOD"; STORE_FETCH="$STORE_FETCH_GOOD"
+store_refused "R6 (task 26.1, a): the branch's name read only after the fetch fails naming status_previous and the read" "step 'status_previous'" "$BRANCH_READ_GOOD" "R6"
+STATUS_SET="$BRANCH_READ_GOOD${NL}${IND}$STORE_FETCH_GOOD${NL}${IND}$STATUS_SET_GOOD"; BRANCH_READ='true'; STORE_FETCH='true'; reads_wf_good
+STATUS_SET="$STATUS_SET_GOOD"; BRANCH_READ="$BRANCH_READ_GOOD"; STORE_FETCH="$STORE_FETCH_GOOD"
+store_refused "R6 (task 26.1, a): the fetch above the step's 'set -euo pipefail' (a failed fetch goes on) fails naming status_previous, the script and 'set -e'" "step 'status_previous'" "scripts/status-branch.sh" "set -e" "R6"
+STORE_OUT='true'; reads_wf_good; STORE_OUT="$STORE_OUT_GOOD"
+store_refused "R6 (task 26.1, a): a status_previous that does not hand on store= fails naming the step and the line" "step 'status_previous'" "$STORE_OUT_GOOD" "R6"
+STORE_OUT='true'; STATUS_OUT_CLOSE="$STATUS_OUT_CLOSE_GOOD${NL}${IND}$STORE_OUT_GOOD"; reads_wf_good
+STORE_OUT="$STORE_OUT_GOOD"; STATUS_OUT_CLOSE="$STATUS_OUT_CLOSE_GOOD"
+store_refused "R6 (task 26.1, a): store= echoed below the group that writes GITHUB_OUTPUT (it reaches the step log only) fails naming status_previous, the line and GITHUB_OUTPUT" "step 'status_previous'" "$STORE_OUT_GOOD" "GITHUB_OUTPUT" "R6"
+
+# 87: the build is handed the fetched folder (Req 6.47, 6.66; task 26.1;
+#     R6). Every call of cmd/rescan-status in step status carries
+#     --previous-dir "$OUT/status/previous" once, beside --previous-body.
+#     Without it the build reads the issue's body for ever, which no longer
+#     holds the clocks once the issue is a summary
+PREVIOUS_DIR='--previous-dir "$OUT/status/previous"'
+PREVIOUS_BODY='--previous-body "$OUT/status/previous.md"'
+STATUS_BUILD="${STATUS_BUILD_GOOD/" $PREVIOUS_DIR"/}"; reads_wf_good; STATUS_BUILD="$STATUS_BUILD_GOOD"
+store_refused "R6 (task 26.1, b): rescan-status called without --previous-dir fails naming status and the argument" "step 'status'" "$PREVIOUS_DIR" "R6"
+STATUS_BUILD="${STATUS_BUILD_GOOD/"$PREVIOUS_DIR"/"--previous-dir \"\$OUT/previous\""}"; reads_wf_good; STATUS_BUILD="$STATUS_BUILD_GOOD"
+store_refused "R6 (task 26.1, b): --previous-dir naming a folder nothing fetches into fails naming status and the argument" "step 'status'" "$PREVIOUS_DIR" "R6"
+STATUS_BUILD="${STATUS_BUILD_GOOD/"$PREVIOUS_DIR"/"$PREVIOUS_DIR --previous-dir \"\$OUT/previous\""}"; reads_wf_good; STATUS_BUILD="$STATUS_BUILD_GOOD"
+store_refused "R6 (task 26.1, b): --previous-dir given twice (the last one wins) fails naming status and the argument" "step 'status'" "$PREVIOUS_DIR" "R6"
+STATUS_BUILD="${STATUS_BUILD_GOOD/"$PREVIOUS_BODY "/}"; reads_wf_good; STATUS_BUILD="$STATUS_BUILD_GOOD"
+store_refused "R6 (task 26.1, b): rescan-status called without --previous-body (the clocks lost on the run that finds no branch) fails naming status and the argument" "step 'status'" "$PREVIOUS_BODY" "R6"
+STATUS_BUILD="$STATUS_BUILD_GOOD${NL}${IND}go -C triage/rescan run ./cmd/rescan-status --reattest-record \"\$OUT/reattest.jsonl\" --removed \"\$OUT/status/removed.txt\" $PREVIOUS_BODY"; reads_wf_good; STATUS_BUILD="$STATUS_BUILD_GOOD"
+store_refused "R6 (task 26.1, b): a second call of rescan-status without --previous-dir, beside a first that has it, fails naming status and the argument" "step 'status'" "$PREVIOUS_DIR" "R6"
+
+# 88: the issue is rewritten only when the status branch was there (Req
+#     6.47, 6.66; task 26.1; R6). On the run that finds no branch the issue
+#     holds the only copy of the clocks, so it is left alone; the next run
+#     finds the branch and rewrites it as a summary
+PUBLISH_IF="always() && steps.status.outcome == 'success'"; reads_wf_good; PUBLISH_IF="$PUBLISH_IF_GOOD"
+store_refused "R6 (task 26.1, c): a status_publish whose if: does not ask for the status branch (the only copy of the clocks overwritten on the first run) fails naming the step and the condition" "step 'status_publish'" "steps.status_previous.outputs.store == 'present'" "R6"
+
+# 89: the job status-data commits the day's status (Req 6.47, 6.61, 6.62,
+#     6.67; task 26.1; R6). It needs rescan, runs whenever the status was
+#     generated (a rescan red for another reason included), holds contents:
+#     write and nothing else, and runs the tested script's commit, with the
+#     branch's name read from the policy file before it
+DATA_JOB=removed; reads_wf_good; DATA_JOB=present
+store_refused "R6 (task 26.1, d): a workflow without the job status-data fails naming it" "status-data" "R6"
+DATA_NEEDS='    # no needs'; reads_wf_good; DATA_NEEDS='    needs: rescan'
+store_refused "R6 (task 26.1, d): a status-data that does not need rescan fails naming the job and what it needs" "job 'status-data'" "needs" "rescan" "R6"
+for cond in "needs.rescan.outputs.generated != ''" 'always()'; do
+  DATA_IF="$cond"; reads_wf_good; DATA_IF="$DATA_IF_GOOD"
+  store_refused "R6 (task 26.1, d): a status-data with if: $cond alone fails naming the job and the condition" "job 'status-data'" "$DATA_IF_GOOD" "R6"
+done
+DATA_PERMISSIONS="      contents: write${NL}      packages: write"; reads_wf_good; DATA_PERMISSIONS='      contents: write'
+store_refused "R6 (task 26.1, d): a status-data that also holds packages: write fails naming the job and the one permission" "job 'status-data'" "contents: write" "R6"
+DATA_PERMISSIONS='      contents: read'; reads_wf_good; DATA_PERMISSIONS='      contents: write'
+store_refused "R6 (task 26.1, d): a status-data with contents: read (the push refused every day) fails naming the job and the permission" "job 'status-data'" "contents: write" "R6"
+DATA_COMMIT='true'; reads_wf_good; DATA_COMMIT="$DATA_COMMIT_GOOD"
+store_refused "R6 (task 26.1, d): a status-data that never commits fails naming the job and the command" "job 'status-data'" "$DATA_COMMIT_GOOD" "R6"
+DATA_COMMIT="$DATA_COMMIT_GOOD || true"; reads_wf_good; DATA_COMMIT="$DATA_COMMIT_GOOD"
+store_refused "R6 (task 26.1, d): the commit with '|| true' behind it (a rejected push ends green) fails naming status-data and the command" "job 'status-data'" "$DATA_COMMIT_GOOD" "R6"
+DATA_BRANCH_READ='branch=status'; reads_wf_good; DATA_BRANCH_READ="$BRANCH_READ_GOOD"
+store_refused "R6 (task 26.1, d): the branch's name typed into status-data fails naming the job and the read of the policy file" "job 'status-data'" "$BRANCH_READ_GOOD" "R6"
+DATA_BRANCH_READ="$BRANCH_READ_GOOD || branch=status"; reads_wf_good; DATA_BRANCH_READ="$BRANCH_READ_GOOD"
+store_refused "R6 (task 26.1, d): status-data's read of the branch's name with a fallback fails naming the job and the read" "job 'status-data'" "$BRANCH_READ_GOOD" "||" "R6"
+
+# 90: one writer (Req 6.67; task 26.1; R6). No other job of the workflow
+#     holds contents: write, so the rescan's token, which runs scanners over
+#     foreign images, never can push; and no step but status_previous and
+#     status-data's commit calls scripts/status-branch.sh
+reads_wf_good
+sed -i 's/^  rescan:$/  rescan:\n    permissions:\n      contents: write/' "$SB/rescan.yml"
+store_refused "R6 (task 26.1, e): the rescan job holding contents: write fails naming the job and the permission" "job 'rescan'" "contents: write" "R6"
+reads_wf_good
+printf '%s\n' '  preview:' '    runs-on: ubuntu-latest' '    permissions:' '      contents: write' '    steps:' '      - name: preview' '        run: true' >> "$SB/rescan.yml"
+store_refused "R6 (task 26.1, e): another job, preview, holding contents: write fails naming the job and the permission" "job 'preview'" "contents: write" "R6"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD${NL}${IND}$DATA_COMMIT_GOOD"; reads_wf_good; STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+store_refused "R6 (task 26.1, e): a step of the rescan job calling scripts/status-branch.sh (a commit in status_publish) fails naming the step and the script" "step 'status_publish'" "scripts/status-branch.sh" "R6"
+reads_wf_good
+printf '%s\n' '      - name: a second commit' '        id: second_commit' '        run: |' "${IND}$DATA_COMMIT_GOOD" >> "$SB/rescan.yml"
+store_refused "R6 (task 26.1, e): a second step of status-data calling scripts/status-branch.sh fails naming the step and the script" "step 'second_commit'" "scripts/status-branch.sh" "R6"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

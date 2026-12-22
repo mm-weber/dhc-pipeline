@@ -221,6 +221,39 @@ printf 'feeds:\n  trivy-db: ""\n' >> "$SB/catalogue-policy.yaml"
 out=$(q trivy-db); rc=$?
 [ "$rc" -eq 2 ] && grep -qF "feeds.trivy-db" <<<"$out" && pass "trivy-db: an empty address is refused by name" || fail "trivy-db: an empty address is refused by name" "rc=$rc" "$out"
 
+# The status issue's bound and the status branch (task 26.1, Req 6.47, 6.66):
+# both are declared under triage, and a missing or malformed value is refused
+# by key name, never replaced by a default.
+status_policy() { # <yaml line under triage:>
+  fresh
+  printf '  %s\n' "$1" >> "$SB/catalogue-policy.yaml"
+}
+status_policy 'status_issue_findings: 20'
+out=$(q issue-findings); rc=$?
+[ "$rc" -eq 0 ] && [ "$out" = "20" ] && pass "issue-findings: the declared number" || fail "issue-findings: the declared number" "rc=$rc" "$out"
+fresh
+out=$(q issue-findings); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "status_issue_findings" <<<"$out" && pass "issue-findings: a missing key is refused by name" || fail "issue-findings: a missing key is refused by name" "rc=$rc" "$out"
+for bad in 0 -1 '"twenty"' 2.5 true; do
+  status_policy "status_issue_findings: $bad"
+  out=$(q issue-findings); rc=$?
+  [ "$rc" -eq 2 ] && grep -qF "status_issue_findings" <<<"$out" && pass "issue-findings: $bad is refused by name" || fail "issue-findings: $bad is refused by name" "rc=$rc" "$out"
+done
+
+# The status branch holds the status data and nothing else. main is refused
+# because the status must never be committed to the default branch.
+status_policy 'status_branch: status-data'
+out=$(q status-branch); rc=$?
+[ "$rc" -eq 0 ] && [ "$out" = "status-data" ] && pass "status-branch: the declared branch" || fail "status-branch: the declared branch" "rc=$rc" "$out"
+fresh
+out=$(q status-branch); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "status_branch" <<<"$out" && pass "status-branch: a missing key is refused by name" || fail "status-branch: a missing key is refused by name" "rc=$rc" "$out"
+for bad in '""' '"Status Data"' '"-x"' '"main"'; do
+  status_policy "status_branch: $bad"
+  out=$(q status-branch); rc=$?
+  [ "$rc" -eq 2 ] && grep -qF "status_branch" <<<"$out" && pass "status-branch: $bad is refused by name" || fail "status-branch: $bad is refused by name" "rc=$rc" "$out"
+done
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all triage-policy tests passed"

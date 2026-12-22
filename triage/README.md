@@ -370,9 +370,12 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
 5. **The clocks.** For every finding on a supported digest, first seen and
    decided from the attested statements and fixed as the first day absent from
    every supported digest of its repository, carried forward from the
-   previously published data (Req 6.46; `cmd/rescan-status`), rewritten into
-   the month's "Catalogue status YYYY-MM" issue and uploaded as the
-   `catalogue-status` artifact (Req 6.47, 6.66, 6.67; finding F72). A
+   previously published data (Req 6.46; `cmd/rescan-status`), written as one
+   file per definition and an index, uploaded as the `catalogue-status`
+   artifact and committed by a job of its own to the branch `status-data`,
+   where the next rescan reads them (Req 6.47, 6.67). The month's "Catalogue
+   status YYYY-MM" issue is a bounded summary of them: the counts, the first
+   undecided findings and the links (Req 6.66; finding F72). A
    month's first status opens that month's issue from the previous status's
    open findings, then comments "Closed at the monthly rollover; continued
    in #NEW" on the previous issue and closes it (#151, from before F72, is
@@ -382,7 +385,10 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    search involved), by the marker in its body and a month marker: a lookup
    that still fails after its retries fails the step, it is never "no
    status issue yet", and what it cannot answer (two issues for one month,
-   the month's issue closed) is refused by name. The data's `generated_at`
+   the month's issue closed) is refused by name. A status branch that cannot
+   be read, or an index naming a missing file, stops the status the same way;
+   only a run that finds no branch reads the issue's JSON block, once, and
+   leaves that issue untouched. The data's `generated_at`
    is the time of the build in UTC to the second; the day the clocks count
    from is a separate date.
 6. **Invariants** (Req 2.21, 2.24, 6.44, 6.45, 6.51): visibility, the admission
@@ -401,7 +407,7 @@ none of the digest's platform manifests is scanned (without its VEX the scan
 would show every decided finding as open again), and each is recorded and
 counted like a failed scan. A read that still
 fails after its retries (the previous OpenVEX document, the open issues, the
-status issue) fails
+status issue, the status branch) fails
 by name and is never taken for an empty answer. The two feeds fail
 differently. Without a usable KEV catalogue (an outage, or a file without its
 list) the run fails: no tier is evaluated, no issue is filed or edited and no
@@ -440,7 +446,7 @@ advisory link and the date. Its shape is `revocations.schema.yaml`, checked
 in validate (Req 9.6); nothing is ever removed from the list. The record
 drives the mechanics: the daily rescan fails by name while any catalogue tag
 still references a recorded digest (`scripts/check-revocations.sh`,
-Req 9.7), and the status issue lists every entry. How an entry gets here,
+Req 9.7), and the status data lists every entry, the status issue the newest. How an entry gets here,
 and what GHCR can and cannot do about a tag, is
 [Revoke a digest](../docs/user-manual.md#revoke-a-digest) in the user manual.
 

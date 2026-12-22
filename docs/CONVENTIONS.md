@@ -824,8 +824,8 @@ findings changed or the attested one is as old as `triage.report_max_age`
 replacing (exactly one OpenVEX attestation per digest, Req 6.42 to 6.44). Over the supported set it files one
 issue per new HIGH/CRITICAL finding, closes issues on evidence with graded
 `resolved:*` labels and reopens them on recurrence (Req 6.52 to 6.57), and
-rewrites the catalogue status issue with every finding's clocks (Req 6.46,
-6.47), all through the unit-tested `triage/rescan/` Go tools. See
+commits every finding's clocks to the status branch and rewrites the catalogue
+status issue as their summary (Req 6.46, 6.47), all through the unit-tested `triage/rescan/` Go tools. See
 `triage/README.md`.
 
 - **The VEX consumers are a declared list** (`catalogue-policy.yaml`

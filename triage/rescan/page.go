@@ -5,29 +5,26 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
+	"slices"
 	"strings"
 )
 
-// The catalogue page (Req 6.61; task 15.8; design Decision 12): the status
-// data drawn as one card per definition, with the clocks, the revocation
-// record and the support statement beneath. BuildPage derives the view from
-// the data the tool already publishes and the definitions list the workflow
-// wrote; RenderCataloguePage prints it through one embedded html/template.
-// Every number on the page is the JSON's or a count over it, and the page
-// loads nothing from anywhere: no script, no stylesheet, no image.
+// The catalogue site (Req 6.61; tasks 15.8, 26.1; design Decision 12).
+// RenderIndexPage prints the index: the catalogue's counts, one row per
+// definition, the support statement and the revocation record.
+// RenderDefinitionPage prints one definition's card and its clocks, from the
+// view BuildPage derives. Both go through one embedded html/template. Every
+// number on a page is the JSON's or a count over it, and a page loads nothing
+// from anywhere: no script, no stylesheet, no image.
 
-// Page is the view the template renders.
+// Page is the view the definition template renders.
 type Page struct {
-	GeneratedAt    string
-	Run            string
-	Policy         StatusPolicy
-	Support        *SupportStatement
-	Aggregates     StatusAggregates
-	SupersededTags int
-	Cards          []Card
-	Open           []FindingClock // undecided and decided, the issue's order
-	Fixed          []FindingClock
-	Revocations    []Revocation
+	GeneratedAt string
+	Run         string
+	Policy      StatusPolicy
+	Cards       []Card
+	Open        []FindingClock // undecided and decided, the issue's order
+	Fixed       []FindingClock
 }
 
 // Card is one definition as the page shows it.
@@ -81,30 +78,22 @@ type SeverityCount struct {
 // carried forward unscanned, counts for every definition of the repository),
 // and the exceptions the lint attributed to its exception file.
 func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
-	p := Page{GeneratedAt: s.GeneratedAt, Run: s.Run, Policy: s.Policy, Support: s.Support, Aggregates: s.Aggregates,
-		SupersededTags: s.SupersededTags, Revocations: s.Revocations}
+	p := Page{GeneratedAt: s.GeneratedAt, Run: s.Run, Policy: s.Policy}
 	byRepo := map[string][]DigestStatus{}
 	for _, r := range s.Repositories {
 		byRepo[r.Repository] = r.Digests
 	}
 	for _, d := range defs {
 		c := Card{Name: d.Name, Active: d.Active, Repository: d.Repository, Tags: d.Tags}
-		declared := map[string]bool{}
-		for _, t := range d.Tags {
-			declared[t] = true
-		}
 		carried := map[string]bool{}
 		mine := map[string]bool{}
 		for _, ds := range byRepo[d.Repository] {
-			var tags []string
-			for _, t := range ds.Tags {
-				if declared[t] {
-					tags = append(tags, t)
-					carried[t] = true
-				}
-			}
+			tags := d.tagsOn(ds)
 			if len(tags) == 0 {
 				continue
+			}
+			for _, t := range tags {
+				carried[t] = true
 			}
 			mine[ds.Digest] = true
 			c.Digests = append(c.Digests, CardDigest{Digest: ds.Digest, Tags: tags, Platforms: ds.Platforms,
@@ -133,17 +122,7 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 				c.Fixed++
 				continue
 			}
-			// A finding names the supported digests carrying it today; one
-			// that names none (carried forward on a day its repository was
-			// not scanned) is the repository's, so every card of the
-			// repository shows it rather than none.
-			on := len(f.Digests) == 0
-			for _, dg := range f.Digests {
-				if mine[dg] {
-					on = true
-				}
-			}
-			if !on {
+			if !f.onAny(mine) {
 				continue
 			}
 			sc, ok := counts[f.Severity]
@@ -187,6 +166,27 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 		}
 	}
 	return p
+}
+
+// tagsOn returns the digest's tags the definition declares; a digest with
+// none of them is not the definition's.
+func (d Definition) tagsOn(ds DigestStatus) []string {
+	var tags []string
+	for _, t := range ds.Tags {
+		if slices.Contains(d.Tags, t) {
+			tags = append(tags, t)
+		}
+	}
+	return tags
+}
+
+// onAny reports whether the finding is on one of a definition's digests. A
+// finding names the supported digests carrying it today; one that names none
+// (carried forward on a day its repository was not scanned) is the
+// repository's, so every definition of the repository shows it rather than
+// none.
+func (f FindingClock) onAny(digests map[string]bool) bool {
+	return len(f.Digests) == 0 || slices.ContainsFunc(f.Digests, func(dg string) bool { return digests[dg] })
 }
 
 //go:embed page.html.tmpl
@@ -241,14 +241,55 @@ var pageFuncs = template.FuncMap{
 	},
 }
 
-// RenderCataloguePage prints the page. The template is parsed once per call
-// from the embedded file; a template that fails to parse or execute is a
-// programming error, and panics rather than publishing half a page.
-func RenderCataloguePage(p Page) string {
+// render prints one named template of the embedded file. The file is parsed
+// once per call; a template that fails to parse or execute is a programming
+// error, and panics rather than publishing half a page.
+func render(name string, view any) string {
 	t := template.Must(template.New("page").Funcs(pageFuncs).Parse(pageTemplate))
 	var b bytes.Buffer
-	if err := t.Execute(&b, p); err != nil {
-		panic("catalogue page: " + err.Error())
+	if err := t.ExecuteTemplate(&b, name, view); err != nil {
+		panic("catalogue " + name + ": " + err.Error())
 	}
 	return b.String()
+}
+
+// indexView is what the index template renders.
+type indexView struct {
+	StatusIndex
+	Rows []indexRow
+}
+
+// indexRow is one definition and its entry in the index, nil when it has no
+// status file: that is not the same as counts of 0.
+type indexRow struct {
+	Definition
+	Entry *IndexEntry
+}
+
+// RenderIndexPage prints the catalogue page's index: one row per definition,
+// in the order given, linking to its own page (Req 6.61; task 26.1).
+func RenderIndexPage(idx StatusIndex, defs []Definition) string {
+	entries := map[string]*IndexEntry{}
+	for i, e := range idx.Files {
+		entries[e.Definition] = &idx.Files[i]
+	}
+	v := indexView{StatusIndex: idx}
+	for _, d := range defs {
+		v.Rows = append(v.Rows, indexRow{Definition: d, Entry: entries[d.Name]})
+	}
+	return render("index", v)
+}
+
+// RenderDefinitionPage prints one definition's page, served at
+// definitions/<name>.html, from that definition's own file (Req 6.61; task
+// 26.1).
+func RenderDefinitionPage(idx StatusIndex, file DefinitionStatus, d Definition, expiries []Expiry) string {
+	s := StatusData{
+		GeneratedAt:  idx.GeneratedAt,
+		Run:          idx.Run,
+		Policy:       idx.Policy,
+		Repositories: []RepoStatus{{Repository: file.Repository, Digests: file.Digests}},
+		Findings:     file.Findings,
+	}
+	return render("definition", BuildPage(s, []Definition{d}, expiries))
 }
