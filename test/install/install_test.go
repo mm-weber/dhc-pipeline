@@ -204,22 +204,6 @@ func TestArgs(t *testing.T) {
 			t.Errorf("owned install with no override must not contain -f: %v", args)
 		}
 	})
-
-	t.Run("extra flags are appended", func(t *testing.T) {
-		args := Args(Spec{
-			Verb:       "install",
-			Release:    "cert-manager",
-			Namespace:  "cert-manager",
-			Kubeconfig: "/kc",
-			Owned:      false,
-			Pin:        Pin{Name: "cert-manager", Repository: "https://charts.jetstack.io", Version: "1.16.2"},
-			ValuesFile: "/repo/chart/cert-manager/config/values-hardened.yaml",
-			Extra:      []string{"--set", "crds.enabled=true"},
-		})
-		if !containsPair(args, "--set", "crds.enabled=true") {
-			t.Errorf("missing appended pair --set crds.enabled=true in %v", args)
-		}
-	})
 }
 
 // grafanaArchive stands in for the bytes of grafana-10.5.15.tgz as published

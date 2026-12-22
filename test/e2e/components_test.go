@@ -10,15 +10,16 @@ import (
 )
 
 // componentSpec is a per-component e2e case: the catalogue Component plus the
-// pod selector + replica count readiness waits on and any extra install args.
-// The functional probe (Req 5.5) is no longer a field: the chart declares it
-// (`probe:` in chart/<c>/chart.yaml, task 14.3) and assertHealthy resolves it
-// through the probes registry, so a chart and its probe cannot drift apart.
+// pod selector + replica count readiness waits on. It carries no install
+// arguments: the suite installs what the chart's values file says, as a
+// consumer does (finding F57). The functional probe (Req 5.5) is no longer a
+// field: the chart declares it (`probe:` in chart/<c>/chart.yaml, task 14.3)
+// and assertHealthy resolves it through the probes registry, so a chart and its
+// probe cannot drift apart.
 type componentSpec struct {
 	harness.Component
-	Selector  string
-	Replicas  int
-	ExtraArgs []string
+	Selector string
+	Replicas int
 }
 
 // componentSpecs are the four components that have a hardened chart.
@@ -27,8 +28,6 @@ var componentSpecs = []componentSpec{
 		Component: component("cert-manager"),
 		Selector:  "app.kubernetes.io/instance=cert-manager",
 		Replicas:  3,
-		// The chart ships CRDs off by default; the issuance probe needs them.
-		ExtraArgs: []string{"--set", "crds.enabled=true"},
 	},
 	{
 		Component: component("grafana"),
