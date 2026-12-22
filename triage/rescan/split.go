@@ -72,7 +72,34 @@ type IndexEntry struct {
 	Fixed       int    `json:"fixed"`
 }
 
-// IndexStatus returns the index of the given files.
+// IndexStatus returns the index of the given files. The aggregates stay the
+// status data's: a finding in two files counts once there.
 func IndexStatus(s StatusData, files []DefinitionStatus) StatusIndex {
-	return StatusIndex{}
+	idx := StatusIndex{
+		SchemaVersion:  s.SchemaVersion,
+		GeneratedAt:    s.GeneratedAt,
+		Month:          s.Month,
+		Run:            s.Run,
+		Policy:         s.Policy,
+		Aggregates:     s.Aggregates,
+		Revocations:    s.Revocations,
+		Support:        s.Support,
+		SupersededTags: s.SupersededTags,
+		Provenance:     s.Provenance,
+		PreviousIssue:  s.PreviousIssue,
+		EarlierIssues:  s.EarlierIssues,
+	}
+	for _, f := range files {
+		ag := aggregate(f.Findings)
+		idx.Files = append(idx.Files, IndexEntry{
+			Definition:  f.Definition,
+			Repository:  f.Repository,
+			File:        "definitions/" + f.Definition + ".json",
+			Undecided:   ag.Undecided,
+			OverCeiling: ag.OverCeiling,
+			Decided:     ag.Decided,
+			Fixed:       ag.Fixed,
+		})
+	}
+	return idx
 }
