@@ -15,7 +15,30 @@ type DefinitionStatus struct {
 }
 
 // SplitStatus returns one DefinitionStatus per definition, in the order
-// given.
+// given. Rows are kept whole: a digest keeps all its tags, a finding all its
+// digests.
 func SplitStatus(s StatusData, defs []Definition) []DefinitionStatus {
-	return nil
+	var out []DefinitionStatus
+	for _, d := range defs {
+		ds := DefinitionStatus{SchemaVersion: s.SchemaVersion, GeneratedAt: s.GeneratedAt, Definition: d.Name, Repository: d.Repository}
+		mine := map[string]bool{}
+		for _, r := range s.Repositories {
+			if r.Repository != d.Repository {
+				continue
+			}
+			for _, dg := range r.Digests {
+				if len(d.tagsOn(dg)) > 0 {
+					mine[dg.Digest] = true
+					ds.Digests = append(ds.Digests, dg)
+				}
+			}
+		}
+		for _, f := range s.Findings {
+			if f.Repository == d.Repository && f.onAny(mine) {
+				ds.Findings = append(ds.Findings, f)
+			}
+		}
+		out = append(out, ds)
+	}
+	return out
 }

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
+	"slices"
 	"strings"
 )
 
@@ -89,22 +90,15 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 	}
 	for _, d := range defs {
 		c := Card{Name: d.Name, Active: d.Active, Repository: d.Repository, Tags: d.Tags}
-		declared := map[string]bool{}
-		for _, t := range d.Tags {
-			declared[t] = true
-		}
 		carried := map[string]bool{}
 		mine := map[string]bool{}
 		for _, ds := range byRepo[d.Repository] {
-			var tags []string
-			for _, t := range ds.Tags {
-				if declared[t] {
-					tags = append(tags, t)
-					carried[t] = true
-				}
-			}
+			tags := d.tagsOn(ds)
 			if len(tags) == 0 {
 				continue
+			}
+			for _, t := range tags {
+				carried[t] = true
 			}
 			mine[ds.Digest] = true
 			c.Digests = append(c.Digests, CardDigest{Digest: ds.Digest, Tags: tags, Platforms: ds.Platforms,
@@ -133,17 +127,7 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 				c.Fixed++
 				continue
 			}
-			// A finding names the supported digests carrying it today; one
-			// that names none (carried forward on a day its repository was
-			// not scanned) is the repository's, so every card of the
-			// repository shows it rather than none.
-			on := len(f.Digests) == 0
-			for _, dg := range f.Digests {
-				if mine[dg] {
-					on = true
-				}
-			}
-			if !on {
+			if !f.onAny(mine) {
 				continue
 			}
 			sc, ok := counts[f.Severity]
@@ -187,6 +171,27 @@ func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
 		}
 	}
 	return p
+}
+
+// tagsOn returns the digest's tags the definition declares; a digest with
+// none of them is not the definition's.
+func (d Definition) tagsOn(ds DigestStatus) []string {
+	var tags []string
+	for _, t := range ds.Tags {
+		if slices.Contains(d.Tags, t) {
+			tags = append(tags, t)
+		}
+	}
+	return tags
+}
+
+// onAny reports whether the finding is on one of a definition's digests. A
+// finding names the supported digests carrying it today; one that names none
+// (carried forward on a day its repository was not scanned) is the
+// repository's, so every definition of the repository shows it rather than
+// none.
+func (f FindingClock) onAny(digests map[string]bool) bool {
+	return len(f.Digests) == 0 || slices.ContainsFunc(f.Digests, func(dg string) bool { return digests[dg] })
 }
 
 //go:embed page.html.tmpl
