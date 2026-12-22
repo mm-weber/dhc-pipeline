@@ -97,6 +97,7 @@ func TestRescanStatus_AFailedDigestsDocumentIsNotRead(t *testing.T) {
 			"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
 			"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-05",
 			"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+			"--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
 		}
 		if record {
 			args = append(args, "--reattest-record", filepath.Join(dir, "reattest.jsonl"))
@@ -295,6 +296,7 @@ func TestRescanStatus_ASkippedDigestKeepsItsRows(t *testing.T) {
 		"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
 		"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
 		"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+		"--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
 	}
 	cmd := exec.Command(bin, args...)
 	var se bytes.Buffer
@@ -436,6 +438,7 @@ func TestRescanStatus_ASkippedDigestsDocumentIsNotRead(t *testing.T) {
 				"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
 				"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
 				"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+				"--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
 			}
 			cmd := exec.Command(bin, args...)
 			var se bytes.Buffer
@@ -517,9 +520,10 @@ func TestRescanStatus_ASkippedDigestsDocumentIsNotRead(t *testing.T) {
 // CVE-2025-30204 (HIGH, golang-jwt) undecided since 2026-10-18; the
 // enumeration has no digest of drill-app, only grafana's. With --removed
 // naming a file whose one line is ghcr.io/mm-weber/dhc/drill-app the row
-// reads removed, the status counts 0 findings and 0 undecided, and the body
-// carries "<details><summary>removed (1)</summary>". With --removed naming an
-// empty file the row reads undecided, 49 days old, and the status counts 1.
+// reads removed, the status counts 0 findings and 0 undecided, and the issue
+// body does not name it (Req 6.66, 6.68). With --removed naming an empty file
+// the row reads undecided, 49 days old, the status counts 1 and the body
+// lists it.
 func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
 	must := func(err error) {
 		t.Helper()
@@ -544,7 +548,6 @@ func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
 		jwt           = "pkg:golang/github.com/golang-jwt/jwt/v5"
 
 		healthyDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-06T06:05:00Z","version":1,"statements":[]}`
-		folded     = "<details><summary>removed (1)</summary>"
 	)
 
 	type finding struct {
@@ -604,6 +607,7 @@ func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
 			"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
 			"--removed", filepath.Join(dir, "removed.txt"),
 			"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+			"--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
 		}
 		cmd := exec.Command(bin, args...)
 		var se bytes.Buffer
@@ -640,8 +644,8 @@ func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
 		if ag.Findings != 0 || ag.Undecided != 0 || ag.OverCeiling != 0 || ag.Decided != 0 || ag.Fixed != 0 || ag.OldestUndecidedDays != nil {
 			t.Errorf("counts: drill-app's removed row counts nowhere, 0 findings, 0 undecided, no oldest undecided; got %+v, oldest %s", ag, days(ag.OldestUndecidedDays))
 		}
-		if !strings.Contains(body, folded) {
-			t.Errorf("the issue body does not carry %q; got:\n%s", folded, body)
+		if strings.Contains(body, jwtOpen) {
+			t.Errorf("the issue body names %s, a removed repository's finding; got:\n%s", jwtOpen, body)
 		}
 	})
 
@@ -653,8 +657,8 @@ func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
 		if ag.Findings != 1 || ag.Undecided != 1 || ag.OverCeiling != 0 {
 			t.Errorf("counts: drill-app's undecided row counts, 1 finding, 1 undecided, 0 over ceiling; got %+v", ag)
 		}
-		if strings.Contains(body, "removed (") {
-			t.Errorf("the issue body carries a \"removed (\" block with no removed repository; got:\n%s", body)
+		if !strings.Contains(body, jwtOpen) {
+			t.Errorf("the issue body does not list %s, undecided; got:\n%s", jwtOpen, body)
 		}
 	})
 }
@@ -725,6 +729,7 @@ func TestRescanStatus_ARemovedListThatCannotBeReadIsNamed(t *testing.T) {
 		"--previous", filepath.Join(dir, "previous.json"), "--today", "2026-12-06",
 		"--removed", missing,
 		"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+		"--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
 	)
 	var so, se bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &so, &se
@@ -822,6 +827,7 @@ func TestRescanStatus_ADigestsKeptReportsAreRecorded(t *testing.T) {
 		"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
 		"--today", "2026-12-21",
 		"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+		"--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v; want exit 0\n%s", err, out)
@@ -924,6 +930,7 @@ func TestRescanStatus_TheStatusIsWrittenOneFilePerDefinition(t *testing.T) {
 			"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
 			"--today", "2026-12-21",
 			"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+			"--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
 			"--out-dir", filepath.Join(dir, "split"),
 		}
 	}
@@ -1042,7 +1049,7 @@ func TestRescanStatus_ThePreviousStatusIsReadFromItsFiles(t *testing.T) {
 		dir, args := previousStatusFixture(t)
 		run := func(flagName, previous string) []byte {
 			t.Helper()
-			if out, err := exec.Command(bin, append(slices.Clone(args), flagName, filepath.Join(dir, previous))...).CombinedOutput(); err != nil {
+			if out, err := exec.Command(bin, append(slices.Clone(args), "--issue-findings", "20", "--index-url", "https://example.org/status/index.json", flagName, filepath.Join(dir, previous))...).CombinedOutput(); err != nil {
 				t.Fatalf("%s: %v; want exit 0\n%s", flagName, err, out)
 			}
 			data, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
@@ -1086,7 +1093,7 @@ func TestRescanStatus_ThePreviousStatusIsReadFromItsFiles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, args := previousStatusFixture(t)
 			must(tc.damage(filepath.Join(dir, "previous", tc.file)))
-			out, err := exec.Command(bin, append(args, "--previous-dir", filepath.Join(dir, "previous"))...).CombinedOutput()
+			out, err := exec.Command(bin, append(args, "--issue-findings", "20", "--index-url", "https://example.org/status/index.json", "--previous-dir", filepath.Join(dir, "previous"))...).CombinedOutput()
 			if err == nil {
 				t.Errorf("exit 0; want a non-zero exit naming %s (output: %q)", tc.file, out)
 			}
@@ -1218,7 +1225,7 @@ func TestRescanStatus_WithoutAnIndexTheIssueIsReadOnce(t *testing.T) {
 		return path
 	}
 	run := func(args []string, more ...string) (stderr string, err error) {
-		cmd := exec.Command(bin, append(slices.Clone(args), more...)...)
+		cmd := exec.Command(bin, append(append(slices.Clone(args), "--issue-findings", "20", "--index-url", "https://example.org/status/index.json"), more...)...)
 		var se bytes.Buffer
 		cmd.Stderr = &se
 		err = cmd.Run()

@@ -14,8 +14,13 @@
 //	  [--source-url <server>/<owner>/<repo>/blob/<ref> --statements triage/vex] \
 //	  [--provenance-mode off|report|required --provenance provenance.tsv] \
 //	  [--month YYYY-MM [--rollover] [--previous-issue N]] [--removed removed.txt] \
+//	  --issue-findings 20 --index-url <url> [--page-url <url>] \
 //	  --out-json metrics.json --out-body issue.md
 //
+// --out-body is the bounded summary (Req 6.66): at most --issue-findings
+// undecided findings, the worst first, with links to the status index at
+// --index-url and the catalogue page at --page-url. It holds no JSON; the
+// data is in --out-json.
 // --out-dir writes the same data split into one file per definition, and an index.json (Req 6.47).
 // --previous-dir reads the previous status from such a directory; a file that is missing or does not parse is an error (Req 6.67).
 // When that directory is empty, no index was ever written: --previous-body is read instead, and without it the clocks start from today's evidence.
@@ -110,20 +115,22 @@ func main() {
 	removedFile := flag.String("removed", "", "the repositories the policy file's removed list names that no definition publishes to, one a line, as scripts/definition-lib.sh's removed_unpublished prints them; a row of one that is not fixed reads removed and counts in none of the numbers (optional; Req 6.68)")
 	outJSON := flag.String("out-json", "", "where to write metrics.json (required)")
 	outBody := flag.String("out-body", "", "where to write the issue body (required)")
-	// declared only: the values are not read yet
-	flag.Int("issue-findings", 0, "the most undecided findings the status issue lists, catalogue-policy.yaml's triage.status_issue_findings (required; Req 6.66)")
-	flag.String("index-url", "", "where the status index is read (required; Req 6.66)")
-	flag.String("page-url", "", "the catalogue page (optional; Req 6.66)")
+	issueFindings := flag.Int("issue-findings", 0, "the most undecided findings the status issue lists, catalogue-policy.yaml's triage.status_issue_findings (required; Req 6.66)")
+	indexURL := flag.String("index-url", "", "where the status index is read (required; Req 6.66)")
+	pageURL := flag.String("page-url", "", "the catalogue page (optional; Req 6.66)")
 	flag.Parse()
 
 	for name, v := range map[string]string{"--enumeration": *enumeration, "--reattest": *reattestDir, "--reports": *reportsDir,
-		"--aperture": *apertureFlag, "--ceilings": *ceilingsFlag, "--out-json": *outJSON, "--out-body": *outBody} {
+		"--aperture": *apertureFlag, "--ceilings": *ceilingsFlag, "--out-json": *outJSON, "--out-body": *outBody, "--index-url": *indexURL} {
 		if v == "" {
 			fatal(name + " is required")
 		}
 	}
 	if *kevCeiling <= 0 {
 		fatal("--kev-ceiling <days> is required: the ceilings are declared, never assumed (Req 6.49)")
+	}
+	if *issueFindings <= 0 {
+		fatal("--issue-findings <n> is required, a whole number above 0: the limit is declared, never assumed (Req 6.66)")
 	}
 	var support rescan.SupportStatement
 	if *supportFlag == "" {
@@ -310,7 +317,8 @@ func main() {
 	if err := os.WriteFile(*outJSON, append(data, '\n'), 0o644); err != nil {
 		fatal(err.Error())
 	}
-	if err := os.WriteFile(*outBody, []byte(rescan.RenderStatusIssue(status)), 0o644); err != nil {
+	body := rescan.RenderStatusSummary(status, rescan.SummaryOptions{Findings: *issueFindings, IndexURL: *indexURL, PageURL: *pageURL})
+	if err := os.WriteFile(*outBody, []byte(body), 0o644); err != nil {
 		fatal(err.Error())
 	}
 	if *outHTML != "" {
