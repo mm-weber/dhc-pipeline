@@ -1,27 +1,10 @@
-{{template "head" .}}
-Every number is the published status data's (<a href="metrics.json">metrics.json</a>) or a count over it; the same data is rewritten into the status issue and uploaded as the <code>catalogue-status</code> artifact.</p>
-{{if .Support}}<p class="lead">{{template "support" .}} beside the supported digests below.</p>{{end}}
-{{template "policy" .}}
-
-<h3>Definitions</h3>
-{{if not .Cards}}<p class="warn">no definitions were listed for this page.</p>{{end}}
-<div class="grid">
-{{range .Cards}}
-{{template "card" .}}
-{{end}}
-</div>
-
-{{template "clocks" .}}
-
-{{template "revocations" .}}
-
-{{template "foot"}}
 {{define "index"}}{{template "head" .}}
 Every number is the published status data's (<a href="index.json">index.json</a>); a definition's findings and digests are on its own page.</p>
 {{if .Support}}<p class="lead">{{template "support" .}}.</p>{{end}}
 {{template "policy" .}}
 
 <h3>Definitions</h3>
+{{if not .Rows}}<p class="warn">no definitions were listed for this page.</p>{{end}}
 <table>
 <tr><th>Definition</th><th>State</th><th>Repository</th><th>Undecided</th><th>Over ceiling</th><th>Fixed</th></tr>
 {{range .Rows}}<tr><td><a href="definitions/{{.Name}}.html">{{.Name}}</a></td><td>{{if .Active}}active{{else}}inactive{{end}}</td><td>{{.Repository}}</td>{{with .Entry}}<td>{{.Undecided}}</td><td>{{.OverCeiling}}</td><td>{{.Fixed}}</td>{{else}}<td colspan="3" class="warn">no status file</td>{{end}}</tr>
@@ -88,7 +71,6 @@ Every number is its published status data's (<a href="{{$card.Name}}.json">{{$ca
   h2 { font-size: 1.1rem; margin: 0 0 .25rem; }
   h3 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
   p.lead { margin: 0 0 1rem; color: #444; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); gap: 1rem; }
   .card { border: 1px solid #d8d8d2; border-radius: 6px; padding: .9rem 1rem; background: #fff; }
   .card .state { float: right; font-size: .8rem; padding: .1rem .5rem; border-radius: 1rem; background: #e6f4ea; color: #1e6b32; }
   .card .state.inactive { background: #f1f1ef; color: #666; }

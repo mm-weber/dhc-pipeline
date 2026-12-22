@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// The catalogue page (Req 6.61; task 15.8): one card per definition drawn
-// from the status data, the clocks, revocations and support statement
-// beneath. Every number on it is the JSON's or a count over it.
+// The catalogue site (Req 6.61; tasks 15.8, 26.1): an index with the counts,
+// revocations and support statement, and a page per definition with its card
+// and clocks. Every number on them is the JSON's or a count over it.
 
 // The status test's repository and digest constants are reused; the compat
 // digest is the one the valkey chart's variant publishes beside it.
@@ -52,6 +52,18 @@ func pageDefinitions() []Definition {
 		{Name: "valkey", Active: true, Repository: pageValkey, Tags: []string{"9-alpine3.23"}},
 		{Name: "valkey-compat", Active: false, Repository: pageValkey, Tags: []string{"9-alpine3.23-compat", "9.1-alpine3.23-compat"}},
 	}
+}
+
+// definitionPage is the named definition's page, drawn from its own file as
+// the command draws it.
+func definitionPage(t *testing.T, s StatusData, defs []Definition, name string, expiries []Expiry) string {
+	t.Helper()
+	at := slices.IndexFunc(defs, func(d Definition) bool { return d.Name == name })
+	if at < 0 {
+		t.Fatalf("%s is not among the definitions", name)
+	}
+	files := SplitStatus(s, defs)
+	return RenderDefinitionPage(IndexStatus(s, files), files[at], defs[at], expiries)
 }
 
 func TestBuildPage_OneCardPerDefinition(t *testing.T) {
@@ -96,44 +108,71 @@ func TestBuildPage_OneCardPerDefinition(t *testing.T) {
 	}
 }
 
-func TestRenderCataloguePage_ShowsTheDataAndNothingElse(t *testing.T) {
-	s := pageStatus()
-	html := RenderCataloguePage(BuildPage(s, pageDefinitions(), []Expiry{{Definition: "grafana", Message: "CVE-2026-3 expires in 9 days (2026-09-18) <script>x</script>"}}))
-	for _, want := range []string{
+// The index and the definitions' pages show together what the one catalogue
+// page showed, each value on the page it belongs to.
+func TestRenderPages_ShowTheDataAndNothingElse(t *testing.T) {
+	s, defs := pageStatus(), pageDefinitions()
+	expiries := []Expiry{{Definition: "grafana", Message: "CVE-2026-3 expires in 9 days (2026-09-18) <script>x</script>"}}
+	every := []string{
 		"<!doctype html>",
-		"<title>dhc catalogue</title>",
 		"generated 2026-09-09",
 		`href="https://github.com/mm-weber/dhc-pipeline/actions/runs/7"`,
-		"The supported set is the digests each definition&#39;s current tags: reference",
-		"scanned and attested daily; outside issue scope",
-		"3 superseded tag",
-		`<h2 id="grafana">grafana</h2>`, "active", `<h2 id="valkey-compat">valkey-compat</h2>`, "inactive",
-		"13-alpine3.23", "13.1.5-alpine3.23", "sha256:837727cbdb70", "linux/amd64, linux/arm64",
-		"scanned", "attested", "admitted by the verification policy", "not admitted", "admission not checked",
-		"CRITICAL 1", "HIGH 2", "undecided 2", "over ceiling 1", "fixed 1",
-		"CVE-2026-3 expires in 9 days (2026-09-18) &lt;script&gt;x&lt;/script&gt;",
-		`declared, no digest today: <span class="mono">9.1-alpine3.23-compat</span>`,
-		"<td>CVE-2026-2</td>", "39 / 14",
-		"withdrawn &lt;b&gt;", "GHSA-1111-2222-3333",
-		`href="metrics.json"`,
 		"aperture CRITICAL, HIGH", "CRITICAL 30 days", "HIGH 90 days", "KEV 14 days",
+	}
+	for _, c := range []struct {
+		name, page string
+		want       []string
+	}{
+		{"index", RenderIndexPage(IndexStatus(s, SplitStatus(s, defs)), defs), []string{
+			"<title>dhc catalogue</title>",
+			"The supported set is the digests each definition&#39;s current tags: reference",
+			"scanned and attested daily; outside issue scope",
+			"3 superseded tag",
+			"<td>active</td>", "<td>inactive</td>",
+			"undecided 2", "over ceiling 1", "fixed 1",
+			"withdrawn &lt;b&gt;", "GHSA-1111-2222-3333",
+			`href="index.json"`,
+		}},
+		{"grafana", definitionPage(t, s, defs, "grafana", expiries), []string{
+			`<h2 id="grafana">grafana</h2>`, ">active<",
+			"13-alpine3.23", "13.1.5-alpine3.23", "sha256:837727cbdb70", "linux/amd64, linux/arm64",
+			"scanned", "attested", "admitted by the verification policy",
+			"CRITICAL 1", "HIGH 2", "undecided 2", "over ceiling 1", "fixed 1",
+			"CVE-2026-3 expires in 9 days (2026-09-18) &lt;script&gt;x&lt;/script&gt;",
+			"<td>CVE-2026-2</td>", "39 / 14",
+			`href="grafana.json"`,
+		}},
+		{"valkey", definitionPage(t, s, defs, "valkey", expiries), []string{"not admitted"}},
+		{"valkey-compat", definitionPage(t, s, defs, "valkey-compat", expiries), []string{
+			`<h2 id="valkey-compat">valkey-compat</h2>`, ">inactive<",
+			"admission not checked",
+			`declared, no digest today: <span class="mono">9.1-alpine3.23-compat</span>`,
+		}},
 	} {
-		if !strings.Contains(html, want) {
-			t.Errorf("page lacks %q", want)
-		}
-	}
-	if strings.Contains(html, "<script") {
-		t.Errorf("the page runs no code and every message is escaped")
-	}
-	if strings.Contains(html, "http://") || strings.Count(html, "https://") != strings.Count(html, `href="https://`) {
-		t.Errorf("the page loads nothing from anywhere: every https:// is a link, not a resource")
+		t.Run(c.name, func(t *testing.T) {
+			for _, want := range slices.Concat(every, c.want) {
+				if !strings.Contains(c.page, want) {
+					t.Errorf("page lacks %q", want)
+				}
+			}
+			if strings.Contains(c.page, "<script") {
+				t.Errorf("the page runs no code and every message is escaped")
+			}
+			if strings.Contains(c.page, "http://") || strings.Count(c.page, "https://") != strings.Count(c.page, `href="https://`) {
+				t.Errorf("the page loads nothing from anywhere: every https:// is a link, not a resource")
+			}
+		})
 	}
 }
 
-func TestRenderCataloguePage_NoDefinitionsIsNamed(t *testing.T) {
-	html := RenderCataloguePage(BuildPage(pageStatus(), nil, nil))
-	if !strings.Contains(html, "no definitions were listed") {
-		t.Errorf("an empty definitions list is named on the page, not an empty grid")
+func TestRenderIndexPage_NoDefinitionsIsNamed(t *testing.T) {
+	s := pageStatus()
+	const named = "no definitions were listed"
+	if html := RenderIndexPage(IndexStatus(s, SplitStatus(s, nil)), nil); !strings.Contains(html, named) {
+		t.Errorf("an empty definitions list is named on the page, not an empty table")
+	}
+	if html := RenderIndexPage(IndexStatus(s, SplitStatus(s, pageDefinitions())), pageDefinitions()); strings.Contains(html, named) {
+		t.Errorf("a page with definitions does not say none were listed")
 	}
 }
 
@@ -157,7 +196,8 @@ func TestRenderPage_ShowsThePackageOfEachRow(t *testing.T) {
 			{Repository: grafanaRepo, ID: "CVE-2026-10", Severity: "HIGH", Status: "fixed", FirstSeen: "2026-08-01T00:00:00Z", Fixed: "2026-08-11", DaysToFix: days(10)},
 		},
 	}
-	p := BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13-alpine3.23"}}}, nil)
+	defs := []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13-alpine3.23"}}}
+	p := BuildPage(s, defs, nil)
 
 	// The control: counts are per row. One id on two packages, both
 	// undecided, is two findings on the card, beside the row without a package.
@@ -166,7 +206,7 @@ func TestRenderPage_ShowsThePackageOfEachRow(t *testing.T) {
 		t.Errorf("the card counts rows, two packages of one id counting twice: %+v", g)
 	}
 
-	html := RenderCataloguePage(p)
+	html := definitionPage(t, s, defs, "grafana", nil)
 	if got := strings.Count(html, "<th>Finding</th><th>Package</th>"); got != 2 {
 		t.Errorf("the open and the fixed table each carry a Package column directly after the finding id: found %d of 2", got)
 	}
@@ -197,7 +237,7 @@ func TestRenderPage_ShowsThePackageOfEachRow(t *testing.T) {
 // (sha256:9f8e...) whose arm64 scan failed was skipped by the re-attestation
 // with an OpenVEX attestation shown on it: it reads "not scanned, attested
 // earlier, not re-checked today", never "not attested".
-func TestRenderCataloguePage_DrawsTheAttestationOfEachDigest(t *testing.T) {
+func TestRenderDefinitionPage_DrawsTheAttestationOfEachDigest(t *testing.T) {
 	const skipped = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
 	s := StatusData{
 		SchemaVersion: 1, GeneratedAt: "2026-12-05",
@@ -206,11 +246,12 @@ func TestRenderCataloguePage_DrawsTheAttestationOfEachDigest(t *testing.T) {
 			{Repository: grafanaRepo, Digests: []DigestStatus{{Digest: skipped, Tags: []string{"13.1.2-alpine3.23"}, Platforms: []string{"linux/amd64", "linux/arm64"},
 				Scanned: false, Document: false, Attestation: "attested earlier, not re-checked today"}}}},
 	}
-	p := BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.2-alpine3.23"}}}, nil)
+	defs := []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.2-alpine3.23"}}}
+	p := BuildPage(s, defs, nil)
 	if len(p.Cards) != 1 || len(p.Cards[0].Digests) != 1 || p.Cards[0].Digests[0].Attestation != "attested earlier, not re-checked today" {
 		t.Fatalf("the card digest carries the status's attestation: %+v", p.Cards)
 	}
-	html := RenderCataloguePage(p)
+	html := definitionPage(t, s, defs, "grafana", nil)
 	if !strings.Contains(html, "attested earlier, not re-checked today") {
 		t.Errorf("the skipped digest reads \"attested earlier, not re-checked today\" on its card")
 	}
@@ -226,7 +267,7 @@ func TestRenderCataloguePage_DrawsTheAttestationOfEachDigest(t *testing.T) {
 // "attestation" on its digests and is drawn from "document" as before:
 // "attested" green, "not attested" red. Example: grafana@sha256:837727...
 // re-attested today; valkey@sha256:1a2b... failed at the compile step.
-func TestRenderCataloguePage_DrawsEachAttestationWordInItsStyle(t *testing.T) {
+func TestRenderDefinitionPage_DrawsEachAttestationWordInItsStyle(t *testing.T) {
 	policy := StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14}
 	defs := []Definition{
 		{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}},
@@ -265,16 +306,17 @@ func TestRenderCataloguePage_DrawsEachAttestationWordInItsStyle(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		s      StatusData
+		def    string
 		digest string
 		want   string
 	}{
-		{"re-attested today: attested, green", today, grafanaIdx, `<span class="yes">attested</span>`},
-		{"failed at the compile step: not re-attested today (compile), red", today, failedValkeyIdx, `<span class="no">not re-attested today (compile)</span>`},
-		{"before F69, a document: attested, green", before, grafanaIdx, `<span class="yes">attested</span>`},
-		{"before F69, no document: not attested, red", before, failedValkeyIdx, `<span class="no">not attested</span>`},
+		{"re-attested today: attested, green", today, "grafana", grafanaIdx, `<span class="yes">attested</span>`},
+		{"failed at the compile step: not re-attested today (compile), red", today, "valkey", failedValkeyIdx, `<span class="no">not re-attested today (compile)</span>`},
+		{"before F69, a document: attested, green", before, "grafana", grafanaIdx, `<span class="yes">attested</span>`},
+		{"before F69, no document: not attested, red", before, "valkey", failedValkeyIdx, `<span class="no">not attested</span>`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := line(t, RenderCataloguePage(BuildPage(c.s, defs, nil)), c.digest)
+			got := line(t, definitionPage(t, c.s, defs, c.def, nil), c.digest)
 			if !strings.Contains(got, c.want) {
 				t.Errorf("%s is drawn %s; got %q", c.digest, c.want, got)
 			}
@@ -302,7 +344,13 @@ func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
 		jwt         = "pkg:golang/github.com/golang-jwt/jwt/v5"
 		grafanaOpen = "CVE-2026-100360" // in grafana's report today, undecided since 2027-01-10
 	)
-	build := func(status string) Page {
+	defs := []Definition{
+		{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}},
+		// a definition still naming drill-app's repository: the card that could count the row
+		{Name: "drill-app", Active: false, Repository: drill, Tags: []string{"0-alpine3.23"}},
+	}
+	// build returns the view and the definitions' pages, in the order of defs
+	build := func(status string) (Page, []string) {
 		s := StatusData{
 			SchemaVersion: 1, GeneratedAt: "2027-01-20T06:00:00Z",
 			Policy: StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14},
@@ -318,15 +366,11 @@ func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
 			},
 			Aggregates: StatusAggregates{Findings: 1, Undecided: 1, OldestUndecidedDays: days(10)},
 		}
-		p := BuildPage(s, []Definition{
-			{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}},
-			// a definition still naming drill-app's repository: the card that could count the row
-			{Name: "drill-app", Active: false, Repository: drill, Tags: []string{"0-alpine3.23"}},
-		}, nil)
+		p := BuildPage(s, defs, nil)
 		if len(p.Cards) != 2 || p.Cards[0].Name != "grafana" || p.Cards[1].Name != "drill-app" {
 			t.Fatalf("one card per definition, declared order: %+v", p.Cards)
 		}
-		return p
+		return p, []string{definitionPage(t, s, defs, "grafana", nil), definitionPage(t, s, defs, "drill-app", nil)}
 	}
 	listed := func(rows []FindingClock, id string) bool {
 		for _, f := range rows {
@@ -347,13 +391,13 @@ func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
 
 	// The control: the same row reading undecided is in the open list and
 	// counted on drill-app's card, so the card is one that could count it.
-	ctl := build("undecided")
+	ctl, ctlPages := build("undecided")
 	if !listed(ctl.Open, removed) || high(ctl.Cards[1]).Count != 1 || ctl.Cards[1].Undecided != 1 ||
-		!strings.Contains(RenderCataloguePage(ctl), "<td>"+removed+"</td>") {
+		!strings.Contains(ctlPages[1], "<td>"+removed+"</td>") {
 		t.Fatalf("control: drill-app's %s reading undecided is in the open list and on drill-app's card; open %+v, card %+v", removed, ctl.Open, ctl.Cards[1])
 	}
 
-	p := build("removed")
+	p, pages := build("removed")
 	if listed(p.Open, removed) {
 		t.Errorf("drill-app's removed %s is not in the page's open list; got %+v", removed, p.Open)
 	}
@@ -375,8 +419,10 @@ func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
 	if g := p.Cards[0]; high(g).Count != 1 || high(g).Undecided != 1 || g.Undecided != 1 {
 		t.Errorf("grafana's card counts its undecided %s as before; got %+v", grafanaOpen, g)
 	}
-	if html := RenderCataloguePage(p); strings.Contains(html, removed) {
-		t.Errorf("the rendered page names drill-app's removed %s nowhere", removed)
+	for i, html := range pages {
+		if strings.Contains(html, removed) {
+			t.Errorf("%s's rendered page names drill-app's removed %s nowhere", defs[i].Name, removed)
+		}
 	}
 }
 
@@ -389,7 +435,7 @@ func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
 // the page. Invented, on the event's digest: the morning with no row
 // published before, so that CVE-2026-137181 is new on it, and 13.1.11
 // re-attested that morning, whose row reads as before.
-func TestRenderCataloguePage_ClockSaysItIsHeldOrNotReattested(t *testing.T) {
+func TestRenderDefinitionPage_ClockSaysItIsHeldOrNotReattested(t *testing.T) {
 	fresh := heldGrafanaMorning()
 	fresh.Previous.Findings = nil
 	goodDay := heldGrafanaMorning()
@@ -411,7 +457,7 @@ func TestRenderCataloguePage_ClockSaysItIsHeldOrNotReattested(t *testing.T) {
 			"<td>decided (fixed)</td>"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			html := RenderCataloguePage(BuildPage(BuildStatus(c.in), defs, nil))
+			html := definitionPage(t, BuildStatus(c.in), defs, "grafana", nil)
 			// the row up to its KEV cell; the status cell is the next one
 			row := "<tr><td>grafana</td><td>" + c.id + "</td><td>" + c.pkg + "</td><td>HIGH</td><td>no</td>"
 			if n := strings.Count(html, row); n != 1 {
@@ -438,7 +484,7 @@ func TestRenderCataloguePage_ClockSaysItIsHeldOrNotReattested(t *testing.T) {
 // of failure, rows whose day is not known and mornings with nothing held,
 // and on the repository valkey and valkey-compat share, a failed compat
 // digest beside a re-attested valkey.
-func TestRenderCataloguePage_CardCountsItsHeldFindings(t *testing.T) {
+func TestRenderDefinitionPage_CardCountsItsHeldFindings(t *testing.T) {
 	// two days: the evening before had CVE-2026-21728 alone, so the two other
 	// findings of the reports are new on 2026-12-11 and held from 2026-12-12
 	// on, the one listed before it and the one listed after it
@@ -519,7 +565,7 @@ func TestRenderCataloguePage_CardCountsItsHeldFindings(t *testing.T) {
 			"CRITICAL 0 &middot; HIGH 3; undecided 3, over ceiling 0; fixed 0"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			html := RenderCataloguePage(BuildPage(BuildStatus(c.in), defs, nil))
+			html := definitionPage(t, BuildStatus(c.in), defs, c.card, nil)
 			_, card, ok := strings.Cut(html, `<h2 id="`+c.card+`">`)
 			if !ok {
 				t.Fatalf("the page has no card of %s", c.card)

@@ -162,7 +162,7 @@ func TestRenderStatusSummary_DecisionColumn(t *testing.T) {
 	}
 }
 
-func TestRenderCataloguePage_DecisionColumn(t *testing.T) {
+func TestRenderDefinitionPage_DecisionColumn(t *testing.T) {
 	in := policyInputs("2026-09-09")
 	in.SourceURL = "https://github.com/mm-weber/dhc-pipeline/blob/main"
 	in.Digests = []SupportedDigest{{
@@ -171,7 +171,7 @@ func TestRenderCataloguePage_DecisionColumn(t *testing.T) {
 		Reports:  []TrivyReport{present("2026-09-09T06:20:00Z", nil, []TrivyVuln{high("CVE-2026-00001"), high("CVE-2026-00002")})},
 	}}
 	s := BuildStatus(in)
-	html := RenderCataloguePage(BuildPage(s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}}}, nil))
+	html := definitionPage(t, s, []Definition{{Name: "grafana", Active: true, Repository: grafanaRepo, Tags: []string{"13.1.5-alpine3.23"}}}, "grafana", nil)
 	for _, want := range []string{
 		"<th>Decision</th>",
 		"transfer, accepted risk, expires 2026-11-02",

@@ -10,7 +10,7 @@
 //	  --aperture CRITICAL,HIGH --ceilings CRITICAL=30,HIGH=90 --kev-ceiling 14 \
 //	  --support '{"supported_set": "...", "superseded": "..."}' \
 //	  [--kev f] [--previous metrics.json | --previous-dir <dir> [--previous-body issue.md] | --previous-body issue.md] [--today YYYY-MM-DD] [--run url] \
-//	  [--definitions definitions.tsv --admission verify-catalogue.json --expiries accepted-risk.txt --out-html index.html] \
+//	  [--definitions definitions.tsv --admission verify-catalogue.json --expiries accepted-risk.txt --out-site <dir>] \
 //	  [--source-url <server>/<owner>/<repo>/blob/<ref> --statements triage/vex] \
 //	  [--provenance-mode off|report|required --provenance provenance.tsv] \
 //	  [--month YYYY-MM [--rollover] [--previous-issue N]] [--removed removed.txt] \
@@ -39,11 +39,13 @@
 // reads removed and counts in none of the numbers. A blank line names none.
 // --support is the support statement as scripts/triage-policy.sh prints it
 // (Req 6.49); the issue publishes it beside the clocks it scopes (review D7).
-// --out-html renders the catalogue page from the same data (Req 6.61; task
-// 15.8): --definitions lists the definitions (the status step derives it
+// --out-site writes the catalogue site from the same data (Req 6.61; task
+// 26.1): index.html, a page per definition in definitions/<name>.html, and
+// the files --out-dir writes, so every link on the pages has its file.
+// --definitions lists the definitions (the status step derives it
 // through definition-lib.sh), --admission adds the verification policy's
-// verdict per digest to the data and the page, --expiries the exception
-// lint's lapsing entries to the page. Each finding's decision as attested
+// verdict per digest to the data and the pages, --expiries the exception
+// lint's lapsing entries to the pages. Each finding's decision as attested
 // (Req 6.47 as amended; task 15.9) rides in the data as `attested`, read
 // from the statement its clock came from; --source-url turns the files a
 // statement's notes name into links, --statements marks the hand-written
@@ -101,13 +103,12 @@ func main() {
 	runURL := flag.String("run", "", "the run's URL, recorded in the data (optional)")
 	revocationsFile := flag.String("revocations", "", "the revocation record as JSON, scripts/check-revocations.sh's output; its revocations list is carried into the status (optional)")
 	supportFlag := flag.String("support", "", "the support statement as JSON {supported_set, superseded}, scripts/triage-policy.sh's support output; published in the issue (required)")
-	definitionsFile := flag.String("definitions", "", "the definitions list for the catalogue page: name, active|inactive, repository, tags comma-joined, tab-separated (required with --out-html and --out-dir)")
+	definitionsFile := flag.String("definitions", "", "the definitions list for the catalogue site and the split status: name, active|inactive, repository, tags comma-joined, tab-separated (required with --out-site and --out-dir)")
 	admissionFile := flag.String("admission", "", "scripts/verify-catalogue.sh's record; the verdict per digest joins the data and the page (optional)")
 	provenanceMode := flag.String("provenance-mode", "", "the policy file's release.provenance: off, report or required; with it the provenance coverage joins the data and the issue (optional; Req 2.29, 2.30)")
 	provenanceFile := flag.String("provenance", "", "what scripts/check-provenance.sh printed on stdout under that mode, one line per reference (required with --provenance-mode report or required)")
 	expiriesFile := flag.String("expiries", "", "scripts/lint-accepted-risk.sh's report as the expiries step keeps it; lapsing exceptions join the page (optional)")
-	outHTML := flag.String("out-html", "", "where to write the catalogue page, index.html (optional; Req 6.61)")
-	_ = flag.String("out-site", "", "where to write the catalogue site: index.html, definitions/<name>.html and the status files beside them (optional; Req 6.61)")
+	outSite := flag.String("out-site", "", "where to write the catalogue site: index.html, definitions/<name>.html and the status files beside them (optional; Req 6.61)")
 	outDir := flag.String("out-dir", "", "where to write the status data split by definition: definitions/<name>.json, unowned/<name>.json and index.json (optional; Req 6.47)")
 	sourceURL := flag.String("source-url", "", "the base the repository's files are served under (<server>/<owner>/<repo>/blob/<ref>); with it, the files a statement's notes name become links (optional; task 15.9)")
 	statementsDir := flag.String("statements", "", "the hand-written statements directory (triage/vex): a <CVE>.openvex.json there is linked as the decision's source (optional; task 15.9)")
@@ -327,26 +328,10 @@ func main() {
 	if err := os.WriteFile(*outBody, []byte(body), 0o644); err != nil {
 		fatal(err.Error())
 	}
-	if *outHTML != "" {
-		if *definitionsFile == "" {
-			fatal("--out-html needs --definitions: the page is one card per definition (Req 6.61)")
+	if *outDir != "" || *outSite != "" {
+		if *definitionsFile == "" && *outSite != "" {
+			fatal("--out-site needs --definitions: the site is one page per definition (Req 6.61)")
 		}
-		defs, err := inputs.LoadDefinitions(*definitionsFile)
-		if err != nil {
-			fatal("definitions: " + err.Error())
-		}
-		var expiries []rescan.Expiry
-		if *expiriesFile != "" {
-			if expiries, err = inputs.LoadExpiries(*expiriesFile); err != nil {
-				fatal("expiries: " + err.Error())
-			}
-		}
-		page := rescan.RenderCataloguePage(rescan.BuildPage(status, defs, expiries))
-		if err := os.WriteFile(*outHTML, []byte(page), 0o644); err != nil {
-			fatal(err.Error())
-		}
-	}
-	if *outDir != "" {
 		if *definitionsFile == "" {
 			fatal("--out-dir needs --definitions: the status is split by definition (Req 6.47)")
 		}
@@ -354,8 +339,23 @@ func main() {
 		if err != nil {
 			fatal("definitions: " + err.Error())
 		}
-		if err := writeSplit(*outDir, status, defs); err != nil {
-			fatal("out-dir: " + err.Error())
+		files := rescan.SplitStatus(status, defs)
+		idx := rescan.IndexStatus(status, files)
+		if *outDir != "" {
+			if err := writeSplit(*outDir, idx, files); err != nil {
+				fatal("out-dir: " + err.Error())
+			}
+		}
+		if *outSite != "" {
+			var expiries []rescan.Expiry
+			if *expiriesFile != "" {
+				if expiries, err = inputs.LoadExpiries(*expiriesFile); err != nil {
+					fatal("expiries: " + err.Error())
+				}
+			}
+			if err := writeSite(*outSite, idx, files, defs, expiries); err != nil {
+				fatal("out-site: " + err.Error())
+			}
 		}
 	}
 	ag := status.Aggregates
@@ -365,26 +365,44 @@ func main() {
 
 // writeSplit writes the status split by definition under dir. The index is
 // written last, so it never names a file that is not there.
-func writeSplit(dir string, status rescan.StatusData, defs []rescan.Definition) error {
+func writeSplit(dir string, idx rescan.StatusIndex, files []rescan.DefinitionStatus) error {
 	write := func(name string, v any) error {
 		data, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			return err
 		}
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(path, append(data, '\n'), 0o644)
+		return writeFile(filepath.Join(dir, name), append(data, '\n'))
 	}
-	files := rescan.SplitStatus(status, defs)
-	idx := rescan.IndexStatus(status, files)
 	for i, f := range files {
 		if err := write(idx.Files[i].File, f); err != nil {
 			return err
 		}
 	}
 	return write("index.json", idx)
+}
+
+// writeSite writes the catalogue site under dir: the files writeSplit writes,
+// a page per definition and index.html, last for the same reason. files are
+// SplitStatus's, so the definitions' own come first, in the order of defs.
+func writeSite(dir string, idx rescan.StatusIndex, files []rescan.DefinitionStatus, defs []rescan.Definition, expiries []rescan.Expiry) error {
+	if err := writeSplit(dir, idx, files); err != nil {
+		return err
+	}
+	for i, d := range defs {
+		page := rescan.RenderDefinitionPage(idx, files[i], d, expiries)
+		if err := writeFile(filepath.Join(dir, "definitions", d.Name+".html"), []byte(page)); err != nil {
+			return err
+		}
+	}
+	return writeFile(filepath.Join(dir, "index.html"), []byte(rescan.RenderIndexPage(idx, defs)))
+}
+
+// writeFile writes one file and the directories above it.
+func writeFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 // readSplit reads the status writeSplit wrote under dir. A file that is

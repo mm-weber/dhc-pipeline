@@ -9,26 +9,22 @@ import (
 	"strings"
 )
 
-// The catalogue page (Req 6.61; task 15.8; design Decision 12): the status
-// data drawn as one card per definition, with the clocks, the revocation
-// record and the support statement beneath. BuildPage derives the view from
-// the data the tool already publishes and the definitions list the workflow
-// wrote; RenderCataloguePage prints it through one embedded html/template.
-// Every number on the page is the JSON's or a count over it, and the page
-// loads nothing from anywhere: no script, no stylesheet, no image.
+// The catalogue site (Req 6.61; tasks 15.8, 26.1; design Decision 12).
+// RenderIndexPage prints the index: the catalogue's counts, one row per
+// definition, the support statement and the revocation record.
+// RenderDefinitionPage prints one definition's card and its clocks, from the
+// view BuildPage derives. Both go through one embedded html/template. Every
+// number on a page is the JSON's or a count over it, and a page loads nothing
+// from anywhere: no script, no stylesheet, no image.
 
-// Page is the view the template renders.
+// Page is the view the definition template renders.
 type Page struct {
-	GeneratedAt    string
-	Run            string
-	Policy         StatusPolicy
-	Support        *SupportStatement
-	Aggregates     StatusAggregates
-	SupersededTags int
-	Cards          []Card
-	Open           []FindingClock // undecided and decided, the issue's order
-	Fixed          []FindingClock
-	Revocations    []Revocation
+	GeneratedAt string
+	Run         string
+	Policy      StatusPolicy
+	Cards       []Card
+	Open        []FindingClock // undecided and decided, the issue's order
+	Fixed       []FindingClock
 }
 
 // Card is one definition as the page shows it.
@@ -82,8 +78,7 @@ type SeverityCount struct {
 // carried forward unscanned, counts for every definition of the repository),
 // and the exceptions the lint attributed to its exception file.
 func BuildPage(s StatusData, defs []Definition, expiries []Expiry) Page {
-	p := Page{GeneratedAt: s.GeneratedAt, Run: s.Run, Policy: s.Policy, Support: s.Support, Aggregates: s.Aggregates,
-		SupersededTags: s.SupersededTags, Revocations: s.Revocations}
+	p := Page{GeneratedAt: s.GeneratedAt, Run: s.Run, Policy: s.Policy}
 	byRepo := map[string][]DigestStatus{}
 	for _, r := range s.Repositories {
 		byRepo[r.Repository] = r.Digests
@@ -246,13 +241,7 @@ var pageFuncs = template.FuncMap{
 	},
 }
 
-// RenderCataloguePage prints the page.
-func RenderCataloguePage(p Page) string {
-	return render("page", p)
-}
-
-// render prints one named template of the embedded file, "page" being the
-// file itself. The file is parsed once per call; a template that fails to
+// render prints one named template of the embedded file. The file is parsed once per call; a template that fails to
 // parse or execute is a programming error, and panics rather than publishing
 // half a page.
 func render(name string, view any) string {
