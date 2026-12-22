@@ -1,9 +1,9 @@
 {
   "id": "status-record-size_20261218",
   "type": "feature",
-  "status": "pending",
+  "status": "in_progress",
   "created_at": "2026-12-18T03:00:00Z",
-  "updated_at": "2026-12-18T04:00:00Z",
+  "updated_at": "2026-12-22T20:45:00Z",
   "description": "The status issue is the rescan's publication and memory, and its body grows by about 12,400 characters a definition (86,839 for seven; GitHub documents 65,536), so no one issue holds 100 definitions; the status written as one file per definition and an index, kept in one declared place with its history (drafted: a data branch written by a job of its own), read back from there, the issue a bounded summary, the page an index and a page per definition, the first run moving the issue's data without loss (the owner's request and correction of 2026-12-18: no measurement, a design for 100 to 1,000 images; Req 6.47, 6.61, 6.66, 6.67 amended; task 26.1)",
   "spec_path": "conductor/tracks/status-record-size_20261218/spec.md",
   "plan_path": "conductor/tracks/status-record-size_20261218/plan.md"

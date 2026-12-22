@@ -3,7 +3,7 @@
 **Track ID:** status-record-size_20261218
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-18
-**Status:** [ ] pending: phase 0 is this pull request
+**Status:** [~] in progress: phase 1, since 2026-12-22
 
 ## Overview
 
@@ -12,7 +12,7 @@ Two phases, two pull requests. Phase 0 is this pull request: the track and task 
 ## Phase 0: the track (this pull request)
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`; task 26.1
-- [ ] **0.2** The pull request; the owner merges (checkpoint)
+- [x] **0.2** The pull request; the owner merges (checkpoint) (#561, merged 2026-12-18; the owner's go of 2026-12-22 on both drafted answers: a data branch, the issue a bounded summary)
 
 ## Phase 1: the status split by definition (one pull request)
 
@@ -20,9 +20,13 @@ Dependency: phase 0 merged with the owner's answers to the two open questions (o
 
 ### Tasks
 
-- [ ] **1.1** The amendments: Req 6.47, 6.61, 6.66 and 6.67 reworded with dated notes, each new text passing the EARS check
-- [ ] **1.2 RED and GREEN:** the status tool writes one file per definition and an index (FR-1), a slice per property: a definition's file holds only its own; the index's aggregates equal today's; the index's line per definition
-- [ ] **1.3 RED and GREEN:** the read-back from the declared place (FR-2): clocks carried forward; a definition added or retired; a file the index names but which is missing, refused by name
+- [~] **1.1** The amendments (Req 6.68 added to the four: its removed rows sat in the issue): Req 6.47, 6.61, 6.66 and 6.67 reworded with dated notes, each new text passing the EARS check
+- [ ] **1.2 RED and GREEN:** the status tool writes one file per definition and an index (FR-1), a slice per property:
+    - [ ] 1.2a a definition's file holds only its own digests and findings; a finding of a shared repository is in the file of each definition whose digest carries it, one naming no digest in every file of the repository (the page's rule, `BuildPage`)
+    - [ ] 1.2b the index names each definition's file with its counts, and its aggregates equal the status data's
+    - [ ] 1.2c a finding whose repository no definition publishes to (removed) goes to a file of its own
+    - [ ] 1.2d the command writes the files, the definition files before the index
+- [ ] **1.3 RED and GREEN:** (1.3a the join of an index and its files gives back the status data, a shared finding once; 1.3b a missing file refused by name; 1.3c the command reads them; 1.3d `check-inactive-digests.sh`, Req 1.15, reads its baseline from them too, no longer from the issue) the read-back from the declared place (FR-2): clocks carried forward; a definition added or retired; a file the index names but which is missing, refused by name
 - [ ] **1.4 RED and GREEN:** the move (FR-5): no index there, the issue's JSON read once and every file written; no clock lost
 - [ ] **1.5 RED and GREEN:** the issue a bounded summary (FR-3), held on 1,000 generated definitions
 - [ ] **1.6 RED and GREEN:** the page an index and a page per definition (FR-4), held on 1,000 generated definitions

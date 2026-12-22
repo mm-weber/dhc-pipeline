@@ -8,7 +8,7 @@
 
 ## Active tracks
 
-### [ ] status-record-size_20261218: The status split by definition, out of the issue, for a catalogue of a thousand images
+### [~] status-record-size_20261218: The status split by definition, out of the issue, for a catalogue of a thousand images
 
 **Description:** The status issue is the rescan's publication and memory; its body grows by about 12,400 characters a definition (86,839 for seven, past the 65,536 GitHub documents), so no one issue holds 100 definitions. The status as one file per definition and an index, in one declared place with its history (drafted: a data branch), the issue a bounded summary, the page split per definition (Req 6.47, 6.61, 6.66, 6.67 amended; task 26.1)
 **Priority:** medium (no clock)
