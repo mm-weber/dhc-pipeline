@@ -749,3 +749,258 @@ func TestRenderIndexPage_ListsAThousandDefinitionsSmall(t *testing.T) {
 		loadsNothing(t, page)
 	})
 }
+
+// One definition's page is drawn from its own file (Req 6.61; task 26.1): it
+// shows what the catalogue page shows of that definition, its card and its
+// two clock tables, and nothing of another definition. Cells are read by
+// their column's name, so a value in the wrong column shows. Example: valkey
+// and valkey-compat share a repository; CVE-2026-5 is on the compat digest,
+// so valkey's page names neither.
+func TestRenderDefinitionPage_IsDrawnFromItsOwnFile(t *testing.T) {
+	tags := regexp.MustCompile(`<[^>]*>`)
+	rowRE := regexp.MustCompile(`(?s)<tr(?:\s[^>]*)?>(.*?)</tr>`)
+	cellRE := regexp.MustCompile(`(?s)<t[hd](?:\s[^>]*)?>(.*?)</t[hd]>`)
+	hrefRE := regexp.MustCompile(`href="([^"]*)"`)
+	// text is what a reader sees of a piece of the page
+	text := func(part string) string {
+		return strings.Join(strings.Fields(html.UnescapeString(tags.ReplaceAllString(part, ""))), " ")
+	}
+	element := func(page, name string) string {
+		_, rest, _ := strings.Cut(page, "<"+name+">")
+		in, _, _ := strings.Cut(rest, "</"+name+">")
+		return text(in)
+	}
+	// rows reads the named columns of the part's one table; a row that is a
+	// single cell over all columns is returned as that cell
+	rows := func(t *testing.T, part string, columns []string) [][]string {
+		t.Helper()
+		if n := strings.Count(part, "<table"); n != 1 {
+			t.Fatalf("one table of open findings, and one of fixed ones if there are any: got %d tables in one part", n)
+		}
+		var header []string
+		var out [][]string
+		for i, r := range rowRE.FindAllStringSubmatch(part, -1) {
+			var cells []string
+			for _, c := range cellRE.FindAllStringSubmatch(r[1], -1) {
+				cells = append(cells, text(c[1]))
+			}
+			if i == 0 {
+				header = cells
+				continue
+			}
+			if len(cells) == 1 {
+				out = append(out, cells)
+				continue
+			}
+			if len(cells) != len(header) {
+				t.Fatalf("a row has one cell per column: got %q under %q", cells, header)
+			}
+			var picked []string
+			for _, c := range columns {
+				at := slices.Index(header, c)
+				if at < 0 {
+					t.Fatalf("the table has a column %q; got %q", c, header)
+				}
+				picked = append(picked, cells[at])
+			}
+			out = append(out, picked)
+		}
+		return out
+	}
+	loadsNothing := func(t *testing.T, page string) {
+		t.Helper()
+		for _, bad := range []string{"<script", "<link", "<img", "<iframe", "src=", "@import", "url(", "http://", `href="javascript:`} {
+			if strings.Contains(page, bad) {
+				t.Errorf("the page runs no code and loads nothing; it has %q", bad)
+			}
+		}
+		if strings.Count(page, "https://") != strings.Count(page, `href="https://`) {
+			t.Errorf("every https:// on the page is a link, not a resource")
+		}
+	}
+	openColumns := []string{"Finding", "Package", "Severity", "KEV", "Status", "First seen", "Decided", "Age / ceiling", "Decision"}
+	fixedColumns := []string{"Finding", "Package", "Severity", "Decided", "Last decision", "First seen", "Fixed", "Days to fix"}
+	const foldedFixed = "<details><summary>fixed ("
+
+	s := pageStatus()
+	s.Findings[0].HeldSince, s.Findings[0].HeldReason = "2026-09-08", "not re-attested today"
+	s.Findings[3].Package = "pkg:golang/stdlib"
+	// a removed row can be in a definition's file, but on no page
+	const removed = "CVE-2025-30204"
+	s.Findings = append(s.Findings, FindingClock{Repository: grafanaRepo, ID: removed, Severity: "HIGH", Status: "removed", FirstSeen: "2026-08-01T00:00:00Z"})
+	// redis is declared and not yet published
+	defs := append(pageDefinitions(), Definition{Name: "redis", Active: true, Repository: "ghcr.io/mm-weber/dhc/redis", Tags: []string{"8-alpine3.23"}})
+	files := SplitStatus(s, defs)
+	idx := IndexStatus(s, files)
+	expiries := []Expiry{
+		{Definition: "grafana", Message: "CVE-2026-3 expires in 9 days (2026-09-18)"},
+		{Definition: "valkey-compat", Lapsed: true, Message: "CVE-2026-9 has lapsed: expired_at 2026-09-01 is the first day without coverage"},
+	}
+	if !slices.ContainsFunc(files[0].Findings, func(f FindingClock) bool { return f.ID == removed }) {
+		t.Fatalf("control: the removed row is in grafana's file: %+v", files[0].Findings)
+	}
+	if len(files[3].Digests) != 0 || len(files[3].Findings) != 0 {
+		t.Fatalf("control: redis's file has neither digest nor finding: %+v", files[3])
+	}
+
+	for i, c := range []struct {
+		name    string
+		state   string
+		digests []string
+		card    []string // what the card says
+		open    [][]string
+		fixed   [][]string
+	}{
+		{"grafana", "active", []string{grafanaIdx},
+			[]string{
+				"13-alpine3.23, 13.1.5-alpine3.23 → " + shortDigest(grafanaIdx) + " (linux/amd64, linux/arm64) today: scanned, attested, admitted by the verification policy",
+				"findings within the aperture: CRITICAL 1 · HIGH 2; undecided 2, over ceiling 1; fixed 1; held 1, since 2026-09-08",
+				"exception lapsing: CVE-2026-3 expires in 9 days (2026-09-18)",
+			},
+			[][]string{
+				{"CVE-2026-1", "n/a", "HIGH", "no", "undecided, held since 2026-09-08, not re-attested today", "2026-09-01", "n/a", "8 / 90", "n/a"},
+				{"CVE-2026-2", "n/a", "CRITICAL", "yes", "undecided", "2026-08-01", "n/a", "39 / 14", "n/a"},
+				{"CVE-2026-3", "n/a", "HIGH", "no", "decided (affected)", "2026-09-01", "2026-09-03", "n/a", "n/a"},
+			},
+			[][]string{{"CVE-2026-4", "golang/stdlib", "HIGH", "n/a", "n/a", "2026-08-01", "2026-08-11", "10"}}},
+		{"valkey", "active", []string{valkeyIdx},
+			[]string{
+				"9-alpine3.23 → " + shortDigest(valkeyIdx) + " (linux/amd64) today: scanned, attested, not admitted",
+				"findings within the aperture: CRITICAL 0 · HIGH 1; undecided 0, over ceiling 0; fixed 0",
+			},
+			[][]string{{"CVE-2026-6", "n/a", "HIGH", "no", "decided (affected)", "2026-09-01", "2026-09-02", "n/a", "n/a"}},
+			nil},
+		{"valkey-compat", "inactive", []string{compatIdx},
+			[]string{
+				"9-alpine3.23-compat → " + shortDigest(compatIdx) + " (linux/amd64) today: not scanned, attested, admission not checked",
+				"declared, no digest today: 9.1-alpine3.23-compat",
+				"findings within the aperture: CRITICAL 0 · HIGH 2; undecided 0, over ceiling 0; fixed 0",
+				"exception lapsed: CVE-2026-9 has lapsed: expired_at 2026-09-01 is the first day without coverage",
+			},
+			[][]string{
+				{"CVE-2026-5", "n/a", "HIGH", "no", "decided (not_affected)", "2026-09-01", "2026-09-01", "n/a", "n/a"},
+				{"CVE-2026-6", "n/a", "HIGH", "no", "decided (affected)", "2026-09-01", "2026-09-02", "n/a", "n/a"},
+			},
+			nil},
+		{"redis", "active", nil,
+			[]string{
+				"declared, no digest today: 8-alpine3.23",
+				"findings within the aperture: CRITICAL 0 · HIGH 0; undecided 0, over ceiling 0; fixed 0",
+			},
+			[][]string{{"nothing undecided or decided-and-present today"}},
+			nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			page := RenderDefinitionPage(idx, files[i], defs[i], expiries)
+			if !strings.HasPrefix(page, "<!doctype html>") {
+				t.Fatalf("%s's page is a whole HTML document; got a page of %d characters: %.80q", c.name, len(page), page)
+			}
+			for _, e := range []string{"title", "h1"} {
+				if got := element(page, e); !slices.Contains(strings.Fields(got), c.name) {
+					t.Errorf("the %s carries the definition's name %q; got %q", e, c.name, got)
+				}
+			}
+
+			seen := text(page)
+			for _, want := range append([]string{
+				"generated 2026-09-09 (run)",
+				"Decision aperture CRITICAL, HIGH; exception ceilings CRITICAL 30 days, HIGH 90 days, KEV 14 days.",
+				defs[i].Repository,
+			}, c.card...) {
+				if !strings.Contains(seen, want) {
+					t.Errorf("%s's page lacks %q", c.name, want)
+				}
+			}
+			if !strings.Contains(page, ">"+c.state+"<") {
+				t.Errorf("%s's card says it is %s", c.name, c.state)
+			}
+			if strings.Contains(seen, "median days") || strings.Contains(seen, "Findings 5") {
+				t.Errorf("the catalogue-wide counts are on the index, not on %s's page", c.name)
+			}
+
+			// the page is in definitions/, beside its data
+			var links []string
+			for _, m := range hrefRE.FindAllStringSubmatch(page, -1) {
+				links = append(links, m[1])
+			}
+			wantLinks := []string{"../index.html", c.name + ".json", s.Run}
+			for _, want := range wantLinks {
+				if !slices.Contains(links, want) {
+					t.Errorf("%s's page links to %s; got %q", c.name, want, links)
+				}
+			}
+			for _, l := range links {
+				if !slices.Contains(wantLinks, l) {
+					t.Errorf("%s's page has a link to %q, which is not its own", c.name, l)
+				}
+			}
+
+			open, fixed, folded := strings.Cut(page, foldedFixed)
+			if got := rows(t, open, openColumns); !reflect.DeepEqual(got, c.open) {
+				t.Errorf("%s's undecided and decided findings:\n got %q\nwant %q", c.name, got, c.open)
+			}
+			if folded != (len(c.fixed) > 0) {
+				t.Errorf("%s has %d fixed findings, folded if there are any; got a folded table: %v", c.name, len(c.fixed), folded)
+			}
+			if folded {
+				if got := rows(t, fixed, fixedColumns); !reflect.DeepEqual(got, c.fixed) {
+					t.Errorf("%s's fixed findings:\n got %q\nwant %q", c.name, got, c.fixed)
+				}
+			}
+
+			// nothing of another definition, and no removed row
+			for _, f := range s.Findings {
+				own := func(r []string) bool { return r[0] == f.ID }
+				if !slices.ContainsFunc(c.open, own) && !slices.ContainsFunc(c.fixed, own) && strings.Contains(page, f.ID) {
+					t.Errorf("%s (%s, %s) is not on %s's page", f.ID, f.Repository, f.Status, c.name)
+				}
+			}
+			for _, dg := range []string{grafanaIdx, valkeyIdx, compatIdx} {
+				if !slices.Contains(c.digests, dg) && strings.Contains(page, shortDigest(dg)) {
+					t.Errorf("%s is another definition's digest, not on %s's page", dg, c.name)
+				}
+			}
+			for _, e := range expiries {
+				if e.Definition != c.name && strings.Contains(seen, e.Message) {
+					t.Errorf("%s's exception is not on %s's page", e.Definition, c.name)
+				}
+			}
+			loadsNothing(t, page)
+		})
+	}
+
+	t.Run("hostile values are escaped", func(t *testing.T) {
+		const hostile = `x"><script>alert(1)</script>`
+		s := pageStatus()
+		s.GeneratedAt, s.Run = hostile, "javascript:alert(1)"
+		d := Definition{Name: hostile, Active: true, Repository: hostile, Tags: []string{hostile}}
+		s.Repositories = []RepoStatus{{Repository: hostile, Digests: []DigestStatus{{Digest: grafanaIdx, Tags: []string{hostile}, Platforms: []string{hostile}}}}}
+		s.Findings = []FindingClock{
+			{Repository: hostile, ID: hostile, Package: hostile, Severity: "HIGH", Status: "undecided", Attested: &AttestedDecision{Summary: hostile}},
+			{Repository: hostile, ID: hostile, Package: hostile, Severity: "HIGH", Status: "fixed", Fixed: hostile},
+		}
+		files := SplitStatus(s, []Definition{d})
+		page := RenderDefinitionPage(IndexStatus(s, files), files[0], d, []Expiry{{Definition: hostile, Message: hostile}})
+		for _, e := range []string{"title", "h1"} {
+			if got := element(page, e); !strings.Contains(got, hostile) {
+				t.Errorf("the %s shows the name as text; got %q", e, got)
+			}
+		}
+		for _, want := range []string{"generated " + hostile, hostile + " → " + shortDigest(grafanaIdx) + " (" + hostile + ")", "exception lapsing: " + hostile} {
+			if !strings.Contains(text(page), want) {
+				t.Errorf("the page shows %q as text", want)
+			}
+		}
+		open, fixed, folded := strings.Cut(page, foldedFixed)
+		if !folded {
+			t.Fatalf("the fixed finding is folded below the open one")
+		}
+		if got, want := rows(t, open, []string{"Finding", "Package", "Decision"}), [][]string{{hostile, hostile, hostile}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("the open finding is shown as text: got %q, want %q", got, want)
+		}
+		if got, want := rows(t, fixed, []string{"Finding", "Package", "Fixed"}), [][]string{{hostile, hostile, hostile}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("the fixed finding is shown as text: got %q, want %q", got, want)
+		}
+		loadsNothing(t, page)
+	})
+}

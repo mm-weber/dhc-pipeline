@@ -290,3 +290,10 @@ func RenderIndexPage(idx StatusIndex, defs []Definition) string {
 	}
 	return render("index", v)
 }
+
+// RenderDefinitionPage prints one definition's page, served at
+// definitions/<name>.html, from that definition's own file (Req 6.61; task
+// 26.1).
+func RenderDefinitionPage(idx StatusIndex, file DefinitionStatus, d Definition, expiries []Expiry) string {
+	return ""
+}
