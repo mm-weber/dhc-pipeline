@@ -42,6 +42,20 @@ fresh() {
   row valkey 9-alpine3.23 "$D2"; row valkey 9-alpine3.23-compat "$D3"
   baseline "{\"repositories\":[$(repo_json grafana "13-alpine3.23 $D1" "13.1.5-alpine3.23 $D1"),$(repo_json valkey "9-alpine3.23 $D2" "9-alpine3.23-compat $D3")]}"
 }
+split_file() { # definition published-name digests-json -> one definition's status file
+  printf '{"definition":"%s","repository":"ghcr.io/x/dhc/%s","digests":%s,"findings":[]}\n' "$1" "$2" "$3" > "$SB/previous.md/definitions/$1.json"
+}
+split_baseline() { # the baseline of fresh as a directory: an index and one file per definition
+  local entries="" pair
+  rm -f "$SB/previous.md"; mkdir -p "$SB/previous.md/definitions"
+  for pair in "grafana grafana" "valkey valkey" "valkey-compat valkey"; do
+    entries="${entries:+$entries,}{\"definition\":\"${pair% *}\",\"repository\":\"ghcr.io/x/dhc/${pair#* }\",\"file\":\"definitions/${pair% *}.json\"}"
+  done
+  printf '{"files":[%s]}\n' "$entries" > "$SB/previous.md/index.json"
+  split_file grafana grafana "[{\"digest\":\"$D1\",\"tags\":[\"13-alpine3.23\",\"13.1.5-alpine3.23\"]}]"
+  split_file valkey valkey "[{\"digest\":\"$D2\",\"tags\":[\"9-alpine3.23\"]}]"
+  split_file valkey-compat valkey "[{\"digest\":\"$D3\",\"tags\":[\"9-alpine3.23-compat\"]}]"
+}
 run_case() { # name expected_exit [substring]
   local name="$1" expected="$2" substr="${3:-}" out rc
   out=$("$CHECK" "$SB" "$SB/enumeration.tsv" "$SB/previous.md" "$SB/out.json" 2>&1); rc=$?
@@ -103,6 +117,56 @@ run_case "a malformed active set refuses with the reader's exit code" 2 "active_
 fresh; policy grafana valkey
 sed -i "/9-alpine3.23-compat/d" "$SB/enumeration.tsv"
 run_case "an inactive definition with no tag published today: nothing gained" 0 "0 tag(s) of 1 inactive definition(s) (valkey-compat) unchanged"
+
+# The previous status as a directory, split by definition (Req 6.47, 1.15;
+# task 26.1). previous.md is that directory in the cases below.
+error_names() { # name file: an ::error line of the script itself names the file
+  local out
+  out=$("$CHECK" "$SB" "$SB/enumeration.tsv" "$SB/previous.md" "$SB/out.json" 2>&1)
+  if ! grep '^::error::check-inactive-digests: ' <<<"$out" | grep -qF "$2"; then echo "FAIL $1: no ::error line names '$2'"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  if grep -qF "nothing asserted" <<<"$out"; then echo "FAIL $1: output says 'nothing asserted'"; echo "$out" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); return; fi
+  echo "ok   $1"
+}
+
+# 10: unchanged against the split status: the same pass line as with the issue body
+fresh; policy grafana valkey; split_baseline
+run_case "split status, unchanged: passes, counting the tags held" 0 "check-inactive-digests: 1 tag(s) of 1 inactive definition(s) (valkey-compat) unchanged since the last status (Req 1.15)"
+out_is "split status, unchanged: the tags asserted" '.asserted' 1
+
+# 11: a moved tag against the split status: the same error as with the issue body
+fresh; policy grafana valkey; split_baseline
+sed -i "s|9-alpine3.23-compat\t$D3\tlinux/amd64\t$D3|9-alpine3.23-compat\t$D9\tlinux/amd64\t$D9|" "$SB/enumeration.tsv"
+run_case "split status, tag moved to a new digest: fails by name" 1 "::error::check-inactive-digests: inactive definition valkey-compat gained a digest: 9-alpine3.23-compat now references sha256:99999999999 (was sha256:33333333333 at the last status); deactivation pushes no digest and applies no tag (Req 1.15)"
+out_is "split status, moved: the gain is recorded with both digests" '.gains[0] | "\(.definition) \(.tag) \(.digest) \(.previous)"' "valkey-compat 9-alpine3.23-compat $D9 $D3"
+
+# 12: another definition's digests are null: it adds nothing to the baseline
+fresh; policy grafana valkey; split_baseline
+split_file grafana grafana null
+run_case "split status, null digests of another definition: passes" 0 "1 tag(s) of 1 inactive definition(s) (valkey-compat) unchanged since the last status"
+
+# 13: a file the index names is missing
+fresh; policy grafana valkey; split_baseline
+rm "$SB/previous.md/definitions/valkey-compat.json"
+run_case "split status, a named file is missing: fails naming it" 1 "definitions/valkey-compat.json"
+error_names "split status, missing file: the ::error names it" "definitions/valkey-compat.json"
+
+# 14: a file the index names does not parse, here an active definition's
+fresh; policy grafana valkey; split_baseline
+printf '{"definition":' > "$SB/previous.md/definitions/grafana.json"
+run_case "split status, a named file does not parse: fails naming it" 1 "definitions/grafana.json"
+error_names "split status, unparseable file: the ::error names it" "definitions/grafana.json"
+
+# 15: the index does not parse
+fresh; policy grafana valkey; split_baseline
+printf '{"files":' > "$SB/previous.md/index.json"
+run_case "split status, the index does not parse: fails naming it" 1 "index.json"
+error_names "split status, unparseable index: the ::error names it" "index.json"
+
+# 16: a directory without an index is no previous status
+fresh; policy grafana valkey; split_baseline
+rm "$SB/previous.md/index.json"
+run_case "a directory without index.json: the no previous status warning, exit 0" 0 "::warning::check-inactive-digests: no previous status to compare against; nothing asserted today for valkey-compat (Req 1.15)"
+out_is "a directory without index.json: recorded as not asserted" '.asserted' 0
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all check-inactive-digests tests passed"
