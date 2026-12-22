@@ -9,7 +9,7 @@
 //	rescan-status --enumeration <tsv> --reattest <dir> [--reattest-record reattest.jsonl] --reports <dir> \
 //	  --aperture CRITICAL,HIGH --ceilings CRITICAL=30,HIGH=90 --kev-ceiling 14 \
 //	  --support '{"supported_set": "...", "superseded": "..."}' \
-//	  [--kev f] [--previous metrics.json | --previous-body issue.md] [--today YYYY-MM-DD] [--run url] \
+//	  [--kev f] [--previous metrics.json | --previous-dir <dir> | --previous-body issue.md] [--today YYYY-MM-DD] [--run url] \
 //	  [--definitions definitions.tsv --admission verify-catalogue.json --expiries accepted-risk.txt --out-html index.html] \
 //	  [--source-url <server>/<owner>/<repo>/blob/<ref> --statements triage/vex] \
 //	  [--provenance-mode off|report|required --provenance provenance.tsv] \
@@ -17,6 +17,7 @@
 //	  --out-json metrics.json --out-body issue.md
 //
 // --out-dir writes the same data split into one file per definition, and an index.json (Req 6.47).
+// --previous-dir reads the previous status from such a directory; a file that is missing or does not parse is an error (Req 6.67).
 // --month names the UTC month the status issue covers (Req 6.66): the body
 // carries its marker and the data its month. --rollover starts that month
 // from the previous status's open findings: its fixed rows and the rows it
@@ -87,7 +88,7 @@ func main() {
 	ceilingsFlag := flag.String("ceilings", "", "exception ceilings in days per severity, SEV=days comma-separated (required)")
 	kevCeiling := flag.Int("kev-ceiling", 0, "ceiling in days for a KEV-listed finding (required)")
 	previousFile := flag.String("previous", "", "previously published metrics.json (optional)")
-	flag.String("previous-dir", "", "the previously published status split by definition, as --out-dir writes it; the clocks are read from it (optional; Req 6.67)")
+	previousDir := flag.String("previous-dir", "", "the previously published status split by definition, as --out-dir writes it; the clocks are read from it (optional; Req 6.67)")
 	previousBody := flag.String("previous-body", "", "the status issue's body, the fenced JSON block is read (optional)")
 	todayFlag := flag.String("today", "", "YYYY-MM-DD; default: the latest report's date, else now (UTC)")
 	runURL := flag.String("run", "", "the run's URL, recorded in the data (optional)")
@@ -214,6 +215,12 @@ func main() {
 		prev, err := rescan.ParseStatus(data)
 		if err != nil {
 			fatal("previous: " + err.Error())
+		}
+		in.Previous = &prev
+	case *previousDir != "":
+		prev, err := readSplit(*previousDir)
+		if err != nil {
+			fatal("previous-dir: " + err.Error())
 		}
 		in.Previous = &prev
 	case *previousBody != "":
@@ -343,6 +350,35 @@ func writeSplit(dir string, status rescan.StatusData, defs []rescan.Definition) 
 		}
 	}
 	return write("index.json", idx)
+}
+
+// readSplit reads the status writeSplit wrote under dir. A file that is
+// missing or does not parse is an error naming it.
+func readSplit(dir string) (rescan.StatusData, error) {
+	read := func(name string, v any) error {
+		path := filepath.Join(dir, name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(data, v); err != nil {
+			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		return nil
+	}
+	var idx rescan.StatusIndex
+	if err := read("index.json", &idx); err != nil {
+		return rescan.StatusData{}, err
+	}
+	files := map[string]rescan.DefinitionStatus{}
+	for _, e := range idx.Files {
+		var f rescan.DefinitionStatus
+		if err := read(e.File, &f); err != nil {
+			return rescan.StatusData{}, err
+		}
+		files[e.File] = f
+	}
+	return rescan.JoinStatus(idx, files)
 }
 
 // latestReportDay is the UTC date of the newest report, the day the
