@@ -246,20 +246,47 @@ var pageFuncs = template.FuncMap{
 	},
 }
 
-// RenderCataloguePage prints the page. The template is parsed once per call
-// from the embedded file; a template that fails to parse or execute is a
-// programming error, and panics rather than publishing half a page.
+// RenderCataloguePage prints the page.
 func RenderCataloguePage(p Page) string {
+	return render("page", p)
+}
+
+// render prints one named template of the embedded file, "page" being the
+// file itself. The file is parsed once per call; a template that fails to
+// parse or execute is a programming error, and panics rather than publishing
+// half a page.
+func render(name string, view any) string {
 	t := template.Must(template.New("page").Funcs(pageFuncs).Parse(pageTemplate))
 	var b bytes.Buffer
-	if err := t.Execute(&b, p); err != nil {
-		panic("catalogue page: " + err.Error())
+	if err := t.ExecuteTemplate(&b, name, view); err != nil {
+		panic("catalogue " + name + ": " + err.Error())
 	}
 	return b.String()
+}
+
+// indexView is what the index template renders.
+type indexView struct {
+	StatusIndex
+	Rows []indexRow
+}
+
+// indexRow is one definition and its entry in the index, nil when it has no
+// status file: that is not the same as counts of 0.
+type indexRow struct {
+	Definition
+	Entry *IndexEntry
 }
 
 // RenderIndexPage prints the catalogue page's index: one row per definition,
 // in the order given, linking to its own page (Req 6.61; task 26.1).
 func RenderIndexPage(idx StatusIndex, defs []Definition) string {
-	return ""
+	entries := map[string]*IndexEntry{}
+	for i, e := range idx.Files {
+		entries[e.Definition] = &idx.Files[i]
+	}
+	v := indexView{StatusIndex: idx}
+	for _, d := range defs {
+		v.Rows = append(v.Rows, indexRow{Definition: d, Entry: entries[d.Name]})
+	}
+	return render("index", v)
 }

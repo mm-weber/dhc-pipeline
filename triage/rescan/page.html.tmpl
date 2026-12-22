@@ -1,44 +1,7 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>dhc catalogue</title>
-<style>
-  body { margin: 0 auto; max-width: 72rem; padding: 1.5rem; font: 15px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #fafaf8; }
-  h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
-  h2 { font-size: 1.1rem; margin: 0 0 .25rem; }
-  h3 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
-  p.lead { margin: 0 0 1rem; color: #444; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); gap: 1rem; }
-  .card { border: 1px solid #d8d8d2; border-radius: 6px; padding: .9rem 1rem; background: #fff; }
-  .card .state { float: right; font-size: .8rem; padding: .1rem .5rem; border-radius: 1rem; background: #e6f4ea; color: #1e6b32; }
-  .card .state.inactive { background: #f1f1ef; color: #666; }
-  .card .repo { font-family: ui-monospace, monospace; font-size: .85rem; color: #555; word-break: break-all; }
-  .card ul { margin: .4rem 0; padding-left: 1.1rem; }
-  .card li { margin: .15rem 0; }
-  .mono { font-family: ui-monospace, monospace; font-size: .85rem; }
-  .yes { color: #1e6b32; } .no { color: #a11d1d; font-weight: 600; } .na { color: #777; }
-  .warn { color: #8a5a00; }
-  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
-  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #e4e4de; vertical-align: top; }
-  th { background: #f1f1ec; }
-  tr.over td { background: #fff1f1; }
-  footer { margin-top: 2rem; font-size: .85rem; color: #555; }
-  td.decision { min-width: 16rem; }
-  td.decision details { margin-top: .25rem; }
-  td.decision summary { cursor: pointer; color: #555; font-size: .85rem; }
-  td.decision p { margin: .3rem 0; font-size: .85rem; }
-  td.decision .notes { color: #666; }
-</style>
-</head>
-<body>
-<h1>dhc catalogue</h1>
-<p class="lead">The catalogue as the daily rescan saw it, generated {{.GeneratedAt}}{{if .Run}} (<a href="{{.Run}}">run</a>){{end}}.
+{{template "head" .}}
 Every number is the published status data's (<a href="metrics.json">metrics.json</a>) or a count over it; the same data is rewritten into the status issue and uploaded as the <code>catalogue-status</code> artifact.</p>
-{{if .Support}}<p class="lead">The supported set is {{.Support.SupportedSet}}; a superseded tag-referenced digest is {{.Support.Superseded}}. Today: {{.SupersededTags}} superseded tag(s) beside the supported digests below.</p>{{end}}
-<p class="lead">Decision aperture {{join .Policy.Aperture}}; exception ceilings {{joinInt .Policy.Ceilings .Policy.Aperture}}, KEV {{.Policy.KEVCeiling}} days.
-Findings {{.Aggregates.Findings}}, undecided {{.Aggregates.Undecided}} (over ceiling {{.Aggregates.OverCeiling}}{{if .Aggregates.OldestUndecidedDays}}, oldest {{ptr .Aggregates.OldestUndecidedDays}} days{{end}}), decided {{.Aggregates.Decided}}, fixed {{.Aggregates.Fixed}}; median days to decision {{num .Aggregates.MedianDaysToDecision}}, to fix {{num .Aggregates.MedianDaysToFix}}.</p>
+{{if .Support}}<p class="lead">{{template "support" .}} beside the supported digests below.</p>{{end}}
+{{template "policy" .}}
 
 <h3>Definitions</h3>
 {{if not .Cards}}<p class="warn">no definitions were listed for this page.</p>{{end}}
@@ -82,17 +45,74 @@ Findings {{.Aggregates.Findings}}, undecided {{.Aggregates.Undecided}} (over cei
 </details>
 {{end}}
 
-<h3>Revocations</h3>
+{{template "revocations" .}}
+
+{{template "foot"}}
+{{define "index"}}{{template "head" .}}
+Every number is the published status data's (<a href="index.json">index.json</a>); a definition's findings and digests are on its own page.</p>
+{{if .Support}}<p class="lead">{{template "support" .}}.</p>{{end}}
+{{template "policy" .}}
+
+<h3>Definitions</h3>
+<table>
+<tr><th>Definition</th><th>State</th><th>Repository</th><th>Undecided</th><th>Over ceiling</th><th>Fixed</th></tr>
+{{range .Rows}}<tr><td><a href="definitions/{{.Name}}.html">{{.Name}}</a></td><td>{{if .Active}}active{{else}}inactive{{end}}</td><td>{{.Repository}}</td>{{with .Entry}}<td>{{.Undecided}}</td><td>{{.OverCeiling}}</td><td>{{.Fixed}}</td>{{else}}<td colspan="3" class="warn">no status file</td>{{end}}</tr>
+{{end}}</table>
+
+{{template "revocations" .}}
+
+{{template "foot"}}
+{{end -}}
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dhc catalogue</title>
+<style>
+  body { margin: 0 auto; max-width: 72rem; padding: 1.5rem; font: 15px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #fafaf8; }
+  h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1.1rem; margin: 0 0 .25rem; }
+  h3 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
+  p.lead { margin: 0 0 1rem; color: #444; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); gap: 1rem; }
+  .card { border: 1px solid #d8d8d2; border-radius: 6px; padding: .9rem 1rem; background: #fff; }
+  .card .state { float: right; font-size: .8rem; padding: .1rem .5rem; border-radius: 1rem; background: #e6f4ea; color: #1e6b32; }
+  .card .state.inactive { background: #f1f1ef; color: #666; }
+  .card .repo { font-family: ui-monospace, monospace; font-size: .85rem; color: #555; word-break: break-all; }
+  .card ul { margin: .4rem 0; padding-left: 1.1rem; }
+  .card li { margin: .15rem 0; }
+  .mono { font-family: ui-monospace, monospace; font-size: .85rem; }
+  .yes { color: #1e6b32; } .no { color: #a11d1d; font-weight: 600; } .na { color: #777; }
+  .warn { color: #8a5a00; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #e4e4de; vertical-align: top; }
+  th { background: #f1f1ec; }
+  tr.over td { background: #fff1f1; }
+  footer { margin-top: 2rem; font-size: .85rem; color: #555; }
+  td.decision { min-width: 16rem; }
+  td.decision details { margin-top: .25rem; }
+  td.decision summary { cursor: pointer; color: #555; font-size: .85rem; }
+  td.decision p { margin: .3rem 0; font-size: .85rem; }
+  td.decision .notes { color: #666; }
+</style>
+</head>
+<body>
+<h1>dhc catalogue</h1>
+<p class="lead">The catalogue as the daily rescan saw it, generated {{.GeneratedAt}}{{if .Run}} (<a href="{{.Run}}">run</a>){{end}}.{{end -}}
+{{define "support"}}The supported set is {{.Support.SupportedSet}}; a superseded tag-referenced digest is {{.Support.Superseded}}. Today: {{.SupersededTags}} superseded tag(s){{end -}}
+{{define "policy"}}<p class="lead">Decision aperture {{join .Policy.Aperture}}; exception ceilings {{joinInt .Policy.Ceilings .Policy.Aperture}}, KEV {{.Policy.KEVCeiling}} days.
+Findings {{.Aggregates.Findings}}, undecided {{.Aggregates.Undecided}} (over ceiling {{.Aggregates.OverCeiling}}{{if .Aggregates.OldestUndecidedDays}}, oldest {{ptr .Aggregates.OldestUndecidedDays}} days{{end}}), decided {{.Aggregates.Decided}}, fixed {{.Aggregates.Fixed}}; median days to decision {{num .Aggregates.MedianDaysToDecision}}, to fix {{num .Aggregates.MedianDaysToFix}}.</p>{{end -}}
+{{define "revocations"}}<h3>Revocations</h3>
 {{if not .Revocations}}<p class="lead">none recorded.</p>{{else}}
 <table>
 <tr><th>Repository</th><th>Digest</th><th>Date</th><th>Reason</th><th>Outcome</th><th>Advisory</th></tr>
 {{range .Revocations}}<tr><td>{{shortName .Image}}</td><td class="mono">{{short .Digest}}</td><td>{{.Date}}</td><td>{{.Reason}}</td><td>{{outcome .}}</td><td><a href="{{.Advisory}}">{{advisoryName .Advisory}}</a></td></tr>
 {{end}}
 </table>
-{{end}}
-
-<footer>Rendered by the daily rescan from its own outputs and deployed as a workflow artifact; nothing here was written by hand. The verification recipe, the policies and the records live in the repository.</footer>
+{{end}}{{end -}}
+{{define "foot"}}<footer>Rendered by the daily rescan from its own outputs and deployed as a workflow artifact; nothing here was written by hand. The verification recipe, the policies and the records live in the repository.</footer>
 </body>
-</html>
+</html>{{end -}}
 {{define "decision"}}{{if .}}{{.Summary}}{{if .Links}} ({{range $i, $l := .Links}}{{if $i}}, {{end}}<a href="{{$l.URL}}">{{$l.Label}}</a>{{end}}){{end}}{{if or .Statement .Notes}}
 <details><summary>the statement</summary>{{if .Statement}}<p>{{.Statement}}</p>{{end}}{{if .Notes}}<p class="notes">{{.Notes}}</p>{{end}}</details>{{end}}{{else}}n/a{{end}}{{end}}
