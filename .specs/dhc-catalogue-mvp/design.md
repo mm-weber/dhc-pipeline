@@ -1111,7 +1111,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      repository since a runtime definition and its compat variant share one).
      The baseline is the status issue's fenced JSON, the one record that persists
      from day to day; a first day without one is a warning, not a pass in
-     disguise.
+     disguise. Since 2026-12-22 the baseline is the status data on the status
+     branch (Decision 12's note of that day), and the issue's JSON only while
+     there is no such branch.
    - **As built** (task 14.3, 2026-09-09): as decided, with one placement
      detail. The registry is keyed by probe name rather than by component, and
      the component side of the mapping lives in YAML: each chart.yaml declares
@@ -1218,6 +1220,32 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      compiler is unchanged; the exception file's LOG anchor and "why not avoid" note
      stay out of the statement until a separate decision puts them there, since that
      re-attests every accepted-risk statement once.
+   - **Amended 2026-12-22 (task 26.1, track status-record-size_20261218; Req 6.47, 6.61,
+     6.62, 6.66 to 6.68)**: the status split by definition and kept on a branch, the issue a
+     summary, the page an index and a page per definition. The issue's body was the
+     publication, the next run's memory and the log in one, and grew by about 12,400
+     characters a definition (86,839 for seven on 2026-12-18, where GitHub documents
+     65,536); the one page grew the same way. The status tool now writes `index.json`,
+     `definitions/<name>.json` and, for what no definition's file holds,
+     `unowned/<name>.json`. The job `status-data` commits them, one commit per run, to the
+     branch `triage.status_branch` names, and the branch's history is the record. The next
+     rescan reads the clocks back from there. The month's issue keeps the counts, at most
+     `triage.status_issue_findings` undecided findings, the worst first, and the links to
+     the index and the page; it holds no JSON. The site is `index.html`, a page per
+     definition drawn from that definition's own file, and the same data files; the
+     read-back of Req 6.62 asks for the served `index.json`.
+     This is a bot commit, which Decision 7 and the list above rejected, and its limits are
+     why it is taken: it goes to a branch that holds nothing else and never to `main`, so
+     every change to the catalogue itself still enters as a pull request. `contents: write`
+     sits in that one job, never beside the scanners that read foreign images. The site
+     stays an artifact, never a commit. Not taken: the Pages site as the store (it keeps the
+     latest day only) and a store outside GitHub (credentials and a service to run).
+     The move: the run that finds no branch reads the issue's JSON once, leaves that issue
+     untouched, since it then holds the only copy of the clocks, and makes the branch; the
+     next run rewrites the issue as a summary. A branch that cannot be read, or an index
+     naming a missing file, stops the status by name and never starts the clocks afresh.
+     Open: nothing protects the branch from a push by hand; a ruleset for it is the
+     administrator's act.
 
 13. **Live drills: every mechanism exercised once on the real catalogue, with its evidence recorded (Req 7.11; audit of 2026-09-27, decided 2026-10-01)**
     - **Context**: the 2026-09-27 audit counted every step of 1,028 workflow runs and
@@ -1639,7 +1667,7 @@ issue without it is the legacy issue, #151. The answer is `current N` (the month
 failed lookup is retried and then fails its step by name, and a body file that cannot
 be written is a failure too, leaving no temporary file and no new body file behind (a body
 file that existed before keeps its old content). A failed call is never "no status issue yet", which once
-lost the fix dates carried in the issue's JSON and opened a second status issue. The
+lost the fix dates then carried in the issue's JSON and opened a second status issue. The
 lookup refuses by name what it cannot answer without losing or splitting a month's
 history: more than one legacy issue, a month marker that is not `YYYY-MM`, two issues
 naming one month (`#170, #172 both name 2026-12`), a month later than the run's, and the
@@ -1654,14 +1682,15 @@ fixed in; one of them that a digest carries again on that run starts a new row w
 seen is the earlier of the published one and that day's, on a re-attested digest as on one
 not trusted that day, and a fixed row published without a package serves a package back
 under its id the same way (Req 6.66 as amended 2026-12-06). The rows shown as removed stay
-behind like the fixed ones (Req 6.68, below). The closed issues are the log (the owner's
-decision of 2026-12-06): a month's issue carries nothing of an earlier month but one line
-naming every earlier status issue, newest first, "Earlier months: #479 (2026-12), #151": the
+behind like the fixed ones (Req 6.68, below). The status branch's history is the log (Req
+6.47; from 2026-12-06 to 2026-12-22 the closed issues were, and those closed before the
+branch existed keep their rows): a month's data carries no fixed or removed row of an earlier
+month, and its issue one line naming every earlier status issue, newest first, "Earlier months: #479 (2026-12), #151": the
 issue it continues, with the month its data named, then the issues that one linked. The list
 rides in the data as `earlier_issues`, built on the rollover and carried unchanged through
 the month; data published before it, which holds only `previous_issue`, counts as that one
 number. A finding that returns in a later month than the one it was fixed in, after that
-month's first run, starts a new row, and the line leads to the old one. The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
+month's first run, starts a new row, and the branch's history holds the old one. The publish step runs one command, `scripts/status-publish.sh`, handed the lookup's
 whole answer, the new body, the month and the previous body; it is tested with a stub `gh`
 (review of PR B, finding 3: as inline shell held only by a lint, all nine mutants of its order
 passed). It creates "Catalogue status YYYY-MM" first; only after it succeeded each earlier
@@ -1674,12 +1703,12 @@ repeated too (finding 2: `current 477`, `close 151`, `legacy 151` retitles and c
 #151; before, the owner set the title by hand). One rescan runs at a time: the workflow's
 concurrency group `rescan` with `cancel-in-progress: false` (finding 1), so a dispatch on a
 month's first day waits for the scheduled run instead of creating the month's issue twice.
-One limit stays: the monthly issue bounds the fixed rows, not the open ones. One kind of
-open row is bounded since Req 6.68 (the owner's decision of 2026-12-06): a finding of a
+The issue's size is bounded whatever the findings (Req 6.66, Decision 12's note of
+2026-12-22). One kind of open row leaves the numbers since Req 6.68 (the owner's decision of 2026-12-06): a finding of a
 repository on the removed list that no current definition publishes to. Nothing scans such a
 repository, so its row could never read fixed, and no definition is left to decide for, so
 it could not be decided either; it stayed open and one day counted as over its ceiling. It
-now reads `removed`, in a folded list of its own in the month's issue, counts in none of the
+now reads `removed`, in its repository's own file of the status data, counts in none of the
 numbers, is on no part of the page, and stays behind at the rollover. The status step
 computes the repositories with `removed_unpublished` (definition-lib.sh, over the two
 readers check-removed.sh uses) and hands them to the status tool as `--removed`; rule R6 of
@@ -1880,7 +1909,9 @@ line, without which a failed lookup would not fail the step; the lookup step wri
 whole answer to `answer.txt`, and the publish step runs exactly
 `scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"`
 after a `set -e...` line, with no fallback and no `gh` call of its own (rule R6, findings
-F4, F72, review of PR B finding 3). For the status step's refusal of a missing or empty
+F4, F72, review of PR B finding 3). The status branch is read and committed only through
+`scripts/status-branch.sh`, with no fallback, the publish step runs only when the branch was
+found, and the job `status-data` alone holds `contents: write` (rule R6, Req 6.47, 6.67). For the status step's refusal of a missing or empty
 re-attestation record and for the summary's line naming the digests not re-attested today
 (rule R6, finding F71) the lint does not stop at the shape: it runs the status step's lines
 through the guard, and the summary step's run block, under bash in a temporary folder with
@@ -2663,6 +2694,8 @@ ports:
 | An attestation write to the transparency log still fails in the daily re-attestation after its retries (cosign's own four tries, three attempts 15 seconds apart) | the re-attestation fails that digest by name and its earlier attestation stands; red run; when the write was a supported digest's scan report, the lifecycle counts the report attested earlier to each of its platform manifests where it agrees with the day's scan and holds by name each close or reopen where none counts, and when it was an OpenVEX document it holds nothing (since 2026-12-18, task 26.3; before, the whole day's lifecycle was withheld); the status, the issue and the page built for every definition, that digest shown not re-attested today and its repository's held findings marked held since the day their clocks were last computed, with the reason. Seen first on 2026-12-11, run 48740732431: six digests, 53 writes tried again | 6.42, 6.43, 6.54, 6.63 |
 | The cve issues cannot be read (the map of the open ones for the compile, or the ids of every filed one, open or closed, for the dedup) | the read is retried, then its step fails by name and leaves no file; without the map nothing is attested or re-attested and no status or page is published that day, and new issues are still filed when the dedup's read succeeds; without the dedup's read no issue is filed that day | 6.3, 6.37, 6.65 |
 | The month's status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47, 6.67 |
+| The status branch cannot be read, or its index names a file that is missing or does not parse | the read fails its step by name and is never "no branch yet", so the clocks never start afresh; no status, no commit to the branch and no page that day | 6.47, 6.67 |
+| The status data cannot be committed to the status branch | the job `status-data` fails by name with nothing pushed and the branch as it was; the next run carries the clocks forward from the commit before | 6.47, 6.67 |
 | The lookup cannot answer without losing or splitting a month's history: more than one issue carries the status marker without a month marker, a month marker is not `YYYY-MM`, two issues name one month, an issue names a month later than the run's, or the month's issue is closed | the lookup step fails naming each issue and picks none; no status or page that day, every day until the owner has removed the extra markers, corrected the marker or reopened the month's issue | 6.46, 6.47, 6.67 |
 | On a month's first status, the month's issue cannot be created, or an earlier issue cannot be commented on, retitled or closed | the create comes first: a failed create changes nothing and the next run rolls over again; a failed comment, retitle or close fails the publish step (`scripts/status-publish.sh`) by name after the month's issue exists, and the next run's lookup lists the issue left open to close, the legacy one also as `legacy K`, so its title is set then | 6.66, 6.67 |
 | Two rescans run at once on a month's first day (the 06:17 schedule and a dispatch) | the workflow's concurrency group `rescan` (`cancel-in-progress: false`) queues the second until the first ends, so the month's issue is created once; without it both would create one and the lookup would refuse the pair from the next day | 6.66, 6.67 |
