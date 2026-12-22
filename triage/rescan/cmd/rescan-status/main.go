@@ -9,7 +9,7 @@
 //	rescan-status --enumeration <tsv> --reattest <dir> [--reattest-record reattest.jsonl] --reports <dir> \
 //	  --aperture CRITICAL,HIGH --ceilings CRITICAL=30,HIGH=90 --kev-ceiling 14 \
 //	  --support '{"supported_set": "...", "superseded": "..."}' \
-//	  [--kev f] [--previous metrics.json | --previous-dir <dir> | --previous-body issue.md] [--today YYYY-MM-DD] [--run url] \
+//	  [--kev f] [--previous metrics.json | --previous-dir <dir> [--previous-body issue.md] | --previous-body issue.md] [--today YYYY-MM-DD] [--run url] \
 //	  [--definitions definitions.tsv --admission verify-catalogue.json --expiries accepted-risk.txt --out-html index.html] \
 //	  [--source-url <server>/<owner>/<repo>/blob/<ref> --statements triage/vex] \
 //	  [--provenance-mode off|report|required --provenance provenance.tsv] \
@@ -18,6 +18,7 @@
 //
 // --out-dir writes the same data split into one file per definition, and an index.json (Req 6.47).
 // --previous-dir reads the previous status from such a directory; a file that is missing or does not parse is an error (Req 6.67).
+// When that directory is empty, no index was ever written: --previous-body is read instead, and without it the clocks start from today's evidence.
 // --month names the UTC month the status issue covers (Req 6.66): the body
 // carries its marker and the data its month. --rollover starts that month
 // from the previous status's open findings: its fixed rows and the rows it
@@ -204,6 +205,22 @@ func main() {
 		}
 		if in.KEV, err = rescan.ParseKEV(data); err != nil {
 			fatal("kev: " + err.Error())
+		}
+	}
+	if *previousFile == "" && *previousDir != "" {
+		// Only an empty directory means no status was written yet. A missing
+		// one is a failed fetch, and files without an index are a damaged status.
+		entries, err := os.ReadDir(*previousDir)
+		if err != nil {
+			fatal("previous-dir: " + err.Error())
+		}
+		if len(entries) == 0 {
+			if *previousBody != "" {
+				warn("previous-dir: %s holds no index, reading the issue from --previous-body", *previousDir)
+			} else {
+				warn("previous-dir: %s holds no index, starting the clocks from today's evidence", *previousDir)
+			}
+			*previousDir = ""
 		}
 	}
 	switch {
