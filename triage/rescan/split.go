@@ -1,8 +1,10 @@
 package rescan
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // The published status split into one file per definition (Req 6.47; task
@@ -146,8 +148,20 @@ func IndexStatus(s StatusData, files []DefinitionStatus) StatusIndex {
 }
 
 // JoinStatus is the reverse of SplitStatus and IndexStatus: the status data
-// of an index and its files, keyed by each entry's File.
+// of an index and its files, keyed by each entry's File. A file the index
+// names but files does not hold is an error: joining the rest would restart
+// the clocks of the lost findings (Req 6.67). Other files are ignored.
 func JoinStatus(idx StatusIndex, files map[string]DefinitionStatus) (StatusData, error) {
+	var missing []string
+	for _, e := range idx.Files {
+		if _, ok := files[e.File]; !ok {
+			missing = append(missing, e.File)
+		}
+	}
+	if len(missing) > 0 {
+		return StatusData{}, fmt.Errorf("the status index names missing files: %s", strings.Join(missing, ", "))
+	}
+
 	s := StatusData{
 		SchemaVersion:  idx.SchemaVersion,
 		GeneratedAt:    idx.GeneratedAt,
