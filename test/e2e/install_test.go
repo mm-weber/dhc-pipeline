@@ -36,7 +36,6 @@ func deploySpec(verb string, s componentSpec, version, valuesFile string) (insta
 		Owned:      c.Owned,
 		Version:    version,
 		ValuesFile: valuesFile,
-		Extra:      s.ExtraArgs,
 	}
 	if c.Owned {
 		spec.ChartPath = filepath.Join(repoRoot(), c.ChartDir)

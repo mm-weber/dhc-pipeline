@@ -33,11 +33,10 @@ type Spec struct {
 	Namespace  string
 	Kubeconfig string
 	Owned      bool
-	ChartPath  string   // owned: local chart directory
-	Pin        Pin      // adapted: upstream coordinates
-	ValuesFile string   // adapted: hardened values overlay; owned: optional -f overlay (the upgrade-from values snapshot, Req 5.6)
-	Version    string   // adapted: overrides Pin.Version when non-empty (the upgrade-from version)
-	Extra      []string // extra flags, e.g. []string{"--set", "crds.enabled=true"}
+	ChartPath  string // owned: local chart directory
+	Pin        Pin    // adapted: upstream coordinates
+	ValuesFile string // adapted: hardened values overlay; owned: optional -f overlay (the upgrade-from values snapshot, Req 5.6)
+	Version    string // adapted: overrides Pin.Version when non-empty (the upgrade-from version)
 }
 
 // ParsePin extracts the upstream pin from an adapted chart's chart.yaml bytes.
@@ -107,7 +106,6 @@ func Args(spec Spec) []string {
 	if spec.Verb == "install" {
 		args = append(args, "--create-namespace")
 	}
-	args = append(args, spec.Extra...)
 	return args
 }
 
