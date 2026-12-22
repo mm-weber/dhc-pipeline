@@ -10,6 +10,7 @@ package rescan
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -1216,83 +1217,14 @@ func shortDigest(d string) string {
 
 func RenderStatusIssue(s StatusData) string {
 	var b strings.Builder
-	b.WriteString(StatusMarker + "\n")
-	if s.Month != "" {
-		fmt.Fprintf(&b, StatusMonthMarker+"\n", s.Month)
-	}
-	b.WriteString("## Catalogue status\n\n")
-	if earlier := earlierOf(s); len(earlier) > 0 {
-		var names []string
-		for _, e := range earlier {
-			name := fmt.Sprintf("#%d", e.Number)
-			if e.Month != "" {
-				name += " (" + e.Month + ")"
-			}
-			names = append(names, name)
-		}
-		fmt.Fprintf(&b, "Earlier months: %s\n\n", strings.Join(names, ", "))
-	}
+	writeStatusHead(&b, s)
 	b.WriteString("The clocks over the supported set (Req 6.46, 6.47), read from the attested OpenVEX statements and today's attested scan reports: ")
 	b.WriteString("first seen is the statement's timestamp, decided its decision time, fixed the first day a finding was absent, reported and suppressed alike, from every supported digest of its repository. ")
 	b.WriteString("Ages of undecided findings are measured against the policy file's ceilings. Maintained by the daily rescan; the JSON block below is the same data as the `catalogue-status` artifact.\n\n")
-	if s.Support != nil {
-		fmt.Fprintf(&b, "The supported set is %s; a superseded tag-referenced digest is %s (the support statement, `catalogue-policy.yaml` `triage.support`, Req 6.49).\n\n", s.Support.SupportedSet, s.Support.Superseded)
-	}
-
-	ag := s.Aggregates
-	run := s.GeneratedAt
-	if s.Run != "" {
-		run = fmt.Sprintf("%s ([run](%s))", s.GeneratedAt, s.Run)
-	}
-	fmt.Fprintf(&b, "- generated: %s\n", run)
-	oldest := ""
-	if ag.OldestUndecidedDays != nil {
-		oldest = fmt.Sprintf(", oldest: %d days", *ag.OldestUndecidedDays)
-	}
-	fmt.Fprintf(&b, "- findings: %d; undecided: %d (over ceiling: %d%s); decided: %d; fixed: %d\n", ag.Findings, ag.Undecided, ag.OverCeiling, oldest, ag.Decided, ag.Fixed)
-	fmt.Fprintf(&b, "- median days to decision: %s; median days to fix: %s\n", num(ag.MedianDaysToDecision), num(ag.MedianDaysToFix))
-	// The coverage is published where the check measured one (Req 2.29):
-	// the count, and each reference not covered by name.
-	if p := s.Provenance; p != nil && (p.Mode == "report" || p.Mode == "required") {
-		fmt.Fprintf(&b, "- provenance: %d of %d supported digests and platform manifests carry an admissible SLSA provenance attestation (mode %s, Req 2.29)", p.Covered, p.Total, p.Mode)
-		for i, ref := range p.Uncovered {
-			sep := ", "
-			if i == 0 {
-				sep = "; not covered: "
-			}
-			name, digest, _ := strings.Cut(ref, "@")
-			b.WriteString(sep + "`" + name + "@" + shortDigest(digest) + "`")
-		}
-		b.WriteString("\n")
-	}
-	// With the mode off nothing was verified, and the line says exactly that
-	// (Req 2.30): no count and no list, whatever numbers the data carries. A
-	// mode that is none of the three writes no line at all.
-	if p := s.Provenance; p != nil && p.Mode == "off" {
-		b.WriteString("- provenance: off, releases attest no SLSA provenance and none was verified (mode off, Req 2.30)\n")
-	}
-	if len(s.Revocations) == 0 {
-		b.WriteString("- revocations: none\n\n")
-	} else {
-		fmt.Fprintf(&b, "- revocations: %d (Req 9.5), listed below\n\n", len(s.Revocations))
-		b.WriteString("| Repository | Digest | Date | Reason | Outcome | Advisory |\n")
-		b.WriteString("|---|---|---|---|---|---|\n")
-		for _, r := range s.Revocations {
-			outcome := "withdrawn (" + orNA(r.Withdrawal) + ")"
-			if r.Replacement != "" && r.Replacement != "none" {
-				outcome = "replaced by `" + shortDigest(r.Replacement) + "`"
-			} else if r.Tombstone != "" {
-				outcome += ", tombstone `" + shortDigest(r.Tombstone) + "`"
-			}
-			advisory := r.Advisory
-			if i := strings.LastIndex(r.Advisory, "/"); i >= 0 && i+1 < len(r.Advisory) {
-				advisory = fmt.Sprintf("[%s](%s)", r.Advisory[i+1:], r.Advisory)
-			}
-			fmt.Fprintf(&b, "| %s | `%s` | %s | %s | %s | %s |\n",
-				shortName(r.Image), shortDigest(r.Digest), r.Date, r.Reason, outcome, advisory)
-		}
-		b.WriteString("\n")
-	}
+	writeSupport(&b, s.Support)
+	writeCounts(&b, s)
+	writeProvenance(&b, s.Provenance, math.MaxInt)
+	writeRevocations(&b, s.Revocations, math.MaxInt)
 
 	open := []FindingClock{}
 	fixed := []FindingClock{}
@@ -1332,19 +1264,8 @@ func RenderStatusIssue(s StatusData) string {
 		b.WriteString("| n/a | nothing undecided or decided-and-present today | | | | | | | | |\n")
 	}
 	for _, f := range open {
-		ageCell := "n/a"
-		if f.AgeDays != nil {
-			ceiling := "n/a"
-			if f.CeilingDays != nil {
-				ceiling = fmt.Sprint(*f.CeilingDays)
-			}
-			ageCell = fmt.Sprintf("%d / %s", *f.AgeDays, ceiling)
-			if f.OverCeiling {
-				ageCell = "**" + ageCell + "**"
-			}
-		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), f.StatusCell(), day(f.FirstSeen), day(f.Decided), ageCell, decisionCell(f.Attested))
+			shortName(f.Repository), f.ID, packageCell(f.Package), f.Severity, yesNo(f.KEV), f.StatusCell(), day(f.FirstSeen), day(f.Decided), ageCell(f), decisionCell(f.Attested))
 	}
 	b.WriteString("\n")
 
