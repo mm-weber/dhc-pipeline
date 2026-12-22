@@ -3,9 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"html"
+	"maps"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1564,4 +1569,174 @@ func TestRescanStatus_ASummaryIsNoPreviousStatus(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Req 6.61, 6.62 (task 26.1): with --out-site the command writes the
+// catalogue site: an index page, one page per definition drawn from that
+// definition's own file, and the status files --out-dir writes. A reader who
+// follows a link within the site always finds a file, also when --out-dir is
+// not given.
+//
+// The example is previousStatusFixture's: grafana and valkey have one HIGH
+// each, and no definition publishes to drill-app. valkey-compat is inactive
+// and shares valkey's repository, so its page shows none of valkey's rows. An
+// exception of valkey is about to expire.
+func TestRescanStatus_TheSiteIsOnePagePerDefinition(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const registry = "ghcr.io/mm-weber/dhc/"
+	defs := []rescan.Definition{
+		{Name: "grafana", Active: true, Repository: registry + "grafana", Tags: []string{"13.1.5-alpine3.23"}},
+		{Name: "valkey", Active: true, Repository: registry + "valkey", Tags: []string{"9-alpine3.23"}},
+		{Name: "valkey-compat", Repository: registry + "valkey", Tags: []string{"9-alpine3.23-compat"}},
+	}
+	expiries := []rescan.Expiry{{Definition: "valkey", Message: "CVE-2026-30999 expires in 5 days"}}
+	siteFiles := []string{
+		"definitions/grafana.html", "definitions/grafana.json",
+		"definitions/valkey-compat.html", "definitions/valkey-compat.json",
+		"definitions/valkey.html", "definitions/valkey.json",
+		"index.html", "index.json",
+		"unowned/drill-app.json",
+	}
+
+	// fixture returns the flags without --definitions and the output flags
+	// under test. The site goes to dir/site, which does not exist yet.
+	fixture := func(t *testing.T) (dir string, args []string) {
+		t.Helper()
+		dir, args = previousStatusFixture(t)
+		var lines strings.Builder
+		for _, d := range defs {
+			state := "inactive"
+			if d.Active {
+				state = "active"
+			}
+			lines.WriteString(d.Name + "\t" + state + "\t" + d.Repository + "\t" + strings.Join(d.Tags, ",") + "\n")
+		}
+		must(os.WriteFile(filepath.Join(dir, "definitions.tsv"), []byte(lines.String()), 0o644))
+		must(os.WriteFile(filepath.Join(dir, "expiries.txt"),
+			[]byte("::warning file=triage/accepted-risk/valkey.yaml,line=3::risk treatment: "+expiries[0].Message+"\n"), 0o644))
+		return dir, append(args, "--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
+			"--expiries", filepath.Join(dir, "expiries.txt"))
+	}
+	// tree reads every file under root, keyed by its path with slashes
+	tree := func(t *testing.T, root string) map[string]string {
+		t.Helper()
+		files := map[string]string{}
+		if _, err := os.Stat(root); os.IsNotExist(err) {
+			return files
+		}
+		must(filepath.WalkDir(root, func(p string, e os.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, p)
+			files[filepath.ToSlash(rel)] = string(data)
+			return err
+		}))
+		return files
+	}
+	hrefRE := regexp.MustCompile(`href="([^"]*)"`)
+	checkSite := func(t *testing.T, site map[string]string) {
+		t.Helper()
+		if got := slices.Sorted(maps.Keys(site)); !slices.Equal(got, siteFiles) {
+			t.Fatalf("--out-site holds %q; want %q", got, siteFiles)
+		}
+		for name, page := range site {
+			if !strings.HasSuffix(name, ".html") {
+				continue
+			}
+			for _, m := range hrefRE.FindAllStringSubmatch(page, -1) {
+				link, err := url.Parse(html.UnescapeString(m[1]))
+				must(err)
+				if link.IsAbs() || link.Path == "" {
+					continue // another site, or a place on the same page
+				}
+				target := path.Join(path.Dir(name), link.Path)
+				if _, ok := site[target]; !ok {
+					t.Errorf("%s links to %s: the site has no %s", name, m[1], target)
+				}
+			}
+		}
+	}
+
+	t.Run("beside --out-dir", func(t *testing.T) {
+		dir, args := fixture(t)
+		args = append(args, "--definitions", filepath.Join(dir, "definitions.tsv"),
+			"--out-dir", filepath.Join(dir, "split"), "--out-site", filepath.Join(dir, "site"))
+		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v; want exit 0\n%s", err, out)
+		}
+		site, split := tree(t, filepath.Join(dir, "site")), tree(t, filepath.Join(dir, "split"))
+		checkSite(t, site)
+
+		for name, want := range split {
+			if site[name] != want {
+				t.Errorf("%s is not the file --out-dir writes; got:\n%s\nwant:\n%s", name, site[name], want)
+			}
+		}
+		var idx rescan.StatusIndex
+		must(json.Unmarshal([]byte(split["index.json"]), &idx))
+		if want := rescan.RenderIndexPage(idx, defs); site["index.html"] != want {
+			t.Errorf("index.html is not the index page; got:\n%s\nwant:\n%s", site["index.html"], want)
+		}
+		for _, d := range defs {
+			var file rescan.DefinitionStatus
+			must(json.Unmarshal([]byte(split["definitions/"+d.Name+".json"]), &file))
+			page := site["definitions/"+d.Name+".html"]
+			if want := rescan.RenderDefinitionPage(idx, file, d, expiries); page != want {
+				t.Errorf("%s's page is not drawn from its own file; got:\n%s\nwant:\n%s", d.Name, page, want)
+			}
+			for text, owner := range map[string]string{
+				"CVE-2026-31002": "grafana", "CVE-2026-31001": "valkey", expiries[0].Message: "valkey",
+			} {
+				if got, want := strings.Contains(page, text), owner == d.Name; got != want {
+					t.Errorf("%s's page shows %q: %t; want %t", d.Name, text, got, want)
+				}
+			}
+		}
+	})
+
+	t.Run("without --out-dir", func(t *testing.T) {
+		dir, args := fixture(t)
+		args = append(args, "--definitions", filepath.Join(dir, "definitions.tsv"), "--out-site", filepath.Join(dir, "site"))
+		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v; want exit 0\n%s", err, out)
+		}
+		checkSite(t, tree(t, filepath.Join(dir, "site")))
+	})
+
+	t.Run("no --definitions", func(t *testing.T) {
+		dir, args := fixture(t)
+		out, err := exec.Command(bin, append(args, "--out-site", filepath.Join(dir, "site"))...).CombinedOutput()
+		if err == nil {
+			t.Errorf("exit 0; want a non-zero exit, --out-site needs --definitions (output: %q)", out)
+		}
+		for _, name := range []string{"--out-site", "--definitions"} {
+			if !strings.Contains(string(out), name) {
+				t.Errorf("the output does not name %s: %q", name, out)
+			}
+		}
+	})
+
+	t.Run("--out-html is gone", func(t *testing.T) {
+		dir, args := fixture(t)
+		args = append(args, "--definitions", filepath.Join(dir, "definitions.tsv"), "--out-html", filepath.Join(dir, "index.html"))
+		out, err := exec.Command(bin, args...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "not defined: -out-html") {
+			t.Errorf("--out-html: error %v, output %q; want it refused as an unknown flag", err, out)
+		}
+	})
 }
