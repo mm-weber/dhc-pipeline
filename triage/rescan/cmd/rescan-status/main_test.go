@@ -1340,3 +1340,120 @@ func TestRescanStatus_WithoutAnIndexTheIssueIsReadOnce(t *testing.T) {
 		}
 	})
 }
+
+// Req 6.66 (task 26.1): the issue body is the bounded summary. It lists at
+// most --issue-findings undecided findings, the worst first, and links the
+// index and the page; it holds no JSON, which would grow with the catalogue.
+// metrics.json still holds every finding. Without a limit above 0 or without
+// the index's URL the run ends naming the flag and writes no metrics.json.
+//
+// The example is previousStatusFixture's without grafana: valkey's HIGH, 49
+// days old, is worse than drill-app's, 41 days old.
+func TestRescanStatus_TheIssueBodyIsTheBoundedSummary(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	const (
+		worse    = "CVE-2026-31001" // valkey's
+		other    = "CVE-2026-31003" // drill-app's
+		indexURL = "https://example.org/status/index.json"
+		pageURL  = "https://example.org/catalogue/"
+	)
+	fixture := func(t *testing.T) (dir string, args []string) {
+		t.Helper()
+		dir, args = previousStatusFixture(t)
+		path := filepath.Join(dir, "enumeration.tsv")
+		data, err := os.ReadFile(path)
+		must(err)
+		var kept strings.Builder
+		for _, line := range strings.SplitAfter(string(data), "\n") {
+			if !strings.Contains(line, "/grafana\t") {
+				kept.WriteString(line)
+			}
+		}
+		must(os.WriteFile(path, []byte(kept.String()), 0o644))
+		return dir, append(args, "--previous-dir", filepath.Join(dir, "previous"))
+	}
+
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		page  bool
+	}{
+		{"with the page", []string{"--issue-findings", "1", "--index-url", indexURL, "--page-url", pageURL}, true},
+		{"without the page", []string{"--issue-findings", "1", "--index-url", indexURL}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, args := fixture(t)
+			if out, err := exec.Command(bin, append(args, tc.flags...)...).CombinedOutput(); err != nil {
+				t.Fatalf("%v; want exit 0\n%s", err, out)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "issue.md"))
+			must(err)
+			body := string(data)
+			for _, want := range []string{"1 of 2 undecided findings", worse, "](" + indexURL + ")"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the issue body does not hold %q", want)
+				}
+			}
+			if strings.Contains(body, other) {
+				t.Errorf("the issue body names %s; want only the worse finding, %s", other, worse)
+			}
+			if got := strings.Contains(body, "]("+pageURL+")"); got != tc.page {
+				t.Errorf("the issue body links the catalogue page: %v; want %v", got, tc.page)
+			}
+			if strings.Contains(body, "```") {
+				t.Error("the issue body holds a fenced block; want none")
+			}
+			if t.Failed() {
+				t.Logf("the issue body:\n%s", body)
+			}
+
+			data, err = os.ReadFile(filepath.Join(dir, "metrics.json"))
+			must(err)
+			var s rescan.StatusData
+			must(json.Unmarshal(data, &s))
+			var got []string
+			for _, f := range s.Findings {
+				if f.Status == "undecided" {
+					got = append(got, f.ID)
+				}
+			}
+			slices.Sort(got)
+			if want := []string{worse, other}; !slices.Equal(got, want) {
+				t.Errorf("metrics.json's undecided findings: got %v, want %v", got, want)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, flag string
+		flags      []string
+	}{
+		{"no limit", "--issue-findings", []string{"--index-url", indexURL}},
+		{"limit 0", "--issue-findings", []string{"--issue-findings", "0", "--index-url", indexURL}},
+		{"limit below 0", "--issue-findings", []string{"--issue-findings", "-3", "--index-url", indexURL}},
+		{"no index URL", "--index-url", []string{"--issue-findings", "1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, args := fixture(t)
+			out, err := exec.Command(bin, append(args, tc.flags...)...).CombinedOutput()
+			if err == nil {
+				t.Errorf("exit 0; want a non-zero exit naming %s (output: %q)", tc.flag, out)
+			}
+			if !strings.Contains(string(out), tc.flag) {
+				t.Errorf("the output does not name %s: %q", tc.flag, out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "metrics.json")); !os.IsNotExist(err) {
+				t.Errorf("metrics.json is there (stat error: %v); want none written", err)
+			}
+		})
+	}
+}

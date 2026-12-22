@@ -110,6 +110,10 @@ func main() {
 	removedFile := flag.String("removed", "", "the repositories the policy file's removed list names that no definition publishes to, one a line, as scripts/definition-lib.sh's removed_unpublished prints them; a row of one that is not fixed reads removed and counts in none of the numbers (optional; Req 6.68)")
 	outJSON := flag.String("out-json", "", "where to write metrics.json (required)")
 	outBody := flag.String("out-body", "", "where to write the issue body (required)")
+	// declared only: the values are not read yet
+	flag.Int("issue-findings", 0, "the most undecided findings the status issue lists, catalogue-policy.yaml's triage.status_issue_findings (required; Req 6.66)")
+	flag.String("index-url", "", "where the status index is read (required; Req 6.66)")
+	flag.String("page-url", "", "the catalogue page (optional; Req 6.66)")
 	flag.Parse()
 
 	for name, v := range map[string]string{"--enumeration": *enumeration, "--reattest": *reattestDir, "--reports": *reportsDir,
