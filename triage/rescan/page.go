@@ -257,3 +257,9 @@ func RenderCataloguePage(p Page) string {
 	}
 	return b.String()
 }
+
+// RenderIndexPage prints the catalogue page's index: one row per definition,
+// in the order given, linking to its own page (Req 6.61; task 26.1).
+func RenderIndexPage(idx StatusIndex, defs []Definition) string {
+	return ""
+}

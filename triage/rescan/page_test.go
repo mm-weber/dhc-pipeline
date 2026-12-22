@@ -1,6 +1,11 @@
 package rescan
 
 import (
+	"fmt"
+	"html"
+	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -531,4 +536,216 @@ func TestRenderCataloguePage_CardCountsItsHeldFindings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The catalogue page's index stays small and complete however many
+// definitions there are (Req 6.61; task 26.1): one row per definition with
+// its counts and a link to its own page, no finding and no digest. The rows
+// are read as cells, so a count in the wrong column or on the wrong row
+// shows. Example: valkey-compat has no file in the index, so its row says
+// "no status file"; 0 would read as nothing undecided.
+func TestRenderIndexPage_ListsAThousandDefinitionsSmall(t *testing.T) {
+	header := []string{"Definition", "State", "Repository", "Undecided", "Over ceiling", "Fixed"}
+	tags := regexp.MustCompile(`<[^>]*>`)
+	rowRE := regexp.MustCompile(`(?s)<tr(?:\s[^>]*)?>(.*?)</tr>`)
+	cellRE := regexp.MustCompile(`(?s)<t[hd](?:\s[^>]*)?>(.*?)</t[hd]>`)
+	// text is what a reader sees of a piece of the page
+	text := func(part string) string {
+		return strings.Join(strings.Fields(html.UnescapeString(tags.ReplaceAllString(part, ""))), " ")
+	}
+	rows := func(part string) [][]string {
+		var out [][]string
+		for _, r := range rowRE.FindAllStringSubmatch(part, -1) {
+			var cells []string
+			for _, c := range cellRE.FindAllStringSubmatch(r[1], -1) {
+				cells = append(cells, text(c[1]))
+			}
+			out = append(out, cells)
+		}
+		return out
+	}
+	// parts cuts the page into its head, the definitions' table and the revocations
+	parts := func(t *testing.T, page string) (head, table, revocations string) {
+		t.Helper()
+		above, revocations, ok := strings.Cut(page, "<h3>Revocations</h3>")
+		at := strings.Index(above, "<table")
+		if !ok || at < 0 {
+			t.Fatalf("the page is a head, a table of definitions and the revocations; got a page of %d characters without them", len(page))
+		}
+		return above[:at], above[at:], revocations
+	}
+	wantRows := func(t *testing.T, table string, want [][]string) {
+		t.Helper()
+		got := rows(table)
+		want = append([][]string{header}, want...)
+		if len(got) != len(want) {
+			t.Fatalf("a header and one row per definition: got %d rows, want %d", len(got), len(want))
+		}
+		for i := range want {
+			if !slices.Equal(got[i], want[i]) {
+				t.Fatalf("row %d of the table:\n got %q\nwant %q", i, got[i], want[i])
+			}
+		}
+	}
+	loadsNothing := func(t *testing.T, page string) {
+		t.Helper()
+		for _, bad := range []string{"<script", "<link", "<img", "<iframe", "src=", "@import", "url(", "http://"} {
+			if strings.Contains(page, bad) {
+				t.Errorf("the page runs no code and loads nothing; it has %q", bad)
+			}
+		}
+		if strings.Count(page, "https://") != strings.Count(page, `href="https://`) {
+			t.Errorf("every https:// on the page is a link, not a resource")
+		}
+	}
+
+	t.Run("a thousand definitions", func(t *testing.T) {
+		const n = 1000
+		s := StatusData{SchemaVersion: 1, GeneratedAt: "2026-12-22",
+			Policy: StatusPolicy{Aperture: []string{"CRITICAL", "HIGH"}, Ceilings: map[string]int{"CRITICAL": 30, "HIGH": 90}, KEVCeiling: 14}}
+		var defs []Definition
+		var want [][]string
+		for i := range n {
+			name := fmt.Sprintf("image-%04d", i)
+			repo, digest := "ghcr.io/mm-weber/dhc/"+name, fmt.Sprintf("sha256:%064x", i+1)
+			defs = append(defs, Definition{Name: name, Active: i%3 != 0, Repository: repo, Tags: []string{"1-alpine3.23"}})
+			s.Repositories = append(s.Repositories, RepoStatus{Repository: repo, Digests: []DigestStatus{{Digest: digest, Tags: []string{"1-alpine3.23"}, Scanned: true, Document: true}}})
+			// 0 to 4 undecided, up to 2 of them over the ceiling, 1 decided, 0 to 6 fixed
+			undecided, over, fixed := i%5, min(i%5, i%3), i%7
+			add := func(status string, overCeiling bool) {
+				f := FindingClock{Repository: repo, ID: fmt.Sprintf("CVE-2026-%d", len(s.Findings)+1), Severity: "HIGH", Status: status, OverCeiling: overCeiling,
+					FirstSeen: "2026-12-01T00:00:00Z", Attested: &AttestedDecision{Summary: strings.Repeat("a long decision ", 10)}}
+				if status != "fixed" {
+					f.Digests = []string{digest}
+				}
+				s.Findings = append(s.Findings, f)
+			}
+			for j := range undecided {
+				add("undecided", j < over)
+			}
+			add("decided", false)
+			for range fixed {
+				add("fixed", false)
+			}
+			state := "active"
+			if i%3 == 0 {
+				state = "inactive"
+			}
+			want = append(want, []string{name, state, repo, fmt.Sprint(undecided), fmt.Sprint(over), fmt.Sprint(fixed)})
+		}
+		idx := IndexStatus(s, SplitStatus(s, defs))
+		// the page's order is that of defs, neither the index's nor the names'
+		slices.Reverse(defs)
+		slices.Reverse(want)
+
+		page := RenderIndexPage(idx, defs)
+		_, table, revocations := parts(t, page)
+		wantRows(t, table, want)
+		for _, d := range defs {
+			if link := `<a href="definitions/` + d.Name + `.html">` + d.Name + "</a>"; strings.Count(table, link) != 1 {
+				t.Fatalf("%s links to its own page once, as %s; got %d", d.Name, link, strings.Count(table, link))
+			}
+		}
+		if len(page) >= 500_000 {
+			t.Errorf("the page of %d definitions is under 500000 characters; got %d", n, len(page))
+		}
+		if strings.Contains(page, "CVE-") || strings.Contains(page, "sha256:") {
+			t.Errorf("findings and digests are on the definitions' pages, not on the index")
+		}
+		if !strings.Contains(revocations, "none recorded") {
+			t.Errorf("a catalogue without revocations says none recorded")
+		}
+		loadsNothing(t, page)
+	})
+
+	t.Run("the head, the counts and the revocations", func(t *testing.T) {
+		s := pageStatus()
+		page := RenderIndexPage(IndexStatus(s, SplitStatus(s, pageDefinitions())), pageDefinitions())
+		head, table, revocations := parts(t, page)
+		if !strings.HasPrefix(page, "<!doctype html>") {
+			t.Errorf("the page is a whole HTML document")
+		}
+		// decided 2 is the catalogue's; the files add up to 3, as CVE-2026-6 is in both of valkey's
+		for _, want := range []string{
+			"generated 2026-09-09 (run)",
+			"The supported set is the digests each definition's current tags: reference; a superseded tag-referenced digest is scanned and attested daily; outside issue scope. Today: 3 superseded tag(s)",
+			"Decision aperture CRITICAL, HIGH; exception ceilings CRITICAL 30 days, HIGH 90 days, KEV 14 days.",
+			"Findings 5, undecided 2 (over ceiling 1, oldest 39 days), decided 2, fixed 1; median days to decision n/a, to fix n/a.",
+		} {
+			if !strings.Contains(text(head), want) {
+				t.Errorf("the head lacks %q; got %q", want, text(head))
+			}
+		}
+		for _, want := range []string{`<a href="https://github.com/mm-weber/dhc-pipeline/actions/runs/7">run</a>`, `href="index.json"`} {
+			if !strings.Contains(head, want) {
+				t.Errorf("the head lacks the link %s", want)
+			}
+		}
+		if strings.Contains(page, "metrics.json") {
+			t.Errorf("the status data is index.json; the page still names metrics.json")
+		}
+		wantRows(t, table, [][]string{
+			{"grafana", "active", grafanaRepo, "2", "1", "1"},
+			{"valkey", "active", pageValkey, "0", "0", "0"},
+			{"valkey-compat", "inactive", pageValkey, "0", "0", "0"},
+		})
+		wantRevocations := [][]string{
+			{"Repository", "Digest", "Date", "Reason", "Outcome", "Advisory"},
+			{"valkey", "sha256:cccccccccccc", "2026-09-07", "withdrawn <b>", "withdrawn (delete-version)", "GHSA-1111-2222-3333"},
+		}
+		if got := rows(revocations); !reflect.DeepEqual(got, wantRevocations) {
+			t.Errorf("the revocation record below the table:\n got %q\nwant %q", got, wantRevocations)
+		}
+		if !strings.Contains(revocations, `href="https://github.com/mm-weber/dhc-pipeline/security/advisories/GHSA-1111-2222-3333"`) {
+			t.Errorf("a revocation links its advisory")
+		}
+		for _, f := range s.Findings {
+			if strings.Contains(page, f.ID) {
+				t.Errorf("the index lists no finding; it names %s", f.ID)
+			}
+		}
+		for _, dg := range []string{grafanaIdx, valkeyIdx, compatIdx} {
+			if strings.Contains(page, shortDigest(dg)) {
+				t.Errorf("the index lists no definition's digest; it names %s", dg)
+			}
+		}
+		loadsNothing(t, page)
+	})
+
+	t.Run("a definition without an entry", func(t *testing.T) {
+		s := pageStatus()
+		idx := IndexStatus(s, SplitStatus(s, pageDefinitions()[:2]))
+		// valkey-compat has none, though its repository has valkey's file and its own
+		if last := idx.Files[len(idx.Files)-1]; len(idx.Files) != 3 || last.Definition != "" || last.Repository != pageValkey {
+			t.Fatalf("control: the files are grafana's, valkey's and valkey's repository's: %+v", idx.Files)
+		}
+		_, table, _ := parts(t, RenderIndexPage(idx, pageDefinitions()))
+		wantRows(t, table, [][]string{
+			{"grafana", "active", grafanaRepo, "2", "1", "1"},
+			{"valkey", "active", pageValkey, "0", "0", "0"},
+			{"valkey-compat", "inactive", pageValkey, "no status file"},
+		})
+	})
+
+	t.Run("hostile values are escaped", func(t *testing.T) {
+		const hostile = `x"><script>alert(1)</script>`
+		s := pageStatus()
+		s.GeneratedAt, s.Run = hostile, "javascript:alert(1)"
+		s.Support.SupportedSet, s.Support.Superseded = hostile, hostile
+		s.Revocations[0].Reason, s.Revocations[0].Advisory = hostile, "javascript:alert(1)"
+		defs := []Definition{{Name: hostile, Active: true, Repository: hostile}}
+		page := RenderIndexPage(IndexStatus(s, SplitStatus(s, defs)), defs)
+		head, table, revocations := parts(t, page)
+		wantRows(t, table, [][]string{{hostile, "active", hostile, "0", "0", "0"}})
+		if got := strings.Count(text(head), hostile); got != 3 {
+			t.Errorf("the head shows the time and both support sentences as text: got %d of 3", got)
+		}
+		if got := rows(revocations); len(got) != 2 || len(got[1]) != 6 || got[1][3] != hostile {
+			t.Errorf("a revocation's reason is shown as text: got %q", got)
+		}
+		if strings.Contains(page, `href="javascript:`) {
+			t.Errorf("no link runs code")
+		}
+		loadsNothing(t, page)
+	})
 }
