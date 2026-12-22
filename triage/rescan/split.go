@@ -148,5 +148,41 @@ func IndexStatus(s StatusData, files []DefinitionStatus) StatusIndex {
 // JoinStatus is the reverse of SplitStatus and IndexStatus: the status data
 // of an index and its files, keyed by each entry's File.
 func JoinStatus(idx StatusIndex, files map[string]DefinitionStatus) (StatusData, error) {
-	return StatusData{}, nil
+	s := StatusData{
+		SchemaVersion:  idx.SchemaVersion,
+		GeneratedAt:    idx.GeneratedAt,
+		Month:          idx.Month,
+		Run:            idx.Run,
+		Policy:         idx.Policy,
+		Aggregates:     idx.Aggregates,
+		Revocations:    idx.Revocations,
+		Support:        idx.Support,
+		SupersededTags: idx.SupersededTags,
+		Provenance:     idx.Provenance,
+		PreviousIssue:  idx.PreviousIssue,
+		EarlierIssues:  idx.EarlierIssues,
+	}
+	digests := map[string][]DigestStatus{} // by repository
+	seenDigests := map[string]bool{}       // repository@digest
+	seenFindings := map[findingKey]bool{}
+	for _, e := range idx.Files {
+		f := files[e.File]
+		for _, dg := range f.Digests {
+			if ref := f.Repository + "@" + dg.Digest; !seenDigests[ref] {
+				seenDigests[ref] = true
+				digests[f.Repository] = append(digests[f.Repository], dg)
+			}
+		}
+		for _, c := range f.Findings {
+			if k := (findingKey{c.Repository, c.ID, c.Package}); !seenFindings[k] {
+				seenFindings[k] = true
+				s.Findings = append(s.Findings, c)
+			}
+		}
+	}
+	for _, repository := range slices.Sorted(maps.Keys(digests)) {
+		s.Repositories = append(s.Repositories, RepoStatus{Repository: repository, Digests: digests[repository]})
+	}
+	sortFindings(s.Findings)
+	return s, nil
 }

@@ -1060,15 +1060,7 @@ func BuildStatus(in StatusInputs) StatusData {
 			}
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].Repository != rows[j].Repository {
-			return rows[i].Repository < rows[j].Repository
-		}
-		if rows[i].ID != rows[j].ID {
-			return rows[i].ID < rows[j].ID
-		}
-		return rows[i].Package < rows[j].Package
-	})
+	sortFindings(rows)
 
 	sort.Strings(repoOrder)
 	repoList := make([]RepoStatus, 0, len(repoOrder))
@@ -1087,6 +1079,19 @@ func BuildStatus(in StatusInputs) StatusData {
 		Findings:      rows,
 		Aggregates:    aggregate(rows),
 	}
+}
+
+// sortFindings puts rows in the published order: repository, ID, package.
+func sortFindings(rows []FindingClock) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Repository != rows[j].Repository {
+			return rows[i].Repository < rows[j].Repository
+		}
+		if rows[i].ID != rows[j].ID {
+			return rows[i].ID < rows[j].ID
+		}
+		return rows[i].Package < rows[j].Package
+	})
 }
 
 // previousIssue is the earlier month's issue the status links: the run's
