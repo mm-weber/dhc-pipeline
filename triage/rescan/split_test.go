@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -105,5 +106,69 @@ func TestIndexStatus_NamesEveryFileWithItsCounts(t *testing.T) {
 		if !reflect.DeepEqual(got[key], w) {
 			t.Errorf("%q is the status data's, unchanged: got %v, want %v", key, got[key], w)
 		}
+	}
+}
+
+// Splitting loses nothing (Req 6.47; task 26.1): a digest or a finding that
+// no definition's file holds goes in its repository's own file, after the
+// definitions' files, repositories in name order. Example: no definition
+// publishes to drill-app, so its removed CVE-2025-30204 is in
+// unowned/drill-app.json; no definition's tags name valkey's 8-alpine3.23
+// digest, so that digest and CVE-2026-8 on it are in unowned/valkey.json.
+// What a definition's file holds is not repeated there, and with nothing
+// left over there is no such file.
+func TestSplitStatus_WhatNoDefinitionHoldsIsInItsRepositorysOwnFile(t *testing.T) {
+	const drill = "ghcr.io/mm-weber/dhc/drill-app"
+	oldIdx := "sha256:" + strings.Repeat("d", 64)
+	defs := pageDefinitions()
+
+	if got := SplitStatus(pageStatus(), defs); len(got) != len(defs) {
+		t.Errorf("nothing left over, so only the definitions' files: got %d files, want %d", len(got), len(defs))
+	}
+
+	s := pageStatus()
+	s.Repositories[1].Digests = append(s.Repositories[1].Digests, DigestStatus{Digest: oldIdx, Tags: []string{"8-alpine3.23"}, Platforms: []string{"linux/amd64"}, Scanned: true, Document: true})
+	// valkey's row before drill-app's, so the name order is not the input's
+	s.Findings = append(s.Findings,
+		FindingClock{Repository: pageValkey, ID: "CVE-2026-8", Severity: "HIGH", Digests: []string{oldIdx}, Status: "undecided", FirstSeen: "2026-09-01T00:00:00Z", AgeDays: days(8), CeilingDays: days(90)},
+		FindingClock{Repository: drill, ID: "CVE-2025-30204", Severity: "HIGH", Status: "removed", FirstSeen: "2026-08-01T00:00:00Z"},
+	)
+
+	type held struct {
+		File, Definition, Repository string
+		SchemaVersion                int
+		GeneratedAt                  string
+		Digests, Findings            []string
+	}
+	want := []held{
+		{File: "definitions/grafana.json", Definition: "grafana", Repository: grafanaRepo, SchemaVersion: 1, GeneratedAt: "2026-09-09",
+			Digests: []string{grafanaIdx}, Findings: []string{"CVE-2026-1", "CVE-2026-2", "CVE-2026-3", "CVE-2026-4"}},
+		{File: "definitions/valkey.json", Definition: "valkey", Repository: pageValkey, SchemaVersion: 1, GeneratedAt: "2026-09-09",
+			Digests: []string{valkeyIdx}, Findings: []string{"CVE-2026-6"}},
+		{File: "definitions/valkey-compat.json", Definition: "valkey-compat", Repository: pageValkey, SchemaVersion: 1, GeneratedAt: "2026-09-09",
+			Digests: []string{compatIdx}, Findings: []string{"CVE-2026-5", "CVE-2026-6"}},
+		{File: "unowned/drill-app.json", Repository: drill, SchemaVersion: 1, GeneratedAt: "2026-09-09",
+			Findings: []string{"CVE-2025-30204"}},
+		{File: "unowned/valkey.json", Repository: pageValkey, SchemaVersion: 1, GeneratedAt: "2026-09-09",
+			Digests: []string{oldIdx}, Findings: []string{"CVE-2026-8"}},
+	}
+	files := SplitStatus(s, defs)
+	idx := IndexStatus(s, files)
+	if len(idx.Files) != len(files) {
+		t.Fatalf("one index entry per file: got %d, want %d", len(idx.Files), len(files))
+	}
+	var got []held
+	for i, f := range files {
+		h := held{File: idx.Files[i].File, Definition: f.Definition, Repository: f.Repository, SchemaVersion: f.SchemaVersion, GeneratedAt: f.GeneratedAt}
+		for _, dg := range f.Digests {
+			h.Digests = append(h.Digests, dg.Digest)
+		}
+		for _, c := range f.Findings {
+			h.Findings = append(h.Findings, c.ID)
+		}
+		got = append(got, h)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("what no definition's file holds is in its repository's own file, after the definitions', in name order:\n got %+v\nwant %+v", got, want)
 	}
 }
