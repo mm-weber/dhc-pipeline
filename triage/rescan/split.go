@@ -42,3 +42,37 @@ func SplitStatus(s StatusData, defs []Definition) []DefinitionStatus {
 	}
 	return out
 }
+
+// StatusIndex is the index beside the definitions' files: the status data
+// without its repositories' digests and its findings, and one entry per file.
+type StatusIndex struct {
+	SchemaVersion  int               `json:"schema_version"`
+	GeneratedAt    string            `json:"generated_at"`
+	Month          string            `json:"month,omitempty"`
+	Run            string            `json:"run,omitempty"`
+	Policy         StatusPolicy      `json:"policy"`
+	Aggregates     StatusAggregates  `json:"aggregates"`
+	Revocations    []Revocation      `json:"revocations"`
+	Support        *SupportStatement `json:"support,omitempty"`
+	SupersededTags int               `json:"superseded_tags"`
+	Provenance     *ProvenanceStatus `json:"provenance,omitempty"`
+	PreviousIssue  int               `json:"previous_issue,omitempty"`
+	EarlierIssues  []EarlierIssue    `json:"earlier_issues,omitempty"`
+	Files          []IndexEntry      `json:"files"`
+}
+
+// IndexEntry names one definition's file and counts the findings in it.
+type IndexEntry struct {
+	Definition  string `json:"definition"`
+	Repository  string `json:"repository"`
+	File        string `json:"file"`
+	Undecided   int    `json:"undecided"`
+	OverCeiling int    `json:"over_ceiling"`
+	Decided     int    `json:"decided"`
+	Fixed       int    `json:"fixed"`
+}
+
+// IndexStatus returns the index of the given files.
+func IndexStatus(s StatusData, files []DefinitionStatus) StatusIndex {
+	return StatusIndex{}
+}

@@ -1,6 +1,8 @@
 package rescan
 
 import (
+	"encoding/json"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -46,6 +48,62 @@ func TestSplitStatus_ADefinitionsFileHoldsOnlyItsOwn(t *testing.T) {
 		}
 		if !slices.Equal(findings, w.findings) {
 			t.Errorf("%s holds only the findings on its digests and those naming none: got %v, want %v", w.definition, findings, w.findings)
+		}
+	}
+}
+
+// The index carries everything of the status data except the digests and the
+// findings, and names every definition's file with that file's counts (Req
+// 6.47; task 26.1). The aggregates are the catalogue's, not the sum of the
+// files: CVE-2026-6 names no digest, so both valkey files count it as
+// decided (1 + 1 + 2 = 4 over the files), and the aggregates count it once
+// (3).
+func TestIndexStatus_NamesEveryFileWithItsCounts(t *testing.T) {
+	s := pageStatus()
+	// the shared fixture leaves these unset, and its aggregates miss a row
+	s.Month = "2026-09"
+	s.Provenance = &ProvenanceStatus{Mode: "report", Covered: 2, Total: 3, Uncovered: []string{pageValkey + "@" + compatIdx}}
+	s.PreviousIssue = 151
+	s.EarlierIssues = []EarlierIssue{{Number: 151, Month: "2026-08"}}
+	s.Aggregates = StatusAggregates{Findings: 6, Undecided: 2, OverCeiling: 1, Decided: 3, Fixed: 1, OldestUndecidedDays: days(39)}
+
+	idx := IndexStatus(s, SplitStatus(s, pageDefinitions()))
+
+	want := []IndexEntry{
+		{Definition: "grafana", Repository: grafanaRepo, File: "definitions/grafana.json", Undecided: 2, OverCeiling: 1, Decided: 1, Fixed: 1},
+		{Definition: "valkey", Repository: pageValkey, File: "definitions/valkey.json", Decided: 1},
+		{Definition: "valkey-compat", Repository: pageValkey, File: "definitions/valkey-compat.json", Decided: 2},
+	}
+	if !slices.Equal(idx.Files, want) {
+		t.Errorf("one entry per file, in order, with the file's own counts:\n got %+v\nwant %+v", idx.Files, want)
+	}
+
+	// read as published, so a field left out or renamed shows
+	asJSON := func(v any) map[string]any {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	got, status := asJSON(idx), asJSON(s)
+	for _, key := range []string{"findings", "repositories"} {
+		if _, ok := got[key]; ok {
+			t.Errorf("the index has no %q at top level: they are in the definitions' files", key)
+		}
+		delete(status, key)
+	}
+	if _, ok := got["files"]; !ok {
+		t.Errorf("the index lists its files under \"files\"")
+	}
+	for key, w := range status {
+		if !reflect.DeepEqual(got[key], w) {
+			t.Errorf("%q is the status data's, unchanged: got %v, want %v", key, got[key], w)
 		}
 	}
 }
