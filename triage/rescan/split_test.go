@@ -251,3 +251,55 @@ func TestJoinStatus_GivesBackWhatWasSplit(t *testing.T) {
 		t.Errorf("joining what was split gives back the same status data:\n got %s\nwant %s", asJSON(got), asJSON(s))
 	}
 }
+
+// An index that names a file which is not there is refused, and the error
+// names every such file (Req 6.67; task 26.1). Joining what is left would
+// drop those findings, and the next run would start their clocks again.
+// Example: grafana's and valkey-compat's files are gone, so both are named,
+// valkey's is not, and no status data comes back. The other way round is no
+// error: a retired definition's file, kept but not in the index, is ignored.
+func TestJoinStatus_AMissingFileIsRefusedByName(t *testing.T) {
+	split := SplitStatus(pageStatus(), pageDefinitions())
+	idx := IndexStatus(pageStatus(), split)
+	files := map[string]DefinitionStatus{}
+	for i, f := range split {
+		files[idx.Files[i].File] = f
+	}
+	complete, err := JoinStatus(idx, files)
+	if err != nil {
+		t.Fatalf("every file the index names is there, so joining succeeds: %v", err)
+	}
+
+	const retired = "definitions/retired.json"
+	files[retired] = DefinitionStatus{SchemaVersion: 1, GeneratedAt: "2026-08-01", Definition: "retired", Repository: grafanaRepo,
+		Findings: []FindingClock{{Repository: grafanaRepo, ID: "CVE-2025-1", Severity: "HIGH", Status: "undecided", FirstSeen: "2025-01-01T00:00:00Z"}}}
+	got, err := JoinStatus(idx, files)
+	if err != nil {
+		t.Errorf("a file the index does not name is ignored, not an error: %v", err)
+	}
+	if !reflect.DeepEqual(got, complete) {
+		t.Errorf("a file the index does not name adds nothing:\n got %+v\nwant %+v", got, complete)
+	}
+
+	missing := []string{"definitions/grafana.json", "definitions/valkey-compat.json"}
+	for _, name := range missing {
+		delete(files, name)
+	}
+	got, err = JoinStatus(idx, files)
+	if !reflect.DeepEqual(got, StatusData{}) {
+		t.Errorf("no status data from half the files: got %d findings of %d repositories, want the zero value", len(got.Findings), len(got.Repositories))
+	}
+	if err == nil {
+		t.Fatalf("an index whose files are missing is refused: got no error, want one naming %v", missing)
+	}
+	for _, name := range missing {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("the error names every missing file: got %q, want it to name %q", err, name)
+		}
+	}
+	for _, name := range []string{"definitions/valkey.json", retired} {
+		if strings.Contains(err.Error(), name) {
+			t.Errorf("the error names only missing files: got %q, which names %q", err, name)
+		}
+	}
+}
