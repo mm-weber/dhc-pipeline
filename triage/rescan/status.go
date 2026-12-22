@@ -128,6 +128,8 @@ type StatusInputs struct {
 	// the issue the month continues, 0 for none; on a rollover it heads the
 	// earlier months the body links, with the previous status's month, and
 	// the previous status's list follows (Req 6.66 as amended 2026-12-06).
+	// Where the previous status is already of Month, the month has started
+	// and Rollover and PreviousIssue are ignored.
 	Month         string
 	Rollover      bool
 	PreviousIssue int
@@ -670,6 +672,11 @@ func isCorrection(st VEXStatement, all []VEXStatement) bool {
 type findingKey struct{ repo, cve, pkg string }
 
 func BuildStatus(in StatusInputs) StatusData {
+	// A month starts once (Req 6.47, 6.66): with a previous status of the
+	// same month this is a later day of it, whatever the issue lookup said.
+	if in.Rollover && in.Month != "" && in.Previous != nil && in.Previous.Month == in.Month {
+		in.Rollover, in.PreviousIssue = false, 0
+	}
 	today, ok := parseTime(in.Today)
 	if !ok {
 		today = time.Now().UTC()
