@@ -6,9 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/mm-weber/dhc-pipeline/triage/rescan"
 )
 
 // F71, Req 6.63 (PR C item 18, follow-up of slice 19): a digest whose
@@ -855,4 +858,152 @@ func TestRescanStatus_ADigestsKeptReportsAreRecorded(t *testing.T) {
 	if got, ok := digests[valkey+"@"+valkeyDigest]["reports_kept"]; ok {
 		t.Errorf("valkey@%s: reports_kept %s; want no such key, its record line kept 0", valkeyDigest, got)
 	}
+}
+
+// Req 6.47 (task 26.1): with --out-dir the command writes the status data
+// split by definition, and index.json naming every file. Joined again they
+// are the metrics.json of the same run, so a reader of the split loses
+// nothing. An index never names a file that is not there: when one cannot be
+// written, there is no index.
+//
+// The example (made up): grafana and valkey are definitions, drill-app is a
+// repository no definition publishes to. valkey has one undecided HIGH.
+func TestRescanStatus_TheStatusIsWrittenOneFilePerDefinition(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		registry   = "ghcr.io/mm-weber/dhc/"
+		healthyDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-21T06:05:00Z","version":1,"statements":[]}`
+	)
+
+	// fixture writes the inputs and returns the flags, without --definitions.
+	// The split goes to dir/split, which does not exist yet.
+	fixture := func(t *testing.T) (dir string, args []string) {
+		t.Helper()
+		dir = t.TempDir()
+		write := func(rel, content string) {
+			t.Helper()
+			p := filepath.Join(dir, rel)
+			must(os.MkdirAll(filepath.Dir(p), 0o755))
+			must(os.WriteFile(p, []byte(content), 0o644))
+		}
+		var enumeration strings.Builder
+		for _, d := range []struct{ name, tag, digest, amd64, vulnerabilities string }{
+			{"drill-app", "1.0.0", "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a",
+				"sha256:3d1f0c5a7e92b8461d5ce07f9a3b28e4c61f7d0592ab4e83f6c9d1702b5e8a34", ""},
+			{"grafana", "13.1.5-alpine3.23", "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e",
+				"sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170", ""},
+			{"valkey", "9-alpine3.23", "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3",
+				"sha256:5beeedeb1e23ebdbdf003f129a737fec7788d736967d8fc3c88f8110479307df",
+				`{"VulnerabilityID":"CVE-2026-31001","PkgName":"stdlib","Severity":"HIGH"}`},
+		} {
+			work := d.name + "__" + strings.TrimPrefix(d.digest, "sha256:")[:12]
+			enumeration.WriteString(registry + d.name + "\t" + d.tag + "\t" + d.digest + "\tlinux/amd64\t" + d.amd64 + "\tsupported\n")
+			write(filepath.Join("reattest", work, "out", d.name+".openvex.json"), healthyDoc)
+			write(filepath.Join("trivy", work+"__linux-amd64.json"),
+				`{"CreatedAt":"2026-12-21T06:00:00Z","ArtifactName":"`+registry+d.name+"@"+d.amd64+`","Results":[{"Target":"`+d.name+`","Vulnerabilities":[`+d.vulnerabilities+`]}]}`)
+		}
+		write("enumeration.tsv", enumeration.String())
+		write("definitions.tsv",
+			"grafana\tactive\t"+registry+"grafana\t13.1.5-alpine3.23\n"+
+				"valkey\tactive\t"+registry+"valkey\t9-alpine3.23\n")
+		return dir, []string{
+			"--enumeration", filepath.Join(dir, "enumeration.tsv"),
+			"--reattest", filepath.Join(dir, "reattest"),
+			"--reports", filepath.Join(dir, "trivy"),
+			"--aperture", "CRITICAL,HIGH", "--ceilings", "CRITICAL=30,HIGH=90", "--kev-ceiling", "14",
+			"--support", `{"supported_set":"the tags each active definition declares","superseded":"attested, not re-checked"}`,
+			"--today", "2026-12-21",
+			"--out-json", filepath.Join(dir, "metrics.json"), "--out-body", filepath.Join(dir, "issue.md"),
+			"--out-dir", filepath.Join(dir, "split"),
+		}
+	}
+	noIndex := func(t *testing.T, dir string) {
+		t.Helper()
+		if data, err := os.ReadFile(filepath.Join(dir, "split", "index.json")); err == nil {
+			t.Errorf("index.json was written; want none after a failed split; got:\n%s", data)
+		}
+	}
+
+	t.Run("written", func(t *testing.T) {
+		dir, args := fixture(t)
+		args = append(args, "--definitions", filepath.Join(dir, "definitions.tsv"))
+		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v; want exit 0\n%s", err, out)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "split", "index.json"))
+		if err != nil {
+			t.Fatalf("index.json cannot be read: %v; want it written under --out-dir", err)
+		}
+		var idx rescan.StatusIndex
+		must(json.Unmarshal(data, &idx))
+
+		var names []string
+		files := map[string]rescan.DefinitionStatus{}
+		for _, e := range idx.Files {
+			names = append(names, e.File)
+			data, err := os.ReadFile(filepath.Join(dir, "split", e.File))
+			if err != nil {
+				t.Errorf("the index names %s, which cannot be read: %v", e.File, err)
+				continue
+			}
+			var f rescan.DefinitionStatus
+			must(json.Unmarshal(data, &f))
+			files[e.File] = f
+		}
+		if want := []string{"definitions/grafana.json", "definitions/valkey.json", "unowned/drill-app.json"}; !slices.Equal(names, want) {
+			t.Errorf("the index names %q; want %q", names, want)
+		}
+
+		joined, err := rescan.JoinStatus(idx, files)
+		if err != nil {
+			t.Fatalf("JoinStatus: %v", err)
+		}
+		got, err := json.MarshalIndent(joined, "", "  ")
+		must(err)
+		want, err := os.ReadFile(filepath.Join(dir, "metrics.json"))
+		must(err)
+		if !bytes.Equal(got, bytes.TrimSpace(want)) {
+			t.Errorf("the files joined are not the metrics.json of the same run; got:\n%s\nwant:\n%s", got, want)
+		}
+	})
+
+	t.Run("no --definitions", func(t *testing.T) {
+		dir, args := fixture(t)
+		out, err := exec.Command(bin, args...).CombinedOutput()
+		if err == nil {
+			t.Errorf("exit 0; want a non-zero exit, --out-dir needs --definitions (output: %q)", out)
+		}
+		for _, name := range []string{"--out-dir", "--definitions"} {
+			if !strings.Contains(string(out), name) {
+				t.Errorf("the output does not name %s: %q", name, out)
+			}
+		}
+		noIndex(t, dir)
+	})
+
+	t.Run("a file that cannot be written", func(t *testing.T) {
+		dir, args := fixture(t)
+		args = append(args, "--definitions", filepath.Join(dir, "definitions.tsv"))
+		// a directory stands where valkey's file goes
+		blocked := filepath.Join(dir, "split", "definitions", "valkey.json")
+		must(os.MkdirAll(blocked, 0o755))
+		out, err := exec.Command(bin, args...).CombinedOutput()
+		if err == nil {
+			t.Errorf("exit 0; want a non-zero exit naming %s (output: %q)", blocked, out)
+		}
+		if !strings.Contains(string(out), blocked) {
+			t.Errorf("the output does not name %s: %q", blocked, out)
+		}
+		noIndex(t, dir)
+	})
 }

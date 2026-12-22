@@ -97,6 +97,7 @@ func main() {
 	provenanceFile := flag.String("provenance", "", "what scripts/check-provenance.sh printed on stdout under that mode, one line per reference (required with --provenance-mode report or required)")
 	expiriesFile := flag.String("expiries", "", "scripts/lint-accepted-risk.sh's report as the expiries step keeps it; lapsing exceptions join the page (optional)")
 	outHTML := flag.String("out-html", "", "where to write the catalogue page, index.html (optional; Req 6.61)")
+	_ = flag.String("out-dir", "", "where to write the status data split by definition: definitions/<name>.json, unowned/<name>.json and index.json (optional; Req 6.47)")
 	sourceURL := flag.String("source-url", "", "the base the repository's files are served under (<server>/<owner>/<repo>/blob/<ref>); with it, the files a statement's notes name become links (optional; task 15.9)")
 	statementsDir := flag.String("statements", "", "the hand-written statements directory (triage/vex): a <CVE>.openvex.json there is linked as the decision's source (optional; task 15.9)")
 	monthFlag := flag.String("month", "", "YYYY-MM, the UTC month the status issue covers; its marker joins the body and month the data (optional; Req 6.66)")
