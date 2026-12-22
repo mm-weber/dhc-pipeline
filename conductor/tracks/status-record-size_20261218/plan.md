@@ -26,13 +26,13 @@ Dependency: phase 0 merged with the owner's answers to the two open questions (o
     - [x] 1.2b the index names each definition's file with its counts, and its aggregates equal the status data's
     - [x] 1.2c every finding and digest that no definition's file holds goes to a file of its repository's own (`unowned/<name>.json`): a removed repository's rows, and a finding on a digest no definition's tags reference (found by slice 1.2a), so no clock is lost
     - [x] 1.2d the command writes the files, the definition files before the index
-- [~] **1.3 RED and GREEN:** (1.3a, done: the join of an index and its files gives back the status data, a shared finding once; 1.3b, done: a missing file refused by name; 1.3c the command reads them; 1.3d `check-inactive-digests.sh`, Req 1.15, reads its baseline from them too, no longer from the issue) the read-back from the declared place (FR-2): clocks carried forward; a definition added or retired; a file the index names but which is missing, refused by name
-- [ ] **1.4 RED and GREEN:** the move (FR-5): no index there, the issue's JSON read once and every file written; no clock lost
-- [ ] **1.5 RED and GREEN:** the issue a bounded summary (FR-3), held on 1,000 generated definitions
-- [ ] **1.6 RED and GREEN:** the page an index and a page per definition (FR-4), held on 1,000 generated definitions
-- [ ] **1.7** The writing job and the declared place: the job with its one permission, the place's protection (a ruleset is the administrator's act: put to the owner with the exact export), the workflow lints green
-- [ ] **1.8** The documents and the record; the first rescans on main after the merge read, the clocks compared with the run before
-- [ ] **1.9** The pull request; the owner merges (checkpoint)
+- [x] **1.3 RED and GREEN:** the read-back from the declared place (FR-2): 1.3a the join of an index and its files gives back the status data, a shared finding once; 1.3b a missing file refused by name; 1.3c the command reads them; 1.3d `check-inactive-digests.sh` (Req 1.15) reads its baseline from them
+- [x] **1.4 RED and GREEN:** the move (FR-5): no index there, the issue's JSON read once and every file written; no clock lost
+- [x] **1.5 RED and GREEN:** the issue a bounded summary (FR-3), held on 1,000 generated definitions (1.5a the summary; 1.5b the command writes it; 1.5c an issue that is already a summary refused as the previous status; 1.5d the refactor)
+- [x] **1.6 RED and GREEN:** the page an index and a page per definition (FR-4), held on 1,000 generated definitions (1.6a the index page; 1.6b a definition's page from its own file; 1.6c the command writes the site, the one page of every finding removed)
+- [x] **1.7** The writing job and the declared place: the job with its one permission, the place's protection (a ruleset is the administrator's act: put to the owner with the exact export), the workflow lints green (1.7a the two values in the policy file; 1.7b `status-branch.sh`; 1.7c the workflow and lint rule R6; 1.7d a month starts once; the ruleset is put to the owner in the pull request)
+- [~] **1.8** (documents, ledger and LOG done; the rescans wait for the merge) The documents and the record; the first rescans on main after the merge read, the clocks compared with the run before
+- [~] **1.9** The pull request; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
@@ -44,3 +44,5 @@ Dependency: phase 0 merged with the owner's answers to the two open questions (o
 | --- | --- | --- | --- | --- |
 
 ---
+| 2026-12-22 | 1.7 | The run that finds no branch leaves the issue untouched; the summary appears one run later | Until the branch's first commit the issue holds the only copy of the clocks, and the publish step runs before that commit | Rule R6 of `lint-rescan-reads.sh` holds the condition |
+| 2026-12-22 | 1.7d | A slice added: a rollover on a previous status already of that month is no rollover | Found by the review of 1.7c: data committed before the month's issue exists would start the month twice and drop its fixed rows | Test and fix |

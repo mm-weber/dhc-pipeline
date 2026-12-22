@@ -241,9 +241,9 @@ var pageFuncs = template.FuncMap{
 	},
 }
 
-// render prints one named template of the embedded file. The file is parsed once per call; a template that fails to
-// parse or execute is a programming error, and panics rather than publishing
-// half a page.
+// render prints one named template of the embedded file. The file is parsed
+// once per call; a template that fails to parse or execute is a programming
+// error, and panics rather than publishing half a page.
 func render(name string, view any) string {
 	t := template.Must(template.New("page").Funcs(pageFuncs).Parse(pageTemplate))
 	var b bytes.Buffer

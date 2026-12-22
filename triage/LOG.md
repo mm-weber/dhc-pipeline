@@ -6648,3 +6648,53 @@ it, and validate run 50828552953 on b3eee25e was green.
 
 **Not seen live.** An address that no option offers, and an address named
 `none`: the lint's own tests hold both.
+
+## 2026-12-22: the status split by definition, on a branch of its own (task 26.1)
+
+*Images: none (the rescan's own record). Req 6.47, 6.61, 6.62, 6.66, 6.67 and 6.68 as amended this day.*
+
+**What was wrong.** The monthly status issue was three things at once: the
+publication, the next run's memory and the log. Its body held every finding
+twice, as a table and as JSON, and grew by about 12,400 characters a
+definition: 86,867 on 2026-12-22 for seven definitions, where GitHub
+documents 65,536. A catalogue of 100 images does not fit in one issue.
+
+**What changed.**
+
+- The status data is one file per definition, one per repository for what no
+  definition's file holds (a removed repository's rows), and an index with
+  the counts. The rescan's job `status-data` commits them to the branch
+  `status-data`, one commit per run. The next rescan reads them there.
+- The month's issue is a summary: the counts, at most 20 undecided findings,
+  the furthest past their ceiling first, and the links.
+- The page is an index and a page per definition, each drawn from that
+  definition's own file.
+
+**Tried on the live data.** The body of #479 of that day, 57 rows over seven
+definitions, was split and joined again: every row and every digest came back
+equal. The largest file is grafana's with 41,957 bytes, the index has 3,394.
+The summary drawn from it has 2,779 characters.
+
+**The first run after the merge** finds no branch. It reads the issue's JSON
+once, commits the files, and leaves the issue as it is, because until that
+commit the issue holds the only copy of the clocks. The second run rewrites
+the issue as a summary.
+
+**Two ways to lose the clocks, both closed.** An issue that is already a
+summary holds no clocks; read as the previous status it would have started
+every clock afresh, so it is refused by name. A month whose data was
+committed before its issue existed would have started twice, the second start
+dropping the rows fixed in between, so a month now starts once.
+
+**What changes for a reader.** The branch's history is the log from now on,
+in place of the closed monthly issues (the decision of 2026-12-06). The site
+serves `index.json` and the files beside it, and no longer `metrics.json`.
+A removed repository's findings are in its data file only, on no page.
+
+**Not protected yet.** Nothing stops a push to the branch by hand; a ruleset
+is the administrator's act. A re-run of an old rescan's commit job, after a
+newer run has committed, would put the older day on top.
+
+**What reads it next**: the first two rescans on main after the merge, the
+clocks compared with the run before. The ledger says until then that no
+rescan on main has run the new shape.
