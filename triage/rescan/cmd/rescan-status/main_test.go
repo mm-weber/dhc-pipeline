@@ -1464,3 +1464,102 @@ func TestRescanStatus_TheIssueBodyIsTheBoundedSummary(t *testing.T) {
 		})
 	}
 }
+
+// Req 6.67 (task 26.1): the issue body is a summary once the data is in the
+// status files. A summary with no index beside it means the files were lost,
+// and starting afresh would lose every clock, so the run ends and writes no
+// metrics.json. An empty body or one without the marker is no status issue:
+// the clocks start from today's evidence. With an index the body is not read.
+//
+// The example is previousStatusFixture's: valkey's HIGH first seen
+// 2026-11-02, drill-app's 2026-11-10, grafana's in today's report.
+func TestRescanStatus_ASummaryIsNoPreviousStatus(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const indexURL = "https://example.org/status/index.json"
+	const today = "2026-12-21"
+	fresh := []string{today, today, today}
+	asIs := func(summary string) string { return summary }
+
+	for _, tc := range []struct {
+		name        string
+		body        func(summary string) string
+		previousDir string   // "" for no flag, else a directory of the fixture
+		firstSeen   []string // valkey, drill-app, grafana; nil when the run is refused
+		warns       bool
+	}{
+		{"1 summary alone", asIs, "", nil, false},
+		{"2 summary and an empty directory", asIs, "empty", nil, false},
+		{"3 empty body", func(string) string { return "" }, "", fresh, true},
+		{"4 body without the marker", func(s string) string { return strings.ReplaceAll(s, rescan.StatusMarker, "") }, "", fresh, true},
+		{"5 summary and an index", asIs, "previous", []string{"2026-11-02", "2026-11-10", today}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, args := previousStatusFixture(t)
+			must(os.Mkdir(filepath.Join(dir, "empty"), 0o755))
+			data, err := os.ReadFile(filepath.Join(dir, "previous.json"))
+			must(err)
+			var earlier rescan.StatusData
+			must(json.Unmarshal(data, &earlier))
+			summary := rescan.RenderStatusSummary(earlier, rescan.SummaryOptions{Findings: 20, IndexURL: indexURL})
+			if !strings.Contains(summary, rescan.StatusMarker) || strings.Contains(summary, "```") {
+				t.Fatalf("the fixture's summary needs the marker and no fenced block:\n%s", summary)
+			}
+			body := filepath.Join(dir, "body.md")
+			must(os.WriteFile(body, []byte(tc.body(summary)), 0o644))
+
+			args = append(args, "--issue-findings", "20", "--index-url", indexURL, "--previous-body", body)
+			if tc.previousDir != "" {
+				args = append(args, "--previous-dir", filepath.Join(dir, tc.previousDir))
+			}
+			out, err := exec.Command(bin, args...).CombinedOutput()
+
+			if tc.firstSeen == nil {
+				if err == nil {
+					t.Errorf("exit 0; want a non-zero exit, the summary holds no clocks (output: %q)", out)
+				}
+				// one line says it all: the empty directory's warning names the flag too
+				said := false
+				for _, line := range strings.Split(string(out), "\n") {
+					said = said || strings.Contains(line, "--previous-body") && strings.Contains(line, "summary") && strings.Contains(line, "no status data")
+				}
+				if !said {
+					t.Errorf("no line names --previous-body and says that the issue holds a summary and no status data: %q", out)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "metrics.json")); !os.IsNotExist(err) {
+					t.Errorf("metrics.json is there (stat error: %v); want none written", err)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("%v; want exit 0 (output: %q)", err, out)
+			}
+			if got := strings.Contains(string(out), "today's evidence"); got != tc.warns {
+				t.Errorf("warns that the clocks start from today's evidence: %v; want %v (output: %q)", got, tc.warns, out)
+			}
+			data, err = os.ReadFile(filepath.Join(dir, "metrics.json"))
+			must(err)
+			var s rescan.StatusData
+			must(json.Unmarshal(data, &s))
+			got := map[string]string{}
+			for _, f := range s.Findings {
+				got[f.ID] = f.FirstSeen
+			}
+			for i, id := range []string{"CVE-2026-31001", "CVE-2026-31003", "CVE-2026-31002"} {
+				if !strings.HasPrefix(got[id], tc.firstSeen[i]) {
+					t.Errorf("%s: first_seen %q; want %s", id, got[id], tc.firstSeen[i])
+				}
+			}
+		})
+	}
+}
