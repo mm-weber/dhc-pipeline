@@ -144,3 +144,9 @@ func IndexStatus(s StatusData, files []DefinitionStatus) StatusIndex {
 	}
 	return idx
 }
+
+// JoinStatus is the reverse of SplitStatus and IndexStatus: the status data
+// of an index and its files, keyed by each entry's File.
+func JoinStatus(idx StatusIndex, files map[string]DefinitionStatus) (StatusData, error) {
+	return StatusData{}, nil
+}

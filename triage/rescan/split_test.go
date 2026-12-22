@@ -172,3 +172,82 @@ func TestSplitStatus_WhatNoDefinitionHoldsIsInItsRepositorysOwnFile(t *testing.T
 		t.Errorf("what no definition's file holds is in its repository's own file, after the definitions', in name order:\n got %+v\nwant %+v", got, want)
 	}
 }
+
+// Joining what was split gives back the same status data (Req 6.47; task
+// 26.1), so nothing is lost or doubled by keeping it in files. Index and
+// files go through JSON first, since that is how they are kept. Example:
+// CVE-2026-6 names no digest and is in both valkey files, and is one row
+// again; CVE-2026-1 is on two packages of valkey and stays two rows, beside
+// grafana's row of the same ID. The definitions are not in name order, so
+// the order of the joined rows cannot come from the order of the files.
+func TestJoinStatus_GivesBackWhatWasSplit(t *testing.T) {
+	const drill = "ghcr.io/mm-weber/dhc/drill-app"
+	bothIdx := "sha256:" + strings.Repeat("e", 64)
+	oldIdx := "sha256:" + strings.Repeat("d", 64)
+	one, ten := 1.0, 10.0
+
+	s := pageStatus()
+	// the shared fixture leaves these unset
+	s.Month = "2026-09"
+	s.Provenance = &ProvenanceStatus{Mode: "report", Covered: 2, Total: 3, Uncovered: []string{pageValkey + "@" + compatIdx}}
+	s.PreviousIssue = 151
+	s.EarlierIssues = []EarlierIssue{{Number: 151, Month: "2026-08"}, {Number: 120, Month: "2026-07"}}
+	s.Aggregates = StatusAggregates{Findings: 9, Undecided: 5, OverCeiling: 1, Decided: 3, Fixed: 1, OldestUndecidedDays: days(39), MedianDaysToDecision: &one, MedianDaysToFix: &ten}
+	// one digest with a tag of both valkey definitions, one with a tag of none
+	valkey := s.Repositories[1].Digests
+	s.Repositories[1].Digests = []DigestStatus{
+		valkey[0],
+		{Digest: bothIdx, Tags: []string{"9-alpine3.23", "9.1-alpine3.23-compat"}, Platforms: []string{"linux/amd64"}, Scanned: true, Document: true},
+		valkey[1],
+		{Digest: oldIdx, Tags: []string{"8-alpine3.23"}, Platforms: []string{"linux/amd64"}, Scanned: true, Document: true},
+	}
+	// in BuildStatus's order: repository, ID, package
+	open := FindingClock{Repository: pageValkey, Severity: "HIGH", Status: "undecided", FirstSeen: "2026-09-01T00:00:00Z", AgeDays: days(8), CeilingDays: days(90)}
+	openssl, stdlib, old := open, open, open
+	openssl.ID, openssl.Package = "CVE-2026-1", "pkg:apk/alpine/openssl"
+	stdlib.ID, stdlib.Package = "CVE-2026-1", "pkg:golang/stdlib"
+	old.ID, old.Digests = "CVE-2026-51", []string{oldIdx}
+	page := s.Findings // grafana's four, then CVE-2026-5 and CVE-2026-6 of valkey
+	s.Findings = slices.Concat(
+		[]FindingClock{{Repository: drill, ID: "CVE-2025-30204", Severity: "HIGH", Status: "removed", FirstSeen: "2026-08-01T00:00:00Z"}},
+		page[:4],
+		[]FindingClock{openssl, stdlib, page[4], old, page[5]},
+	)
+
+	roundTrip := func(from, to any) {
+		t.Helper()
+		b, err := json.Marshal(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defs := pageDefinitions()
+	split := SplitStatus(s, []Definition{defs[1], defs[2], defs[0]}) // valkey, valkey-compat, grafana
+	index := IndexStatus(s, split)
+	var idx StatusIndex
+	roundTrip(index, &idx)
+	files := map[string]DefinitionStatus{}
+	for i, f := range split {
+		var kept DefinitionStatus
+		roundTrip(f, &kept)
+		files[index.Files[i].File] = kept
+	}
+
+	got, err := JoinStatus(idx, files)
+	if err != nil {
+		t.Fatalf("every file the index names is there, so joining succeeds: %v", err)
+	}
+	if !reflect.DeepEqual(got, s) {
+		asJSON := func(v StatusData) string {
+			b, err := json.MarshalIndent(v, "", " ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(b)
+		}
+		t.Errorf("joining what was split gives back the same status data:\n got %s\nwant %s", asJSON(got), asJSON(s))
+	}
+}
