@@ -295,5 +295,12 @@ func RenderIndexPage(idx StatusIndex, defs []Definition) string {
 // definitions/<name>.html, from that definition's own file (Req 6.61; task
 // 26.1).
 func RenderDefinitionPage(idx StatusIndex, file DefinitionStatus, d Definition, expiries []Expiry) string {
-	return ""
+	s := StatusData{
+		GeneratedAt:  idx.GeneratedAt,
+		Run:          idx.Run,
+		Policy:       idx.Policy,
+		Repositories: []RepoStatus{{Repository: file.Repository, Digests: file.Digests}},
+		Findings:     file.Findings,
+	}
+	return render("definition", BuildPage(s, []Definition{d}, expiries))
 }
