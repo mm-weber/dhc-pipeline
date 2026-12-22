@@ -24,6 +24,7 @@
 // --out-dir writes the same data split into one file per definition, and an index.json (Req 6.47).
 // --previous-dir reads the previous status from such a directory; a file that is missing or does not parse is an error (Req 6.67).
 // When that directory is empty, no index was ever written: --previous-body is read instead, and without it the clocks start from today's evidence.
+// A --previous-body that is a summary holds no status data: reading the clocks from it is an error (Req 6.67).
 // --month names the UTC month the status issue covers (Req 6.66): the body
 // carries its marker and the data its month. --rollover starts that month
 // from the previous status's open findings: its fixed rows and the rows it
@@ -262,6 +263,10 @@ func main() {
 				fatal("previous-body: the fenced block does not parse: " + err.Error())
 			}
 			in.Previous = &prev
+		} else if strings.Contains(string(data), rescan.StatusMarker) {
+			// Written after the data moved to the status files: starting
+			// afresh would lose every clock.
+			fatal("--previous-body: the issue holds a summary and no status data, the clocks are in the status files --previous-dir reads (Req 6.67)")
 		} else {
 			warn("previous-body: no fenced JSON block, starting the clocks from today's evidence")
 		}
