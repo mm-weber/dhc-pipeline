@@ -1,10 +1,16 @@
 package rescan
 
+import (
+	"maps"
+	"slices"
+)
+
 // The published status split into one file per definition (Req 6.47; task
 // 26.1).
 
 // DefinitionStatus is one definition's file: its own digests and the
-// findings on them.
+// findings on them. With Definition empty it is a repository's own file: the
+// digests and findings no definition's file holds.
 type DefinitionStatus struct {
 	SchemaVersion int            `json:"schema_version"`
 	GeneratedAt   string         `json:"generated_at"`
@@ -15,10 +21,13 @@ type DefinitionStatus struct {
 }
 
 // SplitStatus returns one DefinitionStatus per definition, in the order
-// given. Rows are kept whole: a digest keeps all its tags, a finding all its
-// digests.
+// given, then one per repository with a digest or finding none of those
+// holds, in name order. Rows are kept whole: a digest keeps all its tags, a
+// finding all its digests.
 func SplitStatus(s StatusData, defs []Definition) []DefinitionStatus {
 	var out []DefinitionStatus
+	heldDigests := map[string]bool{} // repository@digest
+	heldFindings := map[int]bool{}   // index in s.Findings
 	for _, d := range defs {
 		ds := DefinitionStatus{SchemaVersion: s.SchemaVersion, GeneratedAt: s.GeneratedAt, Definition: d.Name, Repository: d.Repository}
 		mine := map[string]bool{}
@@ -29,16 +38,43 @@ func SplitStatus(s StatusData, defs []Definition) []DefinitionStatus {
 			for _, dg := range r.Digests {
 				if len(d.tagsOn(dg)) > 0 {
 					mine[dg.Digest] = true
+					heldDigests[r.Repository+"@"+dg.Digest] = true
 					ds.Digests = append(ds.Digests, dg)
 				}
 			}
 		}
-		for _, f := range s.Findings {
+		for i, f := range s.Findings {
 			if f.Repository == d.Repository && f.onAny(mine) {
+				heldFindings[i] = true
 				ds.Findings = append(ds.Findings, f)
 			}
 		}
 		out = append(out, ds)
+	}
+
+	unowned := map[string]*DefinitionStatus{}
+	fileOf := func(repository string) *DefinitionStatus {
+		if unowned[repository] == nil {
+			unowned[repository] = &DefinitionStatus{SchemaVersion: s.SchemaVersion, GeneratedAt: s.GeneratedAt, Repository: repository}
+		}
+		return unowned[repository]
+	}
+	for _, r := range s.Repositories {
+		for _, dg := range r.Digests {
+			if !heldDigests[r.Repository+"@"+dg.Digest] {
+				ds := fileOf(r.Repository)
+				ds.Digests = append(ds.Digests, dg)
+			}
+		}
+	}
+	for i, f := range s.Findings {
+		if !heldFindings[i] {
+			ds := fileOf(f.Repository)
+			ds.Findings = append(ds.Findings, f)
+		}
+	}
+	for _, repository := range slices.Sorted(maps.Keys(unowned)) {
+		out = append(out, *unowned[repository])
 	}
 	return out
 }
@@ -61,7 +97,8 @@ type StatusIndex struct {
 	Files          []IndexEntry      `json:"files"`
 }
 
-// IndexEntry names one definition's file and counts the findings in it.
+// IndexEntry names one file and counts the findings in it. Definition is
+// empty for a repository's own file.
 type IndexEntry struct {
 	Definition  string `json:"definition"`
 	Repository  string `json:"repository"`
@@ -91,10 +128,14 @@ func IndexStatus(s StatusData, files []DefinitionStatus) StatusIndex {
 	}
 	for _, f := range files {
 		ag := aggregate(f.Findings)
+		file := "definitions/" + f.Definition + ".json"
+		if f.Definition == "" {
+			file = "unowned/" + shortName(f.Repository) + ".json"
+		}
 		idx.Files = append(idx.Files, IndexEntry{
 			Definition:  f.Definition,
 			Repository:  f.Repository,
-			File:        "definitions/" + f.Definition + ".json",
+			File:        file,
 			Undecided:   ag.Undecided,
 			OverCeiling: ag.OverCeiling,
 			Decided:     ag.Decided,
