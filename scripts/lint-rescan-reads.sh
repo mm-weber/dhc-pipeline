@@ -262,13 +262,29 @@
 #          finds no status branch the issue holds the only copy of the clocks
 #          and is left alone; the next run rewrites it as a summary;
 #      (d) the job status-data needs rescan, its if: is exactly
-#          always() && needs.rescan.outputs.generated != '', its permissions
-#          are contents: write and nothing else, and one of its steps runs
+#          always() && needs.rescan.outputs.generated != '', and one of its
+#          steps runs
 #          scripts/status-branch.sh commit "$branch" status-data "$MESSAGE"
 #          after the same read of the branch's name;
-#      (e) no other job has contents: write, declared by the job or taken
-#          from the workflow's permissions, and no other step calls
-#          scripts/status-branch.sh.
+#      (e) no other step calls scripts/status-branch.sh.
+#      And (Req 6.71; task 26.5) that job pushes with a deploy key, which no
+#      other job can read, and no job pushes with the workflow token:
+#      (f) the permissions of status-data are contents: read and nothing
+#          else (its checkout reads);
+#      (g) it names environment: status-data, as that text or as a mapping
+#          with that name: the environment holds the key;
+#      (h) its first step is the checkout (actions/checkout@...) with
+#          ssh-key: ${{ secrets.STATUS_DATA_DEPLOY_KEY }}, exactly, and
+#          persist-credentials is left out or true: the script pushes with
+#          the key the checkout leaves;
+#      (i) no job, status-data included, has contents: write or write-all,
+#          declared by the job or taken from the workflow's permissions;
+#      (j) no other job names the environment status-data, and the text
+#          STATUS_DATA_DEPLOY_KEY stands in no other key or value of the
+#          workflow, in a job or at the top level. Upper and lower case are
+#          the same here, as they are to GitHub; a comment does not count.
+#          Example: a job preview with 'env: KEY: ${{
+#          secrets.STATUS_DATA_DEPLOY_KEY }}' is refused.
 #      The if:
 #      of step status_previous (it runs after a successful or failed
 #      re-attestation) is held by scripts/lint-rescan-steps.sh;
@@ -422,6 +438,11 @@
 #   before it is not found); that each closed issue first gets its comment,
 #   that only the legacy issue is retitled, and what the branches taken
 #   on a failed comment, retitle or close do are not read.
+#   For the deploy key (Req 6.71): the secret and the environment are found
+#   by their names as text. Not found are: a name put together by an
+#   expression, all secrets handed on at once (toJSON(secrets),
+#   'secrets: inherit'), and what the token may do where neither the job nor
+#   the workflow declares permissions (the repository's default).
 #   For R7 also: it holds that the two file names sit on the lines named,
 #   not that the reporter is then called with that argument.
 #   For R8 also: what the 'if ! ' branch does (the ::error:: line, the
@@ -499,6 +520,10 @@ PREVIOUS_BODY_ARG = '--previous-body "$OUT/status/previous.md"'  # the issue, re
 DATA_JOB, DATA_NEEDS = "status-data", "rescan"         # the job that commits the status data, and the job it needs (R6, task 26.1)
 DATA_IF = "always() && needs.rescan.outputs.generated != ''"  # its whole if: (R6, task 26.1)
 DATA_COMMIT = 'scripts/status-branch.sh commit "$branch" status-data "$MESSAGE"'  # the whole command (R6, task 26.1)
+DATA_ENV = "status-data"                               # the environment that holds the deploy key (R6, task 26.5)
+DATA_CHECKOUT = "actions/checkout@"                    # the first step of that job (R6, task 26.5)
+DATA_SECRET = "STATUS_DATA_DEPLOY_KEY"                 # the deploy key the job pushes with (R6, task 26.5)
+DATA_KEY = "${{ secrets." + DATA_SECRET + " }}"        # the checkout's whole ssh-key: (R6, task 26.5)
 # The inputs under OUT that the lines of step status above its guard ask
 # for in the real workflow (.github/workflows/rescan.yml, step id status:
 # the files its loop tests with '[ -e' and the folder it tests with '[ -d');
@@ -971,6 +996,21 @@ cond = str(by_id[PUBLISH].get("if") or "")
 if STORE_PRESENT not in cond:
     what = "declares no if:" if not cond else f"has if: '{cond}'"
     err(f"step '{PUBLISH}' {what}, which does not name {STORE_PRESENT}; on the run that finds no status branch the issue holds the only copy of the clocks and is left alone (Req 6.47, 6.66, R6)")
+def environment_of(job):
+    # the name of the job's environment, given as text or as a mapping, or None
+    env = job.get("environment")
+    return env.get("name") if isinstance(env, dict) else env
+def texts(node, at=()):
+    # every key and value below node as (where it stands, its text)
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield at + (k, "key"), str(k)
+            yield from texts(v, at + (k,))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from texts(v, at + (i,))
+    else:
+        yield at, str(node)
 # (d) the job that commits
 jobs = wf.get("jobs") or {}
 data_job = jobs.get(DATA_JOB)
@@ -986,27 +1026,51 @@ else:
     if cond != DATA_IF:
         what = "declares no if:" if not cond else f"has if: '{cond}'"
         err(f"{who} {what}, which is not exactly '{DATA_IF}'; the day's status is committed whenever it was generated, also when the rescan is red for another reason, and never without data (Req 6.47, R6)")
-    if data_job.get("permissions") != {"contents": "write"}:
-        err(f"{who} has the permissions {json.dumps(data_job.get('permissions'))}, not exactly contents: write; it pushes the status branch and does nothing else (Req 6.67, R6)")
+    # (f) its token only reads
+    if data_job.get("permissions") != {"contents": "read"}:
+        what = f"has the permissions {json.dumps(data_job['permissions'])}" if "permissions" in data_job else "declares no permissions"
+        err(f"{who} {what}, not exactly contents: read; its checkout reads, and it pushes with the deploy key (Req 6.71, R6)")
+    # (g) the environment that holds the key
+    if environment_of(data_job) != DATA_ENV:
+        what = f"has the environment {json.dumps(data_job['environment'])}" if "environment" in data_job else "declares no environment"
+        err(f"{who} {what}, not environment: {DATA_ENV}; that environment holds the deploy key it pushes with (Req 6.71, R6)")
     data_steps = data_job.get("steps") or []
+    # (h) the checkout that leaves the key
+    first = data_steps[0] if data_steps else {}
+    if not str(first.get("uses") or "").startswith(DATA_CHECKOUT):
+        err(f"{who} does not have the checkout ({DATA_CHECKOUT}...) as its first step; the script pushes with the key that checkout leaves (Req 6.71, R6)")
+    else:
+        given = first.get("with") or {}
+        if given.get("ssh-key") != DATA_KEY:
+            what = f"ssh-key: {given['ssh-key']}" if "ssh-key" in given else "no ssh-key:"
+            err(f"{who} has a checkout with {what}, not exactly 'ssh-key: {DATA_KEY}'; the script pushes with the key the checkout leaves (Req 6.71, R6)")
+        if str(given.get("persist-credentials", True)).lower() != "true":
+            err(f"{who} has a checkout with persist-credentials: {given['persist-credentials']}; the key is then gone before the script pushes with it (Req 6.71, R6)")
     data_step = (next((s for s in data_steps if any(l.strip() == DATA_COMMIT for l in run_lines(s))), None)
                  or next((s for s in data_steps if any(STORE_SCRIPT in l for l in run_lines(s))), None))
     data_lines = run_lines(data_step or {})
     commit_at = holds_store_call(who, data_lines, DATA_COMMIT, "the tested script makes the commit, and a rejected push fails the job")
     if commit_at is not None:
         holds_branch_read(who, data_lines, commit_at)
-# (e) one writer
+# (e) one writer, (i) no job that pushes with the workflow token, (j) one job in the environment
 for jid, job in jobs.items():
     job = job or {}
     perms = job["permissions"] if "permissions" in job else wf.get("permissions")
-    if jid != DATA_JOB and (perms == "write-all" or (isinstance(perms, dict) and perms.get("contents") == "write")):
-        err(f"job '{jid}' has contents: write; the job '{DATA_JOB}' alone may push, so no token beside scanners that read foreign images can (Req 6.67, R6)")
+    if perms == "write-all" or (isinstance(perms, dict) and perms.get("contents") == "write"):
+        err(f"job '{jid}' has contents: write; no job pushes with the workflow token, the job '{DATA_JOB}' alone pushes, with its deploy key (Req 6.67, 6.71, R6)")
+    if jid != DATA_JOB and str(environment_of(job) or "").lower() == DATA_ENV:
+        err(f"job '{jid}' names the environment {DATA_ENV}; the job '{DATA_JOB}' alone may, since that environment holds the deploy key (Req 6.71, R6)")
     for n, s in enumerate(job.get("steps") or [], 1):
         if s is by_id[STATUS_READ] or s is data_step or not any(STORE_SCRIPT in l for l in run_lines(s)):
             continue
         who = s.get("id") or s.get("name")
         who = f"step '{who}'" if who else f"step {n}"
         err(f"{who} of job '{jid}' calls {STORE_SCRIPT}; step '{STATUS_READ}' alone fetches the status branch and one step of the job '{DATA_JOB}' alone commits to it (Req 6.67, R6)")
+# (j) the secret, named once: on the ssh-key line of (h)
+KEY_LINE = ("jobs", DATA_JOB, "steps", 0, "with", "ssh-key")
+named_in = [at for at, text in texts(wf) if DATA_SECRET.lower() in text.lower() and not (at == KEY_LINE and text == DATA_KEY)]
+for place in dict.fromkeys(f"job '{at[1]}'" if at[0] == "jobs" else f"the top-level key '{at[0]}'" for at in named_in):
+    err(f"{place} names the secret {DATA_SECRET} outside the ssh-key: line of the checkout of the job '{DATA_JOB}'; that line alone may read the deploy key (Req 6.71, R6)")
 if not any(LOOKUP in l for l in run_lines(by_id[ENRICH])):
     err(f"step '{ENRICH}' does not run '{LOOKUP}'; the list the EPSS lookup asks is the one step '{FILL}' hands the reporter as {ASKED_ARG} (F18, R7)")
 epss_lines = [l for l in run_lines(by_id[FILL]) if EPSS_ARG in l]
@@ -1108,5 +1172,5 @@ for l in run_lines(by_id.get(SWITCHES) or {}):
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, the one job with contents: write, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment")
 PY
