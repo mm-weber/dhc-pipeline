@@ -7,7 +7,7 @@
 #   <dir>     holds actions.json (cmd/rescan-lifecycle) and labels.json
 #             (scripts/triage-policy.sh resolved-labels);
 #   <commit>  the full sha of the status branch commit that holds the
-#             evidence files.
+#             evidence files; empty when that commit failed.
 # Its stdout is the three counts and nothing else: the workflow appends it to
 # GITHUB_OUTPUT, which refuses other lines. Lines for a reader go to stderr.
 #
@@ -70,11 +70,15 @@ STUB
   : > "$SB/argv"; : > "$SB/fails"
   DIR="$SB/lifecycle"
 }
+# run [<argument>...]: the script with these arguments, "$DIR" "$COMMIT" when
+# none is given. VIA is an env command that changes the runner's variables.
+VIA=(env)
 run() {
+  [ $# -gt 0 ] || set -- "$DIR" "$COMMIT"
   OUT=$(env -u GITHUB_OUTPUT PATH="$SB/bin:$PATH" STUB_ARGV="$SB/argv" STUB_COMMENTS="$SB/comments" \
     STUB_FAILS="$SB/fails" STUB_LABEL_EXISTS=resolved:fixed GH_TOKEN=test-token GITHUB_SERVER_URL=https://ghe.example \
     GITHUB_REPOSITORY=owner/repo \
-    "$APPLY" "$DIR" "$COMMIT" 2>"$SB/stderr"); RC=$?
+    "${VIA[@]}" "$APPLY" "$@" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
 }
 # ops: the gh calls in order, one per line:
@@ -104,6 +108,9 @@ check_ops() { # <label> <want ops, one per line>
   [ "$got" = "$2" ] && pass "$1: gh calls in order" \
     || fail "$1: gh calls not as wanted" "want:" "$2" "got:" "$got" "rc=$RC" "stderr: $ERR"
 }
+check_no_gh() { # <label>: not even a call that ops leaves out
+  [ ! -s "$SB/argv" ] && pass "$1: no gh call" || fail "$1: gh was called" "got:" "$(cat "$SB/argv")"
+}
 check_rc() { # <label> <want rc>
   [ "$RC" -eq "$2" ] && pass "$1: exit $2" || fail "$1: rc=$RC, want $2" "stdout: $OUT" "stderr: $ERR"
 }
@@ -128,9 +135,14 @@ check_error() { # <label> <issue> <what failed, an extended regex>
     && pass "$1: an error line names #$2 and what failed ($3)" \
     || fail "$1: no '::error::lifecycle-apply: ' line names #$2 and what failed ($3)" "stderr: $ERR"
 }
+check_not_applied() { # <label> <issue> <close|reopen|relabel>: one line holds all three
+  grep -E '^::error::lifecycle-apply: ' <<<"$ERR" | grep -w -- "$2" | grep -w -- "$3" | grep -qF "not applied" \
+    && pass "$1: an error line says the $3 of #$2 is not applied" \
+    || fail "$1: no '::error::lifecycle-apply: ' line says the $3 of #$2 is not applied" "stderr: $ERR"
+}
 check_no_error() { # <label> <issue>
   ! grep '^::error::' <<<"$ERR" | grep -qw -- "$2" && pass "$1: no error line names #$2" \
-    || fail "$1: an error line names #$2, which was applied" "stderr: $ERR"
+    || fail "$1: an error line names #$2, on which nothing failed" "stderr: $ERR"
 }
 check_stdout() { # <label> <the whole stdout>
   [ "$OUT" = "$2" ] && pass "$1: stdout is exactly $(paste -sd, - <<<"$2")" \
@@ -268,6 +280,67 @@ for n in 701 702 703 711 712 713; do
 done
 for n in 547 401; do check_no_error "evidence linked" "$n"; done
 check_stdout "evidence linked" $'closed=1\nreopened=1\nrelabelled=0'
+
+# decided: a label, two closes, two reopens, two relabels and a kept issue.
+decided() {
+  echo '{"fixed": {"color": "0E8A16", "description": "the package version bumped", "name": "resolved:fixed"}}' > "$DIR/labels.json"
+  jq -n --arg sha "$SHA" '
+    def issue($n): {number: $n, id: "CVE-2026-8000", remove_labels: ["resolved:absent"]};
+    {close: [801, 802 | issue(.) + {label: "resolved:fixed", comment: "Gone"}],
+     reopen: [811, 812 | issue(.) + {comment: "Back"}],
+     relabel: [821, 822 | issue(.) + {reason: "still reported"}],
+     kept: [{number: 830, id: "CVE-2026-8030", reason: "reported in grafana"}],
+     held: []} | '"$WITH_EVIDENCE" > "$DIR/actions.json"
+}
+
+# 4: the commit of the status data failed, so <commit> is empty and there is
+#    nothing to link (Req 6.72): gh is not called, not even for a label, and
+#    each decided close, reopen and relabel is named as not applied. With
+#    nothing decided there is nothing to name and the run passes: the failed
+#    commit is already red in its own job.
+fresh; decided
+run "$DIR" ""
+check_rc "no commit" 1
+check_no_gh "no commit"
+for n in 801 802; do check_not_applied "no commit" "$n" close; done
+for n in 811 812; do check_not_applied "no commit" "$n" reopen; done
+for n in 821 822; do check_not_applied "no commit" "$n" relabel; done
+check_no_error "no commit" 830
+check_prints "no commit" "kept open #830 CVE-2026-8030: reported in grafana"
+check_stdout "no commit" $'closed=0\nreopened=0\nrelabelled=0'
+jq '.close = [] | .reopen = [] | .relabel = []' "$DIR/actions.json" > "$SB/none.json"
+mv "$SB/none.json" "$DIR/actions.json"; : > "$SB/argv"
+run "$DIR" ""
+check_rc "no commit, nothing decided" 0
+check_no_gh "no commit, nothing decided"
+check_prints "no commit, nothing decided" "kept open #830 CVE-2026-8030: reported in grafana"
+check_stdout "no commit, nothing decided" $'closed=0\nreopened=0\nrelabelled=0'
+
+# 5: what is refused before gh is asked: a commit that is not a full sha, a
+#    runner variable that is unset or empty, and a missing second argument,
+#    which is a wrong call and not a failed commit.
+for bad in main "${COMMIT%?}" "${COMMIT}0" "${COMMIT%?}g" "${COMMIT^^}"; do
+  fresh; decided
+  run "$DIR" "$bad"
+  check_rc "commit '$bad'" 2
+  check_no_gh "commit '$bad'"
+done
+for var in GITHUB_SERVER_URL GITHUB_REPOSITORY; do
+  fresh; decided
+  VIA=(env -u "$var"); run
+  check_rc "$var unset" 1
+  check_no_gh "$var unset"
+  fresh; decided
+  VIA=(env "$var="); run
+  check_rc "$var empty" 1
+  check_no_gh "$var empty"
+done
+VIA=(env)
+fresh; decided
+run "$DIR"
+check_rc "one argument" 2
+check_no_gh "one argument"
+check_prints "one argument" "::error::lifecycle-apply: usage: lifecycle-apply.sh <dir> <commit>"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lifecycle-apply tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
