@@ -3,7 +3,7 @@
 **Track ID:** attest-on-change_20261218
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-18
-**Status:** [~] phase 0 merged (#561, 3508e8c); phase 1 in progress
+**Status:** [x] complete: phase 0 #561 (3508e8ca), phase 1 #576 (9f3ac4dd); the first four rescans on main read on 2026-12-23
 
 ## Overview
 
@@ -27,8 +27,8 @@ Dependency: phase 0 merged, the owner's go. Task 26.2.
   - [x] **1.3b** (2f03fccf, a04db81d) the policy key `triage.report_max_age` (7d), read by `scripts/triage-policy.sh report-max-age`, held by the schema
   - [x] **1.3c** (0c67a6b9, 4c6739ad; every doubt signs, guarded in 212b87be, proved by three mutations) `scripts/reattest.sh` reads the attested report through verification and signs only on a change; an unreadable or second report signs
   - [x] **1.3d** (03b16853, 08b72b0e) the record and the status data say how many of a digest's reports were kept and re-checked; the run's summary counts them
-- [ ] **1.4** The documents and the record (done, 46f634d9); the first rescans after the merge read, the step's time before and after (open until then)
-- [ ] **1.5** The pull request; the owner merges (checkpoint)
+- [x] **1.4** The documents and the record (46f634d9); the first rescans after the merge read, the step's time before and after
+- [x] **1.5** The pull request; the owner merges (checkpoint) (#576, merged 2026-12-21 as 9f3ac4dd)
 
 ### Verification (orchestrator)
 
