@@ -163,6 +163,8 @@ triage:
   report_max_age: regex(r'^\s*\d+d\s*$')
   # A whole number above 0, as the reader asks: no text, fraction or boolean.
   status_issue_findings: int(min=1)
+  # A whole number above 0, as at `status_issue_findings`.
+  comment_evidence_lines: int(min=1)
   # A plain branch name and never main, as the reader asks: the status is
   # never committed to the default branch.
   status_branch: regex(r'^(?!main\Z)[a-z0-9][a-z0-9._-]*\Z')

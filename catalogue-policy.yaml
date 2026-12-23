@@ -309,6 +309,10 @@ triage:
   # The most undecided findings the status issue lists, the worst first; the
   # status data holds every finding (Req 6.66). A whole number above 0.
   status_issue_findings: 20
+  # The most evidence lines a comment on a closed or reopened cve issue shows;
+  # the issue's evidence file on the status branch holds every line (Req 6.72).
+  # A whole number above 0.
+  comment_evidence_lines: 10
   # The branch the rescan commits the status data to, one commit per run, and
   # reads it back from; it holds nothing else and is never main (Req 6.47).
   status_branch: status-data
