@@ -478,6 +478,10 @@ workflows:
       status-data:
         permissions:
           contents: read # its checkout; it pushes the status data with a deploy key (task 26.5, Req 6.71)
+      lifecycle-apply:
+        permissions:
+          contents: read # its checkout
+          issues: write # it closes, reopens and relabels the cve issues (task 26.4, Req 6.72)
   renovate.yml:
     schedule: "0 */4 * * *"
     inputs:
