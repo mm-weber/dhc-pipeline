@@ -664,7 +664,7 @@
   - [x] 26.3 A failed re-attestation holds back only the findings its evidence bears on: measured first (125 rescans since #189, two holds of one close each, the first touching none of its evidence); each platform manifest's evidence its latest attested report, counted for a finding only where the day's scan agrees and its database knew the finding; OpenVEX failures and digests not supported hold nothing; a relabel never held (the owner's answers of 2026-12-18 after the second council: 1 C, 2 no earlier report for a digest not scanned, retried and alerted on with the sharding of the rescan) [conductor track per-digest-lifecycle_20261218]
     - _Requirements: Req 6.52, Req 6.53, Req 6.54, Req 6.56, Req 6.57, Req 6.63, Req 7.11_
   - [ ] 26.4 A close comment within GitHub's comment limit at a thousand images: every close names every supported digest examined (#460: 1,737 characters for seven, 99 to 120 for each further digest), past 65,536 at about 565 supported digests by that list alone, and at about 95 to 160 when they share one finding, by the lists of images filed against and covering artifacts (measured 2026-12-23 on #263, #460, #547); the comment to cite a checksummed list in the data branch of task 26.1 (the owner's answer 3 of 2026-12-18) [conductor track close-comment-size_20261223]
-    - _Requirements: Req 6.47, Req 6.52, Req 6.53, Req 6.57, Req 7.11_
+    - _Requirements: Req 6.52, Req 6.53, Req 6.57, Req 6.72, Req 7.11_
   - [x] 26.5 The status branch takes commits from the rescan's one job alone: pushed with a deploy key from an environment of its own, no job with write permission on the contents, two rulesets [conductor track status-data-writer_20261223]
     - _Requirements: Req 6.71, Req 7.11, Req 9.8, Req 9.9_
 

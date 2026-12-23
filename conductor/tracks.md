@@ -8,7 +8,7 @@
 
 ## Active tracks
 
-### [ ] close-comment-size_20261223: A close comment that stays short, its evidence in the data branch
+### [~] close-comment-size_20261223: A close comment that stays short, its evidence in the data branch
 
 **Description:** A close comment carries every digest and artifact it rests on and outgrows GitHub's documented limit at about 95 to 160 images sharing one finding; the evidence goes to a file per issue in the data branch, the comment stays short with a link and a checksum, and the closes are applied after that commit (the owner's answer 3 of 2026-12-18; Req 6.47, 6.52, 6.53, 6.57 to be amended; task 26.4)
 **Priority:** low (no clock)
