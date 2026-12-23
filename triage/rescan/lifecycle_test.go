@@ -196,7 +196,8 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
 	}
 	a := Lifecycle(in)
 	got := []Evidence{closeFor(t, a, 60).Evidence, closeFor(t, a, 22).Evidence}
-	got[0].SBOM, got[1].SBOM = nil, nil // compared in the next test
+	got[0].SBOM, got[1].SBOM = nil, nil       // compared in the next test
+	got[0].Earlier, got[1].Earlier = nil, nil // compared in TestLifecycle_ACloseCarriesTheEarlierReportsItCounted
 
 	scanner := EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"}
 	examined := []ExaminedDigest{
@@ -362,7 +363,9 @@ func TestLifecycle_ACoveredCloseCarriesItsCoveringArtifacts(t *testing.T) {
 	a := Lifecycle(in)
 	got := []Evidence{}
 	for _, is := range in.Issues {
-		got = append(got, closeFor(t, a, is.Number).Evidence)
+		e := closeFor(t, a, is.Number).Evidence
+		e.Earlier = nil // compared in TestLifecycle_ACloseCarriesTheEarlierReportsItCounted
+		got = append(got, e)
 	}
 
 	none := []string{}
@@ -398,6 +401,22 @@ func TestLifecycle_ACoveredCloseCarriesItsCoveringArtifacts(t *testing.T) {
 		g, _ := json.Marshal(got)
 		w, _ := json.Marshal(want)
 		t.Errorf("a close on coverage carries each covering artifact and everything examined, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
+// Req 6.53, 6.72 (task 26.4): a close on coverage also lists the reports of
+// its finding below the decision aperture. Example: a statement covers #25's
+// finding on grafana and trivy rates it MEDIUM on cert-manager, so its evidence
+// names cert-manager's report.
+func TestLifecycle_ACoveredCloseCarriesTheReportsOutsideTheAperture(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, vexed("CVE-2026-42151", "not_affected"))}
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{{VulnerabilityID: "CVE-2026-42151", PkgName: "x", Severity: "MEDIUM"}})}
+	in.Issues = []CVEIssue{{Number: 25, ID: "CVE-2026-42151", State: "open"}}
+	e := closeFor(t, Lifecycle(in), 25).Evidence
+	want := []OutsideFinding{{Repository: cmRepo, Manifest: cmAmd, Severity: "MEDIUM"}}
+	if e.Reason != "covered" || !reflect.DeepEqual(e.Outside, want) {
+		t.Errorf("a close on coverage lists the reports below the decision aperture;\n got  %s %+v\n want covered %+v", e.Reason, e.Outside, want)
 	}
 }
 
@@ -1022,6 +1041,54 @@ func TestLifecycle_CoveredCloseNamesTheEarlierReport(t *testing.T) {
 			t.Errorf("the covered close of #41 names the earlier report it counted, %q missing from %q", want, c.Comment)
 		}
 	}
+}
+
+// Req 6.72, FR-3 (task 26.4): a close names each earlier attested scan report
+// it counted as data, in the order of the comment's lines. Example: grafana's
+// two reports could not be attested today, so #22, absent, and #41, covered,
+// both list the two reports attested to its manifests before. cert-manager was
+// attested today, so its earlier report is not counted. With grafana attested
+// today too, both lists are empty, not null.
+func TestLifecycle_ACloseCarriesTheEarlierReportsItCounted(t *testing.T) {
+	in := baseLifecycle()
+	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	amd := manifestReport(grafanaRepo, grafanaAmd, nil, vexed("CVE-2026-21728", "not_affected"))
+	arm := manifestReport(grafanaRepo, grafanaArm, nil)
+	in.Digests[0].Reports = []TrivyReport{amd, arm}
+	in.Digests[0].Attestation = DigestNotReattestedToday
+	in.Digests[0].AttestationFailed = "scan report attestation"
+	in.Digests[1].Attestation = DigestAttested
+	in.Earlier = map[string]EarlierReport{
+		grafanaAmd: {Report: amd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}},
+		grafanaArm: {Report: arm, AttestedAt: "2026-09-03T06:40:07Z", Scanner: Scanner{Version: "0.70.0", DBUpdatedAt: "2026-09-02T12:00:00Z"}},
+		cmAmd:      {Report: in.Digests[1].Reports[0], AttestedAt: "2026-09-04T06:42:30Z", Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}},
+	}
+	in.Issues = []CVEIssue{
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-01T00:00:00Z"},
+		{Number: 41, ID: "CVE-2026-21728", State: "open", Filed: "2026-09-01T00:00:00Z"},
+	}
+	check := func(when string, want []EarlierEvidence) {
+		t.Helper()
+		a := Lifecycle(in)
+		for number, reason := range map[int]string{22: "absent", 41: "covered"} {
+			e := closeFor(t, a, number).Evidence
+			if e.Reason != reason {
+				t.Fatalf("%s: #%d closes as %s; got %q", when, number, reason, e.Reason)
+			}
+			if !reflect.DeepEqual(e.Earlier, want) {
+				g, _ := json.Marshal(e.Earlier)
+				w, _ := json.Marshal(want)
+				t.Errorf("%s: the %s close of #%d names each earlier report it counted, digests in full and the list never null;\n got  %s\n want %s", when, reason, number, g, w)
+			}
+		}
+	}
+	check("grafana not attested today", []EarlierEvidence{
+		{Repository: grafanaRepo, Manifest: grafanaAmd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: EvidenceScanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}},
+		{Repository: grafanaRepo, Manifest: grafanaArm, AttestedAt: "2026-09-03T06:40:07Z", Scanner: EvidenceScanner{Version: "0.70.0", DBUpdatedAt: "2026-09-02T12:00:00Z"}},
+	})
+
+	in.Digests[0].Attestation, in.Digests[0].AttestationFailed = DigestAttested, ""
+	check("every digest attested today", []EarlierEvidence{})
 }
 
 // Req 6.52, 6.54, FR-3 (slice 1.4c): an earlier attested scan report counts on

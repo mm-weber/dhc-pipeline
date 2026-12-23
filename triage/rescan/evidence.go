@@ -22,6 +22,7 @@ type Evidence struct {
 	FiledAgainst  []string           `json:"filed_against"`      // the images the issue named when filed
 	Examined      []ExaminedDigest   `json:"examined"`           // every supported digest examined
 	Outside       []OutsideFinding   `json:"outside_aperture"`   // the reports of the finding below the decision aperture
+	Earlier       []EarlierEvidence  `json:"earlier_reports"`    // the reports attested before today that the close counted (FR-3)
 	SBOM          *SBOMEvidence      `json:"sbom,omitempty"`     // nil on evidence that reads no SBOM, never on a close on absence
 	Covering      []CoveringArtifact `json:"covering,omitempty"` // what covers the finding, on a close on coverage only
 }
@@ -46,6 +47,15 @@ type OutsideFinding struct {
 	Repository string `json:"repository"`
 	Manifest   string `json:"manifest"`
 	Severity   string `json:"severity"`
+}
+
+// EarlierEvidence is one platform manifest's scan report attested before
+// today, counted where today's was not attested (FR-3).
+type EarlierEvidence struct {
+	Repository string          `json:"repository"`
+	Manifest   string          `json:"manifest"`
+	AttestedAt string          `json:"attested_at"` // RFC 3339
+	Scanner    EvidenceScanner `json:"scanner"`     // what the report was made with
 }
 
 // CoveringArtifact is one exception or OpenVEX statement that covers the
