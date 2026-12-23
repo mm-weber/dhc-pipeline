@@ -54,6 +54,7 @@ func main() {
 	reattestRecord := flag.String("reattest-record", "", "scripts/reattest.sh's reattest.jsonl; each digest's attestation is read from its line, a digest without one is an error (required; F69, Req 6.64)")
 	earlierDir := flag.String("earlier", "", "scan reports attested before today, sha256-<hex>.vuln.json (scripts/read-earlier-reports.sh) (optional; Req 6.58, FR-3)")
 	evidenceLines := flag.Int("evidence-lines", 0, "the most evidence lines a comment shows, at least 1 (triage-policy.sh comment-evidence-lines) (required; Req 6.72)")
+	flag.String("evidence-dir", "", "where to write evidence/<issue number>.json for each close and reopen (required; Req 6.72)")
 	outFile := flag.String("out", "", "where to write actions.json (required)")
 	flag.Parse()
 	for _, req := range []struct{ name, value string }{{"--enumeration", *enumeration}, {"--reports", *reportsDir}, {"--sboms", *sbomsDir},
