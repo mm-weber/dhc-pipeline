@@ -1607,3 +1607,97 @@ func TestLifecycle_ACommentStaysShortForAThousandDigests(t *testing.T) {
 		}
 	})
 }
+
+// Req 6.56, 6.72 (task 26.4): an evidence line says what it shows, on one
+// line, also when it is cut or its text has line breaks. Example: stdlib is
+// bumped in 40 SBOMs, more than 400 characters can list, so "every occurrence
+// bumped" stands before the first version. An exception that reads "waiting on
+// grafana", line break, "Label: until v12.4.7" stays on its one line and adds
+// no second label; the evidence data keeps its text as written.
+func TestLifecycle_AnEvidenceLineSaysItsVerdictOnOneLine(t *testing.T) {
+	stdlib := Package{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}
+	for _, tc := range []struct {
+		name     string
+		packages []Package
+		sbom     []SBOMComponent // what each of the 40 manifests holds
+		verdict  string
+		list     string // how the line's list starts, "" when it has none and is not cut
+	}{
+		{"bumped", []Package{stdlib}, []SBOMComponent{comp("stdlib", "go1.26.4")}, "every occurrence bumped", "go1.26.4"},
+		{"not bumped", []Package{stdlib}, []SBOMComponent{comp("stdlib", "go1.26.3")}, "not shown as bumped", "go1.26.3"},
+		{"no SBOM", []Package{stdlib}, nil, "no bump is claimed", "sha256:"},
+		{"removed", []Package{stdlib}, []SBOMComponent{comp("other", "v1.0.0")}, "in no supported manifest's SBOM now", ""},
+		{"no installed version", []Package{{Name: "stdlib"}}, []SBOMComponent{comp("stdlib", "go1.26.4")}, "no bump can be shown", ""},
+		{"no package", nil, []SBOMComponent{comp("stdlib", "go1.26.4")}, "no version bump can be shown", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := baseLifecycle()
+			in.Digests, in.SBOMs = in.Digests[:1], map[string][]SBOMComponent{}
+			in.Digests[0].Reports = nil
+			for n := range 40 {
+				m := fmt.Sprintf("sha256:%012x%052x", n, 0)
+				in.Digests[0].Reports = append(in.Digests[0].Reports, manifestReport(grafanaRepo, m, nil))
+				in.SBOMs[m] = tc.sbom
+			}
+			in.Issues = []CVEIssue{{Number: 1, ID: "CVE-2026-00001", State: "open", Packages: tc.packages}}
+			_, rest, _ := strings.Cut(closeFor(t, Lifecycle(in), 1).Comment, "\n- ")
+			line, _, _ := strings.Cut(rest, "\n")
+
+			if cut := strings.HasSuffix(line, "…"); cut != (tc.list != "") {
+				t.Fatalf("the line is cut: %t, want %t; got %q", cut, !cut, line)
+			}
+			verdict := strings.Index(line, tc.verdict)
+			if verdict < 0 {
+				t.Fatalf("the line does not say %q; got %q", tc.verdict, line)
+			}
+			if list := strings.Index(line, tc.list); tc.list != "" && list >= 0 && list < verdict {
+				t.Errorf("the line says %q only after its list starts; got %q", tc.verdict, line)
+			}
+		})
+	}
+
+	// covered closes #1 on one artifact with the given text, and gives the line
+	// that holds the text, the comment's other lines, and the text in the data
+	covered := func(t *testing.T, artifact [4]string, text string) (line string, others []string, statement string) {
+		t.Helper()
+		in := baseLifecycle()
+		artifact[3] = text
+		in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, artifact)}
+		in.Issues = []CVEIssue{{Number: 1, ID: artifact[0], State: "open", Images: []string{grafanaRepo + ":13-alpine3.23"}}}
+		c := closeFor(t, Lifecycle(in), 1)
+		if len(c.Evidence.Covering) != 1 {
+			t.Fatalf("one artifact covers the finding; got %+v", c.Evidence.Covering)
+		}
+		others = strings.Split(c.Comment, "\n")
+		i := slices.IndexFunc(others, func(l string) bool { return strings.HasPrefix(l, "- ") })
+		if i < 0 {
+			t.Fatalf("the comment has no evidence line; got:\n%s", c.Comment)
+		}
+		line = others[i]
+		return line, slices.Delete(others, i, i+1), c.Evidence.Covering[0].Statement
+	}
+	for _, artifact := range [][4]string{exception("CVE-2026-00001"), vexed("CVE-2026-00001", "not_affected")} {
+		_, want, _ := covered(t, artifact, "waiting on grafana until v12.4.7")
+		for _, text := range []string{
+			"waiting on grafana\nuntil v12.4.7",
+			"waiting on grafana\r\nuntil v12.4.7",
+			"waiting on grafana\n\nuntil v12.4.7",
+			"waiting on grafana\n- until v12.4.7",
+			"waiting on grafana\nLabel: until v12.4.7",
+			"waiting on grafana until v12.4.7\n", // as a YAML block ends
+		} {
+			t.Run(fmt.Sprintf("%s %q", artifact[1], text), func(t *testing.T) {
+				line, others, statement := covered(t, artifact, text)
+				if !strings.Contains(line, "waiting on grafana") || !strings.Contains(line, "until v12.4.7") || strings.Contains(line, "\r") {
+					t.Errorf("the evidence line does not hold the whole text without its line breaks; got %q", line)
+				}
+				if !slices.Equal(others, want) {
+					t.Errorf("the text changes the comment's other lines;\n got  %q\n want %q", others, want)
+				}
+				if statement != text {
+					t.Errorf("the evidence data keeps the text as written; got %q, want %q", statement, text)
+				}
+			})
+		}
+	}
+}
