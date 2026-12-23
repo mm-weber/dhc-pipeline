@@ -24,6 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
+| close-comment-size_20261223 | pending | low | [spec](./tracks/close-comment-size_20261223/spec.md) | [plan](./tracks/close-comment-size_20261223/plan.md) |
 | status-data-writer_20261223 | completed | medium | [spec](./tracks/status-data-writer_20261223/spec.md) | [plan](./tracks/status-data-writer_20261223/plan.md) |
 | status-record-size_20261218 | completed | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
 | attest-on-change_20261218 | completed | medium | [spec](./tracks/attest-on-change_20261218/spec.md) | [plan](./tracks/attest-on-change_20261218/plan.md) |
@@ -133,3 +134,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-23 | status-data-writer_20261223 | Track created at the owner's request of 2026-12-23 and completed the same day: the status branch takes commits from the rescan's one job alone, pushed with a deploy key (#581); two rescans on main committed with it, and a push with the administrator's token was refused (task 26.5) |
 | 2026-12-23 | status-record-size_20261218 | Track completed: the status is one file per definition and an index on the branch `status-data`, the issue a summary, the page split per definition (#579); three rescans on main read, no clock moved; the month's rollover in this shape is due on the first run of 2027-01 |
 | 2026-12-23 | attest-on-change_20261218 | Track completed: a scan report is signed again only when its findings change or it is 7 days old (#576); four rescans on main read, 25 of 67 reports signed in the first and none in the three since; a report signed for its age is due from 2026-12-28 (task 26.2) |
+| 2026-12-23 | close-comment-size_20261223 | Track created at the owner's go of 2026-12-23, from the owner's answer 3 of 2026-12-18: task 26.4 |
