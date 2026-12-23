@@ -175,6 +175,7 @@ type ReopenAction struct {
 	ID           string   `json:"id"`
 	Comment      string   `json:"comment"`
 	RemoveLabels []string `json:"remove_labels"`
+	Evidence     Evidence `json:"evidence"` // what the reopen rests on, whole (Req 6.72)
 }
 type RelabelAction struct { // an open issue that stays open wearing a resolved label
 	Number       int      `json:"number"`
@@ -561,7 +562,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			continue
 		}
 		comment := fmt.Sprintf("Reopened by the rescan (Req 6.57): %s is reported again on a supported digest.\n\n%s\n\n%s.", id, strings.Join(where, "\n"), scanner)
-		out.Reopen = append(out.Reopen, ReopenAction{is.Number, id, comment, in.resolvedLabels(is.Labels)})
+		out.Reopen = append(out.Reopen, ReopenAction{is.Number, id, comment, in.resolvedLabels(is.Labels), Evidence{}})
 	}
 
 	sort.Slice(out.Close, func(i, j int) bool { return out.Close[i].Number < out.Close[j].Number })

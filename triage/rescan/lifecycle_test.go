@@ -459,6 +459,81 @@ func TestLifecycle_Reopen(t *testing.T) {
 	}
 }
 
+// Req 6.57, 6.72 (task 26.4): a reopen carries as data every attested report
+// that names its finding in the decision aperture, in the order of the
+// comment's lines, and everything examined. Example: #39's finding is back on
+// both grafana manifests and on valkey, which has no tags, so its evidence
+// lists three reports, valkey's with an empty tag list and not null. #40's is
+// HIGH on one grafana manifest and MEDIUM on the other, which is listed as
+// outside the aperture. #41's is in cert-manager's earlier attested report,
+// which counts, and in hardened-app's report, which was not attested today and
+// has no earlier one: only cert-manager's is listed.
+func TestLifecycle_AReopenCarriesTheReportsThatNameItsFinding(t *testing.T) {
+	in := baseLifecycle()
+	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	appRepo := "ghcr.io/mm-weber/dhc/hardened-app"
+	appIdx := "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+	appAmd := "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+	medium := TrivyVuln{VulnerabilityID: "CVE-2026-00040", PkgName: "x", Severity: "MEDIUM"}
+	in.Digests[0].Reports = []TrivyReport{
+		manifestReport(grafanaRepo, grafanaAmd, []TrivyVuln{high("CVE-2026-56852"), high("CVE-2026-00040")}),
+		manifestReport(grafanaRepo, grafanaArm, []TrivyVuln{high("CVE-2026-56852"), medium}),
+	}
+	in.Digests[0].Attestation = DigestAttested
+	cmReport := manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-00041")})
+	in.Digests[1].Reports = []TrivyReport{cmReport}
+	in.Digests[1].Attestation, in.Digests[1].AttestationFailed = DigestNotReattestedToday, "scan report attestation"
+	in.Digests = append(in.Digests,
+		SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Attestation: DigestAttested,
+			Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyAmd, []TrivyVuln{critical("CVE-2026-56852")})}},
+		SupportedDigest{Repository: appRepo, Digest: appIdx, Tags: []string{"1.0.0"}, Attestation: DigestNotReattestedToday, AttestationFailed: "scan report attestation",
+			Reports: []TrivyReport{manifestReport(appRepo, appAmd, []TrivyVuln{high("CVE-2026-00041")})}})
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: cmReport, AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	filed := []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"}
+	in.Issues = []CVEIssue{
+		{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}, Images: filed},
+		{Number: 40, ID: "CVE-2026-00040", State: "closed"},
+		{Number: 41, ID: "CVE-2026-00041", State: "closed"},
+	}
+	got := []Evidence{}
+	for _, r := range Lifecycle(in).Reopen {
+		got = append(got, r.Evidence)
+	}
+
+	grafanaTags, cmTags := []string{"13-alpine3.23", "13.1.5-alpine3.23"}, []string{"1.21.1-alpine3.23"}
+	reopened := func(number int, id string, filed []string, outside []OutsideFinding, reported ...ReportedFinding) Evidence {
+		return Evidence{SchemaVersion: 1, Issue: number, ID: id, Action: "reopen", Reason: "reported",
+			Scanner:      EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
+			FiledAgainst: filed,
+			Examined: []ExaminedDigest{
+				{Repository: grafanaRepo, Digest: grafanaIdx, Tags: grafanaTags, Manifests: []string{grafanaAmd, grafanaArm}},
+				{Repository: cmRepo, Digest: cmIdx, Tags: cmTags, Manifests: []string{cmAmd}},
+				{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{}, Manifests: []string{valkeyAmd}},
+			},
+			Outside: outside,
+			Earlier: []EarlierEvidence{
+				{Repository: cmRepo, Manifest: cmAmd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: EvidenceScanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}},
+			},
+			Reported: reported}
+	}
+	want := []Evidence{
+		reopened(39, "CVE-2026-56852", filed, []OutsideFinding{},
+			ReportedFinding{Repository: grafanaRepo, Digest: grafanaIdx, Tags: grafanaTags, Manifest: grafanaAmd, Severity: "HIGH"},
+			ReportedFinding{Repository: grafanaRepo, Digest: grafanaIdx, Tags: grafanaTags, Manifest: grafanaArm, Severity: "HIGH"},
+			ReportedFinding{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{}, Manifest: valkeyAmd, Severity: "CRITICAL"}),
+		reopened(40, "CVE-2026-00040", []string{}, []OutsideFinding{{Repository: grafanaRepo, Manifest: grafanaArm, Severity: "MEDIUM"}},
+			ReportedFinding{Repository: grafanaRepo, Digest: grafanaIdx, Tags: grafanaTags, Manifest: grafanaAmd, Severity: "HIGH"}),
+		reopened(41, "CVE-2026-00041", []string{}, []OutsideFinding{},
+			ReportedFinding{Repository: cmRepo, Digest: cmIdx, Tags: cmTags, Manifest: cmAmd, Severity: "HIGH"}),
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a reopen carries each attested report that names its finding and everything examined, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
 func TestLifecycle_ReopenNeedsNoCompleteScan(t *testing.T) {
 	in := baseLifecycle()
 	in.Digests[0].Reports = nil // grafana not scanned today

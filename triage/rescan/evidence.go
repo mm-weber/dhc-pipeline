@@ -25,6 +25,7 @@ type Evidence struct {
 	Earlier       []EarlierEvidence  `json:"earlier_reports"`    // the reports attested before today that the close counted (FR-3)
 	SBOM          *SBOMEvidence      `json:"sbom,omitempty"`     // nil on evidence that reads no SBOM, never on a close on absence
 	Covering      []CoveringArtifact `json:"covering,omitempty"` // what covers the finding, on a close on coverage only
+	Reported      []ReportedFinding  `json:"reported,omitempty"` // the attested reports that name the finding, on a reopen only
 }
 
 // EvidenceScanner is the scanner and the vulnerability database of the run.
@@ -39,6 +40,16 @@ type ExaminedDigest struct {
 	Digest     string   `json:"digest"`
 	Tags       []string `json:"tags"`
 	Manifests  []string `json:"manifests"` // its platform manifests
+}
+
+// ReportedFinding is one platform manifest's attested report of the finding
+// at a severity in the decision aperture.
+type ReportedFinding struct {
+	Repository string   `json:"repository"`
+	Digest     string   `json:"digest"` // the supported digest
+	Tags       []string `json:"tags"`
+	Manifest   string   `json:"manifest"`
+	Severity   string   `json:"severity"`
 }
 
 // OutsideFinding is one platform manifest's report of the finding at a
