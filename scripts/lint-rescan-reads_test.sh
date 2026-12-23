@@ -36,7 +36,7 @@ expect() { # name, expected rc, actual rc, output, needles...
   pass "$name"
 }
 wf() { # writes $SB/rescan.yml from the step lines given
-  { printf 'name: rescan\non:\n  schedule:\n    - cron: "17 6 * * *"\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n    steps:\n'; printf '%s\n' "$@"; } > "$SB/rescan.yml"
+  { printf 'name: rescan\non:\n  schedule:\n    - cron: "17 6 * * *"\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n%s\n    steps:\n' "$RESCAN_OUTPUTS"; printf '%s\n' "$@"; } > "$SB/rescan.yml"
 }
 fresh() { SB=$(mktemp -d); }
 # The good workflow's variable parts; a bad variant overrides exactly one.
@@ -119,6 +119,48 @@ DATA_ENVIRONMENT="$DATA_ENVIRONMENT_GOOD"  # the status-data job's environment: 
 DATA_CHECKOUT="$DATA_CHECKOUT_GOOD"  # the status-data job's first step
 DATA_BRANCH_READ="$BRANCH_READ_GOOD"  # the status-data job's line reading the branch's name
 DATA_COMMIT="$DATA_COMMIT_GOOD"  # the status-data job's line committing the day's status
+# A close or reopen is applied after the commit that holds its evidence (Req
+# 6.72; task 26.4; R6). Step lifecycle writes the evidence files beside the
+# status data, the job status-data hands on the commit it made, and a job of
+# its own, lifecycle-apply, applies what was decided with that commit.
+# reads_wf writes all of it by default; cases 96 to 102 override one variable
+# for one variant each and restore it.
+EVIDENCE_DIR_GOOD='--evidence-dir "$OUT/status/data"'
+COMMIT_OUTPUT_GOOD='commit: ${{ steps.commit.outputs.commit }}'
+COMMIT_LINE_GOOD='echo "commit=$(cut -d'"' '"' -f2 "${RUNNER_TEMP}/status-commit.txt")" >> "$GITHUB_OUTPUT"'
+EVIDENCE_DIR="$EVIDENCE_DIR_GOOD"    # the lifecycle step's argument naming the evidence files' folder
+DATA_OUTPUTS_GOOD="    outputs:"$'\n'"      $COMMIT_OUTPUT_GOOD"
+DATA_OUTPUTS="$DATA_OUTPUTS_GOOD"    # the status-data job's outputs: lines
+DATA_COMMIT_ID=commit                # the id of the status-data job's step that commits
+COMMIT_LINE="$COMMIT_LINE_GOOD"      # that step's line handing on the commit, after the commit command
+APPLY_JOB=present                    # present | removed: whether the lifecycle-apply job is there
+APPLY_NEEDS_GOOD='    needs: [rescan, status-data]'
+APPLY_IF_GOOD="always() && needs.rescan.outputs.lifecycle == 'success'"
+APPLY_PERMISSIONS_GOOD="    permissions:"$'\n'"      contents: read"$'\n'"      issues: write"
+APPLY_COMMIT_GOOD='COMMIT: ${{ needs.status-data.outputs.commit }}'
+APPLY_CALL_GOOD='scripts/lifecycle-apply.sh lifecycle "$COMMIT" > "${RUNNER_TEMP}/lifecycle-counts.txt" || rc=$?'
+APPLY_NEEDS="$APPLY_NEEDS_GOOD"      # the lifecycle-apply job's needs: line
+APPLY_IF="$APPLY_IF_GOOD"            # the lifecycle-apply job's if:
+APPLY_PERMISSIONS="$APPLY_PERMISSIONS_GOOD"  # the lifecycle-apply job's permissions: line(s)
+APPLY_COMMIT="$APPLY_COMMIT_GOOD"    # its applying step's env: line naming the commit
+APPLY_CALL="$APPLY_CALL_GOOD"        # its applying step's call of the script
+APPLY_RC='rc=0'                      # its applying step's line before that call
+APPLY_EXIT_GOOD='exit "$rc"'
+APPLY_EXIT="$APPLY_EXIT_GOOD"        # its applying step's last line
+# The decided actions reach that job as the artifact lifecycle-actions; the
+# job rescan hands on whether its upload succeeded.
+RESCAN_OUTPUT_GOOD='lifecycle: ${{ steps.lifecycle_upload.outcome }}'
+RESCAN_OUTPUTS_GOOD="    outputs:"$'\n'"      $RESCAN_OUTPUT_GOOD"
+RESCAN_OUTPUTS="$RESCAN_OUTPUTS_GOOD"  # the rescan job's outputs: lines
+UPLOAD_IF_GOOD="steps.lifecycle.outcome == 'success'"
+UPLOAD_GOOD=('      - name: issue lifecycle, the decided actions' '        id: lifecycle_upload' "        if: always() && $UPLOAD_IF_GOOD" \
+  '        uses: actions/upload-artifact@v0' '        with:' '          name: lifecycle-actions' '          path: rescan-out/lifecycle')
+UPLOAD=("${UPLOAD_GOOD[@]}")          # the lines of step lifecycle_upload, after step lifecycle
+UPLOAD_EARLY=()                      # the same lines before step lifecycle; none in the good workflow
+DOWNLOAD_GOOD=('      - name: the decided actions of the rescan job' '        uses: actions/download-artifact@v0' '        with:' '          name: lifecycle-actions' '          path: lifecycle')
+DOWNLOAD=("${DOWNLOAD_GOOD[@]}")      # the lines of the lifecycle-apply job's step before the applying one
+APPLY_MORE=()                        # lines of one more step of lifecycle-apply; none in the good workflow
+RESCAN_APPLY=()                      # lines of a step after step lifecycle in the rescan job; none in the good workflow
 PUB_IND='            '  # a line inside one if/for level of the run block
 # The status_previous step's hand-off of the lookup's whole answer to the
 # publish step (F72; review of PR B, finding 3; R6). reads_wf writes it by
@@ -247,7 +289,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     removed)  tail=("${upload[@]}") ;;
   esac
   local decide=('      - name: issue lifecycle, decided on evidence' '        id: lifecycle' '        if: always()' \
-                '        run: |' '          set -euo pipefail' "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"')
+                '        run: |' '          set -euo pipefail' "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"'" $EVIDENCE_DIR")
   local decide_before=() decide_after=()
   case "$LIFECYCLE_PLACE" in
     after-reattest)  decide_after=("${decide[@]}") ;;
@@ -263,9 +305,8 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
      '      - name: issue lifecycle, the earlier attested reports' '        id: lifecycle_earlier' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
      '        run: |' '          set -euo pipefail' '          scripts/read-earlier-reports.sh . "$OUT/enumeration.tsv" "$OUT/reattest.jsonl" "$OUT/lifecycle/earlier"' \
-     "${decide_after[@]}" \
-     '      - name: issue lifecycle, applied' '        id: lifecycle_apply' "        if: always() && steps.lifecycle.outcome == 'success'" \
-     '        run: |' '          set -euo pipefail' '          echo "applying"' \
+     "${UPLOAD_EARLY[@]}" "${decide_after[@]}" "${UPLOAD[@]}" \
+     "${RESCAN_APPLY[@]}" \
      '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' '          rc=0' "          $ENRICH_LOOKUP" \
      '      - name: dedup' '        id: dedup' "        if: always() && steps.enrich.outcome == 'success'" \
@@ -285,11 +326,17 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: summary' '        id: summary' '        if: always()' \
      '        run: |' '          set -euo pipefail' "          $SUMMARY_OPEN" "          $SUMMARY_COMPAT" "          $SUMMARY_STATUS" "          $SUMMARY_CLOSE" \
      "${tail[@]}"
+  # before status-data, so that a step a case appends to the file lands in status-data
+  [ "$APPLY_JOB" = removed ] || printf '%s\n' '  lifecycle-apply:' "$APPLY_NEEDS" "    if: $APPLY_IF" '    runs-on: ubuntu-latest' "$APPLY_PERMISSIONS" '    steps:' '      - uses: actions/checkout@v0' \
+    "${DOWNLOAD[@]}" \
+    '      - name: issue lifecycle, applied' '        id: lifecycle_apply' '        env:' '          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}' "          $APPLY_COMMIT" \
+    '        run: |' '          set -euo pipefail' "          $APPLY_RC" "          $APPLY_CALL" '          cat "${RUNNER_TEMP}/lifecycle-counts.txt" >> "$GITHUB_OUTPUT"' "          $APPLY_EXIT" \
+    "${APPLY_MORE[@]}" >> "$SB/rescan.yml"
   [ "$DATA_JOB" = present ] || return 0
-  printf '%s\n' '  status-data:' "$DATA_NEEDS" "    if: $DATA_IF" '    runs-on: ubuntu-latest' "$DATA_PERMISSIONS" "$DATA_ENVIRONMENT" '    steps:' "$DATA_CHECKOUT" \
+  printf '%s\n' '  status-data:' "$DATA_NEEDS" "    if: $DATA_IF" '    runs-on: ubuntu-latest' "$DATA_OUTPUTS" "$DATA_PERMISSIONS" "$DATA_ENVIRONMENT" '    steps:' "$DATA_CHECKOUT" \
     '      - name: the status data of the rescan job' '        uses: actions/download-artifact@v0' '        with:' '          name: status-data' '          path: status-data' \
-    '      - name: catalogue status, committed to the status branch' '        id: status_commit' '        env:' '          MESSAGE: status of the day' \
-    '        run: |' '          set -euo pipefail' "          $DATA_BRANCH_READ" "          $DATA_COMMIT" >> "$SB/rescan.yml"
+    '      - name: catalogue status, committed to the status branch' "        id: $DATA_COMMIT_ID" '        env:' '          MESSAGE: status of the day' \
+    '        run: |' '          set -euo pipefail' "          $DATA_BRANCH_READ" '          {' "            $DATA_COMMIT" '          } > "${RUNNER_TEMP}/status-commit.txt"' "          $COMMIT_LINE" >> "$SB/rescan.yml"
 }
 
 # 1: the two reads of the open cve issues fail closed in the workflow: the
@@ -1947,16 +1994,16 @@ expect "R6 (F71): a comment line of step summary that names cmd/rescan-status is
 #     scripts/reattest.sh exits 2 builds a status from guesses, as the
 #     preview step of case 30 does. The variant is the file reads_wf writes
 #     with that job put at its end; when the file then does not hold exactly
-#     the jobs rescan, status-data and preview, this case fails with its own message. It
+#     the jobs rescan, lifecycle-apply, status-data and preview, this case fails with its own message. It
 #     fails naming step 'status_preview' of job 'preview', cmd/rescan-status
 #     and the rule, "(F71, Req 6.63, R6)"
 fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"
 printf '%s\n' '  preview:' '    runs-on: ubuntu-latest' '    steps:' '      - name: catalogue status, preview' '        id: status_preview' '        run: |' '          set -euo pipefail' \
   '          go -C triage/rescan run ./cmd/rescan-status --enumeration "$OUT/enumeration.tsv" --out-body "$OUT/status/preview.md"' >> "$SB/rescan.yml"
 jobs=$(python3 -c 'import sys, yaml; print(" ".join(yaml.safe_load(open(sys.argv[1]))["jobs"]))' "$SB/rescan.yml" 2>&1)
-if [ "$jobs" != "rescan status-data preview" ]; then
+if [ "$jobs" != "rescan lifecycle-apply status-data preview" ]; then
   fail "R6 (F71): the variant of case 61 is the good workflow with one more job, preview, that calls cmd/rescan-status" \
-    "the file holds the job(s) '$jobs', wanted 'rescan status-data preview': the appended job did not land as a job of its own; fix the edit in this case, the lint was not run on it"
+    "the file holds the job(s) '$jobs', wanted 'rescan lifecycle-apply status-data preview': the appended job did not land as a job of its own; fix the edit in this case, the lint was not run on it"
 else
   out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
   expect "R6 (F71): a step of another job calling cmd/rescan-status (status_preview in job preview, no guard and no --reattest-record) fails naming that step, its job and cmd/rescan-status" 1 "$rc" "$out" "::error file=$SB/rescan.yml::" "step 'status_preview' of job 'preview'" "cmd/rescan-status" "(F71, Req 6.63, R6)"
@@ -2415,7 +2462,7 @@ switch_refused "R11 (F47): the switch page read by an assignment with a fallback
 #     each a plain assignment without a fallback, and writes store=present
 #     or store=absent into GITHUB_OUTPUT. A fetch that fails must fail the
 #     step: read as "absent", it would restart every clock on an outage.
-#     Cases 86 to 95 each break one line of the good workflow, which passes
+#     Cases 86 to 102 each break one line of the good workflow, which passes
 #     (case 1), and hold the lint to exit 1 with one '::error' line that has
 #     every needle
 reads_wf_good() { fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"; }
@@ -2636,6 +2683,119 @@ reads_wf_good; printf '%s\n' '      - name: a second use' '        env:' "      
 store_refused "R6 (task 26.5, j): the secret in another step of status-data fails naming the job and the secret" "job 'status-data'" "$KEY_NAME" "R6"
 reads_wf_good; with_top 'env:' "  KEY: $KEY_REF"
 store_refused "R6 (task 26.5, j): the secret in the workflow's top-level env: (every job sees it) fails naming the place and the secret" "top-level" "$KEY_NAME" "R6"
+
+# 96: the evidence files are in the commit (Req 6.72; task 26.4; R6). The
+#     decision writes them into the folder step status writes and
+#     status_upload uploads, once; elsewhere the comment links a file the
+#     commit does not hold
+EVIDENCE_DIR=''; reads_wf_good; EVIDENCE_DIR="$EVIDENCE_DIR_GOOD"
+store_refused "R6 (task 26.4, k): rescan-lifecycle called without --evidence-dir fails naming lifecycle and the argument" "step 'lifecycle'" "$EVIDENCE_DIR_GOOD" "6.72" "R6"
+EVIDENCE_DIR='--evidence-dir "$OUT/lifecycle/evidence"'; reads_wf_good; EVIDENCE_DIR="$EVIDENCE_DIR_GOOD"
+store_refused "R6 (task 26.4, k): --evidence-dir naming a folder that is not committed fails naming lifecycle and the argument" "step 'lifecycle'" "$EVIDENCE_DIR_GOOD" "6.72" "R6"
+EVIDENCE_DIR="$EVIDENCE_DIR_GOOD --evidence-dir \"\$OUT/lifecycle/evidence\""; reads_wf_good; EVIDENCE_DIR="$EVIDENCE_DIR_GOOD"
+store_refused "R6 (task 26.4, k): --evidence-dir given twice (the last one wins) fails naming lifecycle and the argument" "step 'lifecycle'" "$EVIDENCE_DIR_GOOD" "6.72" "R6"
+
+# 97: status-data hands on the commit it made (Req 6.72; task 26.4; R6): a
+#     job output read from its step commit, which writes it after the commit
+#     command, so a failed commit leaves it empty
+DATA_OUTPUTS='    # no outputs'; reads_wf_good; DATA_OUTPUTS="$DATA_OUTPUTS_GOOD"
+store_refused "R6 (task 26.4, l): a status-data without the output commit fails naming the job and the output" "job 'status-data'" "$COMMIT_OUTPUT_GOOD" "6.72" "R6"
+DATA_OUTPUTS="    outputs:${NL}      commit: \${{ github.sha }}"; reads_wf_good; DATA_OUTPUTS="$DATA_OUTPUTS_GOOD"
+store_refused "R6 (task 26.4, l): the output commit read from github.sha (a commit of main) fails naming the job and the output" "job 'status-data'" "$COMMIT_OUTPUT_GOOD" "6.72" "R6"
+DATA_COMMIT_ID=status_commit; reads_wf_good; DATA_COMMIT_ID=commit
+store_refused "R6 (task 26.4, l): the commit made by a step with another id (the output stays empty for ever) fails naming the job and the id" "job 'status-data'" "id: commit" "6.72" "R6"
+COMMIT_LINE='true'; reads_wf_good; COMMIT_LINE="$COMMIT_LINE_GOOD"
+store_refused "R6 (task 26.4, l): a step commit that does not write the output fails naming the job and the line" "job 'status-data'" "$COMMIT_LINE_GOOD" "6.72" "R6"
+DATA_BRANCH_READ="$BRANCH_READ_GOOD${NL}${IND}$COMMIT_LINE_GOOD"; COMMIT_LINE='true'; reads_wf_good; DATA_BRANCH_READ="$BRANCH_READ_GOOD"; COMMIT_LINE="$COMMIT_LINE_GOOD"
+store_refused "R6 (task 26.4, l): the output written before the commit command fails naming the job and the line" "job 'status-data'" "$COMMIT_LINE_GOOD" "6.72" "R6"
+
+# 98: the job lifecycle-apply applies what was decided, with that commit (Req
+#     6.72; task 26.4; R6). It also runs when the commit failed or was
+#     skipped: the script then gets an empty commit, applies nothing and
+#     names each action it did not apply
+APPLY_JOB=removed; reads_wf_good; APPLY_JOB=present
+store_refused "R6 (task 26.4, m): a workflow without the job lifecycle-apply fails naming it" "no job 'lifecycle-apply'" "6.72" "R6"
+for needs in '    needs: rescan' '    needs: status-data' '    needs: [rescan, status-data, page]' '    # no needs'; do
+  APPLY_NEEDS="$needs"; reads_wf_good; APPLY_NEEDS="$APPLY_NEEDS_GOOD"
+  store_refused "R6 (task 26.4, m): a lifecycle-apply with '${needs#    }' fails naming the job and the two jobs it needs" "job 'lifecycle-apply'" "needs" "exactly rescan and status-data" "6.72" "R6"
+done
+for cond in "$APPLY_IF_GOOD && needs.status-data.result == 'success'" "always() && needs.status-data.result == 'success'" "needs.rescan.outputs.lifecycle == 'success'" 'always()'; do
+  APPLY_IF="$cond"; reads_wf_good; APPLY_IF="$APPLY_IF_GOOD"
+  store_refused "R6 (task 26.4, m): a lifecycle-apply with if: $cond fails naming the job and the condition" "job 'lifecycle-apply'" "not exactly '$APPLY_IF_GOOD'" "6.72" "R6"
+done
+for commit in '# no COMMIT' 'COMMIT: ${{ github.sha }}' 'COMMIT: ${{ needs.status-data.outputs.commit || github.sha }}'; do
+  APPLY_COMMIT="$commit"; reads_wf_good; APPLY_COMMIT="$APPLY_COMMIT_GOOD"
+  store_refused "R6 (task 26.4, m): the applying step with '$commit' under env: fails naming the job and the one source" "job 'lifecycle-apply'" "$APPLY_COMMIT_GOOD" "6.72" "R6"
+done
+for call in 'true' "${APPLY_CALL_GOOD/' "$COMMIT"'/}" "${APPLY_CALL_GOOD/'rc=$?'/true}"; do
+  APPLY_CALL="$call"; reads_wf_good; APPLY_CALL="$APPLY_CALL_GOOD"
+  store_refused "R6 (task 26.4, m): a lifecycle-apply that runs '$call' for the script's call fails naming the job and the command" "job 'lifecycle-apply'" "$APPLY_CALL_GOOD" "6.72" "R6"
+done
+
+# 99: lifecycle-apply holds the two permissions it needs and not the key (Req
+#     6.71, 6.72; task 26.4; R6). Part (j) refuses the environment already;
+#     that case is a guard
+for perms in "    permissions:${NL}      contents: write${NL}      issues: write" "$APPLY_PERMISSIONS_GOOD${NL}      packages: write" "    permissions:${NL}      issues: write" '    permissions: write-all' '    # no permissions'; do
+  APPLY_PERMISSIONS="$perms"; reads_wf_good; APPLY_PERMISSIONS="$APPLY_PERMISSIONS_GOOD"
+  store_refused "R6 (task 26.4, n): a lifecycle-apply with '$(tr -s ' \n' ' ' <<<"$perms" | sed 's/^ //; s/ $//')' fails naming the job and the two permissions" "job 'lifecycle-apply'" "not exactly contents: read and issues: write" "6.72" "R6"
+done
+APPLY_PERMISSIONS="$APPLY_PERMISSIONS_GOOD${NL}    environment: status-data"; reads_wf_good; APPLY_PERMISSIONS="$APPLY_PERMISSIONS_GOOD"
+store_refused "R6 (task 26.4, j): a lifecycle-apply in the environment status-data fails naming the job and the environment" "job 'lifecycle-apply' names the environment status-data" "R6"
+
+# 100: nothing else applies a decision (Req 6.72; task 26.4; R6): one step
+#      calls the script, and no run block closes or reopens an issue itself
+OLD_APPLY=('      - name: issue lifecycle, applied' '        id: lifecycle_apply' "        if: always() && steps.lifecycle.outcome == 'success'" '        run: |' '          set -euo pipefail')
+RESCAN_APPLY=("${OLD_APPLY[@]}" '          rc=0' "          $APPLY_CALL_GOOD"); reads_wf_good; RESCAN_APPLY=()
+store_refused "R6 (task 26.4, o): a step of the rescan job calling scripts/lifecycle-apply.sh fails naming the step, its job and the script" "step 'lifecycle_apply' of job 'rescan'" "calls scripts/lifecycle-apply.sh" "6.72" "R6"
+APPLY_MORE=('      - name: a second apply' '        id: second_apply' '        run: |' "          $APPLY_CALL_GOOD"); reads_wf_good; APPLY_MORE=()
+store_refused "R6 (task 26.4, o): a second step of lifecycle-apply calling the script fails naming the step, its job and the script" "step 'second_apply' of job 'lifecycle-apply'" "calls scripts/lifecycle-apply.sh" "6.72" "R6"
+for verb in close reopen; do
+  RESCAN_APPLY=("${OLD_APPLY[@]}" "          gh issue $verb \"\$number\" --comment \"\$comment\" > /dev/null"); reads_wf_good; RESCAN_APPLY=()
+  store_refused "R6 (task 26.4, o): step lifecycle_apply of the rescan job running gh issue $verb itself (the shape before the script) fails naming the step, its job and the command" "step 'lifecycle_apply' of job 'rescan'" "gh issue $verb" "6.72" "R6"
+done
+APPLY_MORE=('      - name: one more close' '        id: one_more_close' '        run: gh issue close 547'); reads_wf_good; APPLY_MORE=()
+store_refused "R6 (task 26.4, o): a step of lifecycle-apply running gh issue close beside the script fails naming the step, its job and the command" "step 'one_more_close' of job 'lifecycle-apply'" "gh issue close" "6.72" "R6"
+
+# 101: a failed apply makes the job red (Req 6.72; task 26.4; R6). The call
+#      keeps the script's exit code in rc, so the step sets rc=0 before it
+#      and ends with exit "$rc"
+for end in 'true' 'exit 0' "$APPLY_EXIT_GOOD${NL}${IND}echo applied"; do
+  APPLY_EXIT="$end"; reads_wf_good; APPLY_EXIT="$APPLY_EXIT_GOOD"
+  store_refused "R6 (task 26.4, p): an applying step that ends with '${end//"$NL$IND"/; }' fails naming the job and the last command" "job 'lifecycle-apply'" "'$APPLY_EXIT_GOOD' as its last command" "6.72" "R6"
+done
+APPLY_RC='true'; reads_wf_good; APPLY_RC='rc=0'
+store_refused "R6 (task 26.4, p): an applying step without rc=0 fails naming the job and the line" "job 'lifecycle-apply'" "the line 'rc=0' before its call" "6.72" "R6"
+APPLY_RC='true'; APPLY_CALL="$APPLY_CALL_GOOD${NL}${IND}rc=0"; reads_wf_good; APPLY_RC='rc=0'; APPLY_CALL="$APPLY_CALL_GOOD"
+store_refused "R6 (task 26.4, p): rc=0 only after the call (the failure is forgotten) fails naming the job and the line" "job 'lifecycle-apply'" "the line 'rc=0' before its call" "6.72" "R6"
+
+# 102: the decided actions reach lifecycle-apply (Req 6.72; task 26.4; R6):
+#      step lifecycle_upload uploads them after the decision, the job rescan
+#      hands on that upload's outcome, and lifecycle-apply downloads them
+#      before it applies them
+RESCAN_OUTPUTS='    # no outputs'; reads_wf_good; RESCAN_OUTPUTS="$RESCAN_OUTPUTS_GOOD"
+store_refused "R6 (task 26.4, q): a rescan without the output lifecycle (nothing is ever applied) fails naming the job and the output" "job 'rescan'" "$RESCAN_OUTPUT_GOOD" "6.72" "R6"
+RESCAN_OUTPUTS="${RESCAN_OUTPUTS_GOOD/lifecycle_upload/lifecycle}"; reads_wf_good; RESCAN_OUTPUTS="$RESCAN_OUTPUTS_GOOD"
+store_refused "R6 (task 26.4, q): the output read from step lifecycle (the job runs although the upload failed) fails naming the job and the output" "job 'rescan'" "$RESCAN_OUTPUT_GOOD" "6.72" "R6"
+UPLOAD=(); reads_wf_good; UPLOAD=("${UPLOAD_GOOD[@]}")
+store_refused "R6 (task 26.4, q): a rescan without the step lifecycle_upload fails naming the step" "no step 'lifecycle_upload'" "6.72" "R6"
+UPLOAD=("${UPLOAD_GOOD[@]/name: lifecycle-actions/name: lifecycle}"); reads_wf_good; UPLOAD=("${UPLOAD_GOOD[@]}")
+store_refused "R6 (task 26.4, q): the upload under another name fails naming the step and the name" "step 'lifecycle_upload'" "name: lifecycle-actions" "6.72" "R6"
+UPLOAD=("${UPLOAD_GOOD[@]/upload-artifact/cache}"); reads_wf_good; UPLOAD=("${UPLOAD_GOOD[@]}")
+store_refused "R6 (task 26.4, q): a step lifecycle_upload that uses another action fails naming the step and the action" "step 'lifecycle_upload'" "actions/upload-artifact" "6.72" "R6"
+UPLOAD=(); UPLOAD_EARLY=("${UPLOAD_GOOD[@]}"); reads_wf_good; UPLOAD=("${UPLOAD_GOOD[@]}"); UPLOAD_EARLY=()
+store_refused "R6 (task 26.4, q): the upload before the decision fails naming both steps" "step 'lifecycle_upload'" "after step 'lifecycle'" "6.72" "R6"
+for cond in '        if: always()' '        # no if'; do
+  UPLOAD=("${UPLOAD_GOOD[@]}"); UPLOAD[2]="$cond"; reads_wf_good; UPLOAD=("${UPLOAD_GOOD[@]}")
+  store_refused "R6 (task 26.4, q): a step lifecycle_upload with '${cond#        }' fails naming the step and the condition" "step 'lifecycle_upload'" "$UPLOAD_IF_GOOD" "6.72" "R6"
+done
+download_refused() { # name; judges the variant DOWNLOAD and APPLY_MORE give, then restores them
+  reads_wf_good; DOWNLOAD=("${DOWNLOAD_GOOD[@]}"); APPLY_MORE=()
+  store_refused "R6 (task 26.4, q): $1 fails naming the job and the download" "job 'lifecycle-apply'" "actions/download-artifact" "name: lifecycle-actions" "path: lifecycle" "before" "6.72" "R6"
+}
+DOWNLOAD=(); download_refused "a lifecycle-apply that never downloads the decided actions"
+DOWNLOAD=("${DOWNLOAD_GOOD[@]/name: lifecycle-actions/name: lifecycle}"); download_refused "the download of an artifact with another name"
+DOWNLOAD=("${DOWNLOAD_GOOD[@]/path: lifecycle/path: actions}"); download_refused "the download into another folder"
+DOWNLOAD=(); APPLY_MORE=("${DOWNLOAD_GOOD[@]}"); download_refused "the download after the script's call"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
