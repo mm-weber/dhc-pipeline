@@ -163,20 +163,28 @@ type EarlierReport struct {
 	AttestedAt string  // when it was attested, RFC 3339
 	Scanner    Scanner // the scanner and database versions it was made with
 }
+
+// EvidenceFile names the file holding an action's evidence (Req 6.72).
+type EvidenceFile struct {
+	Path   string `json:"path"`   // evidence/<issue number>.json, under the command's --evidence-dir
+	SHA256 string `json:"sha256"` // of the file's bytes, in hex
+}
 type CloseAction struct {
-	Number       int      `json:"number"`
-	ID           string   `json:"id"`
-	Label        string   `json:"label"`
-	RemoveLabels []string `json:"remove_labels"` // stale resolved labels of another grade
-	Comment      string   `json:"comment"`
-	Evidence     Evidence `json:"evidence"` // what the close rests on, whole (Req 6.72)
+	Number       int          `json:"number"`
+	ID           string       `json:"id"`
+	Label        string       `json:"label"`
+	RemoveLabels []string     `json:"remove_labels"` // stale resolved labels of another grade
+	Comment      string       `json:"comment"`
+	Evidence     Evidence     `json:"-"`             // what the close rests on, whole (Req 6.72)
+	EvidenceFile EvidenceFile `json:"evidence_file"` // filled by the command
 }
 type ReopenAction struct {
-	Number       int      `json:"number"`
-	ID           string   `json:"id"`
-	Comment      string   `json:"comment"`
-	RemoveLabels []string `json:"remove_labels"`
-	Evidence     Evidence `json:"evidence"` // what the reopen rests on, whole (Req 6.72)
+	Number       int          `json:"number"`
+	ID           string       `json:"id"`
+	Comment      string       `json:"comment"`
+	RemoveLabels []string     `json:"remove_labels"`
+	Evidence     Evidence     `json:"-"`             // what the reopen rests on, whole (Req 6.72)
+	EvidenceFile EvidenceFile `json:"evidence_file"` // filled by the command
 }
 type RelabelAction struct { // an open issue that stays open wearing a resolved label
 	Number       int      `json:"number"`
@@ -515,7 +523,8 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			conclude = closeCovered
 		}
 		evidence, comment := conclude(is, sightings[is.ID], examined, scanner, in)
-		out.Close = append(out.Close, CloseAction{is.Number, is.ID, evidence.Label, without(in.resolvedLabels(is.Labels), evidence.Label), comment, evidence})
+		out.Close = append(out.Close, CloseAction{Number: is.Number, ID: is.ID, Label: evidence.Label,
+			RemoveLabels: without(in.resolvedLabels(is.Labels), evidence.Label), Comment: comment, Evidence: evidence})
 	}
 
 	// closed issues: the original (lowest-numbered) closed issue per finding
@@ -579,7 +588,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			lines = append(lines, fmt.Sprintf("- %s (%s), manifest %s: %s", refOf(r.Repository, r.Digest), strings.Join(r.Tags, ", "), short(r.Manifest), r.Severity))
 		}
 		comment := commentOf(fmt.Sprintf("Reopened by the rescan (Req 6.57): %s is reported again on a supported digest.", id), lines, evidence, in.EvidenceLines)
-		out.Reopen = append(out.Reopen, ReopenAction{is.Number, id, comment, in.resolvedLabels(is.Labels), evidence})
+		out.Reopen = append(out.Reopen, ReopenAction{Number: is.Number, ID: id, Comment: comment, RemoveLabels: in.resolvedLabels(is.Labels), Evidence: evidence})
 	}
 
 	sort.Slice(out.Close, func(i, j int) bool { return out.Close[i].Number < out.Close[j].Number })

@@ -9,7 +9,8 @@
 //
 //	rescan-lifecycle --enumeration <tsv> --reports <dir> --sboms <dir> --issues <json> \
 //	  --aperture CRITICAL,HIGH [--scanner trivy-version.json] [--vex-dir triage/vex] \
-//	  --reattest-record reattest.jsonl [--earlier <dir>] --evidence-lines <n> --out actions.json
+//	  --reattest-record reattest.jsonl [--earlier <dir>] --evidence-lines <n> \
+//	  --evidence-dir <dir> --out actions.json
 //
 // --issues is `gh issue list --state all --label cve --json number,state,body,labels`.
 // --sboms holds fetch-sboms.sh's output, sha256-<manifest hex>.cdx.json.
@@ -22,7 +23,10 @@
 // before today, read through verification (Req 6.58; FR-3). Without it no
 // earlier report is read. --evidence-lines is the most evidence lines a comment
 // on a closed or reopened issue shows (triage-policy.sh comment-evidence-lines;
-// Req 6.72). The closing line counts the held actions too: the
+// Req 6.72). --evidence-dir is where evidence/<issue number>.json goes, the
+// whole evidence of one close or reopen; actions.json names each file and its
+// sha256 (Req 6.72). The files are written first, so a failed write leaves no
+// actions.json naming a missing file. The closing line counts the held actions too: the
 // ones kept because evidence on a manifest was missing today (FR-4), and
 // each held action gets its own `::error::issue lifecycle: #<n> (<id>) held:
 // <reason>` line, naming the manifests, so the GitHub log shows it as an
@@ -31,6 +35,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -54,12 +59,12 @@ func main() {
 	reattestRecord := flag.String("reattest-record", "", "scripts/reattest.sh's reattest.jsonl; each digest's attestation is read from its line, a digest without one is an error (required; F69, Req 6.64)")
 	earlierDir := flag.String("earlier", "", "scan reports attested before today, sha256-<hex>.vuln.json (scripts/read-earlier-reports.sh) (optional; Req 6.58, FR-3)")
 	evidenceLines := flag.Int("evidence-lines", 0, "the most evidence lines a comment shows, at least 1 (triage-policy.sh comment-evidence-lines) (required; Req 6.72)")
-	flag.String("evidence-dir", "", "where to write evidence/<issue number>.json for each close and reopen (required; Req 6.72)")
+	evidenceDir := flag.String("evidence-dir", "", "where to write evidence/<issue number>.json for each close and reopen (required; Req 6.72)")
 	outFile := flag.String("out", "", "where to write actions.json (required)")
 	flag.Parse()
 	for _, req := range []struct{ name, value string }{{"--enumeration", *enumeration}, {"--reports", *reportsDir}, {"--sboms", *sbomsDir},
 		{"--issues", *issuesFile}, {"--scanner", *scannerFile}, {"--vex-dir", *vexDir}, {"--aperture", *apertureFlag},
-		{"--reattest-record", *reattestRecord}, {"--out", *outFile}} {
+		{"--reattest-record", *reattestRecord}, {"--evidence-dir", *evidenceDir}, {"--out", *outFile}} {
 		if req.value == "" {
 			fatal(req.name + " is required")
 		}
@@ -158,6 +163,18 @@ func main() {
 	}
 
 	actions := rescan.Lifecycle(in)
+	for i := range actions.Close {
+		a := &actions.Close[i]
+		if a.EvidenceFile, err = writeEvidence(*evidenceDir, a.Evidence); err != nil {
+			fatal("evidence: " + err.Error())
+		}
+	}
+	for i := range actions.Reopen {
+		a := &actions.Reopen[i]
+		if a.EvidenceFile, err = writeEvidence(*evidenceDir, a.Evidence); err != nil {
+			fatal("evidence: " + err.Error())
+		}
+	}
 	out, err := json.MarshalIndent(actions, "", "  ")
 	if err != nil {
 		fatal(err.Error())
@@ -170,6 +187,25 @@ func main() {
 	for _, h := range actions.Held {
 		fmt.Printf("::error::issue lifecycle: #%d (%s) held: %s\n", h.Number, h.ID, h.Reason)
 	}
+}
+
+// writeEvidence writes one action's evidence to evidence/<issue number>.json
+// under dir and returns how actions.json names it (Req 6.72).
+func writeEvidence(dir string, e rescan.Evidence) (rescan.EvidenceFile, error) {
+	data, err := json.MarshalIndent(e, "", "  ")
+	if err != nil {
+		return rescan.EvidenceFile{}, err
+	}
+	data = append(data, '\n')
+	path := fmt.Sprintf("evidence/%d.json", e.Issue)
+	file := filepath.Join(dir, path)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return rescan.EvidenceFile{}, err
+	}
+	if err := os.WriteFile(file, data, 0o644); err != nil {
+		return rescan.EvidenceFile{}, err
+	}
+	return rescan.EvidenceFile{Path: path, SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}, nil
 }
 
 func warn(format string, a ...any) { fmt.Fprintf(os.Stderr, "rescan-lifecycle: "+format+"\n", a...) }
