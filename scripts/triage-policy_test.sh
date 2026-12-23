@@ -240,6 +240,21 @@ for bad in 0 -1 '"twenty"' 2.5 true; do
   [ "$rc" -eq 2 ] && grep -qF "status_issue_findings" <<<"$out" && pass "issue-findings: $bad is refused by name" || fail "issue-findings: $bad is refused by name" "rc=$rc" "$out"
 done
 
+# The most evidence lines a comment on a closed or reopened cve issue shows
+# (Req 6.72). The refusals look for the key's name with its underscores: the
+# unknown-query error only repeats the query's name, so it cannot pass them.
+status_policy 'comment_evidence_lines: 10'
+out=$(q comment-evidence-lines); rc=$?
+[ "$rc" -eq 0 ] && [ "$out" = "10" ] && pass "comment-evidence-lines: the declared number" || fail "comment-evidence-lines: the declared number" "rc=$rc" "$out"
+fresh
+out=$(q comment-evidence-lines); rc=$?
+[ "$rc" -eq 2 ] && grep -qF "comment_evidence_lines" <<<"$out" && pass "comment-evidence-lines: a missing key is refused by name" || fail "comment-evidence-lines: a missing key is refused by name" "rc=$rc" "$out"
+for bad in 0 -1 '"twenty"' 2.5 true; do
+  status_policy "comment_evidence_lines: $bad"
+  out=$(q comment-evidence-lines); rc=$?
+  [ "$rc" -eq 2 ] && grep -qF "comment_evidence_lines" <<<"$out" && pass "comment-evidence-lines: $bad is refused by name" || fail "comment-evidence-lines: $bad is refused by name" "rc=$rc" "$out"
+done
+
 # The status branch holds the status data and nothing else. main is refused
 # because the status must never be committed to the default branch.
 status_policy 'status_branch: status-data'
