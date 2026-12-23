@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T12:11:58Z",
+  "generated_at": "2026-12-23T14:21:17Z",
   "definition": "cert-manager-cainjector",
   "repository": "ghcr.io/mm-weber/dhc/cert-manager-cainjector",
   "digests": [
