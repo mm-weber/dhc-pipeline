@@ -520,7 +520,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			label, comment = closeCovered(is, covered, examined, scanner, in)
 		} else {
 			label, comment = closeAbsent(is, examined, outside, scanner, in)
-			evidence = absentEvidence(is, label, examined, sightings[is.ID], scanner)
+			evidence = absentEvidence(is, label, examined, sightings[is.ID], scanner, in.SBOMs)
 		}
 		out.Close = append(out.Close, CloseAction{is.Number, is.ID, label, without(in.resolvedLabels(is.Labels), label), comment, evidence})
 	}
@@ -744,11 +744,6 @@ func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent
 	if len(missing) > 0 {
 		return "absent", []string{"- no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ") + ", so no bump is claimed; the finding is absent from every report"}
 	}
-	keys := make([]string, 0, len(sboms))
-	for m := range sboms {
-		keys = append(keys, m)
-	}
-	sort.Strings(keys)
 	bumped, removed, same := 0, 0, 0
 	var lines []string
 	for _, p := range is.Packages {
@@ -758,16 +753,12 @@ func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent
 			continue
 		}
 		var now, still []string
-		for _, m := range keys {
-			for _, c := range sboms[m] {
-				if !strings.EqualFold(c.Name, p.Name) {
-					continue
-				}
-				if bumpedTo(p, c.Version) {
-					now = append(now, fmt.Sprintf("%s (%s)", c.Version, short(m)))
-				} else {
-					still = append(still, fmt.Sprintf("%s (%s)", c.Version, short(m)))
-				}
+		for _, f := range foundIn(p, sboms) {
+			at := fmt.Sprintf("%s (%s)", f.Version, short(f.Manifest))
+			if f.Bumped {
+				now = append(now, at)
+			} else {
+				still = append(still, at)
 			}
 		}
 		fixedNote := ""

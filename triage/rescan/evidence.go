@@ -1,5 +1,10 @@
 package rescan
 
+import (
+	"sort"
+	"strings"
+)
+
 // The evidence of a close or a reopen as data (Req 6.72; task 26.4): whole,
 // where the issue comment stays short.
 
@@ -66,7 +71,7 @@ type PackageFound struct {
 
 // absentEvidence is the evidence of a close on absence (Req 6.52). The
 // sightings are the finding's own, one per platform manifest naming it.
-func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner) Evidence {
+func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, sboms map[string][]SBOMComponent) Evidence {
 	e := Evidence{
 		SchemaVersion: 1,
 		Issue:         is.Number,
@@ -78,6 +83,7 @@ func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings [
 		FiledAgainst:  listOf(is.Images),
 		Examined:      []ExaminedDigest{},
 		Outside:       []OutsideFinding{},
+		SBOM:          sbomEvidence(is, examined, sboms),
 	}
 	for _, d := range examined {
 		e.Examined = append(e.Examined, ExaminedDigest{Repository: d.repo, Digest: d.index, Tags: listOf(d.tags), Manifests: listOf(d.manifests)})
@@ -88,6 +94,47 @@ func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings [
 		}
 	}
 	return e
+}
+
+// sbomEvidence is what the SBOMs that grade the issue show of each package
+// it recorded (Req 6.56).
+func sbomEvidence(is CVEIssue, examined []digestRef, all map[string][]SBOMComponent) *SBOMEvidence {
+	manifests, sboms, _ := issueManifests(is, examined, all)
+	e := &SBOMEvidence{Read: []string{}, Missing: []string{}, Packages: []PackageEvidence{}}
+	for m, components := range sboms {
+		if len(components) > 0 {
+			e.Read = append(e.Read, m)
+		}
+	}
+	sort.Strings(e.Read)
+	for _, m := range manifests {
+		if len(sboms[m]) == 0 {
+			e.Missing = append(e.Missing, m)
+		}
+	}
+	for _, p := range is.Packages {
+		e.Packages = append(e.Packages, PackageEvidence{Name: p.Name, Recorded: p.Installed, Fixed: p.Fixed, Found: foundIn(p, sboms)})
+	}
+	return e
+}
+
+// foundIn lists every occurrence of a recorded package in the SBOMs, by
+// manifest digest. Without a recorded installed version no bump is shown.
+func foundIn(p Package, sboms map[string][]SBOMComponent) []PackageFound {
+	manifests := make([]string, 0, len(sboms))
+	for m := range sboms {
+		manifests = append(manifests, m)
+	}
+	sort.Strings(manifests)
+	found := []PackageFound{}
+	for _, m := range manifests {
+		for _, c := range sboms[m] {
+			if strings.EqualFold(c.Name, p.Name) {
+				found = append(found, PackageFound{Manifest: m, Version: c.Version, Bumped: p.Installed != "" && bumpedTo(p, c.Version)})
+			}
+		}
+	}
+	return found
 }
 
 // listOf copies a list, an absent one to an empty one, so JSON never holds null.
