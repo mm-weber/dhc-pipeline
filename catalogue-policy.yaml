@@ -473,7 +473,7 @@ workflows:
           id-token: write # the deployment API's OIDC token
       status-data:
         permissions:
-          contents: write # commits the status data to triage.status_branch (task 26.1, Req 6.47, 6.67)
+          contents: read # its checkout; it pushes the status data with a deploy key (task 26.5, Req 6.71)
   renovate.yml:
     schedule: "0 */4 * * *"
     inputs:

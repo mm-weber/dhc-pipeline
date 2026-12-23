@@ -1515,21 +1515,25 @@ jobs:
           scripts/check-unscanned.sh "$OUT/unscanned.tsv"
 
   # Req 6.47, 6.67 (task 26.1): the day's status data goes to the status
-  # branch, one commit per run. A job of its own, so the rescan's token, which
-  # runs scanners over foreign images, never can push; this one holds
-  # contents: write and nothing else. It runs whatever the rescan's own result
-  # once the status step generated the data. The shape is held by
-  # scripts/lint-rescan-reads.sh (R6).
+  # branch, one commit per run. A job of its own, so the rescan job, which
+  # runs scanners over foreign images, never can push. This one pushes with a
+  # deploy key, a secret of the environment status-data that no other job
+  # names; its token only reads, and no job has contents: write (Req 6.71,
+  # task 26.5). It runs whatever the rescan's own result once the status step
+  # generated the data. The shape is held by scripts/lint-rescan-reads.sh (R6).
   status-data:
     name: commit the status data
     needs: rescan
     if: always() && needs.rescan.outputs.generated != ''
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    environment: status-data
     steps:
-      # The checkout keeps its credentials: the script pushes with them.
+      # The checkout keeps the deploy key: the script pushes with it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ssh-key: ${{ secrets.STATUS_DATA_DEPLOY_KEY }}
 
       - name: the status data of the rescan job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1551,12 +1555,12 @@ jobs:
   # Req 6.61, 6.62 (task 15.8; design Decision 12): the catalogue page goes
   # live. A job of its own so the rescan's token never holds pages: write;
   # this one holds nothing else. GitHub's github-pages environment is what
-  # the deployment API requires (the one environment: key in the repository,
-  # no reviewers on it, register row M23). Keyed on the policy file's page
-  # switch through the rescan job's output; runs whatever the rescan's own
-  # result once the status step produced the site (its generation time is
-  # the second key), so a failed status step is the one named failure and
-  # a failed deployment or read-back is named here.
+  # the deployment API requires (no reviewers on it, register row M23; the
+  # job status-data above names the other environment in the repository).
+  # Keyed on the policy file's page switch through the rescan job's output;
+  # runs whatever the rescan's own result once the status step produced the
+  # site (its generation time is the second key), so a failed status step is
+  # the one named failure and a failed deployment or read-back is named here.
   page:
     name: publish the catalogue page
     needs: rescan

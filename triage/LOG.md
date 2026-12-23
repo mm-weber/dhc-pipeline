@@ -6698,3 +6698,35 @@ newer run has committed, would put the older day on top.
 **What reads it next**: the first two rescans on main after the merge, the
 clocks compared with the run before. The ledger says until then that no
 rescan on main has run the new shape.
+
+## 2026-12-23: the status branch takes commits from the rescan's one job alone (task 26.5)
+
+*Images: none (the rescan's own record). Req 6.71, 9.8 and 9.9.*
+
+**The gap.** The first rescan that wrote the branch `status-data` (run
+51190707946, 2026-12-22) pushed with the workflow token and
+`contents: write`. Any other job with that permission could have added a
+commit with wrong data, and the next rescan would have read its clocks from it.
+
+**Why a key.** All workflow jobs push as one GitHub App, so no ruleset tells
+one from another. A deploy key, an SSH key that belongs to this repository
+alone, can be named as the one exception.
+
+**What changed.**
+
+- The job `status-data` pushes with a deploy key, a secret of the environment
+  `status-data`, which serves `main` alone. No other job may name that
+  environment or that secret, and no job of the rescan has `contents: write`
+  any more (rule R6 of `lint-rescan-reads.sh`).
+- Two rulesets: `status-data` refuses deletion and force pushes to everyone;
+  `status-data-writer` refuses creating and updating the branch to everyone
+  but a deploy key. Two, because an exception covers its whole ruleset.
+
+**What it costs.** One long-lived secret (register row M36). A repair by hand
+needs the second ruleset switched off for that push, the administrator's too.
+
+**What it does not stop.** Wrong data that the rescan itself computed. The key
+can also push to other branches that no ruleset protects.
+
+**What reads it next**: the first rescan with the key, and one push by another
+writer that the live ruleset refuses. Neither has run yet.

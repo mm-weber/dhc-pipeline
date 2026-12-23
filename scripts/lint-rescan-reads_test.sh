@@ -106,7 +106,17 @@ DATA_COMMIT_GOOD='scripts/status-branch.sh commit "$branch" status-data "$MESSAG
 DATA_JOB=present                 # present | removed: whether the status-data job is there
 DATA_NEEDS='    needs: rescan'   # the status-data job's needs: line
 DATA_IF="$DATA_IF_GOOD"          # the status-data job's if:
-DATA_PERMISSIONS='      contents: write'  # the line(s) under the status-data job's permissions:
+# The status-data job's key (Req 6.71; task 26.5; R6). Its token only reads;
+# it pushes with the deploy key its first step, the checkout, leaves behind,
+# and the key is a secret of the environment status-data. Cases 91 to 95
+# override one variable for one variant each and restore it.
+DATA_PERMISSIONS_GOOD="    permissions:${NL}      contents: read"
+DATA_ENVIRONMENT_GOOD='    environment: status-data'
+DATA_KEY_GOOD='ssh-key: ${{ secrets.STATUS_DATA_DEPLOY_KEY }}'
+DATA_CHECKOUT_GOOD="      - uses: actions/checkout@v0${NL}        with:${NL}          $DATA_KEY_GOOD"
+DATA_PERMISSIONS="$DATA_PERMISSIONS_GOOD"  # the status-data job's permissions: line(s)
+DATA_ENVIRONMENT="$DATA_ENVIRONMENT_GOOD"  # the status-data job's environment: line(s)
+DATA_CHECKOUT="$DATA_CHECKOUT_GOOD"  # the status-data job's first step
 DATA_BRANCH_READ="$BRANCH_READ_GOOD"  # the status-data job's line reading the branch's name
 DATA_COMMIT="$DATA_COMMIT_GOOD"  # the status-data job's line committing the day's status
 PUB_IND='            '  # a line inside one if/for level of the run block
@@ -276,7 +286,7 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '        run: |' '          set -euo pipefail' "          $SUMMARY_OPEN" "          $SUMMARY_COMPAT" "          $SUMMARY_STATUS" "          $SUMMARY_CLOSE" \
      "${tail[@]}"
   [ "$DATA_JOB" = present ] || return 0
-  printf '%s\n' '  status-data:' "$DATA_NEEDS" "    if: $DATA_IF" '    runs-on: ubuntu-latest' '    permissions:' "$DATA_PERMISSIONS" '    steps:' \
+  printf '%s\n' '  status-data:' "$DATA_NEEDS" "    if: $DATA_IF" '    runs-on: ubuntu-latest' "$DATA_PERMISSIONS" "$DATA_ENVIRONMENT" '    steps:' "$DATA_CHECKOUT" \
     '      - name: the status data of the rescan job' '        uses: actions/download-artifact@v0' '        with:' '          name: status-data' '          path: status-data' \
     '      - name: catalogue status, committed to the status branch' '        id: status_commit' '        env:' '          MESSAGE: status of the day' \
     '        run: |' '          set -euo pipefail' "          $DATA_BRANCH_READ" "          $DATA_COMMIT" >> "$SB/rescan.yml"
@@ -2405,7 +2415,7 @@ switch_refused "R11 (F47): the switch page read by an assignment with a fallback
 #     each a plain assignment without a fallback, and writes store=present
 #     or store=absent into GITHUB_OUTPUT. A fetch that fails must fail the
 #     step: read as "absent", it would restart every clock on an outage.
-#     Cases 86 to 90 each break one line of the good workflow, which passes
+#     Cases 86 to 95 each break one line of the good workflow, which passes
 #     (case 1), and hold the lint to exit 1 with one '::error' line that has
 #     every needle
 reads_wf_good() { fresh; reads_wf "$MAP_READ" "$IDS_READ" "$REATTEST_IF" "$REPORT_IF"; }
@@ -2469,9 +2479,9 @@ store_refused "R6 (task 26.1, c): a status_publish whose if: does not ask for th
 
 # 89: the job status-data commits the day's status (Req 6.47, 6.61, 6.62,
 #     6.67; task 26.1; R6). It needs rescan, runs whenever the status was
-#     generated (a rescan red for another reason included), holds contents:
-#     write and nothing else, and runs the tested script's commit, with the
-#     branch's name read from the policy file before it
+#     generated (a rescan red for another reason included), and runs the
+#     tested script's commit, with the branch's name read from the policy
+#     file before it. Its permissions are held by case 91
 DATA_JOB=removed; reads_wf_good; DATA_JOB=present
 store_refused "R6 (task 26.1, d): a workflow without the job status-data fails naming it" "status-data" "R6"
 DATA_NEEDS='    # no needs'; reads_wf_good; DATA_NEEDS='    needs: rescan'
@@ -2480,10 +2490,6 @@ for cond in "needs.rescan.outputs.generated != ''" 'always()'; do
   DATA_IF="$cond"; reads_wf_good; DATA_IF="$DATA_IF_GOOD"
   store_refused "R6 (task 26.1, d): a status-data with if: $cond alone fails naming the job and the condition" "job 'status-data'" "$DATA_IF_GOOD" "R6"
 done
-DATA_PERMISSIONS="      contents: write${NL}      packages: write"; reads_wf_good; DATA_PERMISSIONS='      contents: write'
-store_refused "R6 (task 26.1, d): a status-data that also holds packages: write fails naming the job and the one permission" "job 'status-data'" "contents: write" "R6"
-DATA_PERMISSIONS='      contents: read'; reads_wf_good; DATA_PERMISSIONS='      contents: write'
-store_refused "R6 (task 26.1, d): a status-data with contents: read (the push refused every day) fails naming the job and the permission" "job 'status-data'" "contents: write" "R6"
 DATA_COMMIT='true'; reads_wf_good; DATA_COMMIT="$DATA_COMMIT_GOOD"
 store_refused "R6 (task 26.1, d): a status-data that never commits fails naming the job and the command" "job 'status-data'" "$DATA_COMMIT_GOOD" "R6"
 DATA_COMMIT="$DATA_COMMIT_GOOD || true"; reads_wf_good; DATA_COMMIT="$DATA_COMMIT_GOOD"
@@ -2493,10 +2499,11 @@ store_refused "R6 (task 26.1, d): the branch's name typed into status-data fails
 DATA_BRANCH_READ="$BRANCH_READ_GOOD || branch=status"; reads_wf_good; DATA_BRANCH_READ="$BRANCH_READ_GOOD"
 store_refused "R6 (task 26.1, d): status-data's read of the branch's name with a fallback fails naming the job and the read" "job 'status-data'" "$BRANCH_READ_GOOD" "||" "R6"
 
-# 90: one writer (Req 6.67; task 26.1; R6). No other job of the workflow
-#     holds contents: write, so the rescan's token, which runs scanners over
-#     foreign images, never can push; and no step but status_previous and
-#     status-data's commit calls scripts/status-branch.sh
+# 90: one writer (Req 6.67; task 26.1; R6). No job of the workflow holds
+#     contents: write (status-data and write-all: case 94), so the rescan's
+#     token, which runs scanners over foreign images, never can push; and no
+#     step but status_previous and status-data's commit calls
+#     scripts/status-branch.sh
 reads_wf_good
 sed -i 's/^  rescan:$/  rescan:\n    permissions:\n      contents: write/' "$SB/rescan.yml"
 store_refused "R6 (task 26.1, e): the rescan job holding contents: write fails naming the job and the permission" "job 'rescan'" "contents: write" "R6"
@@ -2508,6 +2515,127 @@ store_refused "R6 (task 26.1, e): a step of the rescan job calling scripts/statu
 reads_wf_good
 printf '%s\n' '      - name: a second commit' '        id: second_commit' '        run: |' "${IND}$DATA_COMMIT_GOOD" >> "$SB/rescan.yml"
 store_refused "R6 (task 26.1, e): a second step of status-data calling scripts/status-branch.sh fails naming the step and the script" "step 'second_commit'" "scripts/status-branch.sh" "R6"
+
+# 91: status-data's own token only reads (Req 6.71; task 26.5; R6): its
+#     permissions are exactly contents: read, declared by the job. The push
+#     goes through the deploy key, never through the workflow token
+data_variant() { # writes the good workflow with the DATA_ variables as set, then restores them
+  reads_wf_good
+  DATA_PERMISSIONS="$DATA_PERMISSIONS_GOOD"; DATA_ENVIRONMENT="$DATA_ENVIRONMENT_GOOD"; DATA_CHECKOUT="$DATA_CHECKOUT_GOOD"
+}
+DATA_PERMISSIONS="    permissions:${NL}      contents: write"; data_variant
+store_refused "R6 (task 26.5, f): a status-data with contents: write (the shape before the key) fails naming the job and the one permission" "job 'status-data'" "contents: read" "R6"
+DATA_PERMISSIONS="$DATA_PERMISSIONS_GOOD${NL}      packages: write"; data_variant
+store_refused "R6 (task 26.5, f): a status-data that also holds packages: write fails naming the job and the one permission" "job 'status-data'" "contents: read" "R6"
+for perms in '{}' 'read-all' 'write-all'; do
+  DATA_PERMISSIONS="    permissions: $perms"; data_variant
+  store_refused "R6 (task 26.5, f): a status-data with permissions: $perms fails naming the job and the one permission" "job 'status-data'" "contents: read" "R6"
+done
+DATA_PERMISSIONS='    # no permissions'; data_variant
+store_refused "R6 (task 26.5, f): a status-data that declares no permissions (the repository's default token) fails naming the job and the one permission" "job 'status-data'" "contents: read" "R6"
+
+# 92: status-data names the environment that holds the key (Req 6.71; task
+#     26.5; R6), as a plain string or as a mapping with that name. Without it
+#     the secret is empty and the push fails
+DATA_ENVIRONMENT="    environment:${NL}      name: status-data"; data_variant
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (task 26.5, g): environment: as a mapping whose name is status-data passes" 0 "$rc" "$out"
+DATA_ENVIRONMENT='    # no environment'; data_variant
+store_refused "R6 (task 26.5, g): a status-data without environment: fails naming the job and the key" "job 'status-data'" "environment: status-data" "R6"
+DATA_ENVIRONMENT='    environment: github-pages'; data_variant
+store_refused "R6 (task 26.5, g): a status-data in the environment github-pages fails naming the job and the right one" "job 'status-data'" "environment: status-data" "R6"
+DATA_ENVIRONMENT="    environment:${NL}      name: github-pages"; data_variant
+store_refused "R6 (task 26.5, g): a mapping whose name is github-pages fails naming the job and the right one" "job 'status-data'" "environment: status-data" "R6"
+DATA_ENVIRONMENT="    environment:${NL}      url: https://example.org/status-data"; data_variant
+store_refused "R6 (task 26.5, g): a mapping without a name fails naming the job and the right one" "job 'status-data'" "environment: status-data" "R6"
+
+# 93: status-data's first step is the checkout with the key (Req 6.71; task
+#     26.5; R6). The script pushes with the key the checkout leaves, so the
+#     checkout must take exactly that secret and keep it
+DATA_CHECKOUT="$DATA_CHECKOUT_GOOD${NL}          persist-credentials: true"; data_variant
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R6 (task 26.5, h): the checkout with persist-credentials: true (its default) passes" 0 "$rc" "$out"
+DATA_CHECKOUT='      # no checkout'; data_variant
+store_refused "R6 (task 26.5, h): a status-data without a checkout fails naming the job and the action" "job 'status-data'" "actions/checkout" "R6"
+DATA_CHECKOUT="      - run: true${NL}$DATA_CHECKOUT_GOOD"; data_variant
+store_refused "R6 (task 26.5, h): the checkout as the second step fails naming the job and the action" "job 'status-data'" "actions/checkout" "first step" "R6"
+DATA_CHECKOUT="${DATA_CHECKOUT_GOOD/"actions/checkout@"/"example/checkout@"}"; data_variant
+store_refused "R6 (task 26.5, h): the key handed to another action, example/checkout, fails naming the job and the right action" "job 'status-data'" "actions/checkout" "R6"
+DATA_CHECKOUT='      - uses: actions/checkout@v0'; data_variant
+store_refused "R6 (task 26.5, h): the checkout without with: (it leaves the read-only token) fails naming the job and the key's line" "job 'status-data'" "$DATA_KEY_GOOD" "R6"
+DATA_CHECKOUT="${DATA_CHECKOUT_GOOD/"$DATA_KEY_GOOD"/"fetch-depth: 1"}"; data_variant
+store_refused "R6 (task 26.5, h): the checkout with other inputs but no ssh-key fails naming the job and the key's line" "job 'status-data'" "$DATA_KEY_GOOD" "R6"
+DATA_CHECKOUT="${DATA_CHECKOUT_GOOD/"secrets.STATUS_DATA_DEPLOY_KEY"/"secrets.OTHER_KEY"}"; data_variant
+store_refused "R6 (task 26.5, h): the checkout with another secret as its ssh-key fails naming the job and the key's line" "job 'status-data'" "$DATA_KEY_GOOD" "R6"
+DATA_CHECKOUT="${DATA_CHECKOUT_GOOD/"DEPLOY_KEY }}"/"DEPLOY_KEY || secrets.OTHER_KEY }}"}"; data_variant
+store_refused "R6 (task 26.5, h): an ssh-key that falls back to another secret fails naming the job and the key's line" "job 'status-data'" "$DATA_KEY_GOOD" "R6"
+for keep in 'false' "'false'"; do
+  DATA_CHECKOUT="$DATA_CHECKOUT_GOOD${NL}          persist-credentials: $keep"; data_variant
+  store_refused "R6 (task 26.5, h): the checkout with persist-credentials: $keep (the key gone before the push) fails naming the job and the input" "job 'status-data'" "persist-credentials" "R6"
+done
+
+# 94: no job pushes with the workflow token (Req 6.71; task 26.5; R6),
+#     status-data included, whether the job declares contents: write or
+#     write-all or takes it from the workflow's top-level permissions. Case
+#     90 holds contents: write declared by rescan and by preview
+with_preview() { # the good workflow and a job preview with the job lines given
+  reads_wf_good
+  printf '%s\n' '  preview:' '    runs-on: ubuntu-latest' "$@" '    steps:' '      - name: preview' '        run: true' >> "$SB/rescan.yml"
+}
+with_top() { # puts the line(s) given above jobs: in $SB/rescan.yml
+  local top; top=$(sed '/^jobs:$/,$d' "$SB/rescan.yml"; printf '%s\n' "$@"; sed -n '/^jobs:$/,$p' "$SB/rescan.yml")
+  printf '%s\n' "$top" > "$SB/rescan.yml"
+}
+DATA_PERMISSIONS="    permissions:${NL}      contents: write"; data_variant
+store_refused "R6 (task 26.5, i): status-data itself declaring contents: write fails naming it as a job that has it" "job 'status-data' has contents: write" "R6"
+DATA_PERMISSIONS='    permissions: write-all'; data_variant
+store_refused "R6 (task 26.5, i): status-data itself declaring write-all fails naming it as a job that has contents: write" "job 'status-data' has contents: write" "R6"
+DATA_PERMISSIONS='    # no permissions'; data_variant; with_top 'permissions:' '  contents: write'
+store_refused "R6 (task 26.5, i): status-data taking contents: write from the workflow's top-level permissions fails naming it as a job that has it" "job 'status-data' has contents: write" "R6"
+with_preview '    permissions: write-all'
+store_refused "R6 (task 26.5, i): another job, preview, declaring write-all fails naming it as a job that has contents: write" "job 'preview' has contents: write" "R6"
+reads_wf_good; with_top 'permissions:' '  contents: write'
+store_refused "R6 (task 26.5, i): rescan taking contents: write from the workflow's top-level permissions fails naming it as a job that has it" "job 'rescan' has contents: write" "R6"
+reads_wf_good; with_top 'permissions: write-all'
+store_refused "R6 (task 26.5, i): rescan taking write-all from the workflow's top-level permissions fails naming it as a job that has contents: write" "job 'rescan' has contents: write" "R6"
+
+# 95: the key is status-data's alone (Req 6.71; task 26.5; R6). No other job
+#     names its environment, and the secret's name stands in the parsed
+#     workflow once, on the checkout's ssh-key line. A comment is no use of it
+KEY_NAME=STATUS_DATA_DEPLOY_KEY
+KEY_REF='${{ secrets.STATUS_DATA_DEPLOY_KEY }}'
+reads_wf_good; sed -i "s/^  rescan:$/  # not here: $KEY_NAME\n  rescan:/" "$SB/rescan.yml"
+if cmp -s "$STORE_GOOD_WF" "$SB/rescan.yml"; then
+  fail "R6 (task 26.5, j): the secret's name in a comment passes" "the variant is the good workflow unchanged; fix the edit in this case, the lint was not run on it"
+else
+  out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+  expect "R6 (task 26.5, j): the secret's name in a comment passes" 0 "$rc" "$out"
+fi
+with_preview '    environment: status-data'
+store_refused "R6 (task 26.5, j): another job, preview, in the environment status-data fails naming the job and the environment" "job 'preview'" "environment" "status-data" "R6"
+with_preview '    environment:' '      name: status-data'
+store_refused "R6 (task 26.5, j): preview naming the environment as a mapping fails naming the job and the environment" "job 'preview'" "environment" "status-data" "R6"
+with_preview '    env:' "      KEY: $KEY_REF"
+store_refused "R6 (task 26.5, j): the secret in another job's env: fails naming the job and the secret" "job 'preview'" "$KEY_NAME" "R6"
+with_preview '    env:' "      $KEY_NAME: none"
+store_refused "R6 (task 26.5, j): the secret's name as a key of another job's env: fails naming the job and the secret" "job 'preview'" "$KEY_NAME" "R6"
+with_preview; printf '%s\n' '      - uses: actions/checkout@v0' '        with:' "          $DATA_KEY_GOOD" >> "$SB/rescan.yml"
+store_refused "R6 (task 26.5, j): the same checkout with the key in another job fails naming the job and the secret" "job 'preview'" "$KEY_NAME" "R6"
+# GitHub reads the names of environments and secrets without regard to case
+with_preview '    environment: Status-Data'
+store_refused "R6 (task 26.5, j): preview naming the environment as Status-Data, the same one to GitHub, fails naming the job and the environment" "job 'preview'" "environment" "R6"
+with_preview '    env:' "      KEY: ${KEY_REF,,}"
+store_refused "R6 (task 26.5, j): the secret's name in small letters in another job, the same one to GitHub, fails naming the job" "job 'preview'" "R6"
+STATUS_PUBLISH="$STATUS_PUBLISH_GOOD${NL}${IND}echo \"$KEY_REF\""; reads_wf_good; STATUS_PUBLISH="$STATUS_PUBLISH_GOOD"
+store_refused "R6 (task 26.5, j): the secret in a run block of the rescan job fails naming the job and the secret" "job 'rescan'" "$KEY_NAME" "R6"
+DATA_ENVIRONMENT="$DATA_ENVIRONMENT_GOOD${NL}    env:${NL}      KEY: $KEY_REF"; data_variant
+store_refused "R6 (task 26.5, j): the secret in status-data's own env: (every step sees it) fails naming the job and the secret" "job 'status-data'" "$KEY_NAME" "R6"
+DATA_CHECKOUT="$DATA_CHECKOUT_GOOD${NL}          token: $KEY_REF"; data_variant
+store_refused "R6 (task 26.5, j): the secret in a second input of the checkout fails naming the job and the secret" "job 'status-data'" "$KEY_NAME" "R6"
+reads_wf_good; printf '%s\n' '      - name: a second use' '        env:' "          KEY: $KEY_REF" '        run: true' >> "$SB/rescan.yml"
+store_refused "R6 (task 26.5, j): the secret in another step of status-data fails naming the job and the secret" "job 'status-data'" "$KEY_NAME" "R6"
+reads_wf_good; with_top 'env:' "  KEY: $KEY_REF"
+store_refused "R6 (task 26.5, j): the secret in the workflow's top-level env: (every job sees it) fails naming the place and the secret" "top-level" "$KEY_NAME" "R6"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
