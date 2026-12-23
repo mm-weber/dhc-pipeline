@@ -638,8 +638,10 @@ func commentOf(reason string, lines []string, e Evidence, limit int) string {
 	return b.String()
 }
 
-// cutLine shortens a line to maxLineLength characters, the last one "…".
+// cutLine puts a line's text on one line, each run of whitespace a single
+// space, and shortens it to maxLineLength characters, the last one "…".
 func cutLine(line string) string {
+	line = strings.Join(strings.Fields(line), " ")
 	if r := []rune(line); len(r) > maxLineLength {
 		return string(r[:maxLineLength-1]) + "…"
 	}
@@ -696,7 +698,7 @@ func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanne
 	var lines []string
 	if len(is.Images) > 0 && len(manifests) == 0 {
 		grade = "absent"
-		lines = []string{fmt.Sprintf("- none of the issue's images (%s) holds a supported digest today; no bump is claimed, the finding is absent from every report", strings.Join(named, ", "))}
+		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (%s)", strings.Join(named, ", "))}
 	} else {
 		grade, lines = sbomGrade(is, manifests, sboms)
 	}
@@ -748,6 +750,8 @@ func imageRepo(image string) string {
 	return repo
 }
 
+// sbomGrade is the grade the SBOMs give and its evidence lines. A line says
+// its verdict before any list, so shortening it cuts the list, not the verdict.
 func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent) (string, []string) {
 	if len(is.Packages) == 0 {
 		return "absent", []string{"- the issue records no package, so no version bump can be shown; the finding is absent from every report"}
@@ -759,7 +763,7 @@ func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent
 		}
 	}
 	if len(missing) > 0 {
-		return "absent", []string{"- no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ") + ", so no bump is claimed; the finding is absent from every report"}
+		return "absent", []string{"- no bump is claimed, the finding is absent from every report: no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ")}
 	}
 	bumped, removed, same := 0, 0, 0
 	var lines []string
@@ -780,18 +784,18 @@ func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent
 		}
 		fixedNote := ""
 		if p.Fixed != "" {
-			fixedNote = ", fixed in " + p.Fixed
+			fixedNote = "; fixed in " + p.Fixed
 		}
 		switch {
 		case len(now) == 0 && len(still) == 0:
 			removed++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed%s; in no supported manifest's SBOM now", p.Name, p.Installed, fixedNote))
+			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; in no supported manifest's SBOM now%s", p.Name, p.Installed, fixedNote))
 		case len(still) == 0:
 			bumped++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed%s; now %s: every occurrence bumped", p.Name, p.Installed, fixedNote, strings.Join(now, ", ")))
+			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; every occurrence bumped%s; now %s", p.Name, p.Installed, fixedNote, strings.Join(now, ", ")))
 		default:
 			same++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed%s; still %s: not shown as bumped, the scanner stopped reporting it", p.Name, p.Installed, fixedNote, strings.Join(still, ", ")))
+			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; not shown as bumped, the scanner stopped reporting it%s; still %s", p.Name, p.Installed, fixedNote, strings.Join(still, ", ")))
 		}
 	}
 	switch {
