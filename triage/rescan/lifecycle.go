@@ -540,6 +540,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	}
 	for id, is := range original {
 		var where, waits []string
+		var again []sighting // the sightings that reopen, one per line of where
 		for _, s := range sightings[id] {
 			if !s.reported || !s.inAperture {
 				continue
@@ -550,6 +551,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				waits = append(waits, short(s.manifest))
 				continue
 			}
+			again = append(again, s)
 			where = append(where, fmt.Sprintf("- %s (%s), manifest %s: %s", refOf(s.repo, s.index), strings.Join(s.tags, ", "), short(s.manifest), s.severity))
 		}
 		if len(where) == 0 {
@@ -562,7 +564,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			continue
 		}
 		comment := fmt.Sprintf("Reopened by the rescan (Req 6.57): %s is reported again on a supported digest.\n\n%s\n\n%s.", id, strings.Join(where, "\n"), scanner)
-		out.Reopen = append(out.Reopen, ReopenAction{is.Number, id, comment, in.resolvedLabels(is.Labels), Evidence{}})
+		out.Reopen = append(out.Reopen, ReopenAction{is.Number, id, comment, in.resolvedLabels(is.Labels), reopenEvidence(is, again, examined, sightings[id], scanner, in)})
 	}
 
 	sort.Slice(out.Close, func(i, j int) bool { return out.Close[i].Number < out.Close[j].Number })
