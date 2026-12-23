@@ -174,6 +174,51 @@ func TestLifecycle_AbsentEverywhere_RemovedAndAbsentGrades(t *testing.T) {
 	}
 }
 
+// Req 6.72 (task 26.4): a close because the finding is absent everywhere
+// carries everything examined as data, with full digests, where the comment
+// shortens them. Example: #60 was filed against grafana and cert-manager and
+// trivy now rates its finding MEDIUM on both grafana manifests, so its evidence
+// names all three supported digests and those two reports. #22 names no image
+// and no report lists its finding: those lists are empty, not null, and so are
+// the tags of the untagged valkey digest.
+func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
+	in := baseLifecycle()
+	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	medium := []TrivyVuln{{VulnerabilityID: "CVE-2026-00060", PkgName: "x", Severity: "MEDIUM"}}
+	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, medium), manifestReport(grafanaRepo, grafanaArm, medium)}
+	in.Digests = append(in.Digests, SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyAmd, nil)}})
+	in.SBOMs[grafanaArm] = []SBOMComponent{comp("stdlib", "go1.26.4")}
+	in.SBOMs[valkeyAmd] = []SBOMComponent{{Name: "libssl3", Version: "3.5.7-r1", PURL: "pkg:apk/alpine/libssl3@3.5.7-r1"}}
+	filed := []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"}
+	in.Issues = []CVEIssue{
+		{Number: 60, ID: "CVE-2026-00060", State: "open", Images: filed},
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}},
+	}
+	a := Lifecycle(in)
+	got := []Evidence{closeFor(t, a, 60).Evidence, closeFor(t, a, 22).Evidence}
+
+	scanner := EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"}
+	examined := []ExaminedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13-alpine3.23", "13.1.5-alpine3.23"}, Manifests: []string{grafanaAmd, grafanaArm}},
+		{Repository: cmRepo, Digest: cmIdx, Tags: []string{"1.21.1-alpine3.23"}, Manifests: []string{cmAmd}},
+		{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{}, Manifests: []string{valkeyAmd}},
+	}
+	want := []Evidence{
+		{SchemaVersion: 1, Issue: 60, ID: "CVE-2026-00060", Action: "close", Reason: "absent", Label: "resolved:absent", Scanner: scanner,
+			FiledAgainst: filed, Examined: examined, Outside: []OutsideFinding{
+				{Repository: grafanaRepo, Manifest: grafanaAmd, Severity: "MEDIUM"},
+				{Repository: grafanaRepo, Manifest: grafanaArm, Severity: "MEDIUM"},
+			}},
+		{SchemaVersion: 1, Issue: 22, ID: "CVE-2026-27145", Action: "close", Reason: "absent", Label: "resolved:fixed", Scanner: scanner,
+			FiledAgainst: []string{}, Examined: examined, Outside: []OutsideFinding{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a close on absence carries everything it examined, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
 func TestLifecycle_NoClaimWithoutCompleteEvidence(t *testing.T) {
 	in := baseLifecycle()
 	delete(in.SBOMs, cmAmd) // one scanned manifest without a verified SBOM

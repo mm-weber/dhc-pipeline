@@ -168,6 +168,7 @@ type CloseAction struct {
 	Label        string   `json:"label"`
 	RemoveLabels []string `json:"remove_labels"` // stale resolved labels of another grade
 	Comment      string   `json:"comment"`
+	Evidence     Evidence `json:"evidence"` // what the close rests on, whole (Req 6.72)
 }
 type ReopenAction struct {
 	Number       int      `json:"number"`
@@ -519,7 +520,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		} else {
 			label, comment = closeAbsent(is, examined, outside, scanner, in)
 		}
-		out.Close = append(out.Close, CloseAction{is.Number, is.ID, label, without(in.resolvedLabels(is.Labels), label), comment})
+		out.Close = append(out.Close, CloseAction{is.Number, is.ID, label, without(in.resolvedLabels(is.Labels), label), comment, Evidence{}})
 	}
 
 	// closed issues: the original (lowest-numbered) closed issue per finding
