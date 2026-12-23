@@ -23,7 +23,7 @@ THE Repository SHALL measure, before any change, over at least seven consecutive
 
 **Acceptance criteria:**
 
-- [ ] A note under `data/` with the counts per day and the run ids, measured by a step added for it or read from the runs' published data, nothing attested by the measurement itself
+- [x] A note under `data/` with the counts per day and the run ids, measured by a step added for it or read from the runs' published data, nothing attested by the measurement itself
 
 ### FR-2: Attested on change (Req 6.42 amended, 6.54, 6.55)
 
@@ -33,9 +33,9 @@ A finding is compared whole: vulnerability, package, installed and fixed version
 
 **Acceptance criteria:**
 
-- [ ] Req 6.42 amended, with a dated note, its new text passing the EARS check
-- [ ] The suites: an unchanged report keeps its attestation and is recorded as re-checked; a report gaining or losing one finding is attested; each case seen failing first
-- [ ] The cve issues' lifecycle (Req 6.52 to 6.57) unchanged: it reads the attested report, which equals the day's scan in its findings
+- [x] Req 6.42 amended, with a dated note, its new text passing the EARS check
+- [x] The suites: an unchanged report keeps its attestation and is recorded as re-checked; a report gaining or losing one finding is attested; each case seen failing first
+- [x] The cve issues' lifecycle (Req 6.52 to 6.57) unchanged: it reads the attested report, which equals the day's scan in its findings
 
 ### FR-3: The evidence (Req 7.11)
 
@@ -43,7 +43,7 @@ THE Repository SHALL record the measurement, the change and the first rescans af
 
 **Acceptance criteria:**
 
-- [ ] Ledger rows 6.42 and 6.55 name the change; one LOG entry; the first rescans after the merge read, the attest step's time before and after
+- [x] Ledger rows 6.42 and 6.55 name the change; one LOG entry; the first rescans after the merge read, the attest step's time before and after
 
 ## Scope
 

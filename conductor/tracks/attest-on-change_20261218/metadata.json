@@ -1,9 +1,9 @@
 {
   "id": "attest-on-change_20261218",
   "type": "feature",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-18T03:00:00Z",
-  "updated_at": "2026-12-21T16:00:00Z",
+  "updated_at": "2026-12-23T19:00:00Z",
   "description": "Every rescan attests every platform manifest's scan report (Req 6.42), 13.6 of the 38.5 minutes of run 50087212880, each through the public transparency log that failed six digests on 2026-12-11 (the owner's request of 2026-12-18 after the scalability council; Req 6.42 amended; task 26.2). Measured over seven scheduled rescans: how many platform manifests' reports change in their findings, or in their scanner or database version alone; then a report attested only when its findings change, an unchanged one kept and recorded as re-checked in the status data",
   "spec_path": "conductor/tracks/attest-on-change_20261218/spec.md",
   "plan_path": "conductor/tracks/attest-on-change_20261218/plan.md"

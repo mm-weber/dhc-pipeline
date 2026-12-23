@@ -6768,3 +6768,40 @@ of 2027-01. Rows 6.66 and 6.71 of the ledger say so.
 
 Tracks status-record-size_20261218 and status-data-writer_20261223 are
 complete.
+
+## 2026-12-23: reports signed only on a change, read on four rescans, the track complete (task 26.2)
+
+*Images: none (the rescan's own record). Req 6.42 and 6.55.*
+
+**Read** from the registry: the scan time, the findings and the database
+version inside the one signed report of each of the 67 tag-referenced platform
+manifests.
+
+| Run | Reports signed | Attest step |
+|---|---|---|
+| 51079899420, 2026-12-22 14:17Z, the first on #576 | 25 | 641 s |
+| 51190707946, 2026-12-22 22:50Z | 0 | 249 s |
+| 51325542391, 2026-12-23 11:52Z | 0 | 245 s |
+| 51349955219, 2026-12-23 13:58Z | 0 | 272 s |
+
+**Why the first run was no faster.** It signed 25 reports of older digests
+again, of cert-manager-controller, cert-manager-webhook and grafana.
+CVE-2026-37236 (`github.com/grpc-ecosystem/grpc-gateway/v2` v2.28.0, fixed in
+2.29.0, CRITICAL) is in all 25 and in none of the 42 kept, and no other
+finding is. So its entry in Trivy's database appeared or changed between the
+versions of 2026-12-21 and 2026-12-22. Which of the two is not known: the
+replaced reports are gone. No supported digest carries it.
+
+**The time.** A run that signs nothing takes about 4 minutes in this step,
+against 10.6 on average before. A run after a database change that touches
+many older digests takes as long as before.
+
+**Correction.** The entry before this one and ledger row 6.42 had the first
+kept reports on 2026-12-23. They were kept on 2026-12-22: 42 of them, both
+platforms of all seven supported digests included.
+
+**Not seen live.** A report signed again for its age. The 42 reports of
+2026-12-21 reach 7 days on 2026-12-28 and the 25 of 2026-12-22 the day after,
+so those two rescans sign them together unless their findings change first.
+
+Track attest-on-change_20261218 is complete.
