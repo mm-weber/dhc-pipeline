@@ -96,7 +96,7 @@ type PackageFound struct {
 // closeEvidence is what a close on absence and a close on coverage have in
 // common. The sightings are the finding's own, one per platform manifest
 // naming it.
-func closeEvidence(is CVEIssue, reason, label string, examined []digestRef, sightings []sighting, scanner Scanner) Evidence {
+func closeEvidence(is CVEIssue, reason, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
 	e := Evidence{
 		SchemaVersion: 1,
 		Issue:         is.Number,
@@ -108,9 +108,17 @@ func closeEvidence(is CVEIssue, reason, label string, examined []digestRef, sigh
 		FiledAgainst:  listOf(is.Images),
 		Examined:      []ExaminedDigest{},
 		Outside:       []OutsideFinding{},
+		Earlier:       []EarlierEvidence{},
 	}
 	for _, d := range examined {
 		e.Examined = append(e.Examined, ExaminedDigest{Repository: d.repo, Digest: d.index, Tags: listOf(d.tags), Manifests: listOf(d.manifests)})
+		if !d.earlier {
+			continue
+		}
+		for _, m := range d.manifests {
+			r := in.Earlier[m]
+			e.Earlier = append(e.Earlier, EarlierEvidence{Repository: d.repo, Manifest: m, AttestedAt: r.AttestedAt, Scanner: EvidenceScanner{Version: r.Scanner.Version, DBUpdatedAt: r.Scanner.DBUpdatedAt}})
+		}
 	}
 	for _, s := range sightings {
 		if s.reported && !s.inAperture {
@@ -121,23 +129,22 @@ func closeEvidence(is CVEIssue, reason, label string, examined []digestRef, sigh
 }
 
 // absentEvidence is the evidence of a close on absence (Req 6.52).
-func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, sboms map[string][]SBOMComponent) Evidence {
-	e := closeEvidence(is, "absent", label, examined, sightings, scanner)
-	e.SBOM = sbomEvidence(is, examined, sboms)
+func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
+	e := closeEvidence(is, "absent", label, examined, sightings, scanner, in)
+	e.SBOM = sbomEvidence(is, examined, in.SBOMs)
 	return e
 }
 
 // coveredEvidence is the evidence of a close on coverage (Req 6.53): every
-// covering artifact, in the order of the sightings. vexSources are the files
-// under triage/vex naming the finding.
-func coveredEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, vexSources []string) Evidence {
-	e := closeEvidence(is, "covered", label, examined, sightings, scanner)
+// covering artifact, in the order of the sightings.
+func coveredEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
+	e := closeEvidence(is, "covered", label, examined, sightings, scanner, in)
 	for _, s := range sightings {
 		for _, c := range s.coverage {
 			a := CoveringArtifact{Repository: s.repo, Digest: s.index, Manifest: s.manifest, Kind: c.kind, Source: c.source, VEXSources: []string{}, Statement: c.statement}
 			if c.kind != "accepted" {
 				a.Source = filepath.Base(c.source)
-				a.VEXSources = listOf(vexSources)
+				a.VEXSources = listOf(in.VEXSources[is.ID])
 			}
 			e.Covering = append(e.Covering, a)
 		}

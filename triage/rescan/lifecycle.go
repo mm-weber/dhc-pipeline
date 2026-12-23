@@ -518,10 +518,10 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		var evidence Evidence
 		if len(covered) > 0 {
 			label, comment = closeCovered(is, covered, examined, scanner, in)
-			evidence = coveredEvidence(is, label, examined, sightings[is.ID], scanner, in.VEXSources[is.ID])
+			evidence = coveredEvidence(is, label, examined, sightings[is.ID], scanner, in)
 		} else {
 			label, comment = closeAbsent(is, examined, outside, scanner, in)
-			evidence = absentEvidence(is, label, examined, sightings[is.ID], scanner, in.SBOMs)
+			evidence = absentEvidence(is, label, examined, sightings[is.ID], scanner, in)
 		}
 		out.Close = append(out.Close, CloseAction{is.Number, is.ID, label, without(in.resolvedLabels(is.Labels), label), comment, evidence})
 	}
