@@ -17,7 +17,8 @@
 # --comment on the close or reopen, or a 'gh issue comment' call with --body
 # or --body-file. As with the real gh, close and reopen know no --body-file,
 # and 'gh label create' fails on a label that exists ($STUB_LABEL_EXISTS)
-# unless --force is given.
+# unless --force is given. A call that starts with a line of $STUB_FAILS fails
+# with a message on stderr that names no issue, and has no effect.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -35,6 +36,12 @@ fresh() {
 line=$(printf '%q ' "$@")
 printf 'gh %s\n' "${line% }" >> "${STUB_ARGV}"
 call="$1 ${2:-}"; subject=${3:-}
+while IFS= read -r start; do
+  if [[ "$* " == "$start "* ]]; then
+    echo "HTTP 502: Bad Gateway (https://api.github.com/graphql)" >&2
+    exit 1
+  fi
+done < "${STUB_FAILS}"
 case "$call" in
   "label create")
     if [ "$subject" = "${STUB_LABEL_EXISTS}" ] && [[ " $* " != *" --force "* ]]; then
@@ -56,12 +63,12 @@ esac
 exit 0
 STUB
   chmod +x "$SB/bin/gh"
-  : > "$SB/argv"
+  : > "$SB/argv"; : > "$SB/fails"
   DIR="$SB/lifecycle"
 }
 run() {
   OUT=$(env -u GITHUB_OUTPUT PATH="$SB/bin:$PATH" STUB_ARGV="$SB/argv" STUB_COMMENTS="$SB/comments" \
-    STUB_LABEL_EXISTS=resolved:fixed GH_TOKEN=test-token GITHUB_SERVER_URL=https://github.com \
+    STUB_FAILS="$SB/fails" STUB_LABEL_EXISTS=resolved:fixed GH_TOKEN=test-token GITHUB_SERVER_URL=https://github.com \
     GITHUB_REPOSITORY=mm-weber/dhc-pipeline \
     "$APPLY" "$DIR" "$COMMIT" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
@@ -104,6 +111,15 @@ check_comment() { # <label> <issue> <want text>
 check_prints() { # <label> <whole stderr line>
   grep -qxF -- "$2" <<<"$ERR" && pass "$1: stderr says '$2'" \
     || fail "$1: no line '$2' on stderr" "stdout: $OUT" "stderr: $ERR"
+}
+check_error() { # <label> <issue> <what failed, an extended regex>
+  grep -E '^::error::lifecycle-apply: ' <<<"$ERR" | grep -w -- "$2" | grep -qE -- "$3" \
+    && pass "$1: an error line names #$2 and what failed ($3)" \
+    || fail "$1: no '::error::lifecycle-apply: ' line names #$2 and what failed ($3)" "stderr: $ERR"
+}
+check_no_error() { # <label> <issue>
+  ! grep '^::error::' <<<"$ERR" | grep -qw -- "$2" && pass "$1: no error line names #$2" \
+    || fail "$1: an error line names #$2, which was applied" "stderr: $ERR"
 }
 check_stdout() { # <label> <the whole stdout>
   [ "$OUT" = "$2" ] && pass "$1: stdout is exactly $(paste -sd, - <<<"$2")" \
@@ -149,6 +165,56 @@ check_comment "all works" 548 "$C548"
 check_comment "all works" 401 "$C401"
 check_prints "all works" "kept open #570 CVE-2026-5555: reported in grafana"
 check_stdout "all works" $'closed=2\nreopened=1\nrelabelled=1'
+
+# 2: gh fails on some issues: each is named and the others are still applied.
+#    #601 cannot be closed, so its labels stay as they are; #602 is closed but
+#    gets no label; #611 keeps its label, so it is not reopened; #612 loses its
+#    label but cannot be reopened; #621 keeps its label. #603, #613 and #622
+#    come after a failure and are applied whole, so only they are counted.
+fresh
+echo '{}' > "$DIR/labels.json"
+jq -n '{
+  close: [
+    {number: 601, id: "CVE-2026-6001", label: "resolved:fixed", remove_labels: ["resolved:absent"], comment: "Closing 1"},
+    {number: 602, id: "CVE-2026-6002", label: "resolved:fixed", remove_labels: null, comment: "Closing 2"},
+    {number: 603, id: "CVE-2026-6003", label: "resolved:fixed", remove_labels: ["resolved:absent"], comment: "Closing 3"}],
+  reopen: [
+    {number: 611, id: "CVE-2026-6011", comment: "Reopening 1", remove_labels: ["resolved:absent"]},
+    {number: 612, id: "CVE-2026-6012", comment: "Reopening 2", remove_labels: ["resolved:absent"]},
+    {number: 613, id: "CVE-2026-6013", comment: "Reopening 3", remove_labels: ["resolved:absent"]}],
+  relabel: [
+    {number: 621, id: "CVE-2026-6021", remove_labels: ["resolved:fixed"], reason: "still reported"},
+    {number: 622, id: "CVE-2026-6022", remove_labels: ["resolved:fixed"], reason: "still reported"}],
+  kept: [], held: []}' > "$DIR/actions.json"
+cat > "$SB/fails" <<'FAILS'
+issue close 601
+issue edit 602 --add-label
+issue edit 611 --remove-label
+issue reopen 612
+issue edit 621 --remove-label
+FAILS
+run
+check_rc "gh fails on some" 1
+check_ops "gh fails on some" "close 601
+close 602
+edit 602 --add-label resolved:fixed
+close 603
+edit 603 --remove-label resolved:absent
+edit 603 --add-label resolved:fixed
+edit 611 --remove-label resolved:absent
+edit 612 --remove-label resolved:absent
+reopen 612
+edit 613 --remove-label resolved:absent
+reopen 613
+edit 621 --remove-label resolved:fixed
+edit 622 --remove-label resolved:fixed"
+check_error "gh fails on some" 601 "close"
+check_error "gh fails on some" 602 "label"
+check_error "gh fails on some" 611 "reopen|label"
+check_error "gh fails on some" 612 "reopen"
+check_error "gh fails on some" 621 "label"
+for n in 603 613 622; do check_no_error "gh fails on some" "$n"; done
+check_stdout "gh fails on some" $'closed=1\nreopened=1\nrelabelled=1'
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lifecycle-apply tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
