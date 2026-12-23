@@ -24,7 +24,8 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| status-record-size_20261218 | pending | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
+| status-data-writer_20261223 | completed | medium | [spec](./tracks/status-data-writer_20261223/spec.md) | [plan](./tracks/status-data-writer_20261223/plan.md) |
+| status-record-size_20261218 | completed | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
 | attest-on-change_20261218 | in progress | medium | [spec](./tracks/attest-on-change_20261218/spec.md) | [plan](./tracks/attest-on-change_20261218/plan.md) |
 | per-digest-lifecycle_20261218 | completed | medium | [spec](./tracks/per-digest-lifecycle_20261218/spec.md) | [plan](./tracks/per-digest-lifecycle_20261218/plan.md) |
 | recipe-declared-types_20261217 | completed | low | [spec](./tracks/recipe-declared-types_20261217/spec.md) | [plan](./tracks/recipe-declared-types_20261217/plan.md) |
@@ -129,3 +130,5 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-18 | attest-on-change_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.2 |
 | 2026-12-18 | per-digest-lifecycle_20261218 | Track created at the owner's request of 2026-12-18, from the scalability council: task 26.3 |
 | 2026-12-21 | per-digest-lifecycle_20261218 | Track completed: a failed re-attestation holds only the findings its evidence bears on (#567); the first two rescans on main green, no signing failed in them, so the hold itself is drilled and not yet exercised live |
+| 2026-12-23 | status-data-writer_20261223 | Track created at the owner's request of 2026-12-23 and completed the same day: the status branch takes commits from the rescan's one job alone, pushed with a deploy key (#581); two rescans on main committed with it, and a push with the administrator's token was refused (task 26.5) |
+| 2026-12-23 | status-record-size_20261218 | Track completed: the status is one file per definition and an index on the branch `status-data`, the issue a summary, the page split per definition (#579); three rescans on main read, no clock moved; the month's rollover in this shape is due on the first run of 2027-01 |

@@ -3,7 +3,7 @@
 **Track ID:** status-record-size_20261218
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-18
-**Status:** [~] in progress: phase 1, since 2026-12-22
+**Status:** [x] complete: phase 0 #561 (3508e8ca), phase 1 #579 (00d135d3); the first three rescans on main read on 2026-12-23
 
 ## Overview
 
@@ -31,12 +31,12 @@ Dependency: phase 0 merged with the owner's answers to the two open questions (o
 - [x] **1.5 RED and GREEN:** the issue a bounded summary (FR-3), held on 1,000 generated definitions (1.5a the summary; 1.5b the command writes it; 1.5c an issue that is already a summary refused as the previous status; 1.5d the refactor)
 - [x] **1.6 RED and GREEN:** the page an index and a page per definition (FR-4), held on 1,000 generated definitions (1.6a the index page; 1.6b a definition's page from its own file; 1.6c the command writes the site, the one page of every finding removed)
 - [x] **1.7** The writing job and the declared place: the job with its one permission, the place's protection (a ruleset is the administrator's act: put to the owner with the exact export), the workflow lints green (1.7a the two values in the policy file; 1.7b `status-branch.sh`; 1.7c the workflow and lint rule R6; 1.7d a month starts once; the ruleset is put to the owner in the pull request)
-- [~] **1.8** (documents, ledger and LOG done; the rescans wait for the merge) The documents and the record; the first rescans on main after the merge read, the clocks compared with the run before
-- [~] **1.9** The pull request; the owner merges (checkpoint)
+- [x] **1.8** The documents and the record; the first rescans on main after the merge read, the clocks compared with the run before
+- [x] **1.9** The pull request; the owner merges (checkpoint) (#579, merged 2026-12-22 as 00d135d3)
 
 ### Verification (orchestrator)
 
-- [ ] Every suite green; `scripts/render-verification.sh --check .` and the lints as validate runs them, green
+- [x] (on #579, every check green) Every suite green; `scripts/render-verification.sh --check .` and the lints as validate runs them, green
 
 ## Deviations log
 

@@ -8,7 +8,7 @@
 
 ## Active tracks
 
-### [~] status-data-writer_20261223: The status branch takes commits from the rescan's one job alone
+### [x] status-data-writer_20261223: The status branch takes commits from the rescan's one job alone
 
 **Description:** Any workflow job with write permission on the contents could add a commit of wrong data to the status branch; the rescan's job pushes with a deploy key, and a ruleset refuses every other writer (the owner's request of 2026-12-23; Req 6.71 added; task 26.5)
 **Priority:** medium
@@ -16,7 +16,7 @@
 
 ---
 
-### [~] status-record-size_20261218: The status split by definition, out of the issue, for a catalogue of a thousand images
+### [x] status-record-size_20261218: The status split by definition, out of the issue, for a catalogue of a thousand images
 
 **Description:** The status issue is the rescan's publication and memory; its body grows by about 12,400 characters a definition (86,839 for seven, past the 65,536 GitHub documents), so no one issue holds 100 definitions. The status as one file per definition and an index, in one declared place with its history (drafted: a data branch), the issue a bounded summary, the page split per definition (Req 6.47, 6.61, 6.66, 6.67 amended; task 26.1)
 **Priority:** medium (no clock)

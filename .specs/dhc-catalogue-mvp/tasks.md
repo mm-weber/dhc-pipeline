@@ -657,7 +657,7 @@
     - _Requirements: Req 2.28, Req 7.8, Req 7.11_
 
 - [ ] 26. Three walls a larger catalogue meets first (the owner's request of 2026-12-18 after the scalability council: the status in one issue body, the daily attestation of every scan report, a lifecycle held whole by one failed digest)
-  - [ ] 26.1 The status split by definition, out of the issue, for a catalogue of a thousand images: one status file per definition and an index, kept in one declared place with its history (drafted: a data branch written by a job of its own) and read back from it, the issue a bounded summary, the page an index and a page per definition, the first run moving the issue's data without loss [conductor track status-record-size_20261218]
+  - [x] 26.1 The status split by definition, out of the issue, for a catalogue of a thousand images: one status file per definition and an index, kept in one declared place with its history (drafted: a data branch written by a job of its own) and read back from it, the issue a bounded summary, the page an index and a page per definition, the first run moving the issue's data without loss [conductor track status-record-size_20261218]
     - _Requirements: Req 6.46, Req 6.47, Req 6.61, Req 6.66, Req 6.67, Req 7.11_
   - [ ] 26.2 A scan report is attested when its findings change, not on every run: measured first over seven rescans, an unchanged report kept and recorded as re-checked [conductor track attest-on-change_20261218]
     - _Requirements: Req 6.42, Req 6.54, Req 6.55, Req 7.11_
@@ -665,7 +665,7 @@
     - _Requirements: Req 6.52, Req 6.53, Req 6.54, Req 6.56, Req 6.57, Req 6.63, Req 7.11_
   - [ ] 26.4 A close comment within GitHub's comment limit at a thousand images: every close names every supported digest examined (#460: 1,737 characters for seven, 99 to 120 for each further digest), past 65,536 at about 565 supported digests, under any hold; the comment to cite a checksummed list in the data branch of task 26.1 (the owner's answer 3 of 2026-12-18; no track yet, after task 26.1)
     - _Requirements: Req 6.52, Req 6.53, Req 7.11_
-  - [ ] 26.5 The status branch takes commits from the rescan's one job alone: pushed with a deploy key from an environment of its own, no job with write permission on the contents, two rulesets [conductor track status-data-writer_20261223]
+  - [x] 26.5 The status branch takes commits from the rescan's one job alone: pushed with a deploy key from an environment of its own, no job with write permission on the contents, two rulesets [conductor track status-data-writer_20261223]
     - _Requirements: Req 6.71, Req 7.11, Req 9.8, Req 9.9_
 
 ## Requirements Coverage
