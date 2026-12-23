@@ -28,6 +28,10 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 
 COMMIT=0123456789abcdef0123456789abcdef01234567
+SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+# A jq filter: gives each close and reopen its evidence file, named by its
+# number and with the checksum $sha.
+WITH_EVIDENCE='(.close[], .reopen[]) |= (.evidence_file = {path: "evidence/\(.number).json", sha256: $sha})'
 
 fresh() {
   SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/comments" "$SB/lifecycle"
@@ -68,8 +72,8 @@ STUB
 }
 run() {
   OUT=$(env -u GITHUB_OUTPUT PATH="$SB/bin:$PATH" STUB_ARGV="$SB/argv" STUB_COMMENTS="$SB/comments" \
-    STUB_FAILS="$SB/fails" STUB_LABEL_EXISTS=resolved:fixed GH_TOKEN=test-token GITHUB_SERVER_URL=https://github.com \
-    GITHUB_REPOSITORY=mm-weber/dhc-pipeline \
+    STUB_FAILS="$SB/fails" STUB_LABEL_EXISTS=resolved:fixed GH_TOKEN=test-token GITHUB_SERVER_URL=https://ghe.example \
+    GITHUB_REPOSITORY=owner/repo \
     "$APPLY" "$DIR" "$COMMIT" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
 }
@@ -106,7 +110,14 @@ check_rc() { # <label> <want rc>
 check_comment() { # <label> <issue> <want text>
   local got; got=$(cat "$SB/comments/$2" 2>/dev/null)
   [ "$got" = "$3" ] && pass "$1: the comment on #$2 reaches gh whole" \
-    || fail "$1: the comment on #$2 is not the decided one" "want:" "$3" "got:" "$got"
+    || fail "$1: the comment on #$2 is not the one wanted" "want:" "$3" "got:" "$got"
+}
+check_linked() { # <label> <issue> <the decided comment>: it ends with the link WITH_EVIDENCE leads to
+  check_comment "$1" "$2" "$3"$'\n\n'"Whole evidence: [evidence/$2.json](https://ghe.example/owner/repo/blob/$COMMIT/evidence/$2.json), SHA-256 \`$SHA\`"
+}
+check_no_comment() { # <label> <issue>
+  [ ! -e "$SB/comments/$2" ] && pass "$1: no comment on #$2" \
+    || fail "$1: #$2 got a comment" "got:" "$(cat "$SB/comments/$2")"
 }
 check_prints() { # <label> <whole stderr line>
   grep -qxF -- "$2" <<<"$ERR" && pass "$1: stderr says '$2'" \
@@ -139,14 +150,14 @@ cat > "$DIR/labels.json" <<'JSON'
  "fixed": {"color": "0E8A16", "description": "the package version bumped", "name": "resolved:fixed"},
  "not_affected": {"color": "1D76DB", "description": "a statement covers it", "name": "resolved:not_affected"}}
 JSON
-jq -n --arg c547 "$C547" --arg c548 "$C548" --arg c401 "$C401" '{
+jq -n --arg sha "$SHA" --arg c547 "$C547" --arg c548 "$C548" --arg c401 "$C401" '{
   close: [
     {number: 547, id: "CVE-2026-1111", label: "resolved:fixed", remove_labels: ["resolved:absent"], comment: $c547},
     {number: 548, id: "CVE-2026-2222", label: "resolved:not_affected", remove_labels: null, comment: $c548}],
   reopen: [{number: 401, id: "CVE-2026-3333", comment: $c401, remove_labels: ["resolved:absent"]}],
   relabel: [{number: 560, id: "CVE-2026-4444", remove_labels: ["resolved:fixed"], reason: "still reported"}],
   kept: [{number: 570, id: "CVE-2026-5555", reason: "reported in grafana"}],
-  held: []}' > "$DIR/actions.json"
+  held: []} | '"$WITH_EVIDENCE" > "$DIR/actions.json"
 run
 check_rc "all works" 0
 check_ops "all works" "label resolved:absent C5DEF5 in no report, no proof of a bump
@@ -160,9 +171,9 @@ edit 548 --add-label resolved:not_affected
 edit 401 --remove-label resolved:absent
 reopen 401
 edit 560 --remove-label resolved:fixed"
-check_comment "all works" 547 "$C547"
-check_comment "all works" 548 "$C548"
-check_comment "all works" 401 "$C401"
+check_linked "all works" 547 "$C547"
+check_linked "all works" 548 "$C548"
+check_linked "all works" 401 "$C401"
 check_prints "all works" "kept open #570 CVE-2026-5555: reported in grafana"
 check_stdout "all works" $'closed=2\nreopened=1\nrelabelled=1'
 
@@ -173,7 +184,7 @@ check_stdout "all works" $'closed=2\nreopened=1\nrelabelled=1'
 #    come after a failure and are applied whole, so only they are counted.
 fresh
 echo '{}' > "$DIR/labels.json"
-jq -n '{
+jq -n --arg sha "$SHA" '{
   close: [
     {number: 601, id: "CVE-2026-6001", label: "resolved:fixed", remove_labels: ["resolved:absent"], comment: "Closing 1"},
     {number: 602, id: "CVE-2026-6002", label: "resolved:fixed", remove_labels: null, comment: "Closing 2"},
@@ -185,7 +196,7 @@ jq -n '{
   relabel: [
     {number: 621, id: "CVE-2026-6021", remove_labels: ["resolved:fixed"], reason: "still reported"},
     {number: 622, id: "CVE-2026-6022", remove_labels: ["resolved:fixed"], reason: "still reported"}],
-  kept: [], held: []}' > "$DIR/actions.json"
+  kept: [], held: []} | '"$WITH_EVIDENCE" > "$DIR/actions.json"
 cat > "$SB/fails" <<'FAILS'
 issue close 601
 issue edit 602 --add-label
@@ -215,6 +226,48 @@ check_error "gh fails on some" 612 "reopen"
 check_error "gh fails on some" 621 "label"
 for n in 603 613 622; do check_no_error "gh fails on some" "$n"; done
 check_stdout "gh fails on some" $'closed=1\nreopened=1\nrelabelled=1'
+
+# 3: a comment links its evidence file at the commit that holds it (Req 6.72):
+#    the decided comment unchanged, a blank line, the link and the checksum. The
+#    close's comment ends with a newline, as rescan-lifecycle writes it, the
+#    reopen's does not: one blank line either way. An action whose evidence file
+#    is missing (#701, #711) or has an empty path (#702, #712) or checksum
+#    (#703, #713) is named and gh is not asked to change its issue; #547 and
+#    #401 come after them and are applied.
+fresh
+echo '{}' > "$DIR/labels.json"
+C547=$'Closing: \x60a & b\x60 costs $5, not $HOME && $(id).\n\nLabel: \x60resolved:fixed\x60'
+C401=$'Reopening: \x60CVE-2026-3333\x60 & \x60$PATH\x60 are back.'
+SHA547=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+SHA401=fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+jq -n --arg c547 "$C547"$'\n' --arg c401 "$C401" --arg s547 "$SHA547" --arg s401 "$SHA401" '
+  def unlinked($n): {number: $n, id: "CVE-2026-7000", label: "resolved:fixed", remove_labels: ["resolved:absent"], comment: "Not linked"};
+  def unlinkable($n): [unlinked($n),
+    unlinked($n + 1) + {evidence_file: {path: "", sha256: $s547}},
+    unlinked($n + 2) + {evidence_file: {path: "evidence/\($n + 2).json", sha256: ""}}];
+  {close: (unlinkable(701) + [{number: 547, id: "CVE-2026-1111", label: "resolved:fixed", remove_labels: null, comment: $c547,
+     evidence_file: {path: "evidence/547.json", sha256: $s547}}]),
+   reopen: (unlinkable(711) + [{number: 401, id: "CVE-2026-3333", remove_labels: ["resolved:fixed"], comment: $c401,
+     evidence_file: {path: "evidence/401.json", sha256: $s401}}]),
+   relabel: [], kept: [], held: []}' > "$DIR/actions.json"
+run
+check_rc "evidence linked" 1
+check_ops "evidence linked" "close 547
+edit 547 --add-label resolved:fixed
+edit 401 --remove-label resolved:fixed
+reopen 401"
+check_comment "evidence linked" 547 "$C547
+
+Whole evidence: [evidence/547.json](https://ghe.example/owner/repo/blob/$COMMIT/evidence/547.json), SHA-256 \`$SHA547\`"
+check_comment "evidence linked" 401 "$C401
+
+Whole evidence: [evidence/401.json](https://ghe.example/owner/repo/blob/$COMMIT/evidence/401.json), SHA-256 \`$SHA401\`"
+for n in 701 702 703 711 712 713; do
+  check_error "evidence linked" "$n" "evidence"
+  check_no_comment "evidence linked" "$n"
+done
+for n in 547 401; do check_no_error "evidence linked" "$n"; done
+check_stdout "evidence linked" $'closed=1\nreopened=1\nrelabelled=0'
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lifecycle-apply tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
