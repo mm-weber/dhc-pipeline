@@ -1,0 +1,10 @@
+{
+  "id": "close-comment-size_20261223",
+  "type": "feature",
+  "status": "pending",
+  "created_at": "2026-12-23T22:00:00Z",
+  "updated_at": "2026-12-23T22:00:00Z",
+  "description": "A close or reopen comment on a cve issue carries every digest and artifact it rests on, and outgrows GitHub's documented 65,536 characters at about 95 to 160 images sharing one finding; the evidence goes to a file per issue in the data branch, the comment keeps the reason, the counts, the first lines, a link to the commit and the checksum, and the closes are applied after that commit (the owner's answer 3 of 2026-12-18; Req 6.47, 6.52, 6.53, 6.57; task 26.4)",
+  "spec_path": "conductor/tracks/close-comment-size_20261223/spec.md",
+  "plan_path": "conductor/tracks/close-comment-size_20261223/plan.md"
+}
