@@ -1245,7 +1245,12 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      next run rewrites the issue as a summary. A branch that cannot be read, or an index
      naming a missing file, stops the status by name and never starts the clocks afresh.
      The ruleset `status-data` (2026-12-23) refuses deleting the branch and rewriting its
-     history. Open: an ordinary commit by another writer is not refused.
+     history. A second one, `status-data-writer` (task 26.5, Req 6.71), refuses every new
+     commit but one pushed with a deploy key, which that job alone reads from an environment
+     of its own; since then no job holds `contents: write`. GitHub's rulesets cannot tell one
+     workflow job from another, since all push as one App, but they can tell a deploy key.
+     The price is one long-lived secret (register row M36). Not taken: a GitHub App of our
+     own, whose private key is as long-lived and which is one more thing to register.
 
 13. **Live drills: every mechanism exercised once on the real catalogue, with its evidence recorded (Req 7.11; audit of 2026-09-27, decided 2026-10-01)**
     - **Context**: the 2026-09-27 audit counted every step of 1,028 workflow runs and
@@ -1911,7 +1916,8 @@ whole answer to `answer.txt`, and the publish step runs exactly
 after a `set -e...` line, with no fallback and no `gh` call of its own (rule R6, findings
 F4, F72, review of PR B finding 3). The status branch is read and committed only through
 `scripts/status-branch.sh`, with no fallback, the publish step runs only when the branch was
-found, and the job `status-data` alone holds `contents: write` (rule R6, Req 6.47, 6.67). For the status step's refusal of a missing or empty
+found, and the job `status-data` alone reads the deploy key that pushes, with no job
+holding `contents: write` (rule R6, Req 6.47, 6.67, 6.71). For the status step's refusal of a missing or empty
 re-attestation record and for the summary's line naming the digests not re-attested today
 (rule R6, finding F71) the lint does not stop at the shape: it runs the status step's lines
 through the guard, and the summary step's run block, under bash in a temporary folder with

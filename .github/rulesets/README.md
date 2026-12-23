@@ -17,10 +17,12 @@ deleting `build gate` from `main_sec.json` turns validate red with
 `status-data.json` is the ruleset for the branch `status-data`, which holds
 the rescan's status data and, in its history, the log (Req 6.47). It refuses
 deleting the branch and force pushes to it, with no bypass, so no commit there
-can be changed or removed. It does not refuse an ordinary commit: whoever has
-write access, and any workflow job with `contents: write`, can still add one.
-Create it live with
-`gh api --method POST repos/<owner>/<repo>/rulesets --input .github/rulesets/status-data.json`,
+can be changed or removed. `status-data-writer.json` refuses creating or
+updating the branch to every writer but a deploy key, the one the rescan's job
+`status-data` pushes with (Req 6.71). They are two because a bypass covers its
+whole ruleset. The exception is for deploy keys as a kind, so the repository
+has no other deploy key with write access (register row M36). Create each live
+with `gh api --method POST repos/<owner>/<repo>/rulesets --input <file>`,
 between the same two rescans as the merge of the file.
 
 The daily rescan compares every file here against the live rulesets API
