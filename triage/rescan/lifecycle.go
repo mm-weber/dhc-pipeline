@@ -306,6 +306,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sightings := map[string][]sighting{}
 	held := map[string][]string{}  // finding id -> manifests whose earlier attested report disagrees with the day's scan on it
 	earlierOf := map[string]bool{} // repo@digest -> counted on the scan reports attested before today (FR-3)
+	supported := []digestRef{}     // every supported digest, scanned completely today or not
 	examined := []digestRef{}
 	unscanned := []string{}
 	notAttested := []string{} // the entries of unscanned whose scan reports were not attested today, with no earlier report standing in (FR-4)
@@ -403,6 +404,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			}
 		}
 		earlierOf[d.Repository+"@"+d.Digest] = ref.earlier
+		supported = append(supported, ref)
 		// Absence is no more read from unattested reports than from a scan
 		// that did not happen.
 		if complete && unattested && !ref.earlier {
@@ -539,15 +541,24 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		}
 	}
 	for id, is := range original {
+		// FR-3: a report attested before today counts where it agrees with
+		// the day's scan.
+		earlierCounts := func(repo, index, manifest string) bool {
+			return earlierOf[repo+"@"+index] && !slices.Contains(held[id], manifest)
+		}
 		var where, waits []string
-		var again []sighting // the sightings that reopen, one per line of where
+		var again []sighting   // the sightings that reopen, one per line of where
+		var counted []sighting // the sightings in a report that counts, in the aperture or not
 		for _, s := range sightings[id] {
+			// Req 6.57: only an attested scan report reopens.
+			counts := !s.unattested || earlierCounts(s.repo, s.index, s.manifest)
+			if counts {
+				counted = append(counted, s)
+			}
 			if !s.reported || !s.inAperture {
 				continue
 			}
-			// Req 6.57: only an attested scan report reopens; FR-3: the one
-			// attested before today counts where it agrees with the day's scan.
-			if s.unattested && (!earlierOf[s.repo+"@"+s.index] || slices.Contains(held[id], s.manifest)) {
+			if !counts {
 				waits = append(waits, short(s.manifest))
 				continue
 			}
@@ -563,8 +574,19 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			}
 			continue
 		}
+		var earlier []digestRef // the supported digests, each with the manifests whose earlier report counts
+		for _, ref := range supported {
+			var ms []string
+			for _, m := range ref.manifests {
+				if earlierCounts(ref.repo, ref.index, m) {
+					ms = append(ms, m)
+				}
+			}
+			ref.manifests = ms
+			earlier = append(earlier, ref)
+		}
 		comment := fmt.Sprintf("Reopened by the rescan (Req 6.57): %s is reported again on a supported digest.\n\n%s\n\n%s.", id, strings.Join(where, "\n"), scanner)
-		out.Reopen = append(out.Reopen, ReopenAction{is.Number, id, comment, in.resolvedLabels(is.Labels), reopenEvidence(is, again, examined, sightings[id], scanner, in)})
+		out.Reopen = append(out.Reopen, ReopenAction{is.Number, id, comment, in.resolvedLabels(is.Labels), reopenEvidence(is, again, examined, earlier, counted, scanner, in)})
 	}
 
 	sort.Slice(out.Close, func(i, j int) bool { return out.Close[i].Number < out.Close[j].Number })

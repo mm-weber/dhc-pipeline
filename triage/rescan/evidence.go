@@ -105,8 +105,9 @@ type PackageFound struct {
 }
 
 // baseEvidence is what every close and reopen have in common. The sightings
-// are the finding's own, one per platform manifest naming it.
-func baseEvidence(is CVEIssue, action, reason, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
+// are the finding's own, one per platform manifest naming it; earlier holds
+// the digests whose earlier reports are listed.
+func baseEvidence(is CVEIssue, action, reason, label string, examined, earlier []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
 	e := Evidence{
 		SchemaVersion: 1,
 		Issue:         is.Number,
@@ -122,6 +123,8 @@ func baseEvidence(is CVEIssue, action, reason, label string, examined []digestRe
 	}
 	for _, d := range examined {
 		e.Examined = append(e.Examined, ExaminedDigest{Repository: d.repo, Digest: d.index, Tags: listOf(d.tags), Manifests: listOf(d.manifests)})
+	}
+	for _, d := range earlier {
 		if !d.earlier {
 			continue
 		}
@@ -140,7 +143,7 @@ func baseEvidence(is CVEIssue, action, reason, label string, examined []digestRe
 
 // absentEvidence is the evidence of a close on absence (Req 6.52).
 func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
-	e := baseEvidence(is, "close", "absent", label, examined, sightings, scanner, in)
+	e := baseEvidence(is, "close", "absent", label, examined, examined, sightings, scanner, in)
 	e.SBOM = sbomEvidence(is, examined, in.SBOMs)
 	return e
 }
@@ -148,7 +151,7 @@ func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings [
 // coveredEvidence is the evidence of a close on coverage (Req 6.53): every
 // covering artifact, in the order of the sightings.
 func coveredEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
-	e := baseEvidence(is, "close", "covered", label, examined, sightings, scanner, in)
+	e := baseEvidence(is, "close", "covered", label, examined, examined, sightings, scanner, in)
 	for _, s := range sightings {
 		for _, c := range s.coverage {
 			a := CoveringArtifact{Repository: s.repo, Digest: s.index, Manifest: s.manifest, Kind: c.kind, Source: c.source, VEXSources: []string{}, Statement: c.statement}
@@ -163,9 +166,10 @@ func coveredEvidence(is CVEIssue, label string, examined []digestRef, sightings 
 }
 
 // reopenEvidence is the evidence of a reopen (Req 6.57): again holds the
-// sightings that reopen the issue, in the order of the comment.
-func reopenEvidence(is CVEIssue, again []sighting, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
-	e := baseEvidence(is, "reopen", "reported", "", examined, sightings, scanner, in)
+// sightings that reopen the issue, in the order of the comment; earlier and
+// sightings hold only what counts for the finding.
+func reopenEvidence(is CVEIssue, again []sighting, examined, earlier []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
+	e := baseEvidence(is, "reopen", "reported", "", examined, earlier, sightings, scanner, in)
 	for _, s := range again {
 		e.Reported = append(e.Reported, ReportedFinding{Repository: s.repo, Digest: s.index, Tags: listOf(s.tags), Manifest: s.manifest, Severity: s.severity})
 	}
