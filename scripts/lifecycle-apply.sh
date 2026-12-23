@@ -2,9 +2,9 @@
 # lifecycle-apply.sh <dir> <commit>
 #
 # Applies what the issue lifecycle decided (Req 6.52, 6.53, 6.56, 6.57,
-# 6.72): creates the declared labels, then closes, reopens and relabels
-# issues with gh, then prints the issues it kept open. It decides nothing
-# itself. Tested with a stub gh (scripts/lifecycle-apply_test.sh).
+# 6.72): prints the issues it kept open, creates the declared labels, then
+# closes, reopens and relabels issues with gh. It decides nothing itself.
+# Tested with a stub gh (scripts/lifecycle-apply_test.sh).
 #
 # Arguments:
 #   <dir>     holds actions.json (cmd/rescan-lifecycle) and labels.json
@@ -12,31 +12,37 @@
 #             also written there, as comment-<number>.md. Each close and
 #             reopen names its evidence file: evidence_file {path, sha256};
 #   <commit>  the full sha of the status branch commit that holds the
-#             evidence files, 40 lowercase hex characters.
+#             evidence files, 40 lowercase hex characters; empty when the
+#             status data was not committed.
 #
 # Each close and reopen comment is the decided comment, a blank line and a link
 # to the evidence file at <commit>, with its checksum (Req 6.72).
 #
-# Before gh is asked: exactly two arguments, neither empty, and <commit> a full
-# sha (else exit 2); GITHUB_SERVER_URL and GITHUB_REPOSITORY, which name the
-# link's URL (the runner sets both), are set, and both files hold the JSON
-# expected (else exit 1). A close or reopen without its evidence file's path or
-# checksum is refused before gh is asked about that issue. A refused issue, or
-# one a gh call fails on, is named in an ::error:: line, the other issues are
-# still applied, and the run ends with exit 1. A label that cannot be created
-# is not an error.
+# With an empty <commit> there is nothing to link, so nothing is applied and gh
+# is not called, not even for labels: each decided close, reopen and relabel is
+# named in an ::error:: line, the kept issues are printed, the counts are 0, and
+# the run ends with exit 1, or 0 when nothing was decided.
+#
+# Before gh is asked: exactly two arguments, <dir> not empty, and <commit> empty
+# or a full sha (else exit 2); GITHUB_SERVER_URL and GITHUB_REPOSITORY, which
+# name the link's URL (the runner sets both), are set, and both files hold the
+# JSON expected (else exit 1; with an empty <commit> labels.json is not read).
+# A close or reopen without its evidence file's path or checksum is refused
+# before gh is asked about that issue. A refused issue, or one a gh call fails
+# on, is named in an ::error:: line, the other issues are still applied, and the
+# run ends with exit 1. A label that cannot be created is not an error.
 #
 # Output: closed=N, reopened=N and relabelled=N on stdout, once every issue was
-# tried; only issues applied whole are counted, also when the run exits 1 (the
-# caller appends stdout to GITHUB_OUTPUT). Everything else
+# tried or named; only issues applied whole are counted, also when the run
+# exits 1 (the caller appends stdout to GITHUB_OUTPUT). Everything else
 # (progress, kept issues, ::error:: lines) goes to stderr. gh reads its token
 # from the environment (GH_TOKEN) only.
 set -euo pipefail
 
 usage="usage: lifecycle-apply.sh <dir> <commit>"
-if [ $# -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; then echo "::error::lifecycle-apply: $usage" >&2; exit 2; fi
+if [ $# -ne 2 ] || [ -z "$1" ]; then echo "::error::lifecycle-apply: $usage" >&2; exit 2; fi
 dir=$1 commit=$2
-if ! [[ $commit =~ ^[0-9a-f]{40}$ ]]; then
+if [ -n "$commit" ] && ! [[ $commit =~ ^[0-9a-f]{40}$ ]]; then
   echo "::error::lifecycle-apply: the commit '${commit}' is not a full sha (40 lowercase hex characters); nothing applied" >&2; exit 2
 fi
 actions="$dir/actions.json" labels="$dir/labels.json"
@@ -46,6 +52,17 @@ die() { echo "::error::lifecycle-apply: $1" >&2; exit 1; }
 
 jq -e '[.close, .reopen, .relabel, .kept] | all(type == "array")' "$actions" > /dev/null 2>&1 \
   || die "the decided actions ${actions} cannot be read (close, reopen, relabel and kept must be lists); nothing applied"
+jq -r '.kept[] | "kept open #\(.number) \(.id): \(.reason)"' "$actions" >&2
+
+# Without the commit no comment could link its evidence (Req 6.72).
+if [ -z "$commit" ]; then
+  undone=$(jq -r '(.close[] | .do = "close"), (.reopen[] | .do = "reopen"), (.relabel[] | .do = "relabel")
+    | "::error::lifecycle-apply: #\(.number): the \(.do) of \(.id) is not applied: its evidence was not committed; the next run decides again"' "$actions")
+  printf 'closed=0\nreopened=0\nrelabelled=0\n'
+  [ -n "$undone" ] || exit 0
+  echo "$undone" >&2; exit 1
+fi
+
 jq -e 'type == "object"' "$labels" > /dev/null 2>&1 \
   || die "the declared labels ${labels} cannot be read; nothing applied"
 
@@ -113,7 +130,6 @@ while read -r action; do
   edit_labels "$number" --remove-label "$remove" || continue
   relabelled=$((relabelled + 1))
 done < <(jq -c '.relabel[]' "$actions")
-jq -r '.kept[] | "kept open #\(.number) \(.id): \(.reason)"' "$actions" >&2
 
 echo "closed=${closed}"
 echo "reopened=${reopened}"
