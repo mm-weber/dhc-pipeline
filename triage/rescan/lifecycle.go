@@ -515,12 +515,14 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			}
 		}
 		var label, comment string
+		var evidence Evidence
 		if len(covered) > 0 {
 			label, comment = closeCovered(is, covered, examined, scanner, in)
 		} else {
 			label, comment = closeAbsent(is, examined, outside, scanner, in)
+			evidence = absentEvidence(is, label, examined, sightings[is.ID], scanner)
 		}
-		out.Close = append(out.Close, CloseAction{is.Number, is.ID, label, without(in.resolvedLabels(is.Labels), label), comment, Evidence{}})
+		out.Close = append(out.Close, CloseAction{is.Number, is.ID, label, without(in.resolvedLabels(is.Labels), label), comment, evidence})
 	}
 
 	// closed issues: the original (lowest-numbered) closed issue per finding

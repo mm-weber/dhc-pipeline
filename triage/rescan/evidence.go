@@ -39,3 +39,32 @@ type OutsideFinding struct {
 	Manifest   string `json:"manifest"`
 	Severity   string `json:"severity"`
 }
+
+// absentEvidence is the evidence of a close on absence (Req 6.52). The
+// sightings are the finding's own, one per platform manifest naming it.
+func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner) Evidence {
+	e := Evidence{
+		SchemaVersion: 1,
+		Issue:         is.Number,
+		ID:            is.ID,
+		Action:        "close",
+		Reason:        "absent",
+		Label:         label,
+		Scanner:       EvidenceScanner{Version: scanner.Version, DBUpdatedAt: scanner.DBUpdatedAt},
+		FiledAgainst:  listOf(is.Images),
+		Examined:      []ExaminedDigest{},
+		Outside:       []OutsideFinding{},
+	}
+	for _, d := range examined {
+		e.Examined = append(e.Examined, ExaminedDigest{Repository: d.repo, Digest: d.index, Tags: listOf(d.tags), Manifests: listOf(d.manifests)})
+	}
+	for _, s := range sightings {
+		if s.reported && !s.inAperture {
+			e.Outside = append(e.Outside, OutsideFinding{Repository: s.repo, Manifest: s.manifest, Severity: s.severity})
+		}
+	}
+	return e
+}
+
+// listOf copies a list, an absent one to an empty one, so JSON never holds null.
+func listOf(in []string) []string { return append([]string{}, in...) }
