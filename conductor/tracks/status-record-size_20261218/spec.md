@@ -33,8 +33,8 @@ WHEN a scheduled rescan completes THE Scan Pipeline SHALL write that run's statu
 
 **Acceptance criteria:**
 
-- [ ] Req 6.47 amended in `requirements.md`, with a dated note, its new text passing the EARS check
-- [ ] The status tool's suite: today's catalogue gives seven definition files and an index whose aggregates equal today's status data's; each case seen failing first
+- [x] Req 6.47 amended in `requirements.md`, with a dated note, its new text passing the EARS check
+- [x] The status tool's suite: today's catalogue gives seven definition files and an index whose aggregates equal today's status data's; each case seen failing first
 
 ### FR-2: Kept where many files belong, with their history (Req 6.47, 6.67 amended)
 
@@ -42,9 +42,9 @@ THE Scan Pipeline SHALL keep the index and the definition files in one declared 
 
 **Acceptance criteria:**
 
-- [ ] Req 6.67 amended, with a dated note
-- [ ] The rescan's suites: the next run's clocks carried forward from the declared place; a definition added or retired between two runs read right (its file new, or kept and no longer named)
-- [ ] The job that writes the place holds that one write permission and nothing else; the rescan job's permissions unchanged
+- [x] Req 6.67 amended, with a dated note
+- [x] The rescan's suites: the next run's clocks carried forward from the declared place; a definition added or retired between two runs read right (its file new, or kept and no longer named) (held in parts: `status-branch_test.sh` case 10, a file no longer written leaves the tip and stays in the history; `TestSplitStatus_WhatNoDefinitionHoldsIsInItsRepositorysOwnFile`, its open rows go to its repository's own file; no case adds or retires a definition between two whole runs)
+- [x] The job that writes the place holds that one write permission and nothing else; the rescan job's permissions unchanged (since task 26.5 that job holds no write permission either: it pushes with a deploy key, Req 6.71)
 
 ### FR-3: The issue a bounded summary (Req 6.47, 6.66 amended)
 
@@ -52,8 +52,8 @@ WHEN a scheduled rescan publishes the status THE Scan Pipeline SHALL publish to 
 
 **Acceptance criteria:**
 
-- [ ] Req 6.66 amended, with a dated note; the number declared in `catalogue-policy.yaml`
-- [ ] The issue tool's suite: a catalogue of 1,000 generated definitions gives a body under 20,000 characters; each case seen failing first
+- [x] Req 6.66 amended, with a dated note; the number declared in `catalogue-policy.yaml`
+- [x] The issue tool's suite: a catalogue of 1,000 generated definitions gives a body under 20,000 characters; each case seen failing first
 
 ### FR-4: The page per definition (Req 6.61 amended)
 
@@ -61,7 +61,7 @@ WHERE that catalogue policy file enables its catalogue page WHEN a scheduled res
 
 **Acceptance criteria:**
 
-- [ ] Req 6.61 amended, with a dated note; the page's suite: a catalogue of 1,000 generated definitions renders an index page under 500 KB and each definition's page from its own file alone
+- [x] Req 6.61 amended, with a dated note; the page's suite: a catalogue of 1,000 generated definitions renders an index page under 500 KB and each definition's page from its own file alone
 
 ### FR-5: Nothing lost in the move (Req 6.46)
 
@@ -69,7 +69,7 @@ WHEN the first scheduled rescan after this change finds no index in the declared
 
 **Acceptance criteria:**
 
-- [ ] A suite case: the move from the issue to the declared place keeps every finding's clocks; the first rescan on main after the merge read, its clocks equal to the run before for every unchanged finding
+- [x] A suite case: the move from the issue to the declared place keeps every finding's clocks; the first rescan on main after the merge read, its clocks equal to the run before for every unchanged finding
 
 ### FR-6: The evidence (Req 7.11)
 
@@ -77,7 +77,7 @@ THE Repository SHALL record the change and the first rescans after it in its led
 
 **Acceptance criteria:**
 
-- [ ] Ledger rows 6.46, 6.47, 6.61, 6.66 and 6.67 name the change; one LOG entry
+- [x] Ledger rows 6.46, 6.47, 6.61, 6.66 and 6.67 name the change; one LOG entry
 
 ## Scope
 

@@ -6730,3 +6730,41 @@ can also push to other branches that no ruleset protects.
 
 **What reads it next**: the first rescan with the key, and one push by another
 writer that the live ruleset refuses. Neither has run yet.
+
+## 2026-12-23: the status branch read on three rescans, a push by another writer refused (tasks 26.1 and 26.5)
+
+*Images: none (the rescan's own record). Req 6.42, 6.46, 6.47, 6.61, 6.62, 6.66, 6.67, 6.68 and 6.71.*
+
+**Three rescans on main, all green.**
+
+| Run | Started | Code | What it showed |
+|---|---|---|---|
+| 51190707946 | 2026-12-22 22:50Z, by the owner | #579 | no branch: the issue's JSON read once, the branch made (c2c2bd75), #479 left as it was |
+| 51325542391 | 2026-12-23 11:52Z, by the owner | #581 | the clocks read from the branch, #479 rewritten as the summary (2,837 characters), the first commit with the key (7d47036e) |
+| 51349955219 | 2026-12-23 13:58Z, scheduled | #581 | the same again (bd13f1ae) |
+
+**No clock moved.** The 57 rows of the first run equal the status of the
+scheduled run before it in every field. In the second, the six undecided rows
+are one day older and nothing else differs. In the third, all 57 are equal.
+The page serves the branch's files unchanged, and its seven definition pages
+answer.
+
+**The one writer.** GitHub's activity list names the pusher of the first
+commit `github-actions[bot]` and of the two since `mm-weber`, the deploy key's.
+The daily governance check found both rulesets live as committed. At 18:24Z,
+with the owner's go, one empty commit was pushed to the branch with the
+administrator's access token. GitHub refused it: "Cannot update this
+protected ref". The branch did not move.
+
+**Reports kept (task 26.2, still open).** In the two runs of this day both
+platform reports of each of the seven supported digests were kept and none
+signed again. The attest step took 249, 245 and 272 seconds in the three runs,
+against 10.6 minutes on average before the change. The first run on that
+change, 51079899420 of 2026-12-22, took 641 seconds; why is not read yet.
+
+**Not seen live.** A workflow's own token refused by the ruleset; the test
+used a person's. The month's rollover in the new shape, due on the first run
+of 2027-01. Rows 6.66 and 6.71 of the ledger say so.
+
+Tracks status-record-size_20261218 and status-data-writer_20261223 are
+complete.

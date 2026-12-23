@@ -17,15 +17,15 @@ The branch `status-data` holds the rescan's clocks and, in its history, the log 
 
 THE Scan Pipeline SHALL push that status data with a deploy key that the job `status-data` alone reads, from the environment `status-data` that job alone names, and SHALL hold no write permission on the contents in any job of that workflow.
 
-- [ ] Rule R6 of `lint-rescan-reads.sh` holds the shape, each case seen failing first
-- [ ] A rescan on main commits with the key
+- [x] Rule R6 of `lint-rescan-reads.sh` holds the shape, each case seen failing first
+- [x] A rescan on main commits with the key
 
 ### FR-2: Every other writer refused (Req 6.71, 9.8, 9.9)
 
 THE Repository SHALL commit a ruleset that refuses creating or updating the status branch to every writer but a deploy key, apart from the ruleset without a bypass that refuses deletion and force pushes, because a bypass covers its whole ruleset.
 
-- [ ] Both files under `.github/rulesets/`, compared daily with the live ones
-- [ ] A push by another writer refused, seen live
+- [x] Both files under `.github/rulesets/`, compared daily with the live ones
+- [x] A push by another writer refused, seen live
 
 ## Out of scope
 
