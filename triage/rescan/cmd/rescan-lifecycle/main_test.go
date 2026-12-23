@@ -80,6 +80,7 @@ func lifecycleFixture(t *testing.T, record, earlier bool) (dir string, args []st
 		"--scanner", filepath.Join(dir, "trivy-version.json"),
 		"--vex-dir", filepath.Join(dir, "vex"),
 		"--aperture", "CRITICAL,HIGH",
+		"--evidence-lines", "10",
 		"--out", filepath.Join(dir, "actions.json"),
 	}
 	if earlier {
