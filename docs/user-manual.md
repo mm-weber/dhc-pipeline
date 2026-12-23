@@ -1909,9 +1909,11 @@ because the issue then holds the only copy of the clocks, and its last job
 makes the branch. The next run publishes the summary. With no JSON there
 either, as in a new fork, the clocks start from the day's evidence.
 
-Nothing in this repository protects the branch: whoever may push here may push
-to it. A ruleset for it is the administrator's act, and it has to let the job
-push.
+The ruleset `status-data` (`.github/rulesets/status-data.json`) refuses deleting
+the branch and force pushes to it, with no bypass, so its history cannot be
+rewritten. An ordinary commit is not refused: whoever may push here, and any
+workflow job with `contents: write`, can still add one. The daily rescan fails
+by name when the live ruleset is missing or differs (Req 9.9).
 
 The line "generated" in the issue's summary list, the page's lead and the
 field `generated_at` of the status data carry one value: the time the status was

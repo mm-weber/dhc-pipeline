@@ -14,6 +14,15 @@ Validate holds the export to it (`scripts/lint-governance-policy.sh`, Req
 deleting `build gate` from `main_sec.json` turns validate red with
 `main_sec.json does not require "build gate"`.
 
+`status-data.json` is the ruleset for the branch `status-data`, which holds
+the rescan's status data and, in its history, the log (Req 6.47). It refuses
+deleting the branch and force pushes to it, with no bypass, so no commit there
+can be changed or removed. It does not refuse an ordinary commit: whoever has
+write access, and any workflow job with `contents: write`, can still add one.
+Create it live with
+`gh api --method POST repos/<owner>/<repo>/rulesets --input .github/rulesets/status-data.json`,
+between the same two rescans as the merge of the file.
+
 The daily rescan compares every file here against the live rulesets API
 through anonymous reads (`scripts/check-governance.sh`, Req 9.9): by ruleset
 name, over name, target, enforcement, conditions and rules, ignoring

@@ -1244,8 +1244,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      untouched, since it then holds the only copy of the clocks, and makes the branch; the
      next run rewrites the issue as a summary. A branch that cannot be read, or an index
      naming a missing file, stops the status by name and never starts the clocks afresh.
-     Open: nothing protects the branch from a push by hand; a ruleset for it is the
-     administrator's act.
+     The ruleset `status-data` (2026-12-23) refuses deleting the branch and rewriting its
+     history. Open: an ordinary commit by another writer is not refused.
 
 13. **Live drills: every mechanism exercised once on the real catalogue, with its evidence recorded (Req 7.11; audit of 2026-09-27, decided 2026-10-01)**
     - **Context**: the 2026-09-27 audit counted every step of 1,028 workflow runs and
