@@ -196,6 +196,7 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
 	}
 	a := Lifecycle(in)
 	got := []Evidence{closeFor(t, a, 60).Evidence, closeFor(t, a, 22).Evidence}
+	got[0].SBOM, got[1].SBOM = nil, nil // compared in the next test
 
 	scanner := EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"}
 	examined := []ExaminedDigest{
@@ -216,6 +217,65 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
 		g, _ := json.Marshal(got)
 		w, _ := json.Marshal(want)
 		t.Errorf("a close on absence carries everything it examined, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
+// Req 6.56, 6.72 (task 26.4): a close on absence carries what the SBOMs of
+// the issue's images show of each package it recorded. Example: #71 recorded
+// grpc v1.82.1, fixed in 1.83.1. cert-manager's SBOM holds v1.83.1, bumped, and
+// grafana's holds both versions, so its evidence lists three occurrences, one
+// of them not bumped. #73 recorded no installed version: what the SBOMs hold is
+// listed, but no bump can be shown. An empty list is a list, not null.
+func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
+	in := baseLifecycle()
+	valkeyArm := "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+	in.Digests = append(in.Digests, SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx,
+		Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyAmd, nil), manifestReport(valkeyRepo, valkeyArm, nil)}})
+	in.SBOMs[valkeyArm] = []SBOMComponent{} // read, but without components; valkeyAmd has no SBOM at all
+	in.SBOMs[cmAmd] = append(in.SBOMs[cmAmd], comp("google.golang.org/grpc", "v1.83.1"))
+	grafana, cm, valkey := grafanaRepo+":13-alpine3.23", cmRepo+":1.21.0-alpine3.23", valkeyRepo+":9-alpine3.23"
+	stdlib := Package{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}
+	in.Issues = []CVEIssue{
+		{Number: 70, ID: "CVE-2026-00070", State: "open", Images: []string{grafana, cm}, Packages: []Package{stdlib}},
+		{Number: 71, ID: "CVE-2026-00071", State: "open", Images: []string{grafana, cm}, Packages: []Package{{Name: "google.golang.org/grpc", Installed: "v1.82.1", Fixed: "1.83.1"}}},
+		{Number: 72, ID: "CVE-2026-00072", State: "open", Images: []string{grafana}, Packages: []Package{stdlib, {Name: "github.com/gone/pkg", Installed: "v1.0.0"}}},
+		{Number: 73, ID: "CVE-2026-00073", State: "open", Images: []string{grafana}, Packages: []Package{{Name: "stdlib", Fixed: "1.26.4"}}},
+		{Number: 74, ID: "CVE-2026-00074", State: "open", Images: []string{grafana}},
+		{Number: 75, ID: "CVE-2026-00075", State: "open", Images: []string{cm, valkey}, Packages: []Package{stdlib}},
+		{Number: 76, ID: "CVE-2026-00076", State: "open", Images: []string{"ghcr.io/mm-weber/dhc/drill-app:1"}, Packages: []Package{stdlib}}, // no supported digest
+	}
+	a := Lifecycle(in)
+	got := map[int]*SBOMEvidence{}
+	for _, is := range in.Issues {
+		got[is.Number] = closeFor(t, a, is.Number).Evidence.SBOM
+	}
+
+	none := []string{}
+	inGrafana := PackageFound{Manifest: grafanaAmd, Version: "go1.26.4", Bumped: true}
+	inCM := PackageFound{Manifest: cmAmd, Version: "go1.27.0", Bumped: true}
+	stdlibIn := func(found ...PackageFound) PackageEvidence {
+		return PackageEvidence{Name: "stdlib", Recorded: "v1.26.3", Fixed: "1.26.4", Found: append([]PackageFound{}, found...)}
+	}
+	want := map[int]*SBOMEvidence{
+		70: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Packages: []PackageEvidence{stdlibIn(inCM, inGrafana)}},
+		71: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Packages: []PackageEvidence{
+			{Name: "google.golang.org/grpc", Recorded: "v1.82.1", Fixed: "1.83.1", Found: []PackageFound{
+				{Manifest: cmAmd, Version: "v1.83.1", Bumped: true},
+				{Manifest: grafanaAmd, Version: "v1.82.1", Bumped: false},
+				{Manifest: grafanaAmd, Version: "v1.83.1", Bumped: true},
+			}}}},
+		72: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{
+			stdlibIn(inGrafana), {Name: "github.com/gone/pkg", Recorded: "v1.0.0", Found: []PackageFound{}}}},
+		73: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{
+			{Name: "stdlib", Fixed: "1.26.4", Found: []PackageFound{{Manifest: grafanaAmd, Version: "go1.26.4", Bumped: false}}}}},
+		74: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{}},
+		75: {Read: []string{cmAmd}, Missing: []string{valkeyAmd, valkeyArm}, Packages: []PackageEvidence{stdlibIn(inCM)}},
+		76: {Read: none, Missing: none, Packages: []PackageEvidence{stdlibIn()}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a close on absence carries what the SBOMs of the issue's images show, digests in full and no list null;\n got  %s\n want %s", g, w)
 	}
 }
 

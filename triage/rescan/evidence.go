@@ -16,6 +16,7 @@ type Evidence struct {
 	FiledAgainst  []string         `json:"filed_against"`    // the images the issue named when filed
 	Examined      []ExaminedDigest `json:"examined"`         // every supported digest examined
 	Outside       []OutsideFinding `json:"outside_aperture"` // the reports of the finding below the decision aperture
+	SBOM          *SBOMEvidence    `json:"sbom,omitempty"`   // nil on evidence that reads no SBOM, never on a close on absence
 }
 
 // EvidenceScanner is the scanner and the vulnerability database of the run.
@@ -38,6 +39,29 @@ type OutsideFinding struct {
 	Repository string `json:"repository"`
 	Manifest   string `json:"manifest"`
 	Severity   string `json:"severity"`
+}
+
+// SBOMEvidence is what the attested SBOMs show of the issue's packages.
+type SBOMEvidence struct {
+	Read     []string          `json:"read"`    // the manifests whose attested SBOM graded the close
+	Missing  []string          `json:"missing"` // the manifests examined for it without a verified SBOM with components
+	Packages []PackageEvidence `json:"packages"`
+}
+
+// PackageEvidence is one package the issue recorded and where the SBOMs
+// read hold it now.
+type PackageEvidence struct {
+	Name     string         `json:"name"`
+	Recorded string         `json:"recorded"` // the installed version when filed
+	Fixed    string         `json:"fixed"`    // the fixed versions when filed
+	Found    []PackageFound `json:"found"`
+}
+
+// PackageFound is one occurrence of a package in one manifest's SBOM.
+type PackageFound struct {
+	Manifest string `json:"manifest"`
+	Version  string `json:"version"`
+	Bumped   bool   `json:"bumped"`
 }
 
 // absentEvidence is the evidence of a close on absence (Req 6.52). The
