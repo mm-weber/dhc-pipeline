@@ -11,17 +11,18 @@ import (
 // Evidence is what one close or reopen of a cve issue rests on. Digests are
 // written in full and an empty list is a list, never null.
 type Evidence struct {
-	SchemaVersion int              `json:"schema_version"`
-	Issue         int              `json:"issue"`
-	ID            string           `json:"id"`
-	Action        string           `json:"action"` // close | reopen
-	Reason        string           `json:"reason"` // absent | covered | reported
-	Label         string           `json:"label,omitempty"`
-	Scanner       EvidenceScanner  `json:"scanner"`
-	FiledAgainst  []string         `json:"filed_against"`    // the images the issue named when filed
-	Examined      []ExaminedDigest `json:"examined"`         // every supported digest examined
-	Outside       []OutsideFinding `json:"outside_aperture"` // the reports of the finding below the decision aperture
-	SBOM          *SBOMEvidence    `json:"sbom,omitempty"`   // nil on evidence that reads no SBOM, never on a close on absence
+	SchemaVersion int                `json:"schema_version"`
+	Issue         int                `json:"issue"`
+	ID            string             `json:"id"`
+	Action        string             `json:"action"` // close | reopen
+	Reason        string             `json:"reason"` // absent | covered | reported
+	Label         string             `json:"label,omitempty"`
+	Scanner       EvidenceScanner    `json:"scanner"`
+	FiledAgainst  []string           `json:"filed_against"`      // the images the issue named when filed
+	Examined      []ExaminedDigest   `json:"examined"`           // every supported digest examined
+	Outside       []OutsideFinding   `json:"outside_aperture"`   // the reports of the finding below the decision aperture
+	SBOM          *SBOMEvidence      `json:"sbom,omitempty"`     // nil on evidence that reads no SBOM, never on a close on absence
+	Covering      []CoveringArtifact `json:"covering,omitempty"` // what covers the finding, on a close on coverage only
 }
 
 // EvidenceScanner is the scanner and the vulnerability database of the run.
@@ -44,6 +45,18 @@ type OutsideFinding struct {
 	Repository string `json:"repository"`
 	Manifest   string `json:"manifest"`
 	Severity   string `json:"severity"`
+}
+
+// CoveringArtifact is one exception or OpenVEX statement that covers the
+// finding on one platform manifest.
+type CoveringArtifact struct {
+	Repository string   `json:"repository"`
+	Digest     string   `json:"digest"` // the supported digest
+	Manifest   string   `json:"manifest"`
+	Kind       string   `json:"kind"`        // accepted | not_affected | fixed
+	Source     string   `json:"source"`      // where the scanner applied it from: an exception's path, an OpenVEX document's base name
+	VEXSources []string `json:"vex_sources"` // the statement's source files under triage/vex, empty for an exception
+	Statement  string   `json:"statement"`
 }
 
 // SBOMEvidence is what the attested SBOMs show of the issue's packages.

@@ -332,6 +332,75 @@ func TestLifecycle_CoveredWhereverListed(t *testing.T) {
 	}
 }
 
+// Req 6.53, 6.72 (task 26.4): a close on coverage carries every covering
+// artifact, in the order of the comment's lines, and every digest examined.
+// Example: a fixed statement covers #23's finding on both grafana manifests, so
+// its evidence lists the statement twice, each time with its two source files
+// in the repository, and cert-manager, whose report does not list the finding,
+// is among the examined digests. #77's finding is covered on grafana by a
+// statement and by an exception: the exception has no source files, an empty
+// list and not null, and so has #25's statement, which none names.
+func TestLifecycle_ACoveredCloseCarriesItsCoveringArtifacts(t *testing.T) {
+	in := baseLifecycle()
+	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	in.Digests[0].Reports = []TrivyReport{
+		manifestReport(grafanaRepo, grafanaAmd, nil, exception("CVE-2026-39822"), vexed("CVE-2026-21728", "fixed"), vexed("CVE-2026-42151", "not_affected"),
+			vexed("CVE-2026-00077", "not_affected"), exception("CVE-2026-00077")),
+		manifestReport(grafanaRepo, grafanaArm, nil, vexed("CVE-2026-21728", "fixed")),
+	}
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-00077", "fixed"))}
+	fixedIn := []string{"triage/vex/CVE-2026-21728.openvex.json", "triage/vex/grafana.openvex.json"}
+	bothIn := []string{"triage/vex/CVE-2026-00077.openvex.json"}
+	in.VEXSources = map[string][]string{"CVE-2026-21728": fixedIn, "CVE-2026-00077": bothIn}
+	filed := []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"}
+	in.Issues = []CVEIssue{
+		{Number: 26, ID: "CVE-2026-39822", State: "open", Images: filed},
+		{Number: 23, ID: "CVE-2026-21728", State: "open"},
+		{Number: 25, ID: "CVE-2026-42151", State: "open"},
+		{Number: 77, ID: "CVE-2026-00077", State: "open"},
+	}
+	a := Lifecycle(in)
+	got := []Evidence{}
+	for _, is := range in.Issues {
+		got = append(got, closeFor(t, a, is.Number).Evidence)
+	}
+
+	none := []string{}
+	covered := func(number int, id, label string, filed []string, covering ...CoveringArtifact) Evidence {
+		return Evidence{SchemaVersion: 1, Issue: number, ID: id, Action: "close", Reason: "covered", Label: label,
+			Scanner:      EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
+			FiledAgainst: filed,
+			Examined: []ExaminedDigest{
+				{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13-alpine3.23", "13.1.5-alpine3.23"}, Manifests: []string{grafanaAmd, grafanaArm}},
+				{Repository: cmRepo, Digest: cmIdx, Tags: []string{"1.21.1-alpine3.23"}, Manifests: []string{cmAmd}},
+			},
+			Outside: []OutsideFinding{}, Covering: covering}
+	}
+	accepted := CoveringArtifact{Repository: grafanaRepo, Digest: grafanaIdx, Manifest: grafanaAmd, Kind: "accepted", Source: "triage/accepted-risk/grafana.yaml",
+		VEXSources: none, Statement: "transfer: waiting on a grafana release that bundles grafana-zipkin-datasource v12.4.7+"}
+	statement := func(repo, digest, manifest, kind string, sources []string) CoveringArtifact {
+		return CoveringArtifact{Repository: repo, Digest: digest, Manifest: manifest, Kind: kind, Source: "grafana.openvex.json",
+			VEXSources: sources, Statement: "Commit ancestry against the pinned source"}
+	}
+	want := []Evidence{
+		covered(26, "CVE-2026-39822", "resolved:accepted", filed, accepted),
+		covered(23, "CVE-2026-21728", "resolved:fixed", none,
+			statement(grafanaRepo, grafanaIdx, grafanaAmd, "fixed", fixedIn),
+			statement(grafanaRepo, grafanaIdx, grafanaArm, "fixed", fixedIn)),
+		covered(25, "CVE-2026-42151", "resolved:not_affected", none,
+			statement(grafanaRepo, grafanaIdx, grafanaAmd, "not_affected", none)),
+		covered(77, "CVE-2026-00077", "resolved:accepted", none,
+			statement(grafanaRepo, grafanaIdx, grafanaAmd, "not_affected", bothIn),
+			accepted,
+			statement(cmRepo, cmIdx, cmAmd, "fixed", bothIn)),
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a close on coverage carries each covering artifact and everything examined, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
 func TestLifecycle_ReportedAnywhereStaysOpen(t *testing.T) {
 	in := baseLifecycle()
 	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, []TrivyVuln{high("CVE-2026-39822")}, exception("CVE-2026-39822"))}
