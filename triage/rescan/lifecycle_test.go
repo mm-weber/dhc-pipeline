@@ -2,9 +2,12 @@ package rescan
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // ---- builders for the lifecycle tests ----
@@ -63,6 +66,8 @@ func baseLifecycle() LifecycleInputs {
 		},
 		Scanner:    Scanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
 		VEXSources: map[string][]string{"CVE-2026-21728": {"triage/vex/CVE-2026-21728.openvex.json"}},
+
+		EvidenceLines: 100, // more than any small case has, so a comment shows every line
 	}
 }
 
@@ -1452,4 +1457,153 @@ func TestLifecycle_PartialScanReopensOnAnEarlierReportThatAgrees(t *testing.T) {
 	if len(kept22) != 1 {
 		t.Errorf("the close of #22 is kept once for the partial scan; got %+v", a.Kept)
 	}
+}
+
+// Req 6.72 (task 26.4): a comment on a close or a reopen is as long for a
+// thousand supported digests as for ten. It gives the reason, how many digests
+// were examined and with which scanner, and at most EvidenceLines evidence
+// lines, those that carry the decision first. Example: #2's finding is covered
+// by six statements on each of 2,000 manifests; its comment shows ten of them,
+// says that 12,992 lines were left out, and ends with its label. A line longer
+// than 400 characters is cut and ends with "…". When every line fits, all are
+// shown and the comment does not speak of lines left out.
+func TestLifecycle_ACommentStaysShortForAThousandDigests(t *testing.T) {
+	const (
+		absentReason   = "Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): CVE-2026-00001 appears, reported or suppressed, in no supported digest's attested scan report today.\n"
+		coveredReason  = "Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists CVE-2026-00002 lists it as covered.\n"
+		reopenedReason = "Reopened by the rescan (Req 6.57): CVE-2026-00003 is reported again on a supported digest.\n"
+		examinedBy     = " supported digests; scanner trivy 0.72.0, vulnerability database updated 2026-09-04T13:08:55Z."
+	)
+	evidenceLines := func(comment string) []string {
+		var lines []string
+		for _, l := range strings.Split(comment, "\n") {
+			if strings.HasPrefix(l, "- ") {
+				lines = append(lines, l)
+			}
+		}
+		return lines
+	}
+	hasLine := func(comment, line string) bool { return slices.Contains(strings.Split(comment, "\n"), line) }
+
+	t.Run("a thousand digests", func(t *testing.T) {
+		in := baseLifecycle()
+		in.EvidenceLines = 10
+		in.Digests, in.SBOMs = nil, map[string][]SBOMComponent{}
+		var covering [][4]string
+		for i := range 6 {
+			c := vexed("CVE-2026-00002", "not_affected")
+			c[3] = strings.Repeat("x", i) + strings.Repeat("→", 1000) // three bytes each, so a cut by bytes splits one
+			covering = append(covering, c)
+		}
+		var images []string
+		for n := range 1000 {
+			repo := fmt.Sprintf("ghcr.io/mm-weber/dhc/app-%04d", n)
+			d := SupportedDigest{Repository: repo, Digest: fmt.Sprintf("sha256:%012x%052x", n, 0), Tags: []string{"1.0"}}
+			for p := range 2 {
+				m := fmt.Sprintf("sha256:%012x%052x", 10000+2*n+p, 0)
+				d.Reports = append(d.Reports, manifestReport(repo, m, []TrivyVuln{high("CVE-2026-00003")}, covering...))
+				in.SBOMs[m] = []SBOMComponent{comp("stdlib", "go1.26.4")}
+			}
+			in.Digests = append(in.Digests, d)
+			images = append(images, repo+":1.0")
+		}
+		in.Issues = []CVEIssue{
+			{Number: 1, ID: "CVE-2026-00001", State: "open", Images: images, Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}},
+			{Number: 2, ID: "CVE-2026-00002", State: "open", Images: images[:2]},
+			{Number: 3, ID: "CVE-2026-00003", State: "closed", Images: images[:2]},
+		}
+		a := Lifecycle(in)
+		if len(a.Reopen) != 1 {
+			t.Fatalf("#3's finding is reported on every manifest, so #3 reopens; got %d reopens", len(a.Reopen))
+		}
+
+		for _, tc := range []struct {
+			name, comment, reason, label string
+			first                        string // what a line that carries the decision holds
+			carrying                     int    // how many of the ten lines carry it
+			cut                          bool   // those lines are longer than 400 characters
+			shown                        string
+		}{
+			// one package, 1,000 images filed against, 1,000 digests examined
+			{"a close on absence", closeFor(t, a, 1).Comment, absentReason, "resolved:fixed", "`stdlib` recorded v1.26.3", 1, true,
+				"Shown: 10 of 2001 evidence lines; 1991 left out."},
+			// 1,000 digests of two manifests with six statements each, two images, 1,000 digests examined
+			{"a close on coverage", closeFor(t, a, 2).Comment, coveredReason, "resolved:not_affected", "OpenVEX statement not_affected", 10, true,
+				"Shown: 10 of 13002 evidence lines; 12992 left out."},
+			// 1,000 digests of two manifests with one report each, two images, 1,000 digests examined
+			{"a reopen", a.Reopen[0].Comment, reopenedReason, "", "HIGH", 10, false,
+				"Shown: 10 of 3002 evidence lines; 2992 left out."},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if n := utf8.RuneCountInString(tc.comment); n >= 20000 {
+					t.Errorf("the comment has %d characters, want under 20,000", n)
+				}
+				if !utf8.ValidString(tc.comment) {
+					t.Errorf("the comment is not valid UTF-8: a line was cut inside a character")
+				}
+				if !strings.HasPrefix(tc.comment, tc.reason) {
+					t.Errorf("the comment does not start with its reason %q", tc.reason)
+				}
+				for _, want := range []string{"Examined: 1000" + examinedBy, tc.shown} {
+					if !hasLine(tc.comment, want) {
+						t.Errorf("the comment lacks the line %q", want)
+					}
+				}
+				lines := evidenceLines(tc.comment)
+				if len(lines) != 10 {
+					t.Errorf("the comment shows %d evidence lines, want 10", len(lines))
+				}
+				long := 0
+				for _, l := range lines {
+					if utf8.RuneCountInString(l) > 400 {
+						long++
+					}
+				}
+				if long > 0 {
+					t.Errorf("%d evidence lines are longer than 400 characters", long)
+				}
+				for i, l := range lines[:min(tc.carrying, len(lines))] {
+					if !strings.Contains(l, tc.first) || tc.cut && !strings.HasSuffix(l, "…") {
+						t.Errorf("evidence line %d starts %.120q; want one with %q, and one longer than 400 characters ended with \"…\"", i+1, l, tc.first)
+						break
+					}
+				}
+				if tc.label != "" && !strings.HasSuffix(strings.TrimRight(tc.comment, "\n"), "\nLabel: "+tc.label) {
+					t.Errorf("the comment of a close does not end with the line %q", "Label: "+tc.label)
+				}
+			})
+		}
+	})
+
+	t.Run("every line fits", func(t *testing.T) {
+		in := baseLifecycle()
+		in.EvidenceLines = 10
+		in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, []TrivyVuln{{VulnerabilityID: "CVE-2026-00001", PkgName: "x", Severity: "MEDIUM"}})}
+		in.Digests[1].Attestation, in.Digests[1].AttestationFailed = DigestNotReattestedToday, "scan report attestation"
+		in.Earlier = map[string]EarlierReport{cmAmd: {Report: in.Digests[1].Reports[0], AttestedAt: "2026-09-04T06:41:12Z",
+			Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+		in.Issues = []CVEIssue{{Number: 1, ID: "CVE-2026-00001", State: "open", Filed: "2026-09-01T00:00:00Z",
+			Images:   []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"},
+			Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}}}
+		comment := closeFor(t, Lifecycle(in), 1).Comment
+
+		// what each line holds, in order: the package in the SBOMs, the earlier
+		// report, the report below the aperture, two images, two digests
+		want := []string{"`stdlib` recorded v1.26.3", "attested 2026-09-04T06:41:12Z", "MEDIUM",
+			grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23", grafanaIdx[:19], cmIdx[:19]}
+		lines := evidenceLines(comment)
+		ordered := len(lines) == len(want)
+		for i := 0; ordered && i < len(want); i++ {
+			ordered = strings.Contains(lines[i], want[i])
+		}
+		if !ordered {
+			t.Errorf("the comment shows all seven evidence lines, in the order of %q; got:\n%s", want, comment)
+		}
+		if !hasLine(comment, "Examined: 2"+examinedBy) {
+			t.Errorf("the comment lacks the line %q; got:\n%s", "Examined: 2"+examinedBy, comment)
+		}
+		if strings.Contains(comment, "Shown:") || strings.Contains(comment, "left out") {
+			t.Errorf("nothing was left out, so the comment does not say so; got:\n%s", comment)
+		}
+	})
 }

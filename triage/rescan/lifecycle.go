@@ -153,6 +153,8 @@ type LifecycleInputs struct {
 	VEXSources map[string][]string      // finding id -> the source files under triage/vex naming it
 	Labels     map[string]string        // evidence grade -> label name (catalogue-policy.yaml); default resolved:<grade>
 	Earlier    map[string]EarlierReport // platform manifest digest -> the scan report attested to it before today, read through verification (FR-3); absent: none was read
+
+	EvidenceLines int // the most evidence lines a comment shows (catalogue-policy.yaml, triage.comment_evidence_lines)
 }
 
 // EarlierReport is a scan report attested before today: a failed
