@@ -534,6 +534,75 @@ func TestLifecycle_AReopenCarriesTheReportsThatNameItsFinding(t *testing.T) {
 	}
 }
 
+// Req 6.57, 6.72, FR-3 (task 26.4): a reopen's evidence lists every report that
+// counts for its finding and no other. Example: grafana's report attested today
+// brings #39's finding back. cert-manager was not scanned completely, but the
+// earlier report of its scanned manifest names the finding too, so that report
+// is listed. Neither valkey nor hardened-app was attested today. On valkey's arm64
+// manifest today's scan names the finding at MEDIUM and the earlier report does
+// not name it: neither report is listed. On its amd64 manifest both name it at
+// MEDIUM: both are listed. hardened-app names it at MEDIUM and has no earlier
+// report: it is not listed.
+func TestLifecycle_AReopenListsOnlyTheReportsThatCount(t *testing.T) {
+	in := baseLifecycle()
+	cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
+	valkeyArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	appRepo := "ghcr.io/mm-weber/dhc/hardened-app"
+	appIdx := "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+	appAmd := "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+	found := []TrivyVuln{high("CVE-2026-56852")}
+	medium := []TrivyVuln{{VulnerabilityID: "CVE-2026-56852", PkgName: "x", Severity: "MEDIUM"}}
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, found)}
+	in.Digests[1].Attestation = DigestAttestedEarlier
+	in.Digests[1].Manifests = []string{cmAmd, cmArm} // two platform manifests, one report
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, found)}
+	in.Digests = append(in.Digests,
+		SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Attestation: DigestNotReattestedToday, AttestationFailed: "scan report attestation",
+			Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyArm, medium), manifestReport(valkeyRepo, valkeyAmd, medium)}},
+		SupportedDigest{Repository: appRepo, Digest: appIdx, Attestation: DigestNotReattestedToday, AttestationFailed: "scan report attestation",
+			Reports: []TrivyReport{manifestReport(appRepo, appAmd, medium)}})
+	earlier := func(repo, manifest string, reported []TrivyVuln) EarlierReport {
+		return EarlierReport{Report: manifestReport(repo, manifest, reported), AttestedAt: "2026-09-04T06:41:12Z",
+			Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}
+	}
+	in.Earlier = map[string]EarlierReport{
+		cmAmd:     earlier(cmRepo, cmAmd, found),
+		valkeyArm: earlier(valkeyRepo, valkeyArm, nil),
+		valkeyAmd: earlier(valkeyRepo, valkeyAmd, medium),
+	}
+	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed"}}
+	a := Lifecycle(in)
+	if len(a.Reopen) != 1 {
+		t.Fatalf("grafana's attested report names the finding, so #39 reopens once; got %+v", a.Reopen)
+	}
+
+	type listed struct {
+		Reported []ReportedFinding
+		Earlier  []EarlierEvidence
+		Outside  []OutsideFinding
+	}
+	e := a.Reopen[0].Evidence
+	got := listed{e.Reported, e.Earlier, e.Outside}
+	made := EvidenceScanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}
+	want := listed{
+		Reported: []ReportedFinding{
+			{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13-alpine3.23", "13.1.5-alpine3.23"}, Manifest: grafanaAmd, Severity: "HIGH"},
+			{Repository: cmRepo, Digest: cmIdx, Tags: []string{"1.21.1-alpine3.23"}, Manifest: cmAmd, Severity: "HIGH"},
+		},
+		Earlier: []EarlierEvidence{
+			{Repository: cmRepo, Manifest: cmAmd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: made},
+			{Repository: valkeyRepo, Manifest: valkeyAmd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: made},
+		},
+		Outside: []OutsideFinding{{Repository: valkeyRepo, Manifest: valkeyAmd, Severity: "MEDIUM"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a reopen lists every report that counts for its finding and no other;\n got  %s\n want %s", g, w)
+	}
+}
+
 func TestLifecycle_ReopenNeedsNoCompleteScan(t *testing.T) {
 	in := baseLifecycle()
 	in.Digests[0].Reports = nil // grafana not scanned today
