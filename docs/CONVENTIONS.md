@@ -432,7 +432,7 @@ authenticity re-check; the probe lint (Req 5.8 to 5.10).
   policy file's `proofs:` map, with a reason of one line (Req 5.9): validate prints the
   entry by name on every run, so the gap is never silent; a kind the
   catalogue does not implement, an entry naming a definition outside the
-  active set, a none without its reason or with a reason of more than one line, or a none for a definition a chart
+  active set, a none without its reason, a reason of more than one line, or a none for a definition a chart
   deploys is refused by name (Req 5.10; `scripts/definition-lib.sh`'s
   `proof_entries` is the one reader, `scripts/lint-probes.sh` the one
   consumer). A none entry carries no date: the chart pull request that
