@@ -35,8 +35,12 @@
 # platforms catalogue-policy.yaml admits. Such an entry of an index gets no row and the line
 #   ::error::<repository>:<tag>: its manifest <digest> is for <platform>, and the read has a runner for linux/amd64 and linux/arm64 only (Req 6.73)
 # The linux/amd64 and linux/arm64 manifests of that index and the pairs that follow give their rows.
-# Exit 0 when every pair gave its rows or its notice; 1 when a read failed, a tag serves no index
-# or a manifest is for a platform without a runner, each named; 2 for usage.
+# A tag whose index names no image, its list empty or holding attestation manifests alone, would
+# give no row, and the image a statement names would go unread while the run stays green. It fails
+# by name in the same way, with the line
+#   ::error::<repository>:<tag>: its index names no image, so there is nothing to read (Req 6.73)
+# Exit 0 when every pair gave its rows or its notice; 1 when a read failed, a tag serves no index,
+# an index names no image or a manifest is for a platform without a runner, each named; 2 for usage.
 set -euo pipefail
 
 if [ "$#" -gt 1 ]; then
@@ -97,6 +101,12 @@ while IFS=$'\t' read -r -u 3 repo tag; do
     | select((.annotations["vnd.docker.reference.type"] // "") == "")
     | [(.platform.os + "/" + .platform.architecture), .digest]
     | @tsv' "$tmp/served" >"$tmp/images"
+  # Without a word such an index would give no row and a green run with the image unread.
+  if [ ! -s "$tmp/images" ]; then
+    echo "::error::$repo:$tag: its index names no image, so there is nothing to read (Req 6.73)" >&2
+    rc=1
+    continue
+  fi
   while IFS=$'\t' read -r platform digest; do
     if [ "$platform" = "${runners[0]}" ] || [ "$platform" = "${runners[1]}" ]; then
       printf '%s\t%s\t%s\t%s\n' "$repo" "$tag" "$platform" "$digest" >>"$tmp/rows"

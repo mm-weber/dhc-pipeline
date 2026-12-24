@@ -33,7 +33,11 @@
 # platforms catalogue-policy.yaml admits. Such an entry of an index gets no row and the line
 #   ::error::<repository>:<tag>: its manifest <digest> is for <platform>, and the read has a runner for linux/amd64 and linux/arm64 only (Req 6.73)
 # The linux/amd64 and linux/arm64 manifests of that index and the pairs that follow give their
-# rows, and the exit is 1 at the end. Messages go to standard error.
+# rows, and the exit is 1 at the end. A tag whose index names no image, its list empty or holding
+# attestation manifests alone, would give no row, and the image a statement names would go unread
+# while the run stays green. It fails by name in the same way, with the line
+#   ::error::<repository>:<tag>: its index names no image, so there is nothing to read (Req 6.73)
+# Messages go to standard error.
 #
 # crane is a stand-in here: a small script in the case's sandbox, first on PATH, that appends its
 # name and arguments to one log and, for the reference it is asked for, prints what the case has
@@ -468,6 +472,45 @@ if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFES
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1: a manifest for a platform the read has no runner for is red, by name" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the one ::error:: line that names the linux/riscv64 manifest" "--- wanted:" "$want_err" "--- stderr:" "$ERR" "--- stdout:" "$OUT"
 elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the four rows, linux/amd64 and linux/arm64 of each tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 7: a tag whose index names no image fails by name (FR-4, Req 6.73). An index whose list of
+# manifests is empty, or holds attestation manifests alone, gives no row, and without a word the
+# image the statement names would go unread while the run stays green. Three pairs: the first
+# serves an index whose list is empty, the second the fixture index, the third the fixture index
+# without its two image manifests, so its two attestation manifests and nothing else. Each of the
+# two is one ::error:: line on standard error that names the tag, in the order the pairs arrived,
+# and no row. The pair between them gives its two rows, and the exit is 1.
+name="a tag whose index has an empty list, a published tag, a tag whose index holds two attestation manifests alone: one ::error:: line per tag whose index names no image, the two rows of the published tag, exit 1"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+empty=ghcr.io/acme/dhc/valkey:9.0-alpine3.23
+attested=ghcr.io/acme/dhc/cert-manager-webhook:1.19-alpine3.23
+cat > "$FIX/empty-index.json" <<'JSON'
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.index.v1+json",
+  "manifests": []
+}
+JSON
+# The fixture index lists its two image manifests first, then their attestation manifests.
+jq 'del(.manifests[0, 1])' "$FIX/index.json" > "$FIX/attestations-index.json"
+serve "$empty" "$FIX/empty-index.json"
+serve "$repo:13.1.11-alpine3.23"
+serve "$attested" "$FIX/attestations-index.json"
+printf '%s\t%s\n' ghcr.io/acme/dhc/valkey 9.0-alpine3.23 "$repo" 13.1.11-alpine3.23 ghcr.io/acme/dhc/cert-manager-webhook 1.19-alpine3.23 > "$SB/pairs"
+run < "$SB/pairs"
+want=$(printf '%s\t%s\t%s\t%s\n' \
+  "$repo" 13.1.11-alpine3.23 linux/amd64 "$AMD64" \
+  "$repo" 13.1.11-alpine3.23 linux/arm64 "$ARM64" | LC_ALL=C sort)
+got=$(LC_ALL=C sort <<<"$OUT")
+want_err=$(printf '::error::%s: its index names no image, so there is nothing to read (Req 6.73)\n' "$empty" "$attested")
+held=$(jq -r '[.manifests[].annotations["vnd.docker.reference.type"]] | join(" ")' "$FIX/attestations-index.json" 2>&1)
+if [ "$held" != "attestation-manifest attestation-manifest" ]; then fail "$name" "the case's own fixture is not an index of two attestation manifests alone" "$held"
+elif [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFESTS is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1: a tag whose index names no image is red, by name" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the two ::error:: lines, one per tag whose index names no image, in the order of the pairs" "--- wanted:" "$want_err" "--- stderr:" "$ERR" "--- stdout:" "$OUT" "--- calls:" "$(cat "$CALLS")"
+elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows of the published tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
