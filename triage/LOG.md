@@ -6805,3 +6805,45 @@ platforms of all seven supported digests included.
 so those two rescans sign them together unless their findings change first.
 
 Track attest-on-change_20261218 is complete.
+
+## 2026-12-23: a close comment that stays short, applied after its evidence is committed (task 26.4)
+
+*Images: none (the rescan's own record). Req 6.52, 6.53, 6.57 reworded, 6.72
+new. Built and tested here, not yet run on main.*
+
+**The fault.** A close or reopen comment named every digest and artifact it
+rests on. With one finding in every image it passes the 65,536 characters
+GitHub documents at about 95 to 160 images, the close fails, the step stops
+there, and the day's later closes and reopens are not applied. At today's seven
+supported digests the longest comment read had 3,305 characters (#547).
+
+**What the rescan does now.**
+
+1. The decision writes the whole evidence of each close and reopen to
+   `evidence/<issue number>.json` beside the status data.
+2. The job `status-data` commits it with the rest, in the run's one commit.
+3. The job `lifecycle-apply` then posts the comment and sets the labels. The
+   comment has the reason, the number of digests examined, the scanner and
+   database versions, at most ten evidence lines
+   (`triage.comment_evidence_lines`), how many are left out, the label, a link
+   to the file at that commit and its SHA-256.
+
+**What else changes.** One issue's failed `gh` call is named and the others
+are still applied; the job is red. When the commit fails nothing is applied and
+each decision is named; the next run decides again. So a failed commit now also
+delays that day's closes and reopens by a day, and so does a day on which no
+status is built (a KEV feed outage, say), where they used to be applied.
+
+**Which issues close or reopen, and with which label, does not change.**
+
+**Measured on generated data**, 1,000 digests of two manifests each: the
+largest of the three comments, a close covered by six statements on every
+manifest, has 4,362 characters before its link; the old code wrote 13.5
+million. The evidence file of a close with 1,000 images is about 1 MB, 256 KB
+gzip'd.
+
+**Not seen live.** The job on GitHub, and a link and checksum on a real issue.
+Ledger row 6.72 waits for the first close or reopen on main.
+
+**Left for a task of its own (26.6).** The body of a new issue names every
+manifest too and has the same limit at about 285 images.

@@ -97,9 +97,10 @@ write_comment() {
     || { failed "$1" "its comment cannot be written; the issue is not touched"; return 1; }
 }
 # Order: the state change first, the label second, so a failure in between
-# never leaves an open issue wearing a resolved label; a closed issue without
-# its label is repaired by the comment's "Label:" line and by the next run's
-# relabel pass. A reopen sheds its label first, for the same reason.
+# never leaves an open issue wearing a resolved label. A closed issue left
+# without its label is named, and no later run repairs it (the relabel pass is
+# for open issues): the comment's "Label:" line says which one to set by hand.
+# A reopen sheds its label first, so an open issue never wears one.
 while read -r action; do
   number=$(jq -r '.number' <<<"$action"); label=$(jq -r '.label' <<<"$action")
   write_comment "$number" "$action" || continue

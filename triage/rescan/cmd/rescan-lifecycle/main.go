@@ -3,7 +3,7 @@
 // 10.6; Req 6.52 to 6.57). Glue around the tested rescan package: read the
 // issues gh listed, the supported set's reports, the verified SBOMs, the
 // scanner version and the VEX sources; call Lifecycle; write the actions.
-// The gh calls that apply them live in rescan.yml.
+// The gh calls that apply them live in scripts/lifecycle-apply.sh.
 //
 // Usage:
 //

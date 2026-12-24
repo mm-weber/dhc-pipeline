@@ -667,6 +667,8 @@
     - _Requirements: Req 6.52, Req 6.53, Req 6.57, Req 6.72, Req 7.11_
   - [x] 26.5 The status branch takes commits from the rescan's one job alone: pushed with a deploy key from an environment of its own, no job with write permission on the contents, two rulesets [conductor track status-data-writer_20261223]
     - _Requirements: Req 6.71, Req 7.11, Req 9.8, Req 9.9_
+  - [ ] 26.6 The body of a new cve issue within GitHub's limit at a thousand images: its row "Affected images" names every platform manifest in full (#547: 1,134 characters for five images) and passes 65,536 characters at about 285 images carrying one finding; the rescan reads that row back to grade a close (Req 6.56), so it needs a design of its own (split from 26.4 by the owner's answer of 2026-12-23) [no track yet]
+    - _Requirements: Req 6.3, Req 6.56_
 
 ## Requirements Coverage
 
@@ -677,7 +679,7 @@
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
-| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.5 |
+| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.6 |
 | Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.5 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1 |
 
