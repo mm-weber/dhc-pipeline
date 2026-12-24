@@ -1731,6 +1731,12 @@ jobs:
             *) echo "::error::go version does not name $GOTOOLCHAIN: the toolchain switch did not happen"; exit 1 ;;
           esac
 
+      # DRILL (task 27.3), taken out before the merge: the tools the read calls,
+      # as the arm64 runner image has them, kept as a reading (the plan's 2.1).
+      - name: DRILL tools of the arm64 runner image, as a notice
+        run: |
+          echo "::notice::DRILL tools on $(uname -m): $(lsb_release -ds); $(objcopy --version | head -n1); $(readelf --version | head -n1); $(strip --version | head -n1); $(docker --version); $(jq --version); $(tar --version | head -n1); $(go version)"
+
       - name: read the Go functions of the published manifest (Req 6.73)
         env:
           REPOSITORY: ${{ matrix.repository }}
@@ -1741,6 +1747,10 @@ jobs:
           # under the same marker, so Renovate moves the three together.
           # renovate: datasource=go depName=golang.org/x/vuln
           GOVULNCHECK_VERSION: v1.6.0
+          # DRILL (task 27.3), taken out before the merge: a time limit no
+          # restore can meet, so the stripped binary is refused and this leg
+          # is red by name.
+          GOFUNC_ADDRESS_SECONDS: "0.001"
         run: scripts/go-function-published.sh "$REPOSITORY" "$TAGS" "$PLATFORM" "$DIGEST"
 
       # DRILL (task 27.3, the track's FR-6), taken out before the merge: the
