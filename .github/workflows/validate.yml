@@ -789,6 +789,7 @@ jobs:
       # signatures then checks the registry signatures and provenance
       # attestations of what was installed.
       - name: renovate validator install
+        id: npm-install
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         working-directory: test/renovate
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -801,9 +802,9 @@ jobs:
         id: npm-signatures
         run: scripts/npm-audit-signatures.sh test/renovate
 
-      # A package whose signature was refused is not executed.
+      # A package npm ci or the signature check refused is not executed (Req 7.17).
       - name: renovate config + manager fixtures
-        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' && (steps.npm-signatures.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' && (steps.npm-install.outcome == 'success' && steps.npm-signatures.outcome == 'success') }}
         run: |
           test/renovate/node_modules/.bin/renovate-config-validator --strict renovate.json5
           NODE_PATH="$PWD/test/renovate/node_modules" node test/renovate/managers.test.mjs
