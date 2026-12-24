@@ -6868,7 +6868,3 @@ a commit too, so a green job alone does not show the hand-over.
 
 **Not seen live.** A close or reopen: its short comment, its link and its
 checksum. Ledger row 6.72 and task 26.4 stay open for the first one.
-
-```text
-## drill heading in a fence
-```

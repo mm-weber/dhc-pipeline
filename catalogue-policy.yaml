@@ -143,12 +143,7 @@ removed:
 # (task 16.2), which no chart would ever deploy, until its retirement (task
 # 16.16, LOG 2026-11-07); every active definition is chart-proved. A fork
 # adds entries here; onboarding adds one and removes it with the chart.
-proofs:
-  hardened-app:
-    kind: none
-    reason: |
-      live drill of batch 7
-      second line, once never printed
+proofs: {}
 
 # Req 7.16 (task 21.6): the product record of each active definition, keyed
 # by its name. A record holds two things and nothing else: its kind, how its
@@ -510,7 +505,8 @@ workflows:
       contents: read
   chart.yml:
     schedule: null
-    permissions: read-all
+    permissions:
+      contents: read
   e2e.yml:
     schedule: null
     inputs:
