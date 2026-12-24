@@ -77,6 +77,10 @@
 # and with exit 1, whatever the failing command's code was. A failure that has a line of its own
 # gets no second one, a usage error stays exit 2 without it, and a read that ends well prints
 # none.
+# A call that cannot be a read is a usage error: with an argument count other than four, or
+# without GOVULNCHECK_VERSION, standard error holds one line that says what is wrong, no
+# ::error:: line, since nothing was asked of an image, standard output stays empty, nothing is
+# started, and the exit is 2.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -102,7 +106,8 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # themselves. CALLS is the log they share: one line per call, the tool's name, then its arguments,
 # each after one space; a go build adds a line of its own, go: build run in <directory>. CID is
 # the container id docker create prints, made up: 64 hex digits, as docker writes one. VERSION is
-# what run sets GOVULNCHECK_VERSION to, the build's pin unless a case names another before run.
+# what run sets GOVULNCHECK_VERSION to, the build's pin unless a case names another before run;
+# emptied, it leaves the variable unset.
 # NOT_GO lists the ELF files the go stand-in refuses as go refuses a C program, one path below the
 # image's root per line: none unless a case writes one. DOCKER_FAILS lists the calls the docker
 # stand-in fails, one per line as <call> <exit code> <text>, the call being pull, create, export
@@ -301,13 +306,14 @@ elf() { # path
 # unset, also where the suite itself runs in a workflow: no case writes to that run's summary.
 # DHC_RETRY_RESTS names RESTS, two rests of no seconds as the other suites set it: three attempts
 # as scripts/definition-lib.sh counts them, and no rest of the build's 10 s and 30 s. Where a case
-# emptied RESTS the variable is unset, whatever the suite itself was started with.
+# emptied RESTS or VERSION its variable is unset, whatever the suite itself was started with.
 run() { # repository, tags, platform, digest
   OUT=$(cd "$SB/cwd" || exit
-    unset GITHUB_STEP_SUMMARY DHC_RETRY_RESTS
+    unset GITHUB_STEP_SUMMARY DHC_RETRY_RESTS GOVULNCHECK_VERSION
     [ -z "$SUMMARY" ] || export GITHUB_STEP_SUMMARY="$SUMMARY"
     [ -z "$RESTS" ] || export DHC_RETRY_RESTS="$RESTS"
-    PATH="$SB/bin:$PATH" GOVULNCHECK_VERSION="$VERSION" ADVISORIES="$ADV" TMPDIR="$SB/tmp" \
+    [ -z "$VERSION" ] || export GOVULNCHECK_VERSION="$VERSION"
+    PATH="$SB/bin:$PATH" ADVISORIES="$ADV" TMPDIR="$SB/tmp" \
       "$PUBLISHED" "$@" 2>"$SB/.stderr"); RC=$?
   ERR=$(cat "$SB/.stderr")
 }
@@ -664,6 +670,33 @@ elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty, and a section would 
 elif [ -n "$dockers" ]; then fail "$name" "docker was called for a read whose tools did not build:" "$dockers"
 elif ! grep -qFx -- "$compiler" <<<"$ERR"; then fail "$name" "stderr does not hold go's text: $compiler" "--- stderr:" "$ERR"
 elif [ "$(tail -n1 <<<"$ERR")" != "$want" ] || [ "$(grep -c '^::error::' <<<"$ERR")" -ne 1 ]; then fail "$name" "stderr does not end with the one ::error:: line:" "$want" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 12: a call that cannot be a read is a usage error (Req 6.73, 7.5). Two calls: one with three
+# arguments, the digest missing, and one with four arguments and GOVULNCHECK_VERSION not set, the
+# version being the job's pin and never the script's. Each prints one line on standard error that
+# says what is wrong, the first naming the four arguments, the second the variable, and no
+# ::error:: line, since nothing was asked of an image. Standard output is empty, no stand-in is
+# called, go and docker among them, and the exit is 2.
+name="three arguments, and four arguments without GOVULNCHECK_VERSION: each one line on stderr that says what is wrong and is no ::error:: line, nothing on stdout, no tool called, exit 2"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+fresh
+run "$repo" 1.0,1 linux/arm64
+rc_args=$RC; out_args=$OUT; err_args=$ERR; calls_args=$(cat "$CALLS")
+fresh
+VERSION=""
+run "$repo" 1.0,1 linux/arm64 "$digest"
+calls_var=$(cat "$CALLS")
+if [ "$rc_args" -eq 126 ] || [ "$rc_args" -eq 127 ]; then fail "$name" "exit=$rc_args: $PUBLISHED is missing or cannot be run" "$out_args" "--- stderr:" "$err_args"
+elif [ "$rc_args" -ne 2 ]; then fail "$name" "three arguments: exit=$rc_args, wanted 2" "$out_args" "--- stderr:" "$err_args" "--- calls:" "$calls_args"
+elif [ -n "$out_args" ]; then fail "$name" "three arguments: stdout is not empty" "--- stdout:" "$out_args"
+elif [ -n "$calls_args" ]; then fail "$name" "three arguments: a tool was called for a call that cannot be a read:" "$calls_args"
+elif [ "$(grep -c . <<<"$err_args")" -ne 1 ] || [[ "$err_args" != usage:*"<repository> <tags> <platform> <digest>"* ]]; then fail "$name" "three arguments: stderr is not the one line usage: ... <repository> <tags> <platform> <digest>" "--- stderr:" "$err_args"
+elif [ "$RC" -ne 2 ]; then fail "$name" "without GOVULNCHECK_VERSION: exit=$RC, wanted 2" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$calls_var"
+elif [ -n "$OUT" ]; then fail "$name" "without GOVULNCHECK_VERSION: stdout is not empty" "--- stdout:" "$OUT"
+elif [ -n "$calls_var" ]; then fail "$name" "without GOVULNCHECK_VERSION: a tool was called for a call that cannot be a read:" "$calls_var"
+elif [ "$(grep -c . <<<"$ERR")" -ne 1 ] || [[ "$ERR" != *GOVULNCHECK_VERSION* ]] || [[ "$ERR" == ::error::* ]]; then fail "$name" "without GOVULNCHECK_VERSION: stderr is not one line that names the variable and is no ::error:: line" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
