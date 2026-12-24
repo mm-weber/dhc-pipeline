@@ -214,9 +214,10 @@ active_components() { # root
 # refusal); a kind other than chart or none, because the catalogue implements
 # those two and no other, and a kind nobody implements would read as a proof
 # that nobody runs; a none entry without a reason (absent, or blank), because
-# a declared gap says why it is there; a none reason of more than one line,
-# because an entry is printed as one line and the rest would be lost. The
-# reason is judged and printed with the whitespace at its ends stripped. Every
+# a declared gap says why it is there; an entry of either kind with a reason
+# of more than one line, because an entry is printed as one line and a second
+# one would be lost or read as another entry. The reason is judged and printed
+# with the whitespace at its ends stripped. Every
 # entry is checked before any is printed, so a refusal prints no entry line
 # (the active_definitions shape).
 proof_entries() { # root -> one tab-separated line per proofs entry, declared order
@@ -246,8 +247,8 @@ for name, entry in entries.items():
         reason = entry.get("reason")
         if reason is None or not str(reason).strip():
             refuse(f"proofs entry '{name}' is a none proof without a reason; a declared gap says why it is there")
-        if len(str(reason).strip().splitlines()) > 1:
-            refuse(f"proofs entry '{name}' is a none proof whose reason has more than one line; each entry is printed as one line, so write the reason on one line")
+    if len(str(entry.get("reason", "")).strip().splitlines()) > 1:
+        refuse(f"proofs entry '{name}' is a {kind} proof whose reason has more than one line; each entry is printed as one line, so write the reason on one line")
 for name, entry in entries.items():
     print("\t".join((name, entry.get("kind", ""), str(entry.get("reason", "")).strip())))
 PY

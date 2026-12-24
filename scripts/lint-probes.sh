@@ -31,9 +31,9 @@
 # definition is a violation reported against that chart, since one proof per
 # definition means the chart's probe is the proof (Req 5.10). The proofs map is
 # read whole, up front, through proof_entries: its refusal (an unknown kind, a
-# none proof without its reason, an entry naming a definition outside the
-# active set) is the lint's failure by name and nothing is checked, as for a
-# malformed active set (Req 5.10).
+# none proof without its reason, a reason of more than one line, an entry
+# naming a definition outside the active set) is the lint's failure by name and
+# nothing is checked, as for a malformed active set (Req 5.10).
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"

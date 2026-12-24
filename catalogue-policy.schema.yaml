@@ -372,9 +372,9 @@ removed_entry:
 # proof_entries implements. One shape with `reason` optional, and not one
 # shape for each kind: for a kind outside the two, yamale would print a
 # line for each shape and a third about a reason that is missing. So a none
-# without its reason passes here, and the reader refuses it by name. The
-# schema's own rule: a reason is text, where the reader makes text of a
-# number written there.
+# without its reason passes here, as does a reason of more than one line, and
+# the reader refuses both by name. The schema's own rule: a reason is text,
+# where the reader makes text of a number written there.
 proof:
   kind: enum('chart', 'none')
   reason: str(required=False)
