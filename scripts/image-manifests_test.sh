@@ -13,14 +13,20 @@
 # annotation vnd.docker.reference.type (BuildKit's attestation manifests), are no images and are
 # left out, as scripts/enumerate-catalogue.sh leaves them out. Several tags of a repository that
 # serve the same manifest give one row, the tags joined by commas in the order the pairs arrived.
-# A tag the registry does not hold is a notice and not a failure. Any other failed read, a tag that
-# serves no index, and a platform other than linux/amd64 and linux/arm64 fail by name. Messages go
-# to standard error.
+# A tag no image is published under is not measured and fails nothing. The registry says so by
+# answering crane's read with MANIFEST_UNKNOWN, the repository is there and the tag is not, or with
+# DENIED, no repository of that name can be read without credentials, which is what a definition
+# never published gives. For each such pair the script prints no row and one line on standard error,
+#   ::notice::<repository>:<tag>: not measured, no image is published under this tag (the registry answered <CODE>) (Req 6.73)
+# and, given <summary-file>, appends one line to that file,
+#   - `<repository>:<tag>`: not measured, no image is published under this tag (the registry answered <CODE>)
+# then reads the pairs that follow. Any other failed read, a tag that serves no index, and a
+# platform other than linux/amd64 and linux/arm64 fail by name. Messages go to standard error.
 #
 # crane is a stand-in here: a small script in the case's sandbox, first on PATH, that appends its
-# name and arguments to one log and prints what the case has the registry serve for the reference
-# it is asked for. So a case reads what the registry was asked and what was printed, without a
-# registry or a network.
+# name and arguments to one log and, for the reference it is asked for, prints what the case has
+# the registry serve or fails with the answer the case gives it. So a case reads what the registry
+# was asked and what was printed, without a registry or a network.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MANIFESTS="$HERE/image-manifests.sh"
@@ -44,7 +50,7 @@ ARM64_ATTESTATION=sha256:d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   FIX="$SB/fixtures"
-  mkdir -p "$FIX/served" "$SB/bin"
+  mkdir -p "$FIX/served" "$FIX/refused" "$SB/bin"
   CALLS="$SB/calls"; : > "$CALLS"
   # What the registry serves for a tag BuildKit built for two platforms, in the shape of a real
   # one: an OCI image index with a linux/amd64 and a linux/arm64 manifest, then one attestation
@@ -102,10 +108,12 @@ fresh() {
 }
 JSON
   standin crane <<'SH'
-# crane manifest <reference>: the bytes the registry serves for that reference, as serve set them.
+# crane manifest <reference>: the bytes the registry serves for that reference, as serve set them,
+# or the failed read refuse set for it, its text on standard error and exit 1.
 if [ "$#" -eq 2 ] && [ "$1" = manifest ]; then
-  served="$FIX/served/$(tr '/:' '__' <<<"$2")"
-  if [ -f "$served" ]; then cat "$served"; exit 0; fi
+  key=$(tr '/:' '__' <<<"$2")
+  if [ -f "$FIX/refused/$key" ]; then cat "$FIX/refused/$key" >&2; exit 1; fi
+  if [ -f "$FIX/served/$key" ]; then cat "$FIX/served/$key"; exit 0; fi
 fi
 echo "crane stand-in: nothing is served for: $*" >&2
 exit 2
@@ -127,6 +135,12 @@ standin() { # name
 # given. The crane stand-in finds it by the reference with every "/" and ":" turned into "_".
 serve() { # reference [file]
   cp -- "${2:-$FIX/index.json}" "$FIX/served/$(tr '/:' '__' <<<"$1")"
+}
+
+# refuse: the registry does not serve the reference $1. crane exits 1 for it with the text read
+# from stdin on standard error, which is how crane 0.22.1 ends a read that failed.
+refuse() { # reference
+  cat > "$FIX/refused/$(tr '/:' '__' <<<"$1")"
 }
 
 # run: the script on the arguments given, the pairs on the caller's stdin, the stand-in first on
@@ -197,6 +211,50 @@ if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFES
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
 elif [ "${#missing[@]}" -gt 0 ]; then fail "$name" "${missing[@]}" "--- calls:" "$(cat "$CALLS")"
 elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the four rows, one per platform manifest of each repository, the tags that serve it joined" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 3: a tag no image is published under is not measured, named, and fails nothing (FR-4, Req 6.73).
+# The registry says so in two ways, both measured at ghcr.io on 2026-12-24 with crane 0.22.1, each
+# with exit 1 and its text on standard error: MANIFEST_UNKNOWN where the repository is there and
+# the tag is not, and DENIED where no repository of that name can be read without credentials,
+# which is what a definition never published gives. Three pairs: the first answered
+# MANIFEST_UNKNOWN, the second a tag that serves the fixture index, the third answered DENIED. The
+# summary file the script is given already holds one line. Each tag not measured is one ::notice::
+# line on standard error, one line appended to the summary and no row, in the order the pairs
+# arrived; crane's own text is not passed on. The pair between them gives its two rows, the line
+# the summary held stays, and the exit is 0.
+name="a tag answered MANIFEST_UNKNOWN, a published tag, a tag answered DENIED, a summary file given: one ::notice:: line and one summary line per tag not measured, the two rows of the published tag, exit 0"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+absent="$repo:13.1.12-alpine3.23"
+never=ghcr.io/acme/dhc/newimage:1.0-alpine3.23
+refuse "$absent" <<'TXT'
+Error: fetching manifest ghcr.io/acme/dhc/grafana:13.1.12-alpine3.23: GET https://ghcr.io/v2/acme/dhc/grafana/manifests/13.1.12-alpine3.23: MANIFEST_UNKNOWN: manifest unknown
+TXT
+serve "$repo:13.1.11-alpine3.23"
+refuse "$never" <<'TXT'
+2026/12/24 05:50:34 No matching credentials were found for "ghcr.io"
+Error: fetching manifest ghcr.io/acme/dhc/newimage:1.0-alpine3.23: GET https://ghcr.io/token?scope=repository%3Aacme%2Fdhc%2Fnewimage%3Apull&service=ghcr.io: DENIED: requested access to the resource is denied
+TXT
+printf '%s\t%s\n' "$repo" 13.1.12-alpine3.23 "$repo" 13.1.11-alpine3.23 ghcr.io/acme/dhc/newimage 1.0-alpine3.23 > "$SB/pairs"
+held="### The published images this pull request's statements name"
+printf '%s\n' "$held" > "$SB/summary"
+run "$SB/summary" < "$SB/pairs"
+want=$(printf '%s\t%s\t%s\t%s\n' \
+  "$repo" 13.1.11-alpine3.23 linux/amd64 "$AMD64" \
+  "$repo" 13.1.11-alpine3.23 linux/arm64 "$ARM64" | LC_ALL=C sort)
+got=$(LC_ALL=C sort <<<"$OUT")
+want_err=$(printf '::notice::%s: not measured, no image is published under this tag (the registry answered %s) (Req 6.73)\n' \
+  "$absent" MANIFEST_UNKNOWN "$never" DENIED)
+{ printf '%s\n' "$held"
+  printf -- '- `%s`: not measured, no image is published under this tag (the registry answered %s)\n' \
+    "$absent" MANIFEST_UNKNOWN "$never" DENIED
+} > "$SB/summary.want"
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFESTS is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0: a tag no image is published under fails nothing" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows of the published tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the two ::notice:: lines, one per tag not measured" "--- wanted:" "$want_err" "--- stderr:" "$ERR"
+elif ! cmp -s "$SB/summary.want" "$SB/summary"; then fail "$name" "the summary file is not the line it held, then one line per tag not measured" "--- wanted:" "$(cat "$SB/summary.want")" "--- it holds:" "$(cat "$SB/summary")"
 else pass "$name"; fi
 
 echo

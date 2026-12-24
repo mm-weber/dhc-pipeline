@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# image-manifests.sh
+# image-manifests.sh [<summary-file>]
 #
 # The platform manifests of the published images a pull request's added statements name (Req 6.73;
-# FR-2). It reads on standard input lines <repository><TAB><tag>, what scripts/statement-images.sh
-# prints, asks the registry for each with
+# FR-2, FR-4). It reads on standard input lines <repository><TAB><tag>, what
+# scripts/statement-images.sh prints, asks the registry for each with
 #   crane manifest <repository>:<tag>
 # and prints on standard output, for a tag that serves an image index, one row per platform
 # manifest, tab-separated, the rows sorted:
@@ -14,22 +14,54 @@
 # left out, by the filter scripts/enumerate-catalogue.sh uses, so the two read an index alike.
 # Several tags of a repository that serve the same manifest give one row, the tags joined by commas
 # in the order the pairs arrived, so that each manifest is read once and not once per tag.
+# A tag no image is published under is not measured and fails nothing. The registry says so by
+# answering crane's read with MANIFEST_UNKNOWN, the repository is there and the tag is not, or with
+# DENIED, no repository of that name can be read without credentials, which is what a definition
+# never published gives (both as measured at ghcr.io on 2026-12-24 with crane 0.22.1). For each
+# such pair it prints no row and one line on standard error,
+#   ::notice::<repository>:<tag>: not measured, no image is published under this tag (the registry answered <CODE>) (Req 6.73)
+# and, given <summary-file>, appends one line to that file,
+#   - `<repository>:<tag>`: not measured, no image is published under this tag (the registry answered <CODE>)
+# then reads the pairs that follow. Exit 2 for usage.
 set -euo pipefail
 
-# One row per tag and platform manifest, in the order the pairs arrived, before the tags are joined.
-rows=$(mktemp)
-trap 'rm -f -- "$rows"' EXIT
+if [ "$#" -gt 1 ]; then
+  echo "usage: image-manifests.sh [<summary-file>]" >&2
+  exit 2
+fi
+summary=${1:-}
+
+# What crane printed for the pair being read, and rows: one row per tag and platform manifest, in
+# the order the pairs arrived, before the tags are joined.
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+: >"$tmp/rows"
+
+# The registry's two answers for a tag no image is published under, as crane 0.22.1 prints them in
+# its last line: "... GET <address>: <CODE>: <the registry's words>" (ghcr.io, 2026-12-24). The
+# colons around the code keep a tag or a path that merely spells one of them from matching.
+unpublished=': (MANIFEST_UNKNOWN|DENIED): '
 
 # The pairs are read on their own descriptor, and the loop's standard input is empty: a tool in the
 # loop that reads its stdin would otherwise take the pairs still to come, and those images would go
 # unread.
 while IFS=$'\t' read -r -u 3 repo tag; do
-  crane manifest "$repo:$tag" | jq -r --arg repo "$repo" --arg tag "$tag" '
+  crane manifest "$repo:$tag" >"$tmp/served" 2>"$tmp/err" && code=0 || code=$?
+  if [ "$code" -ne 0 ] && [[ $(<"$tmp/err") =~ $unpublished ]]; then
+    said="not measured, no image is published under this tag (the registry answered ${BASH_REMATCH[1]})"
+    echo "::notice::$repo:$tag: $said (Req 6.73)" >&2
+    [ -z "$summary" ] || printf -- '- `%s`: %s\n' "$repo:$tag" "$said" >>"$summary"
+    continue
+  fi
+  # Any other read: what crane said is passed on, and a failed one ends the run with crane's exit.
+  cat "$tmp/err" >&2
+  [ "$code" -eq 0 ] || exit "$code"
+  jq -r --arg repo "$repo" --arg tag "$tag" '
     .manifests[]
     | select(((.platform.os // "unknown") + "/" + (.platform.architecture // "unknown")) != "unknown/unknown")
     | select((.annotations["vnd.docker.reference.type"] // "") == "")
     | [$repo, $tag, (.platform.os + "/" + .platform.architecture), .digest]
-    | @tsv' >>"$rows"
+    | @tsv' "$tmp/served" >>"$tmp/rows"
 done 3<&0 </dev/null
 
 # Rows are joined only when repository, platform and digest are the same: the same digest in two
@@ -37,4 +69,4 @@ done 3<&0 </dev/null
 awk -F'\t' -v OFS='\t' '
   { key = $1 FS $3 FS $4; if (key in tags) tags[key] = tags[key] "," $2; else tags[key] = $2 }
   END { for (key in tags) { split(key, k, FS); print k[1], tags[key], k[2], k[3] } }
-' "$rows" | LC_ALL=C sort
+' "$tmp/rows" | LC_ALL=C sort
