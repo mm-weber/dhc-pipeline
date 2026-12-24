@@ -25,7 +25,13 @@
 # scripts/lint-vex-append.sh ends with any exit code but 0, which claims are new is not settled, so
 # the script prints nothing on standard output, lets the lint's own lines through on standard
 # error, adds one ::error line of its own there, which names the lint and its exit code, and exits
-# 1, whatever the lint's code was.
+# 1, whatever the lint's code was. A new claim of the kind that counts whose product names no image
+# of this catalogue is reported as not measured, by name, and fails nothing: a product whose purl
+# is not of type oci, and a pkg:oci product whose name is the last path segment of no head
+# definition's image: line. For each the script prints no line on standard output and one
+# ::notice line on standard error, which holds the product's @id as written and says not measured,
+# and goes on. scripts/lint-vex-product.sh refuses such a product (Req 6.17); this script only says
+# what it did not read.
 #
 # Nothing is a stand-in here. The script runs the real scripts/lint-vex-append.sh and reads the
 # definitions through the real scripts/definition-lib.sh, and a case builds the base and the head
@@ -229,6 +235,44 @@ elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "--- stdout:" "$OUT
 elif [ -s "$SB/.stdout" ]; then fail "$name" "stdout is not empty: an image is listed for a change the lint refuses" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 elif [ -z "$lint_line" ]; then fail "$name" "stderr does not hold the lint's own ::error line for the added claim" "--- stderr:" "$ERR"
 elif [ "$(tail -n1 <<<"$ERR")" != "$refusal" ]; then fail "$name" "the last line of stderr is not the script's own, which names the lint and its exit code" "--- wanted as the last line:" "$refusal" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 5: a new claim of the kind that counts whose product names no image of this catalogue is reported
+# as not measured, by name, and fails nothing (Req 6.73). One definition, grafana, with two exact
+# tags. The base holds one statement about grafana at the first, and the head keeps it. The head
+# adds one statement on CVE-2026-5001 in a file of its own, not_affected with
+# vulnerable_code_not_in_execute_path, about three products, so three claims, in this order:
+#   pkg:oci/loki at a version: an OCI purl whose name is the last path segment of no definition's
+#     image: line;
+#   pkg:oci/grafana at the other tag, which the definition publishes: it gives its line, after a
+#     product that gave none, so the script goes on past one;
+#   pkg:golang/example.com/mod@v1.2.3: a purl of another type.
+# The lint counts three new claims and refuses none: that a product names an image is
+# scripts/lint-vex-product.sh's to hold. The script exits 0, stdout is exactly grafana's line, and
+# stderr holds exactly two ::notice lines of the script, one for each of the other two products
+# with its @id as written. Other lines on stderr, the lint's summary, are let through.
+name="one new statement about an image no definition publishes, a published image and a product that is no OCI purl: stdout is the one line of the published image, stderr one ::notice line of not measured for each of the other two with its @id, exit 0"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+older=13.1.6-alpine3.23
+newer=13.1.7-alpine3.23
+qualifier=repository_url=ghcr.io%2Facme%2Fdhc%2Fgrafana
+unpublished="pkg:oci/loki@3.4.2-alpine3.23?repository_url=ghcr.io%2Facme%2Fdhc%2Floki"
+module=pkg:golang/example.com/mod@v1.2.3
+for tree in "$BASE" "$HEAD"; do definition "$tree" grafana "$repo" "$older" "$newer"; done
+published=$(statement CVE-2026-1001 "$STATUS" "$JUSTIFICATION" 2026-12-01T00:00:00Z "pkg:oci/grafana@$older?$qualifier")
+added=$(statement CVE-2026-5001 "$STATUS" "$JUSTIFICATION" 2026-12-20T00:00:00Z "$unpublished" "pkg:oci/grafana@$newer?$qualifier" "$module")
+for tree in "$BASE" "$HEAD"; do vex "$tree" CVE-2026-1001.openvex.json <<<"$published"; done
+vex "$HEAD" CVE-2026-5001.openvex.json <<<"$added"
+printf '%s\t%s\n' "$repo" "$newer" > "$SB/want"
+said="names no image this catalogue publishes, so nothing is read for it: not measured (Req 6.73)"
+want_notices=$(printf '::notice::statement-images: %s %s\n' "$unpublished" "$said" "$module" "$said" | LC_ALL=C sort)
+run
+notices=$(grep -- '^::notice::' <<<"$ERR" | LC_ALL=C sort)
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the one line of the product a definition publishes" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ "$notices" != "$want_notices" ]; then fail "$name" "the ::notice lines on stderr are not exactly two, one for each product that names no image" "--- wanted, in any order:" "$want_notices" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo

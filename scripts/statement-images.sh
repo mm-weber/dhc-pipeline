@@ -17,13 +17,20 @@
 # speaks for every release: it names every tag (published_tags) of each of those definitions, a
 # runtime and its variant alike. It prints on standard output the lines <repository><TAB><tag>,
 # sorted (LC_ALL=C), each once, which scripts/image-manifests.sh reads, and nothing else.
+# A new claim with that status and that justification whose product names no image of this
+# catalogue is not measured, by name, and fails nothing: a product whose purl is not of type oci,
+# and a pkg:oci product whose name no definition of the head publishes. For each the script prints
+# no line on standard output and one line on standard error,
+#   ::notice::statement-images: <the product's @id as written> names no image this catalogue publishes, so nothing is read for it: not measured (Req 6.73)
+# and goes on; scripts/lint-vex-product.sh is what refuses such a product (Req 6.17). A new claim
+# of another status or justification is passed over without a word.
 # A change the append lint refuses is not read. When the lint ends with any exit code but 0, which
 # claims are new is not settled, though the lint writes its file then too. The script reads no
 # claim from it, prints nothing on standard output, lets the lint's own lines through on standard
 # error and adds as the last line there
 #   ::error::statement-images: scripts/lint-vex-append.sh refuses this change (exit <code>, its lines above), so the statements it adds are not listed (Req 6.73)
-# Exit 0 with the lines; 1 when the lint refuses the change, whatever its exit code was; 2 for
-# usage.
+# Exit 0 with the lines, whatever was not measured; 1 when the lint refuses the change, whatever
+# its exit code was; 2 for usage.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -49,17 +56,23 @@ if [ "$code" -ne 0 ]; then
 fi
 
 # The lint writes a purl's type in lower case, its name as the last path segment and "" for no
-# version.
-jq -r 'select(.status == "not_affected" and .justification == "vulnerable_code_not_in_execute_path"
-         and .type == "oci")
-       | "\(.name)\t\(.version)"' "$tmp/new" |
-  while IFS=$'\t' read -r name version; do
-    definitions_publishing "$root" "$name" | while IFS= read -r definition; do
+# version. A field may be empty, and read takes tabs in a row for one, so the fields are parted by
+# the unit separator (0x1f): no @id of the head holds a control character (the lint refuses one).
+jq -r 'select(.status == "not_affected" and .justification == "vulnerable_code_not_in_execute_path")
+       | [.type, .name, .version, .product] | join("\u001f")' "$tmp/new" |
+  while IFS=$'\x1f' read -r type name version product; do
+    definitions=""
+    [ "$type" != oci ] || definitions=$(definitions_publishing "$root" "$name")
+    if [ -z "$definitions" ]; then
+      echo "::notice::statement-images: $product names no image this catalogue publishes, so nothing is read for it: not measured (Req 6.73)" >&2
+      continue
+    fi
+    while IFS= read -r definition; do
       repository=$(published_repository "$root/$definition")
       if [ -n "$version" ]; then
         printf '%s\n' "$version"
       else
         published_tags "$root/$definition"
       fi | while IFS= read -r tag; do printf '%s\t%s\n' "$repository" "$tag"; done
-    done
+    done <<<"$definitions"
   done | LC_ALL=C sort -u
