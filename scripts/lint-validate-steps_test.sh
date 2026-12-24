@@ -35,6 +35,59 @@ wf '      - name: lint one' "        if: $IF_GOOD" '        run: true' \
 out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
 expect "a step after the checkout without an if: is refused naming it" 1 "$rc" "$out" "::error" "'lint two'"
 
+# 2: the exact condition and the form with a further condition pass
+fresh
+wf '      - name: lint one' "        if: $IF_GOOD" '        run: true' \
+   '      - name: lint two' "        if: $IF_GOOD" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "every later step with the exact condition: exit 0, counted" 0 "$rc" "$out" "2 step(s) after the checkout"
+fresh
+wf '      - name: lint one' "        if: \${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name == 'push') }}" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "the condition with a further condition passes" 0 "$rc" "$out" "1 step(s) after the checkout"
+
+# 3: always() is refused: it runs the step although the checkout failed
+fresh
+wf '      - name: lint one' '        if: always()' '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "if: always() is refused naming the step" 1 "$rc" "$out" "step 'lint one' has if: 'always()'"
+
+# 4: ' || ' in place of ' && ' is refused, inside the condition and before a
+#    further one: either side alone would then run the step
+fresh
+wf '      - name: lint one' "        if: \${{ !cancelled() || steps.checkout.outcome == 'success' }}" '        run: true' \
+   '      - name: lint two' "        if: \${{ !cancelled() && steps.checkout.outcome == 'success' || (github.event_name == 'push') }}" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "a condition with || in place of && is refused" 1 "$rc" "$out" "step 'lint one'" "step 'lint two'" "2 violation(s)"
+
+# 5: the boundary itself: a checkout without the id every condition reads, no
+#    checkout step, and no job 'conventions' are refusals, not vacuous passes
+fresh
+wf '      - name: lint one' "        if: $IF_GOOD" '        run: true'
+sed -i '/^        id: checkout$/d' "$SB/validate.yml"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "a checkout without id: checkout is refused" 1 "$rc" "$out" "needs id: checkout"
+fresh
+wf '      - name: lint one' "        if: $IF_GOOD" '        run: true'
+sed -i 's|actions/checkout@abc|actions/setup-go@abc|' "$SB/validate.yml"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "no checkout step is refused" 1 "$rc" "$out" "no step that uses actions/checkout"
+fresh
+wf '      - name: lint one' "        if: $IF_GOOD" '        run: true'
+sed -i 's/^  conventions:$/  other:/' "$SB/validate.yml"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "no job 'conventions' is refused" 1 "$rc" "$out" "no job 'conventions'"
+
+out=$("$LINT" "$HERE/../.github/workflows/validate.yml" 2>&1); rc=$?
+expect "the repo's validate.yml passes the lint" 0 "$rc" "$out"
+
+# 6: a missing or unparseable file is a refusal by name
+out=$("$LINT" "$SB/nope.yml" 2>&1); rc=$?
+expect "a missing workflow is refused" 1 "$rc" "$out" "nope.yml does not exist"
+fresh; printf 'jobs:\n  conventions: [\n' > "$SB/validate.yml"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "an unparseable workflow is refused" 1 "$rc" "$out" "not parseable YAML"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-validate-steps tests passed"
