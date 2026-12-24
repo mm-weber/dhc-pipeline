@@ -32,7 +32,8 @@ with both, with a `Check:` naming no file in the repository, or with a
     catalog-style: `tags:` holds exactly three, in the order major,
     major.minor, full (`0-alpine3.23`, `0.1-alpine3.23`,
     `0.1.1-alpine3.23`). The order matters because `build.yml` reads the
-    last one as the full release tag
+    last one as the full release tag. A definition without a `tags:` key
+    is not judged by this rule
   - Check: `scripts/lint-pins.sh`. Every tag a definition declares under
     `tags:` is `<version>-alpine<M>.<m>[-dev|-compat]` or its major or
     major.minor alias: the version is `vars: VERSION` without a `v` (a `+`
