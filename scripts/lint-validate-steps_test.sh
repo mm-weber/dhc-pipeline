@@ -4,9 +4,16 @@
 # step failed, provided the checkout worked. The checkout step
 # (uses: actions/checkout@...) carries 'id: checkout', and every later step
 # carries an if: that is exactly
-#   ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+#   ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
 # or that text with ' && (<further condition>)' before the closing braces. A
 # step without it is named in an ::error line with what it needs.
+#
+# "!= 'failure'", not "== 'success'": GitHub reads an id that no step carries
+# as empty, so a lost 'id: checkout' would skip every step and leave the job
+# green; this way the steps run and the lint names the lost id. For the same
+# reason a further condition that names 'steps.<id>' for an id no earlier step
+# of the job carries is refused naming the step and the id: it would silently
+# never run.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-validate-steps.sh"
@@ -25,7 +32,7 @@ wf() { # writes $SB/validate.yml: the checkout step, then the step lines given
   { printf 'name: validate\non:\n  pull_request:\njobs:\n  conventions:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@abc\n        id: checkout\n'; printf '%s\n' "$@"; } > "$SB/validate.yml"
 }
 fresh() { SB=$(mktemp -d); }
-IF_GOOD="\${{ !cancelled() && steps.checkout.outcome == 'success' }}"
+IF_GOOD="\${{ !cancelled() && steps.checkout.outcome != 'failure' }}"
 
 # 1: a step after the checkout without an if: is skipped by any earlier
 #    failure, and is refused by name
@@ -42,7 +49,7 @@ wf '      - name: lint one' "        if: $IF_GOOD" '        run: true' \
 out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
 expect "every later step with the exact condition: exit 0, counted" 0 "$rc" "$out" "2 step(s) after the checkout"
 fresh
-wf '      - name: lint one' "        if: \${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name == 'push') }}" '        run: true'
+wf '      - name: lint one' "        if: \${{ !cancelled() && steps.checkout.outcome != 'failure' && (github.event_name == 'push') }}" '        run: true'
 out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
 expect "the condition with a further condition passes" 0 "$rc" "$out" "1 step(s) after the checkout"
 
@@ -55,12 +62,43 @@ expect "if: always() is refused naming the step" 1 "$rc" "$out" "step 'lint one'
 # 4: ' || ' in place of ' && ' is refused, inside the condition and before a
 #    further one: either side alone would then run the step
 fresh
-wf '      - name: lint one' "        if: \${{ !cancelled() || steps.checkout.outcome == 'success' }}" '        run: true' \
-   '      - name: lint two' "        if: \${{ !cancelled() && steps.checkout.outcome == 'success' || (github.event_name == 'push') }}" '        run: true'
+wf '      - name: lint one' "        if: \${{ !cancelled() || steps.checkout.outcome != 'failure' }}" '        run: true' \
+   '      - name: lint two' "        if: \${{ !cancelled() && steps.checkout.outcome != 'failure' || (github.event_name == 'push') }}" '        run: true'
 out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
 expect "a condition with || in place of && is refused" 1 "$rc" "$out" "step 'lint one'" "step 'lint two'" "2 violation(s)"
 
-# 5: the boundary itself: a checkout without the id every condition reads, no
+# 5: "== 'success'" is refused: a lost 'id: checkout' would skip the step and
+#    leave the job green
+fresh
+IF_SUCCESS="\${{ !cancelled() && steps.checkout.outcome == 'success' }}"
+wf '      - name: lint one' "        if: $IF_SUCCESS" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "a condition with == 'success' is refused naming the step" 1 "$rc" "$out" "step 'lint one' has if: '$IF_SUCCESS'" "needs if: $IF_GOOD"
+
+# 6: an id named in a further condition is carried by an earlier step: GitHub
+#    reads any other as empty, and the step would silently never run
+IF_NAMED="\${{ !cancelled() && steps.checkout.outcome != 'failure' && (steps.npm-signatures.outcome == 'success') }}"
+expect_id() { # name, actual rc, output: 'lint two' is refused for the id, not for the form of its condition
+  if grep -qF 'it needs if:' <<<"$3"; then fail "$1" "refused for the form of its condition, not for the id" "$3"; return; fi
+  expect "$1" 1 "$2" "$3" "::error" "step 'lint two'" "npm-signatures" "1 violation(s)"
+}
+fresh
+wf '      - name: lint one' '        id: npm-signatures' "        if: $IF_GOOD" '        run: true' \
+   '      - name: lint two' "        if: $IF_NAMED" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "a further condition naming the id of an earlier step passes" 0 "$rc" "$out" "2 step(s) after the checkout"
+fresh
+wf '      - name: lint one' "        if: $IF_GOOD" '        run: true' \
+   '      - name: lint two' "        if: $IF_NAMED" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect_id "an id no step carries is refused naming step and id" "$rc" "$out"
+fresh
+wf '      - name: lint two' "        if: $IF_NAMED" '        run: true' \
+   '      - name: lint one' '        id: npm-signatures' "        if: $IF_GOOD" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect_id "an id only a later step carries is refused naming step and id" "$rc" "$out"
+
+# 7: the boundary itself: a checkout without the id every condition reads, no
 #    checkout step, and no job 'conventions' are refusals, not vacuous passes
 fresh
 wf '      - name: lint one' "        if: $IF_GOOD" '        run: true'
@@ -81,7 +119,7 @@ expect "no job 'conventions' is refused" 1 "$rc" "$out" "no job 'conventions'"
 out=$("$LINT" "$HERE/../.github/workflows/validate.yml" 2>&1); rc=$?
 expect "the repo's validate.yml passes the lint" 0 "$rc" "$out"
 
-# 6: a missing or unparseable file is a refusal by name
+# 8: a missing or unparseable file is a refusal by name
 out=$("$LINT" "$SB/nope.yml" 2>&1); rc=$?
 expect "a missing workflow is refused" 1 "$rc" "$out" "nope.yml does not exist"
 fresh; printf 'jobs:\n  conventions: [\n' > "$SB/validate.yml"
