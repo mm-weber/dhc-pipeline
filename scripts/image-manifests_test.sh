@@ -28,7 +28,12 @@
 # names no platform, so nothing says which runner reads it. It fails by name in the same way, with
 # no row, none of jq's own text and the line
 #   ::error::<repository>:<tag>: what this tag serves is not an image index, so its platform manifests cannot be read (Req 6.73)
-# A platform other than linux/amd64 and linux/arm64 fails by name. Messages go to standard error.
+# A platform manifest for a platform other than linux/amd64 and linux/arm64 fails by name too: the
+# read runs each manifest on a runner of its own processor and has a runner for these two, the
+# platforms catalogue-policy.yaml admits. Such an entry of an index gets no row and the line
+#   ::error::<repository>:<tag>: its manifest <digest> is for <platform>, and the read has a runner for linux/amd64 and linux/arm64 only (Req 6.73)
+# The linux/amd64 and linux/arm64 manifests of that index and the pairs that follow give their
+# rows, and the exit is 1 at the end. Messages go to standard error.
 #
 # crane is a stand-in here: a small script in the case's sandbox, first on PATH, that appends its
 # name and arguments to one log and, for the reference it is asked for, prints what the case has
@@ -356,6 +361,113 @@ if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFES
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1: a tag that serves no index is red, by name, after every pair was read" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
 elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the two ::error:: lines, one per tag that serves no index, in the order of the pairs" "--- wanted:" "$want_err" "--- stderr:" "$ERR" "--- stdout:" "$OUT" "--- calls:" "$(cat "$CALLS")"
 elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows of the published tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 6: a platform manifest for a third platform fails by name (FR-3, FR-4, Req 6.73). The read runs
+# each manifest on a runner of its own processor, and the workflow has a runner for linux/amd64
+# and linux/arm64, the two platforms catalogue-policy.yaml admits; a third is refused by name, not
+# passed over (the track's spec, out of scope). Two pairs: the first tag serves an index of three
+# image manifests, linux/amd64, linux/riscv64 and linux/arm64 in that order, and their attestation
+# manifests; the second serves the fixture index. The linux/riscv64 manifest is one ::error:: line
+# on standard error that names the tag, that manifest's digest and its platform, and no row. The
+# other two manifests of that index and the pair that follows give their rows, four in all, and
+# the exit is 1.
+name="a tag whose index holds a linux/riscv64 manifest beside linux/amd64 and linux/arm64, then a published tag: one ::error:: line naming the tag, that manifest's digest and linux/riscv64, no row for it, the four rows of the two platforms, exit 1"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+three=ghcr.io/acme/dhc/valkey
+three_amd64=sha256:5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b
+three_riscv64=sha256:7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d
+three_arm64=sha256:6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c
+cat > "$FIX/three-index.json" <<JSON
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.index.v1+json",
+  "manifests": [
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "$three_amd64",
+      "size": 1612,
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "$three_riscv64",
+      "size": 1612,
+      "platform": {
+        "architecture": "riscv64",
+        "os": "linux"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "$three_arm64",
+      "size": 1612,
+      "platform": {
+        "architecture": "arm64",
+        "os": "linux"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e",
+      "size": 566,
+      "annotations": {
+        "vnd.docker.reference.digest": "$three_amd64",
+        "vnd.docker.reference.type": "attestation-manifest"
+      },
+      "platform": {
+        "architecture": "unknown",
+        "os": "unknown"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f",
+      "size": 566,
+      "annotations": {
+        "vnd.docker.reference.digest": "$three_riscv64",
+        "vnd.docker.reference.type": "attestation-manifest"
+      },
+      "platform": {
+        "architecture": "unknown",
+        "os": "unknown"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+      "size": 566,
+      "annotations": {
+        "vnd.docker.reference.digest": "$three_arm64",
+        "vnd.docker.reference.type": "attestation-manifest"
+      },
+      "platform": {
+        "architecture": "unknown",
+        "os": "unknown"
+      }
+    }
+  ]
+}
+JSON
+serve "$three:9.0-alpine3.23" "$FIX/three-index.json"
+serve "$repo:13.1.11-alpine3.23"
+printf '%s\t%s\n' "$three" 9.0-alpine3.23 "$repo" 13.1.11-alpine3.23 > "$SB/pairs"
+run < "$SB/pairs"
+want=$(printf '%s\t%s\t%s\t%s\n' \
+  "$three" 9.0-alpine3.23 linux/amd64 "$three_amd64" \
+  "$three" 9.0-alpine3.23 linux/arm64 "$three_arm64" \
+  "$repo" 13.1.11-alpine3.23 linux/amd64 "$AMD64" \
+  "$repo" 13.1.11-alpine3.23 linux/arm64 "$ARM64" | LC_ALL=C sort)
+got=$(LC_ALL=C sort <<<"$OUT")
+want_err="::error::$three:9.0-alpine3.23: its manifest $three_riscv64 is for linux/riscv64, and the read has a runner for linux/amd64 and linux/arm64 only (Req 6.73)"
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFESTS is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1: a manifest for a platform the read has no runner for is red, by name" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the one ::error:: line that names the linux/riscv64 manifest" "--- wanted:" "$want_err" "--- stderr:" "$ERR" "--- stdout:" "$OUT"
+elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the four rows, linux/amd64 and linux/arm64 of each tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo

@@ -2,7 +2,7 @@
 # image-manifests.sh [<summary-file>]
 #
 # The platform manifests of the published images a pull request's added statements name (Req 6.73;
-# FR-2, FR-4). It reads on standard input lines <repository><TAB><tag>, what
+# FR-2 to FR-4). It reads on standard input lines <repository><TAB><tag>, what
 # scripts/statement-images.sh prints, asks the registry for each with
 #   crane manifest <repository>:<tag>
 # and prints on standard output, for a tag that serves an image index, one row per platform
@@ -30,8 +30,13 @@
 # image manifest or bytes that are no JSON, names no platform, so nothing says which runner reads
 # it. It fails by name in the same way, with no row, none of jq's own text and the line
 #   ::error::<repository>:<tag>: what this tag serves is not an image index, so its platform manifests cannot be read (Req 6.73)
-# Exit 0 when every pair gave its rows or its notice; 1 when a read failed or a tag serves no
-# index, each named; 2 for usage.
+# A platform manifest for a platform other than linux/amd64 and linux/arm64 fails by name too: the
+# read runs each manifest on a runner of its own processor and has a runner for these two, the
+# platforms catalogue-policy.yaml admits. Such an entry of an index gets no row and the line
+#   ::error::<repository>:<tag>: its manifest <digest> is for <platform>, and the read has a runner for linux/amd64 and linux/arm64 only (Req 6.73)
+# The linux/amd64 and linux/arm64 manifests of that index and the pairs that follow give their rows.
+# Exit 0 when every pair gave its rows or its notice; 1 when a read failed, a tag serves no index
+# or a manifest is for a platform without a runner, each named; 2 for usage.
 set -euo pipefail
 
 if [ "$#" -gt 1 ]; then
@@ -40,8 +45,8 @@ if [ "$#" -gt 1 ]; then
 fi
 summary=${1:-}
 
-# What crane printed for the pair being read, and rows: one row per tag and platform manifest, in
-# the order the pairs arrived, before the tags are joined.
+# What crane printed for the pair being read, the images its index names, and rows: one row per tag
+# and platform manifest, in the order the pairs arrived, before the tags are joined.
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 : >"$tmp/rows"
@@ -50,6 +55,10 @@ trap 'rm -rf -- "$tmp"' EXIT
 # its last line: "... GET <address>: <CODE>: <the registry's words>" (ghcr.io, 2026-12-24). The
 # colons around the code keep a tag or a path that merely spells one of them from matching.
 unpublished=': (MANIFEST_UNKNOWN|DENIED): '
+
+# The platforms the read has a runner for: the two catalogue-policy.yaml admits (Req 7.7) and the
+# two the workflow's read jobs run on. A third is refused by name here, not passed over.
+runners=(linux/amd64 linux/arm64)
 
 rc=0
 
@@ -82,12 +91,20 @@ while IFS=$'\t' read -r -u 3 repo tag; do
     rc=1
     continue
   fi
-  jq -r --arg repo "$repo" --arg tag "$tag" '
+  jq -r '
     .manifests[]
     | select(((.platform.os // "unknown") + "/" + (.platform.architecture // "unknown")) != "unknown/unknown")
     | select((.annotations["vnd.docker.reference.type"] // "") == "")
-    | [$repo, $tag, (.platform.os + "/" + .platform.architecture), .digest]
-    | @tsv' "$tmp/served" >>"$tmp/rows"
+    | [(.platform.os + "/" + .platform.architecture), .digest]
+    | @tsv' "$tmp/served" >"$tmp/images"
+  while IFS=$'\t' read -r platform digest; do
+    if [ "$platform" = "${runners[0]}" ] || [ "$platform" = "${runners[1]}" ]; then
+      printf '%s\t%s\t%s\t%s\n' "$repo" "$tag" "$platform" "$digest" >>"$tmp/rows"
+    else
+      echo "::error::$repo:$tag: its manifest $digest is for $platform, and the read has a runner for ${runners[0]} and ${runners[1]} only (Req 6.73)" >&2
+      rc=1
+    fi
+  done <"$tmp/images"
 done 3<&0 </dev/null
 
 # Rows are joined only when repository, platform and digest are the same: the same digest in two
