@@ -53,11 +53,11 @@ WHEN that restore step reads a stripped Go binary THE Scan Pipeline SHALL read i
 
 **Acceptance criteria:**
 
-- [ ] One case per pair in the suite, go1.20 to go1.27 for linux/amd64 and linux/arm64: the address found in the stripped build equals the one the unstripped build's symbol table names; each arm64 case seen failing first
-- [ ] A position-independent arm64 build of go1.27 is a case of its own, as it is for amd64
-- [ ] A binary for a third processor (386, riscv64) is refused as today, with its release; a pair missing from the table is refused the same way
-- [ ] A pair whose case cannot be made green stays out of the table and is named in the plan's deviations log
-- [ ] ADR 0007 gains a dated amendment: the table's key, the section each arm64 release keeps the address in, and what the proposal's reading showed
+- [x] One case per pair in the suite, go1.20 to go1.27 for linux/amd64 and linux/arm64: the address found in the stripped build equals the one the unstripped build's symbol table names; each arm64 case seen failing first
+- [x] A position-independent arm64 build of go1.27 is a case of its own, as it is for amd64 (it passed at once; seen failing with its entry taken out of the table)
+- [x] A binary for a third processor (386, riscv64) is refused by name, with its release; a pair missing from the table is refused the same way, in one line that names the processor
+- [x] A pair whose case cannot be made green stays out of the table and is named in the plan's deviations log (none arose: all sixteen pairs are read)
+- [x] ADR 0007 gains a dated amendment: the table's key, the section each arm64 release keeps the address in, and what the suite does not show
 
 ### FR-2: The published images a statement names, read per platform manifest (Req 6.73)
 
@@ -162,7 +162,7 @@ THE Repository SHALL record this change's first live readings in its ledger and 
 ## References
 
 - `docs/decisions/0007-go-function-presence.md`; `data/go-function-presence-2026-12-11.md`; the track go-function-presence_20261210
-- `triage/rescan/cmd/gofunc-address/` (`gofuncPlaces`, `TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows`, `TestGofuncAddress_RefusesABinaryForAnotherProcessor`); `scripts/go-function-scan.sh`, `scripts/go-function-report.sh`, `scripts/go-candidates.sh`
+- `triage/rescan/cmd/gofunc-address/` (`gofuncPlaces`, `TestGofuncAddress_PrintsTheRightAddressForEveryPairItKnows`, `TestGofuncAddress_RefusesABinaryForAnotherProcessor`); `scripts/go-function-scan.sh`, `scripts/go-function-report.sh`, `scripts/go-candidates.sh`
 - `.github/workflows/build.yml`: the job `changes` (which definitions a statement's change selects), the steps "govulncheck reachability (Req 6.13)" and "govulncheck evidence gate (Req 6.13)"
 - `scripts/enumerate-catalogue.sh` (a tag's platform manifests), `scripts/definition-lib.sh` (`definitions_publishing`, `published_tags`), `scripts/lint-vex-append.sh` (A4), `scripts/lint-log-anchors.sh` (F22, F66, F67), `scripts/lint-workflow-policy.sh` (a job's runner)
 - `triage/LOG.md`, "The six statements, read with the step"

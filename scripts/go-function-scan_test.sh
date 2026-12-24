@@ -218,7 +218,7 @@ standin gofunc-address <<'SH'
 # Refuses usr/bin/alpha as gofunc-address refuses a Go release it does not know; reads the rest.
 case "$1" in
   */usr/bin/alpha)
-    printf 'gofunc-address: %s: built by "go1.28.0": a Go release whose module record this command does not know\n' "$1" >&2
+    printf 'gofunc-address: %s: built by "go1.28.0": this command does not know the module record of that Go release for EM_X86_64\n' "$1" >&2
     exit 1 ;;
 esac
 echo 0x36707e0
@@ -233,7 +233,7 @@ alpha="$ROOT/usr/bin/alpha"; webhook="$ROOT/usr/local/bin/webhook"
 elf "$alpha"; elf "$webhook"
 run file:///db1
 adir="$OUTDIR/usr_bin_alpha"; wdir="$OUTDIR/usr_local_bin_webhook"
-reason='built by "go1.28.0": a Go release whose module record this command does not know'
+reason='built by "go1.28.0": this command does not know the module record of that Go release for EM_X86_64'
 read_alpha=$(grep -E '^(objcopy|govulncheck) ' "$CALLS" | grep -F -e "$alpha" -e "$adir")
 if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $SCAN is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
@@ -480,7 +480,7 @@ $symbols
 OUT
 SH
 standin gofunc-address <<'SH'
-printf 'gofunc-address: %s: built by "go1.28.0": a Go release whose module record this command does not know\n' "$1" >&2
+printf 'gofunc-address: %s: built by "go1.28.0": this command does not know the module record of that Go release for EM_X86_64\n' "$1" >&2
 exit 1
 SH
 standin govulncheck <<'SH'

@@ -21,16 +21,16 @@ Dependency: phase 0 merged. Written for the drafted answers.
 
 ### Tasks
 
-- [~] **1.1 RED and GREEN:** one arm64 program of the suite's own Go release, stripped and unstripped, read at the address its symbol table names
-- [ ] **1.2 RED and GREEN:** the table keyed by Go release and processor; one case per pair, go1.20 to go1.27, linux/amd64 and linux/arm64; a pair that does not prove left out and logged below
-- [ ] **1.3 RED and GREEN:** a position-independent arm64 build of go1.27; an arm64 build with a Go experiment
-- [ ] **1.4 RED and GREEN:** a third processor refused by name with its release (386, riscv64); the refusal says which pairs the command reads
-- [ ] **1.5** ADR 0007's amendment; the command's doc comment, `triage/README.md` and the manual where they say amd64 only
+- [x] **1.1 RED and GREEN:** one arm64 program of the suite's own Go release, stripped and unstripped, read at the address its symbol table names (5991088b the table's key, nothing read differently; 3cd56156 go1.27 for arm64, offset 344 in `.gopclntab`)
+- [x] **1.2 RED and GREEN:** the table keyed by Go release and processor; one case per pair, go1.20 to go1.27, linux/amd64 and linux/arm64; a pair that does not prove left out and logged below (126514a9: all seven older arm64 pairs proved, none left out)
+- [x] **1.3 RED and GREEN:** a position-independent arm64 build of go1.27; an arm64 build with a Go experiment (5a7306d2: the position-independent case; the experiment case not built, see the deviations)
+- [x] **1.4 RED and GREEN:** a third processor refused by name with its release (386, riscv64); the refusal says which pairs the command reads (in 3cd56156; the refusal names the binary's own pair, see the deviations)
+- [x] **1.5** ADR 0007's amendment; the command's doc comment, `triage/README.md` and the manual where they say amd64 only (the doc comment in 3cd56156; the README and the manual say it nowhere about this command, so they stay; the stub refusals of `scripts/go-function-scan_test.sh` and `scripts/go-function-report_test.sh` follow the command's new line)
 - [ ] **1.6** The pull request; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] `go test ./...`, `go vet` and `gofmt` in `triage/rescan`; `scripts/go-function-scan_test.sh`; the lints as validate runs them
+- [x] `go test ./...`, `go vet` and `gofmt` in `triage/rescan`, after every slice; `scripts/go-function-scan_test.sh` (18) and `scripts/go-function-report_test.sh` (22); the lints as validate runs them
 
 ## Phase 2: the read of the published platform manifests (task 27.3, one pull request)
 
@@ -71,4 +71,9 @@ Dependency: phase 2 merged; the owner's answer 2, or the draft.
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
 | 2026-12-24 | 0.2 | Two criteria, 6.73 and 6.74, where the proposal of 2026-12-23 drafted three, 6.72 to 6.74 | 6.72 was taken on 2026-12-23 (#585). The proposal's first promised a read "with or without a symbol table", which every new Go release breaks by design (ADR 0007, consequences); its second repeated the last clause of 6.13 and 6.16 | 6.73 is the read with its own event, 6.74 the citation, widened to the call-site basis; the rule per Go release and processor goes to ADR 0007 in phase 1 |
+| 2026-12-24 | 1.1 | A step before the first failing test: the table re-keyed by Go release and processor with nothing read differently (5991088b) | A failing test that names a key the table does not have would fail at compiling, not at the command, and would not show the refusal it is about | One agent, the suite green before and after; the table's own test changed only in how it reads the key |
+| 2026-12-24 | 1.2 | Seven pairs in one red phase | One behaviour, an arm64 build of a release the command reads for amd64, on seven releases | Each pair seen failing by itself, after its program was built and its address named; each entry measured on its own build |
+| 2026-12-24 | 1.3 | The position-independent arm64 case passed at once, and no code changed for it | The module record of such a build holds the addresses in the file, as on amd64 | Seen failing with the entry for go1.27 and arm64 taken out of the table, then put back byte for byte |
+| 2026-12-24 | 1.3 | No arm64 build with a Go experiment | The experiment is cut from the release text before the pair is looked up, so an arm64 case would prove nothing the two amd64 cases do not | Not built |
+| 2026-12-24 | 1.4 | No slice of its own, and the refusal lists no pairs | riscv64 took arm64's place in the test of a refused processor in 1.1's red phase, as a guard that passes before and after. A list of pairs in the refusal would repeat the table | One refusal for a missing pair: it names the binary's processor and, as every refusal, its release |
 | 2026-12-24 | 0 | No measurement of the agent's own in this phase | The local run, one program per Go release built for arm64 against a scratch copy of the restore step, needed an approval that did not come | Phase 1's first slices are that measurement, kept in the suite |
