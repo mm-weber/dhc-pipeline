@@ -41,9 +41,9 @@ testFramework:
 # Writable paths under readOnlyRootFilesystem (Req 4.4). The chart already
 # mounts emptyDir at /var/lib/grafana (data, persistence off),
 # /var/lib/grafana-search and, since 13.0.0, /tmp (a second /tmp here would be
-# refused by the API server); grafana additionally writes, via the default file
-# logger at GF_PATHS_LOGS, /var/log/grafana. From the definition's
-# writable-path inventory:
+# refused by the API server). /var/log/grafana is GF_PATHS_LOGS, from the
+# definition's writable-path inventory: the chart logs to the console, this
+# mount is there for a deployer who turns the file logger on:
 extraVolumes:
   - name: log
     emptyDir: {}

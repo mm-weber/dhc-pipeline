@@ -25,13 +25,14 @@ pin by hand" says how the version and the sha256 move together.)
 **Where the chart lives:** Grafana's own repository, https://grafana.github.io/helm-charts,
 handed the chart over to grafana-community on 2026-01-30. The old address ends at
 10.5.15, marked deprecated, so Renovate had nothing to offer from there. This
-catalogue moved from 10.5.15 to 15.5.4 on 2026-12-24.
+catalogue's pin moved from there to 15.5.4 in pull request #594.
 
 **Version note:** we pin the chart for its templates and override the image with
-our hardened grafana **13.1.x** build (the exact pin lives in
+our hardened grafana build (the exact pin lives in
 `config/values-hardened.yaml`, kept current by Renovate's chart-pin manager).
-The chart's own default image is a newer 13.x minor (13.4.1 in chart 15.5.4); the
-e2e HTTP-health probe validates our build on its templates.
+The chart's own default can be another grafana version (chart 15.5.4 brings
+13.4.1, this catalogue deployed 13.1.7 on it); the e2e HTTP-health probe
+validates our build on its templates.
 
 **Upstream authenticity:** the image comes from `image/grafana/`, whose source
 is declared `cross-origin-checksum`. Grafana publishes no signature for its
@@ -49,7 +50,7 @@ agreement of independent origins, not a signature.
 | `containerSecurityContext.readOnlyRootFilesystem: true` | The chart's default since 13.0.0, stated so a changed default cannot drop it; the rest (drop-ALL caps, `allowPrivilegeEscalation: false`, seccomp RuntimeDefault) are chart defaults and merge in | Req 4.3 |
 | `initChownData.enabled: false` | It chowns the data dir via a **busybox shell** init container; with an emptyDir data volume + `fsGroup`, the kubelet sets ownership, so it's unnecessary — and our images ship no shell (see compat note) | Req 4.5, Req 4.6 |
 | `testFramework.enabled: false` | Renders a Helm-test Pod from a non-catalogue `bats` image; disabled so the policy gate only sees catalogue images | Req 4.6 |
-| `extraVolumes`/`extraVolumeMounts`: emptyDir at `/var/log/grafana` | A writable path grafana needs under `readOnlyRootFilesystem`; from the definition's writable-path inventory. `/tmp` is the chart's own since 13.0.0 | Req 4.4 |
+| `extraVolumes`/`extraVolumeMounts`: emptyDir at `/var/log/grafana` | Grafana's logs path (`GF_PATHS_LOGS`), from the definition's writable-path inventory: the chart logs to the console, the mount is there for a deployer who turns the file logger on. `/tmp` is the chart's own since 13.0.0 | Req 4.4 |
 
 ## Writable-path inventory → volumes (Req 4.4)
 
@@ -61,7 +62,7 @@ by a volume (verified in the rendered manifests):
 | `/var/lib/grafana` (data, plugins) | chart `storage` emptyDir (persistence off) |
 | `/var/lib/grafana-search` (search index) | chart `search` emptyDir |
 | `/tmp` | chart `tmp` emptyDir |
-| `/var/log/grafana` (file logger) | overlay emptyDir |
+| `/var/log/grafana` (only with the file logger on) | overlay emptyDir |
 | `/etc/grafana/grafana.ini`, `provisioning/` | read-only config mounts / baked-in dirs — grafana reads, never writes |
 
 ## Compat-variant decision (Req 4.5)
@@ -76,5 +77,6 @@ naive adaptation might assume. A shell-bearing `-compat` grafana image would onl
 be warranted if we needed those helpers (e.g. sidecar-provisioned dashboards),
 which the hardened baseline does not.
 
-Verified: `kyverno apply` over the rendered manifests passes 3/3 (digest,
-registry, nonroot), with no non-catalogue images and no shell init containers.
+Verified: `kyverno apply` with the digest, registry and restricted Pod Security
+policies passes on the rendered manifests, with no non-catalogue images and no
+shell init containers.

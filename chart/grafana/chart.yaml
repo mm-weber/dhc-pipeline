@@ -17,10 +17,11 @@ probe: http-health
 
 # NOTE: the chart moved from grafana.github.io/helm-charts to grafana-community
 # on 2026-01-30; the old address ends at 10.5.15, marked deprecated. We pin the
-# chart for its templates and override its image with our hardened grafana 13.1.x
+# chart for its templates and override its image with our hardened grafana
 # build (image.registry/repository/tag in config/values-hardened.yaml, kept
-# current by Renovate's chart-pin manager). The chart's own default is a newer
-# 13.x minor; the e2e HTTP-health probe validates our build on its templates.
+# current by Renovate's chart-pin manager). The chart's own default can be
+# another grafana version; the e2e HTTP-health probe validates our build on its
+# templates.
 
 # Render (chart CI gate, task 5.5) and install (e2e, phase 6):
 #   helm template dhc-grafana grafana \

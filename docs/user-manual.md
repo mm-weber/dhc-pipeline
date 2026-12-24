@@ -288,8 +288,8 @@ Per-chart notes worth knowing before you deploy:
   certificate without them; the command above therefore needs no extra flag
   (finding F57).
 - **grafana** — the chart comes from grafana-community, where it moved on
-  2026-01-30. Its own default image is a newer 13.x minor; the overlay deploys
-  the hardened 13.1.x build on its templates. The digest rides on the `tag` value; the chart's bare-hex
+  2026-01-30. Its own default image can be another grafana version; the overlay
+  deploys the hardened build on its templates. The digest rides on the `tag` value; the chart's bare-hex
   `sha:` field is deliberately unused.
 - **valkey** — deploys the `-compat` variant (see the taxonomy above);
   persistence is off by default and stated explicitly — `/data` is an
