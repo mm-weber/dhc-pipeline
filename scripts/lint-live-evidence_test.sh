@@ -257,5 +257,24 @@ out=$(run); rc=$?
   && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.2 cites 'triage/LOG.md#rules-this-log-holds-itself-to', which resolves to no dated entry in triage/LOG.md" <<<"$out" \
   && pass "the log's title is no citation" || fail "title anchor as a citation" "rc=$rc" "$out"
 
+# 26: a line inside a fenced code block is no heading: a '# ...' comment there does not end the dated entry
+fresh; cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-12-01 real entry
+
+```sh
+# list the symbols
+go tool nm binary
+```
+
+### detail
+
+reasoning
+EOF
+ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076; LOG.md#detail | nature |' "$R12" "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out" \
+  && pass "a fenced line does not end a dated entry" || fail "fenced line in a dated entry" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-live-evidence tests passed"; else echo "$FAILURES lint-live-evidence test(s) FAILED"; exit 1; fi
