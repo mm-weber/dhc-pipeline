@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Tests for scripts/statement-images.sh, which lists the published images that the statements a
+# pull request adds name (Req 6.73; FR-2, task 27.3).
+# Contract: statement-images.sh <base-root> [root] prints the published images that the statements
+# a pull request adds name, when such a statement says not_affected with the justification
+# vulnerable_code_not_in_execute_path: lines <repository><TAB><tag> on standard output, sorted,
+# each once, which scripts/image-manifests.sh reads. base-root and root are what
+# scripts/lint-vex-append.sh takes: the base of the pull request as files (scripts/base-tree.sh
+# writes it) and the head, this repository by default.
+# Added has one definition, the append lint's. The script runs
+#   scripts/lint-vex-append.sh <base-root> <root>
+# with LINT_VEX_APPEND_NEW naming a temporary file and the lint's own output sent to standard
+# error, and reads the new claims from that file: one JSON object per line with the keys file, cve,
+# product, type, name, version, status and justification. A claim is one statement and one product.
+# For each new claim with that status and that justification whose product is a pkg:oci purl, the
+# image is found as the rest of the repository finds it (scripts/definition-lib.sh): the
+# definitions of the head whose image: ends in the product's name (definitions_publishing), the
+# repository being that image: line (published_repository). A claim at a version names
+# <repository>:<version>, the version being the tag.
+#
+# Nothing is a stand-in here. The script runs the real scripts/lint-vex-append.sh and reads the
+# definitions through the real scripts/definition-lib.sh, and a case builds the base and the head
+# as two small trees in its sandbox, as scripts/lint-vex-append_test.sh builds its own: the
+# definitions (image/<name>/image.yaml with image: and tags:), the policy that names them and the
+# statements (triage/vex/<file>). DHC_TODAY is the lint's clock, so no case depends on the day it
+# runs. No registry is asked and no network is needed.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+IMAGES="$HERE/statement-images.sh"
+FAILURES=0
+TOTAL=0
+SANDBOXES=()
+trap 'rm -rf "${SANDBOXES[@]}"' EXIT
+pass() { TOTAL=$((TOTAL+1)); echo "ok   $1"; }
+fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+
+# Today, for the lint: it refuses a new claim whose UTC day is later than tomorrow.
+export DHC_TODAY=2026-12-24
+# The status and the justification whose statements the script lists images for.
+STATUS=not_affected
+JUSTIFICATION=vulnerable_code_not_in_execute_path
+
+# fresh: a sandbox with an empty base and an empty head, the two roots the script is given.
+fresh() {
+  SB=$(mktemp -d); SANDBOXES+=("$SB")
+  BASE="$SB/base"; HEAD="$SB/head"
+  mkdir -p "$BASE" "$HEAD"
+}
+
+# definition: the definition $2 of the tree $1, which publishes the repository $3 under the tags
+# given: image/$2/image.yaml with its image: line and its tags: list, and its name in the active
+# set of the tree's catalogue-policy.yaml. The lint reads that file for its removed list, of which
+# there is none here.
+definition() { # tree, name, repository, tag...
+  local root=$1 name=$2 repository=$3 tag
+  shift 3
+  mkdir -p "$root/image/$name"
+  { printf 'name: %s\nimage: %s\ntags:\n' "$name" "$repository"
+    for tag in "$@"; do printf '  - %s\n' "$tag"; done
+    printf 'platforms:\n  - linux/amd64\n  - linux/arm64\n'
+  } > "$root/image/$name/image.yaml"
+  [ -f "$root/catalogue-policy.yaml" ] || printf 'active_set:\n' > "$root/catalogue-policy.yaml"
+  printf '  - %s\n' "$name" >> "$root/catalogue-policy.yaml"
+}
+
+# statement: one OpenVEX statement on standard output, on one line: the vulnerability $1, the
+# status $2, the justification $3 (none when it is empty), its own timestamp $4, and one product
+# for each @id after that.
+statement() { # CVE, status, justification, timestamp, product @id...
+  local cve=$1 status=$2 justification=$3 stamp=$4
+  shift 4
+  jq -cn --arg cve "$cve" --arg status "$status" --arg justification "$justification" --arg stamp "$stamp" '
+    {vulnerability: {name: $cve}, status: $status}
+    + (if $justification == "" then {} else {justification: $justification} end)
+    + {timestamp: $stamp, products: [$ARGS.positional[] | {"@id": .}]}' --args "$@"
+}
+
+# vex: the file triage/vex/$2 of the tree $1, an OpenVEX document of the statements on stdin, one
+# per line, as statement prints them.
+vex() { # tree, file
+  mkdir -p "$1/triage/vex"
+  jq -s --arg id "https://openvex.dev/docs/${2%.openvex.json}" \
+    '{"@context": "https://openvex.dev/ns/v0.2.0", "@id": $id, author: "triage", version: 1, statements: .}' \
+    > "$1/triage/vex/$2"
+}
+
+# run: the script on the sandbox's base and head; stdout in OUT and, byte for byte, in the file
+# $SB/.stdout, stderr in ERR, the exit code in RC.
+run() {
+  "$IMAGES" "$BASE" "$HEAD" > "$SB/.stdout" 2> "$SB/.stderr"; RC=$?
+  OUT=$(cat "$SB/.stdout"); ERR=$(cat "$SB/.stderr")
+}
+
+# 1: a claim the pull request adds at a version names that tag of its repository, and a claim the
+# base holds already names nothing (FR-2). One definition, grafana, publishes
+# ghcr.io/acme/dhc/grafana under two exact tags, in the base and in the head alike; neither tag
+# floats as the lint reads it (A4), since neither continues the other. The base holds one statement
+# on CVE-2026-1001, not_affected with vulnerable_code_not_in_execute_path, about grafana at the
+# older tag. The head keeps it and adds a second of the same kind about grafana at the other tag,
+# later than the first and not in the future. The lint counts one new claim, so stdout is exactly
+# one line: the repository and the added claim's tag. The older tag is still published in the head,
+# so nothing but its claim not being new keeps it off the list.
+name="the base holds a claim about an image at one tag and the head adds one at another: stdout is the one line <repository><TAB><the added claim's tag>, exit 0"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+older=13.1.6-alpine3.23
+newer=13.1.7-alpine3.23
+qualifier=repository_url=ghcr.io%2Facme%2Fdhc%2Fgrafana
+for tree in "$BASE" "$HEAD"; do definition "$tree" grafana "$repo" "$older" "$newer"; done
+published=$(statement CVE-2026-1001 "$STATUS" "$JUSTIFICATION" 2026-12-01T00:00:00Z "pkg:oci/grafana@$older?$qualifier")
+added=$(statement CVE-2026-1001 "$STATUS" "$JUSTIFICATION" 2026-12-20T00:00:00Z "pkg:oci/grafana@$newer?$qualifier")
+vex "$BASE" CVE-2026-1001.openvex.json <<<"$published"
+printf '%s\n' "$published" "$added" | vex "$HEAD" CVE-2026-1001.openvex.json
+printf '%s\t%s\n' "$repo" "$newer" > "$SB/want"
+run
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the one line of the added claim, its repository and its tag" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES of $TOTAL statement-images tests failed"; exit 1; fi
+echo "all $TOTAL statement-images tests passed"
