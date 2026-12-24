@@ -3,7 +3,7 @@
   "type": "feature",
   "status": "completed",
   "created_at": "2026-12-24T09:40:00Z",
-  "updated_at": "2026-12-24T19:36:04Z",
+  "updated_at": "2026-12-24T22:27:00Z",
   "description": "A statement saying not affected, the vulnerable code never run, is attached to every platform manifest of its image (Req 6.29), and the report it rests on (Req 6.13) reads a pull request's linux/amd64 build alone; the restore step refuses a stripped arm64 binary and no step is handed one. The pull request that adds such a statement reads the published images it names, every platform manifest from its own image on a runner of its processor (drafted), the restore step's table keyed by Go release and processor with one built program per pair; an absence or call-site claim cites one report per platform manifest (the council of 2026-12-23; the owner's choice of 2026-12-24, option B; Req 6.73 and 6.74 added; task group 27)",
   "spec_path": "conductor/tracks/arm64-function-read_20261224/spec.md",
   "plan_path": "conductor/tracks/arm64-function-read_20261224/plan.md"

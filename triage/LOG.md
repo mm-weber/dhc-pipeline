@@ -7076,3 +7076,53 @@ build (2.34), and a tag that reads back another digest (2.36).
 e2e harness (R1), listing the whole registry namespace daily (I1), and the
 grafana chart pin, deprecated upstream (I3). Three claims that no second reader
 confirmed stay listed in review.md, "Held out, unconfirmed".
+
+## 2026-12-24: one report per platform, seen red and green on a drill pull request (task 27.4)
+
+*Images: cert-manager-webhook, read only; no statement recorded. Req 6.74, 6.73.*
+
+**Read:** the two pushes of #595, a drill pull request closed without a merge.
+It carried one made-up statement, CVE-2026-999674, `not_affected` with
+`vulnerable_code_not_in_execute_path`, and the statement's own entry with
+`Evidence kind: function-table`. No vulnerability of that name exists, and
+neither the statement nor its entry is on main.
+
+**First push (2543e824): red, three reports named.** The statement named
+cert-manager-webhook `1.21.3-alpine3.23` and `drill-nothing-published`, an
+image no definition publishes. Its entry cited no report.
+
+- **Validate run 51674403733** failed at two of its 132 steps. "VEX statement LOG
+  citations (Req 9.18)" printed three lines, each ending in "(Req 6.74)": no
+  report of the image for linux/amd64 is cited, none for linux/arm64, and of
+  the second product "no definition publishes it for a platform". Its closing
+  line counted 3 reports. "VEX product identity lint (Req 6.17, 6.19, 6.20)"
+  refused the second product as well.
+- **Build run 51674403794** read the image on both platforms green, the
+  linux/arm64 leg on `ubuntu-24.04-arm`: linux/amd64
+  `sha256:99c1f819bf14f4dcae086e5f63d6c6aa71f819268b22096bf6ee369ac080c562`
+  and linux/arm64
+  `sha256:0e42f758f8be8c0db327af47edde5173360e4ba949d3e813715e896cb1b73cc9`,
+  the same counts on both. `usr/local/bin/cert-manager-webhook`: 1 advisory
+  with listed functions present, 1 with its package present and no listed
+  function, no binary not measured.
+- **The second product in the build.** The job "published images of added
+  statements" named it in a notice, "names no image this catalogue publishes,
+  so nothing is read for it: not measured (Req 6.73)", and stayed green.
+
+**Second push (5bf835cd): green.** The entry gained one line per platform,
+each with the number of the build run above and the heading of its leg, and the
+second product left the statement. Validate run 51676349877: all 132 steps green.
+
+**How the headings were read.** The summary page of a run cannot be opened
+from the devcontainer. Each heading was put together from the leg's name,
+which carries the image, its tag and the platform, and the leg's notice, which
+carries the repository and the manifest's digest. The two digests equal those
+in the registry's index for the tag, read with crane on the same day.
+
+**Between the two pushes, on a copy of the tree.** With the linux/amd64 line
+alone the lint named linux/arm64 and counted 1 report.
+
+**Not seen live.** A statement of a real triage decision: the six in the tree
+predate the rule's day. A product without a version, and a report cited from a
+later entry beside the statement's id: the suite holds both
+(`scripts/lint-log-anchors_test.sh`, cases 10e and 10r).
