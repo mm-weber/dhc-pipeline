@@ -1743,6 +1743,72 @@ jobs:
           GOVULNCHECK_VERSION: v1.6.0
         run: scripts/go-function-published.sh "$REPOSITORY" "$TAGS" "$PLATFORM" "$DIGEST"
 
+      # DRILL (task 27.3, the track's FR-6), taken out before the merge: the
+      # control. grafana's arm64 server keeps its symbol table, so it is read
+      # as shipped and again as a stripped copy that the scan gives its one
+      # symbol back, and the two function lists are held equal. The stripping
+      # and the restoring are the runner's own strip and objcopy.
+      - name: DRILL control, the arm64 server read as shipped and again stripped
+        if: matrix.image == 'grafana'
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+          DIGEST: ${{ matrix.digest }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          (cd triage/rescan && go build -o "$work/bin/" ./cmd/gofunc-address ./cmd/advisory-functions)
+          PATH="$work/bin:$(go env GOPATH)/bin:$PATH"; export PATH
+          mkdir -p "$work/rootfs" "$work/asis/bin" "$work/stripped/bin"
+          cid=$(docker create "${REPOSITORY}@${DIGEST}")
+          docker export "$cid" | tar -x --no-same-owner --no-same-permissions \
+            --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C "$work/rootfs"
+          docker rm -f "$cid" >/dev/null
+          chmod -R u+rwX "$work/rootfs"
+          # The server: the largest Go binary that keeps go:func.*, the test
+          # scripts/go-function-scan.sh makes. The symbols go through a file,
+          # since grep -q on a pipe would end readelf early under pipefail.
+          gofunc='[[:space:]](go:func|go\.func)\.\*$'
+          server=""
+          size=0
+          while IFS= read -r rel; do
+            f="$work/rootfs/$rel"
+            go version -m "$f" >/dev/null 2>&1 || continue
+            readelf -s -W "$f" >"$work/symbols" 2>/dev/null || continue
+            grep -qE "$gofunc" "$work/symbols" || continue
+            s=$(stat -c %s "$f")
+            if [ "$s" -gt "$size" ]; then size=$s; server=$rel; fi
+          done < <(scripts/go-candidates.sh "$work/rootfs")
+          if [ -z "$server" ]; then
+            echo "::error::DRILL control: no Go binary of the image keeps go:func.*"
+            exit 1
+          fi
+          echo "DRILL control: $server, $size bytes, $(go version "$work/rootfs/$server")"
+          uname -m; strip --version | head -n1; objcopy --version | head -n1; readelf --version | head -n1
+          cp "$work/rootfs/$server" "$work/asis/bin/server"
+          strip -o "$work/stripped/bin/server" "$work/rootfs/$server"
+          rm -rf "$work/rootfs"
+          readelf -s -W "$work/stripped/bin/server" >"$work/symbols" 2>&1 || true
+          if grep -qE "$gofunc" "$work/symbols"; then
+            echo "::error::DRILL control: the stripped copy still names go:func.*, so it controls nothing"
+            exit 1
+          fi
+          for kind in asis stripped; do
+            scripts/go-function-scan.sh "$work/$kind" "$work/gv-$kind" default
+            if [ -e "$work/gv-$kind/bin_server/refused" ]; then
+              echo "::error::DRILL control: the $kind copy was refused: $(cat "$work/gv-$kind/bin_server/refused")"
+              exit 1
+            fi
+            jq -c '.pkgSymbols[]' "$work/gv-$kind/bin_server/extract.json" | LC_ALL=C sort >"$work/$kind.functions"
+          done
+          n=$(wc -l <"$work/asis.functions")
+          m=$(wc -l <"$work/stripped.functions")
+          if [ "$n" -gt 0 ] && cmp -s "$work/asis.functions" "$work/stripped.functions"; then
+            echo "::notice::DRILL control: $server of ${REPOSITORY}@${DIGEST} lists $n functions as shipped and the same $n stripped and given its symbol back"
+          else
+            echo "::error::DRILL control: the function lists differ: $n as shipped, $m stripped and given its symbol back"
+            exit 1
+          fi
+
   # Static fan-in for branch protection: the matrix legs above are named
   # dynamically (build <image>), so no leg name can be a required check — a PR
   # not touching that image would wait on it forever. Require this job instead.
