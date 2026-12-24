@@ -53,8 +53,8 @@ DOC_RELS = ["README.md", "docs/user-manual.md"]
 whole = yaml.safe_load(open(policy_path))
 pol = whole["verification"]
 # task 13.4 (Req 9.11, 9.13): the consumer scan steps are rendered from the
-# declared list and the declared aperture, so the recipe the smoke test runs
-# verbatim and the list it asserts against cannot drift.
+# declared list and the declared aperture, so the recipe whose commands the
+# smoke test runs unchanged and the list it asserts against cannot drift.
 consumers = (whole.get("consumers") or {}).get("list") or []
 if not consumers or sum(1 for c in consumers if c.get("authoritative")) != 1:
     print("::error::render-verification: catalogue-policy.yaml consumers.list needs exactly one authoritative consumer (Req 9.11)", file=sys.stderr)

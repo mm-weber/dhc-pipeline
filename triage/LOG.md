@@ -7042,14 +7042,16 @@ side. Of 131 findings one was refuted by a second reader; the rest merged into
 94, F1 to F94: 4 high, 34 medium, 56 low.
 
 **The fixes.** The owner decided F1 to F38 from 2026-11-23 to 2026-11-29, and
-#452 to #471 built them. The 56 low ones followed in seven batches:
+#452 to #471 built them. Of the 56 low ones, #454, #456, #457, #468 and #471 had
+fixed four on the way (F46, F75, F78, F84) and #529 fixed F41. The other 51
+followed in seven batches:
 
 | Batch | Pull requests |
 |---|---|
 | 1 | #474, #478 |
 | 2 | #476, #477, #480, #481, #483, #485 |
 | 3 | #512, #536, #545; F67 by a track of its own, #511 to #538 |
-| 4 | #565 |
+| 4 | #565; F88 in part by #500 |
 | 5 | #568 |
 | 6 | #575, #577, #578 |
 | 7 | #588, #590 |

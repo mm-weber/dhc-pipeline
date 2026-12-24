@@ -3,7 +3,7 @@
 **Track ID:** requirements-check_20261122
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-11-22
-**Status:** [x] complete: the reading and the review (2026-11-23), the fixes of F1 to F38 (#452 to #471) and of the 56 low findings in seven batches (#474 to #590), closed on 2026-12-24
+**Status:** [x] complete: the reading and the review (2026-11-23), the fixes of F1 to F38 (#452 to #471) and of the 56 low findings (51 in seven batches, #474 to #590, five by other pull requests), closed on 2026-12-24
 
 ## Overview
 
@@ -29,7 +29,7 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
   - Done for F1 to F38 (every high and medium finding), 2026-11-23 to 2026-11-29. The owner stopped there on 2026-11-29 to execute what is decided: F39 to F94 (the 56 low findings) are plan 2.4
 - [x] **2.2 The fix clusters**: the dispositions grouped into pull requests and ordered, consumer and release exposure first; this plan's phase 3 written out from them
 - [x] **2.3 The pull request** with the dispositions, `kept-for-later.md` and this plan, after a read-only review; the owner merges (merged, #451)
-- [x] **2.4 The 56 low findings (F39 to F94)**: decided by the owner by hand from `low-findings.md`, a sheet with each finding's options written by a separate agent, its suggestions apart in `low-findings-suggestions.md`; the decisions recorded in `review.md`, their fixes clustered after phase 3's
+- [x] **2.4 The 56 low findings (F39 to F94)**: decided by the owner by hand from `low-findings.md`, a sheet with each finding's options written by a separate agent, its suggestions apart in `low-findings-suggestions.md`; the decisions recorded in `low-findings.md`, which `review.md` points to, their fixes clustered after phase 3's
   - **Batch 2** (F58, F69, F70, F71, F72, F76, F80, F81; the owner's decisions of 2026-12-05; [spec](./spec.md#plan-24-batch-2-rescan-status-issue-and-page-added-2026-12-05)): Req 4.10 and 6.63 to 6.67 added and 6.47 reworded, documents first; then three pull requests, code test-first
     - [x] Documents first: the decisions ticked in low-findings.md, the spec section, the criteria and their amendment note, the ledger rows awaiting (merged with pull request A, #476)
     - [x] PR A, slice 1: F70, the unreachable `VEXUnresolved` path and the `--vex-reports` flag removed; the existing unscanned tests stay green

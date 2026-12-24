@@ -1658,7 +1658,7 @@ Decided 2026-12-24 (owner): option 1, code, in both readers, with Req 9.18 rewor
 
 ## F90: The documents say the smoke test runs the recipe verbatim and reports every step's exit code
 
-**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.** The same statement left in another place is corrected by the closing pull request.
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.** The closing pull request corrects where the exit code stands and one comment; comments and pass messages of scripts/consumer-smoke_test.sh still say "verbatim".
 
 **Status 2026-12-03 (main 7c6024e): partly fixed by #453.** #453 (6a32991) removed both "every step's exit code" (user-manual.md:841-843 now says "each step's result (ok or failed)") and the added pipefail (consumer-smoke.sh:142 is a plain `bash -c`, and the recipe opens with `set -euo pipefail`). It also rewrote the lanes.md truth line. The "verbatim" claim remains in several places, while the script still splits the recipe into steps and substitutes REF. Confidence: high
 

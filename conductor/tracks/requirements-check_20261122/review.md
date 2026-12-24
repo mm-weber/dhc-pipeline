@@ -531,6 +531,8 @@ Kinds: **CODE**, the code falls short of the sentence; **DOC**, a document state
 
 ### Low
 
+The disposition of each low finding, F39 to F94, with the date of the owner's call, stands in [low-findings.md](./low-findings.md), not here. F41, F46, F75, F78 and F84 needed none: other pull requests had fixed them before their turn came (#529, #471, #454 and #457, #456, #468).
+
 #### F39. Later validate lints do not run when an earlier step fails
 
 - **Kind:** CODE
