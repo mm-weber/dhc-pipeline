@@ -249,5 +249,27 @@ schema_case "a prefixed sha256 is refused by name" refuse upstream.sha256
 printf 'deploys: [hardened-app]\n' > "$SB/chart.yaml"
 schema_case "the owned chart without an upstream pin still passes" pass
 
+# 11: the compat decision's upstream issue is an https web address whose host
+# has a dot and has a path after it, so the ask can be followed up; the full
+# issue address beside the refused values passes (the control).
+decision() { # issue -> $SB/chart.yaml, a pinned chart with a compat decision
+  pin 10.5.15
+  printf 'compat:\n  variant: grafana-compat\n  reason: a shell is needed\n  issue: %s\n  decided_at: 2026-08-25\n  review_by: 2026-11-24\n' "$1" >> "$SB/chart.yaml"
+}
+decision https://github.com/valkey-io/valkey-helm/issues/247
+schema_case "a compat decision with an https issue address passes" pass
+decision n/a
+schema_case "a compat decision whose issue is 'n/a' is refused by name" refuse compat.issue
+# https:// in front is not enough: a host without a dot, or no path, leads nowhere
+for v in https://n/a https://todo 'https://?' https://example.com; do
+  decision "$v"
+  schema_case "a compat decision whose issue is '$v' is refused by name" refuse compat.issue
+done
+# neither is an http address, nor one with a space in it
+for v in http://github.com/valkey-io/valkey-helm/issues/247 'https://github.com/valkey-io/valkey-helm/issues/247 and 248'; do
+  decision "$v"
+  schema_case "a compat decision whose issue is '$v' is refused by name" refuse compat.issue
+done
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all lint-compat tests passed"

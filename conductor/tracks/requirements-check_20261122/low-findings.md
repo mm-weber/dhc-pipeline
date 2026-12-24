@@ -12,7 +12,7 @@
 - Still open: 24 (F39, F40, F42, F43, F45, F47, F48, F49, F50, F51, F55, F56, F57, F59, F61, F62, F63, F79, F82, F83, F85, F86, F87, F89); F43 and F82 are wider.
 - Decided on 2026-12-18, and counted above by what the code does today: the six of batch 4 (F43, F49, F54, F55, F79, F88) and the six of batch 5 (F42, F50, F51, F59, F63, F87).
 - Decided on 2026-12-21, and counted above the same way: the seven of batch 6 (F45, F47, F48, F57, F62, F85, F86). Since then 1 is done by #575 (F85) and 6 are built in #577 (F45, F47, F48, F57, F62, F86); F57's last part, the e2e's own flag, goes in #578 (slice 79).
-- Decided on 2026-12-24, and counted above the same way: the eight of batch 7 (F39, F40, F44, F56, F61, F82, F83, F89), each run again or read against main 64aaa4b0 that day. F82 is done by the documents pull request; the other seven need the code pull request.
+- Decided on 2026-12-24, and counted above the same way: the eight of batch 7 (F39, F40, F44, F56, F61, F82, F83, F89), each run again or read against main 64aaa4b0 that day. F82 is done by #588, the documents pull request; the other seven are built in #590.
 
 ## Status on 2026-12-10
 
@@ -230,6 +230,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F39: A failing validate step hides the lints after it
 
+**Status 2026-12-24: built in #590 (batch 7's code pull request), option 2, with Req 7.17.** Every step of validate's conventions job after the checkout carries the condition, held by scripts/lint-validate-steps.sh, which also refuses a `continue-on-error` or a further condition that would undo it. The Renovate config check also asks that `npm ci` and the signature check succeeded. Drill 252129ed, validate run 51606880051: 11 red steps in one run, none skipped.
+
 **Status 2026-12-24 (main 64aaa4b0): still open, decided.** Read in the workflow: 124 steps, one with a condition, the event filter of step 28.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** No step of the `conventions` job has gained a condition that lets it run after an earlier failure (its one `if:`, validate.yml:302, is still the event filter). The job grew from 105 to 120 steps, five of the new ones lints that stand before the probe lint.
@@ -261,6 +263,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 Decided 2026-12-24 (owner): option 2, code, with Req 7.17 added. Every step of validate's conventions job after the checkout runs although an earlier one failed, provided the checkout succeeded; a new lint, scripts/lint-validate-steps.sh, holds the condition on every step, the ones that install tools included, so that the suites behind them do not fail for a missing tool. Without the checkout's condition a failed checkout would turn every step red. This differs from option 2 as written in three points: the installing steps carry the condition too, it also asks that the checkout did not fail, and the step that runs the npm packages stays skipped when their signature check failed, so that no refused package is executed. The price: a red run takes as long as a green one. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F40: The lint does not check which build frontend a definition names
+
+**Status 2026-12-24: built in #590, option 2.** scripts/lint-pins.sh compares the frontend's name whole, and asks for the digest at the end of the line's first word (found by the code's review). Drill as for F39.
 
 **Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
 
@@ -370,6 +374,8 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples first and saw them. The battery (docs/user-manual.md:374-442) drops its claim to list the job's checks in order and in full, and points to `.github/workflows/validate.yml` and the scripts table; the local block (:3197-3202) is called a subset of what validate runs; and the scripts table gives every script a row, so the seven without one get theirs (`check-runner-image-store.sh`, `fill-scanner-db.sh`, `go-candidates.sh`, `lint-carried.sh`, `lint-smoke.sh`, `portability-step.sh`, `smoke.sh`). Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F44: Only the version part of a tag is checked
+
+**Status 2026-12-24: built in #590, option 2.** scripts/lint-pins.sh asks for exactly three tags in the order major, major.minor, full. A definition without a `tags:` key is not judged. Drill as for F39.
 
 **Status 2026-12-24 (main 64aaa4b0): partly fixed as before (by #469), the rest decided.** Run again on a copy of main: reversed tags pass, and so does a single alias.
 
@@ -693,6 +699,8 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 
 ## F56: The README half of the compat decision is unchecked
 
+**Status 2026-12-24: built in #590, option 2.** chart/chart.schema.yaml takes an https address with a dot in its host and a path. Drill as for F39.
+
 **Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** No script reads a chart's README for the compat decision, and `issue:` still takes any text.
@@ -825,6 +833,8 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F61: The none-proof report is not printed on every validation run
+
+**Status 2026-12-24: built in #590, option 2, widened.** scripts/definition-lib.sh refuses a reason of more than one line for either kind of proof: a chart proof's second line could read as another definition's none proof (found by the code's review; Req 5.10 reworded). Drill as for F39.
 
 **Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
 
@@ -1372,6 +1382,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 
 ## F82: yamllint skips three paths
 
+**Status 2026-12-24: done by #588 (batch 7's documents pull request, merged 2026-12-24), option 3.** `.yamllint.yaml` gives a reason for each of the four skipped paths; docs/lanes.md names all four.
+
 **Status 2026-12-24 (main 64aaa4b0): still open, decided.** Run on a copy: with `data/` checked, nine errors, all in the files #559 keeps broken on purpose.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open, and wider.** The ignore list (.yamllint.yaml:17-22) holds a fourth path, `policies/pod-security-vpol/`, since #543, and `data/` holds YAML since #559, nine of its files YAML that does not parse (the record of that measurement).
@@ -1399,6 +1411,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 Decided 2026-12-24 (owner): option 3, documents only, with Req 7.2 reworded. `.yamllint.yaml` gives the reason for each of the four skipped paths, and docs/lanes.md names all four. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F83: A string permissions block crashes the workflow lint instead of naming the value
+
+**Status 2026-12-24: built in #590, option 1.** scripts/lint-workflow-policy.sh names the workflow, the place and the word, for the workflow and for its declaration. Drill as for F39, on the declared side.
 
 **Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
 
@@ -1556,6 +1570,8 @@ Decided 2026-12-18 (owner): option 1, docs only, with the option's wording widen
 Decided 2026-12-18 (owner): option 2, with the step renamed too, so that its name says what it checks (the owner: "it needs to be congruent"). #500 had already fixed the manual's row. The step becomes "workflow settings vs policy file (Req 7.10)" (validate.yml:179) and its comment (:169-175) names what the lint holds; the eight quotations in docs/lanes.md and the manual follow. The old name stays in the historical records: triage/LOG.md, the specs of finished tracks, this sheet and its readings. This supersedes conductor/tracks/policy-runs-on_20261210/spec.md:88, which kept the name. Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F89: A LOG citation can resolve to a heading inside a code block
+
+**Status 2026-12-24: built in #590, option 1.** scripts/lint-log-anchors.sh and scripts/lint-live-evidence.sh pass over fenced lines. Drill as for F39, through a ledger row.
 
 **Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
 

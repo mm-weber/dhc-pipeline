@@ -134,8 +134,9 @@ removed:
 # ever (a drill fixture): a reason is required, and the probe lint prints the
 # entry by name on every validation run, so the gap is never silent
 # (Req 5.9). A kind the lint does not implement, an entry naming a definition
-# outside the active set, a none without a reason, or a none for a definition
-# a chart deploys is refused by name (Req 5.10). A smoke check is no kind of
+# outside the active set, a none without a reason, a reason of more than one
+# line, or a none for a definition a chart deploys is refused by name
+# (Req 5.10). A smoke check is no kind of
 # proof (design Decision 14, amended 2026-12-15): it is declared under
 # smoke:, beside the proof. scripts/definition-lib.sh's proof_entries is the
 # one reader. The reference instance declared one, the drill definition

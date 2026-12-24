@@ -14,12 +14,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           fetch-depth: 0 # the lints below that compare with a base: a pull request's (task 14.2, F8, F17, F23), a push's (F8, F17, F23)
 
+      # Every step from here on runs after an earlier one failed, provided the
+      # checkout worked (Req 7.17): GitHub stops a job at its first failed
+      # step, and on #507 the sixth of 107 failed and the 101 behind it did
+      # not run.
+      #
       # Exact pins + hashes in the requirements file (Req 7.5, #74): pip
       # refuses any artifact whose sha256 is not recorded there.
       - name: yamllint (Req 7.2)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: |
           pip install --quiet --require-hashes -r .github/requirements-ci.txt
           yamllint .
@@ -27,6 +34,7 @@ jobs:
       # Req 4.5, 4.8 (task 11.4): the pinned upstream charts and the compat
       # decision have a shape (yamale) and a clock (lint-compat.sh).
       - name: chart pins and compat decisions (Req 4.5, 4.8)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: |
           yamale -s chart/chart.schema.yaml \
             chart/cert-manager/chart.yaml chart/grafana/chart.yaml chart/hardened-app/chart.yaml chart/valkey/chart.yaml
@@ -35,6 +43,7 @@ jobs:
       # Req 9.6 (task 13.3): every entry of the revocation record fits its
       # schema; a violation names the entry and the field.
       - name: revocation record (Req 9.6)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: yamale -s triage/revocations.schema.yaml triage/revocations.yaml
 
       # Req 7.12 (task 21.2): catalogue-policy.yaml fits its schema,
@@ -43,6 +52,7 @@ jobs:
       # annotation per violation naming the key by its dotted path; a run
       # that could not judge (no schema, no yamale) says so and fails too.
       - name: policy file schema (Req 7.12)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-policy-schema.sh
 
       # Req 6.69 (task 23.4): every hand-written Go advisory under
@@ -53,6 +63,7 @@ jobs:
       # file, a reference of type FIX, the file named after its id. A run that
       # could not judge (no schema, no yamale) says so and fails too.
       - name: hand-written Go advisories (Req 6.69)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-go-advisories.sh
 
       # Req 7.15 (task 21.4): every definition's image: line is the registry
@@ -63,6 +74,7 @@ jobs:
       # whose own file changed, so a definition a pull request forgot to move
       # was never looked at. PyYAML from the yamllint step above.
       - name: every definition inside the declared registry namespace (Req 7.15)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-definition-registry.sh
 
       # Req 7.16 (task 21.6): every active definition is held to its record
@@ -77,6 +89,7 @@ jobs:
       # not state fails by definition; a run that cannot judge exits 2 and
       # says why. PyYAML from the yamllint step above.
       - name: every active definition held to its product record (Req 7.16)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-products.sh
 
       # Req 5.13 (task 17.5): every active definition holds its smoke check
@@ -88,11 +101,13 @@ jobs:
       # whose field holds a line break too; a run that cannot judge exits 2
       # and says why. PyYAML from the yamllint step above.
       - name: every active definition holds its smoke check (Req 5.13)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-smoke.sh
 
       # Fast deterministic gate; the authoritative definition validator is
       # the dhi.io/build frontend compiling each changed definition (build.yml)
       - name: pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-pins.sh
 
       # Req 9.15 (review F36): every dependency the repository declares (a
@@ -101,6 +116,7 @@ jobs:
       # a row in the trust-boundary table of docs/user-manual.md. PyYAML comes
       # from the yamllint step above.
       - name: trust-boundary table names every dependency (Req 9.15)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-trust-table.sh
 
       # Review F28, Req 7.4: every rule in docs/CONVENTIONS.md names the
@@ -108,6 +124,7 @@ jobs:
       # 'Held at review.', never both; a rule without its marking fails by
       # line. Python's standard library only.
       - name: every convention names its check or review (F28; Req 7.4)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-conventions.sh
 
       # The owner's option 3 on finding F92 (2026-12-05; Req 9.14): every
@@ -117,6 +134,7 @@ jobs:
       # A date within triage.expiry_warning only warns; the daily rescan
       # reports both. PyYAML (the policy window) from the yamllint step above.
       - name: register review dates have not passed (F92; Req 9.14)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-register-dates.sh
 
       # Req 9.20 (task 19.3): every relative link and heading anchor in every
@@ -128,6 +146,7 @@ jobs:
       # a lychee.toml or .lycheeignore at the root on its own; none exists, and
       # adding one is a reviewed change to what this step checks.
       - name: relative links and heading anchors resolve (Req 9.20)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: |
           set -euo pipefail
           scripts/install-tool.sh lychee "${RUNNER_TEMP}/bin"
@@ -138,6 +157,7 @@ jobs:
       # Req 1.4 (review D5): every definition runs as a non-root account with
       # uid 65532; nothing read the accounts block before this.
       - name: runtime account lint (Req 1.4)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-accounts.sh
 
       # Req 7.14 (FR-17, task 22.5): every file of a folder carried from a
@@ -148,12 +168,14 @@ jobs:
       # upstream's name. A fault fails naming the file. Before the self-tests
       # below, which apply these files.
       - name: carried policies match their recorded checksums (Req 7.14)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-carried.sh
 
       # Pin + sha256 live in the script (Req 7.5). Invoked by path because the
       # install and the tests share this step, and GITHUB_PATH only reaches
       # the steps after it.
       - name: kyverno policy tests (Req 4.6 gate self-test)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: |
           scripts/install-tool.sh kyverno "${RUNNER_TEMP}/bin"
           "${RUNNER_TEMP}/bin/kyverno" test policies/tests/
@@ -164,6 +186,7 @@ jobs:
       # discovered when some unrelated PR rebuilds the image it covers.
       # Runs after yamllint, which installs PyYAML as a dependency.
       - name: accepted-risk lint for the risk treatment lane (Req 6.11, 6.12)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-accepted-risk.sh
 
       # catalogue-policy.yaml is the one committed home of declared values
@@ -179,9 +202,11 @@ jobs:
       # what binds them. Both read YAML via PyYAML, installed by the yamllint
       # step above.
       - name: verification renderings drift check (Req 7.8, 7.9)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/render-verification.sh --check
 
       - name: workflow settings vs policy file (Req 7.10)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-workflow-policy.sh
 
       # Req 9.8 (finding F32, the owner's option 1 of 2026-11-28): the
@@ -191,12 +216,14 @@ jobs:
       # workflow. check-governance.sh in the daily rescan holds the live
       # ruleset equal to the export. PyYAML from the yamllint step above.
       - name: ruleset export keeps the declared gates (Req 9.8)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-governance-policy.sh
 
       # Review D3: the release switches are well-formed, or the run refuses
       # naming the key. build.yml reads them through the same reader, so a
       # value this step accepts is the value the release branches on.
       - name: release switches well-formed (Req 2.13, 2.14, 2.17, 7.7)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/release-policy.sh . check
 
       # Review disposition D1 (2026-09-09): every step of the rescan after
@@ -205,6 +232,7 @@ jobs:
       # is suspended by an unrelated failure. A step added without it fails
       # here by name.
       - name: rescan steps run regardless of earlier failures (D1)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-rescan-steps.sh
 
       # The rescan's three reads of the open cve issues fail closed (F24; the
@@ -236,6 +264,7 @@ jobs:
       # plain assignment, so a malformed switch fails the step.
       # The workflow is not run by any test, so the shape is held here.
       - name: rescan reads fail closed, the unscanned record is written and read back, a digest's definition is read (F4, F9, F18, F19, F24, F25)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-rescan-reads.sh
 
       # The repository's time rule (spike of 2026-12-01): an instant is an RFC
@@ -246,6 +275,7 @@ jobs:
       # reads no naive clock, only scripts/days.py defines a day reader, and
       # no script takes the newest of timestamps as text.
       - name: time rule, clocks in UTC and one day reader (T1 to T4)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-time.sh
 
       # The mirror rule for the release path (Req 2.26): every step after the
@@ -255,7 +285,14 @@ jobs:
       # and so would a continue-on-error on one of them or on the scan itself
       # (F48): anything but a literal false is refused.
       - name: release steps stay stopped by a failed scan (Req 2.26)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-release-steps.sh
+
+      # The step conditions of this job are held by their own lint: a step
+      # added without one would again be skipped by any earlier failure.
+      - name: conventions steps run after an earlier failure (Req 7.17)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/lint-validate-steps.sh
 
       # The active set (task 14.2): well-formed (Req 1.19), splitting no
       # byte-equal pair or grouped monorepo (Req 1.18), every chart directory
@@ -268,6 +305,7 @@ jobs:
       # once the base has moved past the commit the pull request was merged
       # onto, no merge base is left, for this step or any later one.
       - name: active-set coherence and scope (Req 1.16, 1.18, 1.19)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -308,7 +346,7 @@ jobs:
       # decided_at (its argument order is root, then base-root). All three
       # lints run and report, whichever of them fails.
       - name: published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' && (github.event_name == 'pull_request' || github.event_name == 'push') }}
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -351,6 +389,7 @@ jobs:
       # rendered ignorePaths block; a hand edit or a stale render goes red
       # here (Req 1.14, 7.9 pattern).
       - name: tracking scope rendering drift check (Req 1.14)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/render-tracking.sh --check
 
       # Req 5.8 to 5.10 (tasks 14.3, 17.3): every active definition is deployed
@@ -359,90 +398,119 @@ jobs:
       # run; the Go side (TestProbeDeclarations, below) holds the declared names
       # to the suite's registry.
       - name: every active definition declares a functional proof (Req 5.8 to 5.10)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-probes.sh
 
       - name: definition-lib unit tests (directory vs published name)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/definition-lib_test.sh
 
       - name: pin-linter unit tests
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-pins_test.sh
 
       - name: trust-table lint unit tests (Req 9.15)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-trust-table_test.sh
 
       - name: accepted-risk linter unit tests
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-accepted-risk_test.sh
 
       - name: accepted-risk report unit tests (Req 6.26, 6.27)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/accepted-risk-report_test.sh
 
       - name: refresh-definition unit tests (postUpgradeTask, Req 3.2)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/refresh-definition_test.sh
 
       - name: refresh-grafana unit tests (postUpgradeTask, ADR 0002)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/refresh-grafana_test.sh
 
       - name: verify-arch-pins unit tests (Req 1.3)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/verify-arch-pins_test.sh
 
       - name: render-verification unit tests (Req 7.8, 7.9)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/render-verification_test.sh
 
       - name: carried policy check unit tests (Req 7.14)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-carried_test.sh
 
       - name: lint-workflow-policy unit tests (Req 7.10)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-workflow-policy_test.sh
 
       - name: policy file schema unit tests (Req 7.12)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-policy-schema_test.sh
 
       - name: hand-written Go advisories unit tests (Req 6.69)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-go-advisories_test.sh
 
       - name: hand-written Go advisories merged into Go's database, unit tests (Req 6.69)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/go-advisories-db_test.sh
 
       - name: definition registry lint unit tests (Req 7.15)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-definition-registry_test.sh
 
       - name: product record lint unit tests (Req 7.16)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-products_test.sh
 
       - name: smoke check lint unit tests (Req 5.13)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-smoke_test.sh
 
       - name: smoke start unit tests (Req 5.11, 5.12)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/smoke_test.sh
 
       - name: lint-governance-policy unit tests (Req 9.8)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-governance-policy_test.sh
 
       - name: go-function-report unit tests (Req 6.13, 6.16, 6.69)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/go-function-report_test.sh
       - name: go-function-scan unit tests (Req 6.13, 6.16, 6.69)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/go-function-scan_test.sh
       - name: go-candidates unit tests (Req 6.13, finding F21)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/go-candidates_test.sh
 
       - name: install-scanners unit tests (Req 7.5)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/install-scanners_test.sh
 
       - name: install-tool unit tests (Req 7.5)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/install-tool_test.sh
 
       - name: scanner-database filler unit tests (Req 6.55)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/fill-scanner-db_test.sh
 
       - name: runner image-store guard unit tests (e2e, kind issue 3795)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-runner-image-store_test.sh
 
       - name: VEX product identity lint (Req 6.17, 6.19, 6.20)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-vex-product.sh
       # Req 9.18 (task 13.6): every source statement's log citation resolves
       # to a heading in triage/LOG.md (the exception half runs inside
       # lint-accepted-risk.sh above).
       - name: VEX statement LOG citations (Req 9.18)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-log-anchors.sh statements
       # Req 7.11 (task 16.1): every criterion in requirements.md has exactly
       # one row in docs/live-evidence.md, so a new criterion arrives with its
@@ -452,159 +520,223 @@ jobs:
       # LOG heading that resolves; task 12.1 runs it with --cut, which fails
       # every awaiting row.
       - name: live-evidence ledger covers every criterion (Req 7.11)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-live-evidence.sh
 
       - name: VEX product identity lint unit tests
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-vex-product_test.sh
 
       - name: live-evidence ledger lint unit tests (Req 7.11)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-live-evidence_test.sh
 
       - name: VEX compiler unit tests (Req 6.28-6.30)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/compile-vex_test.sh
 
       # Task 9.1 shipped this suite without enumerating it here, so CI never
       # ran it; found and fixed in task 9.2, and the completeness check below
       # is what keeps the list honest from now on.
       - name: scan invocation unit tests (Req 2.8, 2.26)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/scan-image_test.sh
 
       - name: the check of Trivy's environment, unit tests (Req 6.70, 7.13)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/trivy-env-check_test.sh
 
       - name: the conversion of a scan report, unit tests (Req 6.70)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/convert-vuln-report_test.sh
 
       - name: publish-on-change comparator unit tests (Req 2.15-2.17)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/package-set-diff_test.sh
 
       - name: catalogue enumeration unit tests (Req 2.22)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/enumerate-catalogue_test.sh
 
       - name: visibility invariant unit tests (Req 2.21)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-visibility_test.sh
 
       - name: admission proof unit tests (Req 2.24)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/verify-catalogue_test.sh
 
       - name: triage policy reader unit tests (Req 6.49)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/triage-policy_test.sh
 
       - name: exception tiering unit tests (Req 6.50, 6.51)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-exceptions_test.sh
       - name: re-attestation, replacing (task 10.3, Req 6.42, 6.43, 6.58)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/reattest_test.sh
       - name: open cve issues read unit tests (F24; Req 6.3, 6.40, 6.57)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/open-cve-issues_test.sh
       - name: EPSS lookup unit tests (F18; Req 6.3)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/epss-lookup_test.sh
       - name: status issue read unit tests (F4; Req 6.46, 6.47)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/status-issue_test.sh
       - name: status issue publish unit tests (review of PR B, finding 3; F72; Req 6.47, 6.66, 6.67; stub gh)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/status-publish_test.sh
       - name: status branch fetch and commit unit tests (task 26.1; Req 6.47, 6.67; local git remote)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/status-branch_test.sh
       - name: unscanned platform manifests fail the rescan, unit tests (F9; Req 2.22, 6.3, 6.42)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-unscanned_test.sh
       - name: definition of a digest, read from its build record, unit tests (F25; stub crane)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/definition-of_test.sh
       - name: fetch-sboms unit tests (Req 6.58)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/fetch-sboms_test.sh
       - name: read-earlier-reports unit tests (Req 6.58; task 26.3)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/read-earlier-reports_test.sh
       - name: issue lifecycle apply unit tests (Req 6.52, 6.53, 6.56, 6.57, 6.72; stub gh)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lifecycle-apply_test.sh
       - name: compare-scan-reports unit tests (Req 6.42; task 26.2)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/compare-scan-reports_test.sh
       - name: check-authenticity unit tests (Req 3.10, 4.9)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-authenticity_test.sh
       - name: check-governance unit tests (Req 9.3, 9.9)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-governance_test.sh
       - name: check-revocations unit tests (Req 9.5 to 9.7)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-revocations_test.sh
       - name: no inactive definition gained a digest or a tag (Req 1.15, the detective half)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-inactive-digests_test.sh
       - name: vex-consumer adapter unit tests (Req 9.11)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/vex-consumer_test.sh
       - name: vex-portability block unit tests (Req 9.12)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/vex-portability_test.sh
       - name: rescan portability step unit tests (Req 9.12, findings F33, F34)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/portability-step_test.sh
       - name: consumer-smoke unit tests (Req 9.13)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/consumer-smoke_test.sh
       - name: lint-log-anchors unit tests (Req 9.18)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-log-anchors_test.sh
 
       - name: active-set lint unit tests (Req 1.16, 1.18, 1.19)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-active-set_test.sh
 
       - name: base of a pull request as files, unit tests (F8)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/base-tree_test.sh
 
       - name: removed-pairs lint unit tests (F8)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-removed_test.sh
 
       - name: published VEX claims lint unit tests (F23; Req 6.22)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-vex-append_test.sh
 
       - name: removed repositories' tags unit tests (F8; stub curl)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-removed_test.sh
 
       - name: tracking-scope rendering unit tests (Req 1.14)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/render-tracking_test.sh
 
       - name: probe lint unit tests (Req 5.8)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-probes_test.sh
 
       - name: rescan step-condition lint unit tests (D1)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-rescan-steps_test.sh
 
       - name: rescan reads lint unit tests (F4, F9, F18, F19, F24, F25; rules R1 to R9)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-rescan-reads_test.sh
 
       - name: time rule lint unit tests (T1 to T4)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-time_test.sh
 
       - name: PR-body check unit tests (F28; Req 7.4)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-pr-body_test.sh
 
       - name: conventions marking lint unit tests (F28; Req 7.4)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-conventions_test.sh
 
       - name: register review-date lint unit tests (F92; Req 9.14)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-register-dates_test.sh
 
       - name: Dependabot alert read check unit tests (F14; Req 3.14)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-alert-read_test.sh
 
       - name: actions alert report unit tests (F14; Req 3.14)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/actions-alerts_test.sh
 
       - name: day reader unit tests (the time rule's calendar days and DHC_TODAY)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/days_test.sh
 
       - name: release step-condition lint unit tests (Req 2.26)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-release-steps_test.sh
 
+      - name: validate step-condition lint unit tests (Req 7.17)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/lint-validate-steps_test.sh
+
       - name: release-policy reader unit tests (D3)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/release-policy_test.sh
 
       - name: apply-tags unit tests (Req 2.33 to 2.36)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/apply-tags_test.sh
 
       - name: runtime account lint unit tests (Req 1.4)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-accounts_test.sh
       - name: lint-compat unit tests (Req 4.5, 4.8)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-compat_test.sh
       - name: render-chart unit tests (Req 4.6; stub helm, the real yq)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/render-chart_test.sh
       - name: exactly one OpenVEX attestation per digest (Req 6.44, 6.45)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-attestation-count_test.sh
       - name: provenance unpack unit tests (Req 2.27; stub crane)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/unpack-provenance_test.sh
       - name: provenance self-check unit tests (Req 2.9, 2.28; stub cosign)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-provenance_test.sh
       - name: npm audit signatures retry unit tests (Req 7.5; stub npm)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/npm-audit-signatures_test.sh
 
       # The two provenance scripts once more, against the tools themselves:
@@ -615,6 +747,7 @@ jobs:
       # version. Last of the suites, so that the two tools are on PATH for no
       # suite that stubs them.
       - name: install the pinned crane and cosign for the real-tool suite (Req 7.5)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/provenance-bin"
@@ -622,6 +755,7 @@ jobs:
           scripts/install-tool.sh cosign "${RUNNER_TEMP}/provenance-bin"
           echo "${RUNNER_TEMP}/provenance-bin" >> "$GITHUB_PATH"
       - name: provenance scripts against the real crane and cosign (Req 2.27, 2.28)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/provenance-real_test.sh
 
       # Every script has a suite and every suite is enumerated above, as a
@@ -632,6 +766,7 @@ jobs:
       # longer satisfies it, and the check runs both ways since review D7:
       # a script without a suite is named too (render-chart.sh was the one).
       - name: every script has a test suite, and every suite runs here
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: |
           set -euo pipefail
           missing=0
@@ -654,6 +789,8 @@ jobs:
       # signatures then checks the registry signatures and provenance
       # attestations of what was installed.
       - name: renovate validator install
+        id: npm-install
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         working-directory: test/renovate
         run: npm ci --ignore-scripts --no-audit --no-fund
 
@@ -661,9 +798,13 @@ jobs:
       # when the registry cannot be read (the fault of 2026-12-07); a refused
       # signature is never retried (Req 7.5).
       - name: renovate validator signatures
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        id: npm-signatures
         run: scripts/npm-audit-signatures.sh test/renovate
 
+      # A package npm ci or the signature check refused is not executed (Req 7.17).
       - name: renovate config + manager fixtures
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' && (steps.npm-install.outcome == 'success' && steps.npm-signatures.outcome == 'success') }}
         run: |
           test/renovate/node_modules/.bin/renovate-config-validator --strict renovate.json5
           NODE_PATH="$PWD/test/renovate/node_modules" node test/renovate/managers.test.mjs

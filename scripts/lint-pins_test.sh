@@ -130,9 +130,9 @@ printf '%s\nfiles:\n  - url: git+https://github.com/x/y.git#v1\n    path: /src\n
 run_case "git source without checksum fails" 1 "checksum"
 
 # 14: definition top-level image: is the PUBLISH name — bare ref passes
-#     (it declares the VERSION its tag is compared with, review F28 point 5)
+#     (it declares the VERSION its tags are compared with, review F28 point 5)
 fresh
-printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 1.0.0-alpine3.23\nvars:\n  VERSION: 1.0.0\n' "$SYNTAX" > "$SB/image/app/image.yaml"
+printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 1-alpine3.23\n  - 1.0-alpine3.23\n  - 1.0.0-alpine3.23\nvars:\n  VERSION: 1.0.0\n' "$SYNTAX" > "$SB/image/app/image.yaml"
 run_case "definition publish name passes" 0
 
 # 15: definition publish name must NOT carry a tag (tags live under tags:)
@@ -163,7 +163,7 @@ run_case "tag with '+' cites OCI validity" 1 "not a valid OCI tag"
 # 19: the '_' form of the same tag is valid and passes (at the VERSION it
 #     states, review F28 point 5)
 fresh
-printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 13.0.1_security-01-alpine3.23\nvars:\n  VERSION: 13.0.1+security-01\n' "$SYNTAX" > "$SB/image/app/image.yaml"
+printf '%s\nimage: ghcr.io/mm-weber/dhc/app\ntags:\n  - 13-alpine3.23\n  - 13.0-alpine3.23\n  - 13.0.1_security-01-alpine3.23\nvars:\n  VERSION: 13.0.1+security-01\n' "$SYNTAX" > "$SB/image/app/image.yaml"
 run_case "tag with '_' passes" 0
 
 # 20: a tag may not start with '.' or '-' (OCI: first char is alnum or '_')
@@ -348,14 +348,16 @@ run_case "chart values not version-checked" 0
 # skipped rather than failed, so the rule cannot block an archetype that does
 # not version this way. The fixture carries version-shaped tags and urls so
 # this case alone fails if the skip guard is ever lost (empty-anchor compares).
-# Since review F28 point 5 its tag is refused by the release tag shape (no
-# VERSION to compare), and that is the one violation: the coherence check
+# Since review F28 point 5 its tags are refused by the release tag shape (no
+# VERSION to compare), and those are the only violations: the coherence check
 # still skips.
 fresh
 cat > "$SB/image/app/image.yaml" <<EOF
 $SYNTAX
 image: ghcr.io/mm-weber/dhc/app
 tags:
+  - 9-alpine3.23
+  - 9.9-alpine3.23
   - 9.9.9-alpine3.23
 vars:
   APP_SHA256: '#{ target.arch == "amd64" ? "${SHA64_AMD}" : "${SHA64_ARM}" }'
@@ -370,8 +372,8 @@ contents:
           runs: |
             echo "\${APP_SHA256}  \${source.dir}/app.tar.gz" | sha256sum -c -
 EOF
-run_case "definition without VERSION: its tag is refused by the release tag shape" 1 "no VERSION to compare"
-run_case "definition without VERSION: coherence skipped, the tag is the one violation" 1 "lint-pins: 1 violation(s)"
+run_case "definition without VERSION: its tags are refused by the release tag shape" 1 "no VERSION to compare"
+run_case "definition without VERSION: coherence skipped, the three tags are the only violations" 1 "lint-pins: 3 violation(s)"
 
 # --- review fixes (PR #46 review comment): anchor scoping, flow style,
 #     purl grammar, tag wording, mutation killers ---
@@ -567,6 +569,44 @@ fresh
 printf '# syntax=dhi.io/build:2-alpine3.22@sha256:TODO\nbase: ghcr.io/mm-weber/dhc/base@%s\n' \
   "$DIGEST" > "$SB/image/app/image.yaml"
 run_case "placeholder frontend digest fails" 1 "syntax="
+
+# 242: the frontend is dhi.io/build (ADR 0001). A digest pins whatever the line
+#      names, so another frontend under a valid one is refused by file:line,
+#      naming the frontend found and the one required.
+fresh
+printf '# syntax=ghcr.io/example/lookalike:2-alpine3.23@%s\nbase: ghcr.io/mm-weber/dhc/base@%s\n' \
+  "$DIGEST" "$DIGEST" > "$SB/image/app/image.yaml"
+AT="::error file=image/app/image.yaml,line=1::pinning convention (docs/CONVENTIONS.md): "
+before=$FAILURES
+run_case "another frontend under a valid digest fails, naming file:line" 1 "$AT"
+if [ "$FAILURES" -eq "$before" ]; then
+  out=$("$LINT" "$SB" 2>&1)
+  if grep -F "$AT" <<<"$out" | grep -F 'ghcr.io/example/lookalike' | grep -qF 'dhi.io/build'; then
+    echo "ok   another frontend under a valid digest, naming it and dhi.io/build"
+  else
+    echo "FAIL another frontend: no line names 'ghcr.io/example/lookalike' and 'dhi.io/build'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  fi
+fi
+
+# 246: the build tool reads the first word of the line only, so the digest
+#      stands at the end of that word. In a second word it pins nothing and the
+#      frontend floats (Req 1.6).
+for word in "@${DIGEST}" "x@${DIGEST}"; do
+  fresh
+  printf '# syntax=dhi.io/build:2-alpine3.23 %s\nbase: ghcr.io/mm-weber/dhc/base@%s\n' \
+    "$word" "$DIGEST" > "$SB/image/app/image.yaml"
+  run_case "a frontend digest in a second word (${word%%:*}) fails" 1 "$AT'# syntax=' must pin the frontend by @sha256 digest"
+done
+
+# 247: the name is compared whole (case 242): dhi.io/build as the end or the
+#      start of a longer name, or another name on dhi.io, is refused
+for other in ghcr.io/x/dhi.io/build dhi.io/other dhi.io/build-other dhi.io/build/x; do
+  fresh
+  printf '# syntax=%s:2-alpine3.23@%s\nbase: ghcr.io/mm-weber/dhc/base@%s\n' \
+    "$other" "$DIGEST" "$DIGEST" > "$SB/image/app/image.yaml"
+  run_case "the frontend $other under a valid digest fails" 1 "$AT'# syntax=' names the frontend '$other'"
+done
 
 # --- authenticity (Req 1.10 to 1.12; task 11.2) -----------------------------
 
@@ -2213,6 +2253,58 @@ shape_refused "release tag shape: an undotted release with no repositories named
 # 204: every shipped definition passes the shape, side by side as in the repo
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"
 run_case "release tag shape: the shipped definitions pass" 0
+
+# --- three release tags in order (docs/CONVENTIONS.md Naming) ----------------
+# A definition's tags: holds three entries, major, major.minor, full, in that
+# order (requirements.md, Terms: the full release tag is the third), and
+# build.yml reads the last one as the full release tag.
+
+# tags_refused name pattern...: the lint fails, and one annotation on the
+# definition matches every pattern given
+tags_refused() {
+  local name="$1" out hit p before=$FAILURES; shift
+  run_case "$name, naming the file" 1 "::error file=image/app/image.yaml"
+  [ "$FAILURES" -eq "$before" ] || return
+  out=$("$LINT" "$SB" 2>&1)
+  hit=$(grep -E '^::error file=image/app/image\.yaml(,line=[0-9]+)?::' <<<"$out")
+  for p in "$@"; do hit=$(grep -E -- "$p" <<<"$hit"); done
+  if [ -n "$hit" ]; then
+    echo "ok   $name, saying what is expected"
+  else
+    echo "FAIL $name: no annotation on the definition matches: $*"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  fi
+}
+found() { # number -> a pattern for that number on its own, not part of 0.1.1 or 2.3
+  printf '(^|[^0-9.])%s($|[^0-9.]|\\.($|[^0-9]))' "$1"
+}
+
+# 243: not exactly three tags is refused by file, with the number found
+fresh; tag_def 0.1.1 runtime 3.23 0-alpine3.23 0.1.1-alpine3.23 > "$SB/image/app/image.yaml"
+tags_refused "release tags: two tags, the major.minor alias missing, fail" "tags" "$(found 2)"
+fresh; tag_def 0.1.1 runtime 3.23 0-alpine3.23 0.1-alpine3.23 0.1.1-alpine3.23 0.1.1-alpine3.23 > "$SB/image/app/image.yaml"
+tags_refused "release tags: four tags fail" "tags" "$(found 4)"
+
+# 244: the three right tags in another order are refused by file, naming the
+#      order: reversed, the last line is the major alias, not the full release
+#      tag; with only the aliases swapped the last line is still the full one
+fresh; tag_def 0.1.1 runtime 3.23 0.1.1-alpine3.23 0.1-alpine3.23 0-alpine3.23 > "$SB/image/app/image.yaml"
+tags_refused "release tags: hardened-app's three reversed fail" 'major.*major\.minor.*full'
+fresh; tag_def 0.1.1 runtime 3.23 0.1-alpine3.23 0-alpine3.23 0.1.1-alpine3.23 > "$SB/image/app/image.yaml"
+tags_refused "release tags: the two aliases swapped fail" 'major.*major\.minor.*full'
+
+# 245: controls: three tags in order pass, with and without a variant suffix
+fresh; tag_def 0.1.1 runtime 3.23 0-alpine3.23 0.1-alpine3.23 0.1.1-alpine3.23 > "$SB/image/app/image.yaml"
+run_case "release tags: major, major.minor, full in order pass" 0
+fresh; tag_def 9.2.2 compat 3.23 9-alpine3.23-compat 9.2-alpine3.23-compat 9.2.2-alpine3.23-compat > "$SB/image/app/image.yaml"
+run_case "release tags: the same order with a -compat suffix passes" 0
+
+# 248: a tags: left empty, or holding one string and no list, is not three tags
+fresh; tag_def 1.0.0 runtime 3.23 > "$SB/image/app/image.yaml"
+tags_refused "release tags: an empty tags: fails" "tags" "$(found 0)"
+fresh; tag_def 1.0.0 runtime 3.23 | sed 's/^tags:$/tags: 1.0.0-alpine3.23/' > "$SB/image/app/image.yaml"
+grep -q '^tags: 1.0.0-alpine3.23$' "$SB/image/app/image.yaml" || { echo "FAIL case 248 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+tags_refused "release tags: tags: holding one string and no list fails" "tags" "$(found 0)"
 
 # --- ldflags version stamp and dotted annotation keys (review F28) ------------
 # docs/CONVENTIONS.md, Upstream tracking: a bump PR leaves the definition

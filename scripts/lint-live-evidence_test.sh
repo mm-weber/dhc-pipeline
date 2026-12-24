@@ -257,5 +257,86 @@ out=$(run); rc=$?
   && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 1.2 cites 'triage/LOG.md#rules-this-log-holds-itself-to', which resolves to no dated entry in triage/LOG.md" <<<"$out" \
   && pass "the log's title is no citation" || fail "title anchor as a citation" "rc=$rc" "$out"
 
+# 26: a line inside a fenced code block is no heading: a '# ...' comment there does not end the dated entry
+fresh; cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-12-01 real entry
+
+```sh
+# list the symbols
+go tool nm binary
+```
+
+### detail
+
+reasoning
+EOF
+ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076; LOG.md#detail | nature |' "$R12" "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out" \
+  && pass "a fenced line does not end a dated entry" || fail "fenced line in a dated entry" "rc=$rc" "$out"
+
+# 27: backticks open a block only when no further backtick follows on the line (case 7b of
+#     lint-log-anchors_test.sh): '```make lint``` prints the rule' is inline code, so the heading below it
+#     is still a heading of the dated entry
+fresh; cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-12-01 real entry
+
+```make lint``` prints the rule
+
+### after inline code
+EOF
+ledger '| 1.1 | the first thing | exercised | 2026-07-21 | run 1, LOG.md#after-inline-code | nature |' "$R12" "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out" \
+  && pass "inline code of three backticks opens no block" || fail "inline code taken for a fence" "rc=$rc" "$out"
+
+# 28: the other fence shapes of case 7c there: a tilde fence opens whatever follows it on the line, a fence
+#     may sit three spaces in, and neither a shorter closer, one of the other character nor one with text
+#     closes it; a '#' line taken for a heading would end the dated entry before the headings cited
+fresh; cat >> "$SB/triage/LOG.md" <<'EOF'
+
+## 2026-12-01 real entry
+
+~~~ with a `backtick`
+# in a tilde fence
+~~~
+
+### after the tilde fence
+
+   ```
+# in an indented fence
+   ```
+
+### after the indented fence
+
+````text
+```
+# past a shorter closer
+````
+
+### after the shorter closer
+
+```text
+~~~
+# past a closer of the other character
+```
+
+### after the other closer
+
+```text
+``` with text
+# past a closer with text
+```
+
+### after the closer with text
+EOF
+ledger '| 1.1 | the first thing | exercised | 2026-07-21 | run 1, LOG.md#after-the-tilde-fence, LOG.md#after-the-indented-fence, LOG.md#after-the-shorter-closer, LOG.md#after-the-other-closer, LOG.md#after-the-closer-with-text | nature |' \
+  "$R12" "$R21" "$R23"
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out" \
+  && pass "tilde and indented fences hold, and a false closer does not end a block" || fail "fence shapes" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-live-evidence tests passed"; else echo "$FAILURES lint-live-evidence test(s) FAILED"; exit 1; fi

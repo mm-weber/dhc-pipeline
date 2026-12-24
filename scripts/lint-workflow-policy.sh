@@ -91,6 +91,10 @@
 # by name too, although the input offers `none`: that option substitutes
 # nothing, so it may hold no address. Only rescan.yml is held to this.
 #
+# Since F83 (Req 7.10): a permissions block written as one word, GitHub's
+# read-all or write-all, in a workflow or in its declaration, is no map of
+# scopes to compare, so it fails naming the workflow, the place and the word.
+#
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
 set -euo pipefail
@@ -435,6 +439,12 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     def diff_perms(where, actual, wanted):
         actual = actual or {}
         wanted = wanted or {}
+        # A block written as one word holds no scopes to compare.
+        words = [(side, v) for side, v in (("workflow says", actual), ("declared", wanted)) if not isinstance(v, dict)]
+        for side, v in words:
+            err(wf, f"{where} permissions must be a map of scopes: {side} {v!r}")
+        if words:
+            return
         keys = sorted(set(actual) | set(wanted))
         bad = [k for k in keys if actual.get(k) != wanted.get(k)]
         if bad:

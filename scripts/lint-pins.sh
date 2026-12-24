@@ -110,7 +110,11 @@
 # case-insensitively) and a base: naming a distroless (or debian, ubuntu,
 # wolfi) image fail by file:line, naming the base. Each names the convention
 # and ADR 0001. The '# syntax=' frontend tag is the build tool's OS, not the
-# image's, and is not read.
+# image's, and is not read. The frontend's repository name is: every
+# '# syntax=' line of a definition names dhi.io/build (ADR 0001), compared
+# whole, so another frontend fails by file:line even under a valid digest.
+# Every '# syntax=' line carries its digest at the end of its first word, the
+# only word the build tool reads (Req 1.6).
 #
 # Release tags have the full Naming shape (review F28, docs/CONVENTIONS.md
 # Naming): every entry of a definition's top-level tags:, read from the parsed
@@ -121,7 +125,10 @@
 # suffix). Any other tag fails by file:line, naming the release tag shape and
 # CONVENTIONS Naming; with no vars: VERSION every tag fails as 'no VERSION to
 # compare'. A variant: value other than runtime, dev or compat fails by its
-# own line, tags or not (review F28, survivor M10).
+# own line, tags or not (review F28, survivor M10). A definition with a tags:
+# key holds exactly three, in the order major, major.minor, full (as
+# 0-alpine3.23, 0.1-alpine3.23, 0.1.1-alpine3.23): the last is read as the full
+# release tag.
 #
 # The ldflags version stamp and dotted annotation keys state the version too
 # (review F28, docs/CONVENTIONS.md Upstream tracking), read from the parsed
@@ -301,11 +308,23 @@ PY
     fi
   fi
 
-  # Frontend pin (ADR 0001): any '# syntax=' line carries a digest
+  # Frontend pin (ADR 0001): any '# syntax=' line carries a digest, and in a
+  # definition it names dhi.io/build
   while IFS=: read -r line_no rest; do
-    if ! [[ "$rest" =~ ${DIGEST_RE} ]]; then
+    # the build tool reads the first word after '=' only
+    IFS=$' \t\r' read -r frontend _ <<<"${rest#*=}"
+    if ! [[ "$frontend" =~ ${DIGEST_RE}$ ]]; then
       echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): '# syntax=' must pin the frontend by @sha256 digest (64 hex)"
       violations=$((violations + 1))
+    fi
+    if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+      # the repository name: that word without digest and tag
+      frontend="${frontend%%@*}"
+      [[ "$frontend" =~ ^(.*):[^/]*$ ]] && frontend="${BASH_REMATCH[1]}"
+      if [ "$frontend" != dhi.io/build ]; then
+        echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): '# syntax=' names the frontend '${frontend}', a definition must name dhi.io/build"
+        violations=$((violations + 1))
+      fi
     fi
   done < <(grep -n '^#[[:space:]]*syntax=' "$file" || true)
 
@@ -350,7 +369,8 @@ PY
   # named, any dotted release is taken. <suffix> follows the top-level
   # variant: key (runtime or no key: none, dev: -dev, compat: -compat); any
   # other variant: value fails by its own line. Any other tag fails by
-  # file:line, naming the release tag shape and CONVENTIONS Naming.
+  # file:line, naming the release tag shape and CONVENTIONS Naming. The list
+  # holds exactly three, in the order major, major.minor, full.
   if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
     shape_out=$(python3 - "$file" "$rel" <<'PY'
 import re, sys
@@ -406,9 +426,14 @@ want = (f"{full if ver else '<version>'}-alpine{'|'.join(sorted(releases)) or '<
         f" or its major or major.minor alias ({major + '-, ' + minor + '-' if ver else '<major>-, <major>.<minor>-'})")
 shape = re.compile(rf'^({ver_re})-alpine({rel_re})' + re.escape(suffix or "") + '$')
 tags = get(root, "tags")
-if not isinstance(tags, yaml.SequenceNode):
+if tags is None:
     sys.exit(0)
-for t in tags.value:
+entries = tags.value if isinstance(tags, yaml.SequenceNode) else []
+at = tags.start_mark.line + 1
+if len(entries) != 3:
+    print(f"::error file={rel},line={at}::{rel}:{at}: release tags: tags: holds {len(entries)} tags, not the three major, major.minor, full (CONVENTIONS Naming)")
+found = []  # the version each well-shaped tag states, in list order
+for t in entries:
     if not isinstance(t, yaml.ScalarNode):
         continue
     ln = t.start_mark.line + 1
@@ -419,6 +444,11 @@ for t in tags.value:
         print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' cannot be judged, no VERSION to compare (vars: VERSION missing) (CONVENTIONS Naming)")
     elif not shape.match(tag):
         print(f"::error file={rel},line={ln}::{rel}:{ln}: release tag shape: '{tag}' is not {want} (CONVENTIONS Naming)")
+    else:
+        found.append(shape.match(tag).group(1))
+# judged only on three well-shaped tags: anything else is reported above
+if len(entries) == len(found) == 3 and found != [major, minor, full]:
+    print(f"::error file={rel},line={at}::{rel}:{at}: release tags: tags: is not in the order major, major.minor, full ({major}, {minor}, {full}), got {', '.join(found)} (CONVENTIONS Naming)")
 PY
 )
     if [ -n "$shape_out" ]; then

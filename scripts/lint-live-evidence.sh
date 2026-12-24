@@ -39,9 +39,10 @@
 # is evidence only inside a dated entry (a '## <date> ...' heading up to the
 # next heading of level one or two): a slug that names only the log's title
 # or a heading before or between entries ('LOG.md#triage-log') fails by row
-# id too. A resolver that exits non-zero or answers fewer lines than it was
-# asked fails the lint, exit 2, naming the resolver. Drill and
-# unexercised rows need none. A third input is read for this:
+# id too. A line inside a fenced code block is no heading here either, by
+# lint-log-anchors.sh's fence rule. A resolver that exits non-zero or answers
+# fewer lines than it was asked fails the lint, exit 2, naming the resolver.
+# Drill and unexercised rows need none. A third input is read for this:
 #   triage/LOG.md the headings the citations resolve against
 #
 # Every failure is reported, not just the first. Exit 1 on any failure, exit
@@ -133,9 +134,19 @@ for line in open(ledger, encoding="utf-8"):
             error(f"{name} is still awaiting: {text} at the cut (Req 7.11)")
 
 # the slugs of the headings inside a dated entry: a '## <date> ...' heading and every heading
-# below it up to the next heading of level one or two; the slug as lint-log-anchors.sh's gh_slug makes it
+# below it up to the next heading of level one or two; the slug as lint-log-anchors.sh's gh_slug makes it,
+# and a line inside a fenced code block is no heading, by that script's fence rule
 dated, entry = set(), False
+fence = None  # the backticks or tildes that opened the code block we are in
 for line in open(f"{root}/triage/LOG.md", encoding="utf-8"):
+    f = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+    if fence:
+        if f and f.group(1).startswith(fence) and not f.group(2).strip():
+            fence = None
+        continue
+    if f and not (f.group(1).startswith("`") and "`" in f.group(2)):  # a backtick in the info string opens no block
+        fence = f.group(1)
+        continue
     m = re.match(r"^(#{1,6})\s+(.*\S)\s*$", line)
     if not m:
         continue
