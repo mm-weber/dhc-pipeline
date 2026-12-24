@@ -24,7 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| close-comment-size_20261223 | pending | low | [spec](./tracks/close-comment-size_20261223/spec.md) | [plan](./tracks/close-comment-size_20261223/plan.md) |
+| close-comment-size_20261223 | in progress | low | [spec](./tracks/close-comment-size_20261223/spec.md) | [plan](./tracks/close-comment-size_20261223/plan.md) |
 | status-data-writer_20261223 | completed | medium | [spec](./tracks/status-data-writer_20261223/spec.md) | [plan](./tracks/status-data-writer_20261223/plan.md) |
 | status-record-size_20261218 | completed | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
 | attest-on-change_20261218 | completed | medium | [spec](./tracks/attest-on-change_20261218/spec.md) | [plan](./tracks/attest-on-change_20261218/plan.md) |

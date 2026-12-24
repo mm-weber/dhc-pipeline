@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/mm-weber/dhc-pipeline/triage/rescan"
 )
 
 // The example of the tests in this file: grafana@sha256:9f8e..., one platform
@@ -80,6 +85,8 @@ func lifecycleFixture(t *testing.T, record, earlier bool) (dir string, args []st
 		"--scanner", filepath.Join(dir, "trivy-version.json"),
 		"--vex-dir", filepath.Join(dir, "vex"),
 		"--aperture", "CRITICAL,HIGH",
+		"--evidence-lines", "10",
+		"--evidence-dir", filepath.Join(dir, "status"),
 		"--out", filepath.Join(dir, "actions.json"),
 	}
 	if earlier {
@@ -240,4 +247,155 @@ func TestRescanLifecycle_NamesEachHeldAction(t *testing.T) {
 		t.Errorf("standard output has no line starting %q naming #22, %s and the manifest %s; want one per held action, so the GitHub log shows it as an annotation (FR-4)\nstdout:\n%s",
 			prefix, cve, manifest[:19], stdout)
 	}
+}
+
+// Req 6.72 (task 26.4): the command writes the whole evidence of each close
+// and reopen to a file of its own, and actions.json names the file and its
+// checksum instead of repeating the evidence.
+//
+// The example, on grafana@sha256:9f8e...: #22's finding is in no report and
+// #23's is under an exception, so both close; closed #39's is reported again,
+// so it reopens; #24's is still reported, so it stays open and only sheds a
+// stale label. That gives evidence/22.json, 23.json and 39.json, and none for
+// #24. On a day with #24 alone there is no evidence directory at all.
+func TestRescanLifecycle_WritesOneEvidenceFilePerCloseAndReopen(t *testing.T) {
+	const covered, open, back = "CVE-2026-33818", "CVE-2026-00024", "CVE-2026-56852"
+	bin := buildLifecycle(t)
+	issue := func(number int, state, id string, labels ...string) map[string]any {
+		named := []map[string]string{{"name": "cve"}}
+		for _, l := range labels {
+			named = append(named, map[string]string{"name": l})
+		}
+		return map[string]any{"number": number, "state": state, "labels": named, "createdAt": "2026-12-01T00:00:00Z",
+			"body": "<!-- rescan-cve: " + id + " -->\n\n| Affected images | " + grafana + ":13.1.5-alpine3.23 |\n"}
+	}
+	type action struct {
+		Number       int             `json:"number"`
+		Evidence     json.RawMessage `json:"evidence"`
+		EvidenceFile struct {
+			Path   string `json:"path"`
+			SHA256 string `json:"sha256"`
+		} `json:"evidence_file"`
+	}
+	type actions struct {
+		Close   []action `json:"close"`
+		Reopen  []action `json:"reopen"`
+		Relabel []action `json:"relabel"`
+		Kept    []action `json:"kept"`
+	}
+	numbers := func(as []action) []int {
+		out := []int{}
+		for _, a := range as {
+			out = append(out, a.Number)
+		}
+		return out
+	}
+	// run decides on the issues given, every digest attested today, and checks
+	// which it closes and reopens; #24 is kept and relabelled each time.
+	run := func(t *testing.T, closes, reopens []int, issues ...map[string]any) (evidenceDir string, a actions) {
+		t.Helper()
+		dir, args := lifecycleFixture(t, true, false)
+		list, err := json.Marshal(issues)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rel, content := range map[string]string{
+			"issues.json":    string(list),
+			"reattest.jsonl": `{"repository":"` + grafana + `","digest":"` + digest + `","retries":0}` + "\n",
+			filepath.Join("trivy", work+"__linux-amd64.json"): `{"CreatedAt":"2026-12-18T06:00:00Z","ArtifactName":"` + grafana + "@" + manifest + `","Trivy":{"Version":"0.77.0"},` +
+				`"Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[` +
+				`{"VulnerabilityID":"` + open + `","PkgName":"stdlib","Severity":"HIGH"},{"VulnerabilityID":"` + back + `","PkgName":"stdlib","Severity":"HIGH"}],` +
+				`"ExperimentalModifiedFindings":[{"Type":"vulnerability","Status":"ignored","Source":"triage/accepted-risk/grafana.yaml","Statement":"transfer: waiting on a release",` +
+				`"Finding":{"VulnerabilityID":"` + covered + `","PkgName":"stdlib","Severity":"HIGH"}}]}]}`,
+		} {
+			if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, stderr, err := runLifecycle(bin, args); err != nil {
+			t.Fatalf("%v; want exit 0 (stderr: %q)", err, stderr)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "actions.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &a); err != nil {
+			t.Fatal(err)
+		}
+		got := [][]int{numbers(a.Close), numbers(a.Reopen), numbers(a.Relabel), numbers(a.Kept)}
+		if want := [][]int{closes, reopens, {24}, {24}}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("closed, reopened, relabelled, kept: got %v, want %v", got, want)
+		}
+		return filepath.Join(dir, "status", "evidence"), a
+	}
+	kept := issue(24, "OPEN", open, "resolved:fixed")
+
+	t.Run("1 two closes and a reopen beside a kept issue", func(t *testing.T) {
+		evidenceDir, a := run(t, []int{22, 23}, []int{39},
+			issue(22, "OPEN", cve), issue(23, "OPEN", covered), kept, issue(39, "CLOSED", back, "resolved:fixed"))
+		files := []string{}
+		entries, err := os.ReadDir(evidenceDir)
+		if err != nil {
+			t.Errorf("no evidence directory: %v", err)
+		}
+		for _, e := range entries {
+			files = append(files, e.Name())
+		}
+		if want := []string{"22.json", "23.json", "39.json"}; !reflect.DeepEqual(files, want) {
+			t.Errorf("evidence files: got %v, want %v, one per close and reopen", files, want)
+		}
+		type key struct {
+			Issue              int
+			ID, Action, Reason string
+			Examined           []rescan.ExaminedDigest
+		}
+		examined := []rescan.ExaminedDigest{{Repository: grafana, Digest: digest, Tags: []string{"13.1.5-alpine3.23"}, Manifests: []string{manifest}}}
+		want := map[int]key{
+			22: {22, cve, "close", "absent", examined},
+			23: {23, covered, "close", "covered", examined},
+			39: {39, back, "reopen", "reported", examined},
+		}
+		for _, act := range append(a.Close, a.Reopen...) {
+			if act.Evidence != nil {
+				t.Errorf("#%d: actions.json still holds the evidence itself; want only evidence_file", act.Number)
+			}
+			path := fmt.Sprintf("evidence/%d.json", act.Number)
+			if act.EvidenceFile.Path != path {
+				t.Errorf("#%d: evidence_file.path is %q, want %q", act.Number, act.EvidenceFile.Path, path)
+			}
+			data, err := os.ReadFile(filepath.Join(evidenceDir, filepath.Base(path)))
+			if err != nil {
+				t.Errorf("#%d: %v", act.Number, err)
+				continue
+			}
+			if sum := fmt.Sprintf("%x", sha256.Sum256(data)); act.EvidenceFile.SHA256 != sum {
+				t.Errorf("#%d: evidence_file.sha256 is %q, the file's is %q", act.Number, act.EvidenceFile.SHA256, sum)
+			}
+			var e rescan.Evidence
+			if err := json.Unmarshal(data, &e); err != nil {
+				t.Errorf("#%d: %s: %v", act.Number, path, err)
+				continue
+			}
+			if got := (key{e.Issue, e.ID, e.Action, e.Reason, e.Examined}); !reflect.DeepEqual(got, want[act.Number]) {
+				t.Errorf("#%d: %s\n got %+v\nwant %+v", act.Number, path, got, want[act.Number])
+			}
+			indented, err := json.MarshalIndent(e, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != string(indented)+"\n" {
+				t.Errorf("#%d: %s is not the evidence as indented JSON with a final newline:\n%s", act.Number, path, data)
+			}
+			if bytes.Contains(data, []byte("null")) {
+				t.Errorf("#%d: %s holds a null; an empty list is a list:\n%s", act.Number, path, data)
+			}
+		}
+	})
+
+	t.Run("2 nothing to close or reopen leaves no evidence directory", func(t *testing.T) {
+		evidenceDir, _ := run(t, []int{}, []int{}, kept)
+		if _, err := os.Stat(evidenceDir); !os.IsNotExist(err) {
+			t.Errorf("%s: got error %v, want it not to exist, so nothing is committed that day", evidenceDir, err)
+		}
+	})
 }

@@ -4,7 +4,7 @@
 # The one reader of catalogue-policy.yaml's `triage` section (task 10.1,
 # Req 6.49): the decision aperture, the exception ceilings, the KEV ceiling,
 # the expiry warning window, the scan report's maximum age, the status issue's
-# bound, the status branch and the KEV feed.
+# bound, the issue comment's bound, the status branch and the KEV feed.
 # Every consumer reads through this script (the accepted-risk lint, the
 # exception tiering in both arms, scan-image.sh's --severity, the workflows'
 # counts and the issue filer's ranking), so a fork edits one file and every
@@ -19,6 +19,9 @@
 #                      (Req 6.42)
 #   issue-findings     the most undecided findings the status issue lists, a
 #                      whole number above 0 (Req 6.66)
+#   comment-evidence-lines   the most evidence lines a comment on a closed or
+#                      reopened cve issue shows, a whole number above 0
+#                      (Req 6.72)
 #   status-branch      the branch that holds the status data and nothing else,
 #                      never main (Req 6.47)
 #   kev-feed           the KEV catalogue URL both arms fetch
@@ -50,7 +53,7 @@ set -euo pipefail
 
 err() { printf '::error::triage-policy: %s\n' "$1" >&2; }
 if [ "$#" -lt 2 ]; then
-  err "usage: triage-policy.sh <root> <aperture|ceiling <SEV>|largest-ceiling|kev-ceiling|expiry-warning|report-max-age|issue-findings|status-branch|kev-feed|trivy-db|drill-feed <name>|resolved-labels|support|consumers|authoritative-consumer|other-consumers|consumer-gating>"
+  err "usage: triage-policy.sh <root> <aperture|ceiling <SEV>|largest-ceiling|kev-ceiling|expiry-warning|report-max-age|issue-findings|comment-evidence-lines|status-branch|kev-feed|trivy-db|drill-feed <name>|resolved-labels|support|consumers|authoritative-consumer|other-consumers|consumer-gating>"
   exit 2
 fi
 ROOT="$1"; QUERY="$2"; ARG="${3:-}"
@@ -70,6 +73,13 @@ def days(key, value):
     if not m:
         refuse(f"{key} is '{value}'; durations are whole days written as <n>d")
     return int(m.group(1))
+def count(key):
+    if key not in t: refuse(f"{key} is missing")
+    n = t[key]
+    # True is an int to Python, so the type is compared, not asked by isinstance.
+    if type(n) is not int or n < 1:
+        refuse(f"{key} is '{n}'; it is a whole number above 0")
+    return n
 aperture = t.get("aperture")
 if not isinstance(aperture, list) or not aperture:
     refuse("aperture is missing or empty")
@@ -96,12 +106,9 @@ elif query == "report-max-age":
     if "report_max_age" not in t: refuse("report_max_age is missing")
     print(days("report_max_age", t["report_max_age"]))
 elif query == "issue-findings":
-    if "status_issue_findings" not in t: refuse("status_issue_findings is missing")
-    n = t["status_issue_findings"]
-    # True is an int to Python, so the type is compared, not asked by isinstance.
-    if type(n) is not int or n < 1:
-        refuse(f"status_issue_findings is '{n}'; it is a whole number above 0")
-    print(n)
+    print(count("status_issue_findings"))
+elif query == "comment-evidence-lines":
+    print(count("comment_evidence_lines"))
 elif query == "status-branch":
     if "status_branch" not in t: refuse("status_branch is missing")
     branch = t["status_branch"]

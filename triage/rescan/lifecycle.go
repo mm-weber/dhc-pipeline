@@ -11,7 +11,6 @@ package rescan
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -153,6 +152,8 @@ type LifecycleInputs struct {
 	VEXSources map[string][]string      // finding id -> the source files under triage/vex naming it
 	Labels     map[string]string        // evidence grade -> label name (catalogue-policy.yaml); default resolved:<grade>
 	Earlier    map[string]EarlierReport // platform manifest digest -> the scan report attested to it before today, read through verification (FR-3); absent: none was read
+
+	EvidenceLines int // the most evidence lines a comment shows (catalogue-policy.yaml, triage.comment_evidence_lines)
 }
 
 // EarlierReport is a scan report attested before today: a failed
@@ -162,18 +163,28 @@ type EarlierReport struct {
 	AttestedAt string  // when it was attested, RFC 3339
 	Scanner    Scanner // the scanner and database versions it was made with
 }
+
+// EvidenceFile names the file holding an action's evidence (Req 6.72).
+type EvidenceFile struct {
+	Path   string `json:"path"`   // evidence/<issue number>.json, under the command's --evidence-dir
+	SHA256 string `json:"sha256"` // of the file's bytes, in hex
+}
 type CloseAction struct {
-	Number       int      `json:"number"`
-	ID           string   `json:"id"`
-	Label        string   `json:"label"`
-	RemoveLabels []string `json:"remove_labels"` // stale resolved labels of another grade
-	Comment      string   `json:"comment"`
+	Number       int          `json:"number"`
+	ID           string       `json:"id"`
+	Label        string       `json:"label"`
+	RemoveLabels []string     `json:"remove_labels"` // stale resolved labels of another grade
+	Comment      string       `json:"comment"`
+	Evidence     Evidence     `json:"-"`             // what the close rests on, whole (Req 6.72)
+	EvidenceFile EvidenceFile `json:"evidence_file"` // filled by the command
 }
 type ReopenAction struct {
-	Number       int      `json:"number"`
-	ID           string   `json:"id"`
-	Comment      string   `json:"comment"`
-	RemoveLabels []string `json:"remove_labels"`
+	Number       int          `json:"number"`
+	ID           string       `json:"id"`
+	Comment      string       `json:"comment"`
+	RemoveLabels []string     `json:"remove_labels"`
+	Evidence     Evidence     `json:"-"`             // what the reopen rests on, whole (Req 6.72)
+	EvidenceFile EvidenceFile `json:"evidence_file"` // filled by the command
 }
 type RelabelAction struct { // an open issue that stays open wearing a resolved label
 	Number       int      `json:"number"`
@@ -304,6 +315,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sightings := map[string][]sighting{}
 	held := map[string][]string{}  // finding id -> manifests whose earlier attested report disagrees with the day's scan on it
 	earlierOf := map[string]bool{} // repo@digest -> counted on the scan reports attested before today (FR-3)
+	supported := []digestRef{}     // every supported digest, scanned completely today or not
 	examined := []digestRef{}
 	unscanned := []string{}
 	notAttested := []string{} // the entries of unscanned whose scan reports were not attested today, with no earlier report standing in (FR-4)
@@ -401,6 +413,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			}
 		}
 		earlierOf[d.Repository+"@"+d.Digest] = ref.earlier
+		supported = append(supported, ref)
 		// Absence is no more read from unattested reports than from a scan
 		// that did not happen.
 		if complete && unattested && !ref.earlier {
@@ -445,12 +458,10 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		if is.State != "open" {
 			continue
 		}
-		var reportedAt, outside []string
+		var reportedAt []string
 		for _, s := range sightings[is.ID] {
 			if s.reported && s.inAperture {
 				reportedAt = append(reportedAt, fmt.Sprintf("%s (%s)", refOf(s.repo, s.manifest), s.severity))
-			} else if s.reported {
-				outside = append(outside, fmt.Sprintf("%s (%s, outside the decision aperture)", refOf(s.repo, s.manifest), s.severity))
 			}
 		}
 		keep := func(reason string) {
@@ -507,19 +518,13 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			hold("no evidence on manifest(s) " + strings.Join(olderDB, ", ") + ": the scan report attested before today " + why + ", so it proves nothing on " + is.ID + " (FR-3)")
 			continue
 		}
-		var covered []sighting
-		for _, s := range sightings[is.ID] {
-			if len(s.coverage) > 0 {
-				covered = append(covered, s)
-			}
+		conclude := closeAbsent
+		if slices.ContainsFunc(sightings[is.ID], func(s sighting) bool { return len(s.coverage) > 0 }) {
+			conclude = closeCovered
 		}
-		var label, comment string
-		if len(covered) > 0 {
-			label, comment = closeCovered(is, covered, examined, scanner, in)
-		} else {
-			label, comment = closeAbsent(is, examined, outside, scanner, in)
-		}
-		out.Close = append(out.Close, CloseAction{is.Number, is.ID, label, without(in.resolvedLabels(is.Labels), label), comment})
+		evidence, comment := conclude(is, sightings[is.ID], examined, scanner, in)
+		out.Close = append(out.Close, CloseAction{Number: is.Number, ID: is.ID, Label: evidence.Label,
+			RemoveLabels: without(in.resolvedLabels(is.Labels), evidence.Label), Comment: comment, Evidence: evidence})
 	}
 
 	// closed issues: the original (lowest-numbered) closed issue per finding
@@ -534,20 +539,30 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		}
 	}
 	for id, is := range original {
-		var where, waits []string
+		// FR-3: a report attested before today counts where it agrees with
+		// the day's scan.
+		earlierCounts := func(repo, index, manifest string) bool {
+			return earlierOf[repo+"@"+index] && !slices.Contains(held[id], manifest)
+		}
+		var waits []string
+		var again []sighting   // the sightings that reopen
+		var counted []sighting // the sightings in a report that counts, in the aperture or not
 		for _, s := range sightings[id] {
+			// Req 6.57: only an attested scan report reopens.
+			counts := !s.unattested || earlierCounts(s.repo, s.index, s.manifest)
+			if counts {
+				counted = append(counted, s)
+			}
 			if !s.reported || !s.inAperture {
 				continue
 			}
-			// Req 6.57: only an attested scan report reopens; FR-3: the one
-			// attested before today counts where it agrees with the day's scan.
-			if s.unattested && (!earlierOf[s.repo+"@"+s.index] || slices.Contains(held[id], s.manifest)) {
+			if !counts {
 				waits = append(waits, short(s.manifest))
 				continue
 			}
-			where = append(where, fmt.Sprintf("- %s (%s), manifest %s: %s", refOf(s.repo, s.index), strings.Join(s.tags, ", "), short(s.manifest), s.severity))
+			again = append(again, s)
 		}
-		if len(where) == 0 {
+		if len(again) == 0 {
 			// The issue stays closed, so its resolved label is right: no relabel.
 			if len(waits) > 0 {
 				k := KeptIssue{is.Number, id, "reported again only in scan reports not attested today, manifest(s) " + strings.Join(waits, ", ") + "; the reopen waits on an attested report"}
@@ -556,8 +571,24 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			}
 			continue
 		}
-		comment := fmt.Sprintf("Reopened by the rescan (Req 6.57): %s is reported again on a supported digest.\n\n%s\n\n%s.", id, strings.Join(where, "\n"), scanner)
-		out.Reopen = append(out.Reopen, ReopenAction{is.Number, id, comment, in.resolvedLabels(is.Labels)})
+		var earlier []digestRef // the supported digests, each with the manifests whose earlier report counts
+		for _, ref := range supported {
+			var ms []string
+			for _, m := range ref.manifests {
+				if earlierCounts(ref.repo, ref.index, m) {
+					ms = append(ms, m)
+				}
+			}
+			ref.manifests = ms
+			earlier = append(earlier, ref)
+		}
+		evidence := reopenEvidence(is, again, examined, earlier, counted, scanner, in)
+		var lines []string
+		for _, r := range evidence.Reported {
+			lines = append(lines, fmt.Sprintf("- %s (%s), manifest %s: %s", refOf(r.Repository, r.Digest), strings.Join(r.Tags, ", "), short(r.Manifest), r.Severity))
+		}
+		comment := commentOf(fmt.Sprintf("Reopened by the rescan (Req 6.57): %s is reported again on a supported digest.", id), lines, evidence, in.EvidenceLines)
+		out.Reopen = append(out.Reopen, ReopenAction{Number: is.Number, ID: id, Comment: comment, RemoveLabels: in.resolvedLabels(is.Labels), Evidence: evidence})
 	}
 
 	sort.Slice(out.Close, func(i, j int) bool { return out.Close[i].Number < out.Close[j].Number })
@@ -568,52 +599,61 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	return out
 }
 
-func examinedLines(examined []digestRef) string {
-	var b strings.Builder
-	for _, d := range examined {
-		ms := make([]string, 0, len(d.manifests))
-		for _, m := range d.manifests {
+// maxLineLength is the most characters an evidence line of a comment has.
+const maxLineLength = 400
+
+// commentOf is the comment on a close or a reopen (Req 6.72): the reason, how
+// many digests were examined and with which scanner, at most limit evidence
+// lines, and the label of a close. The lines given carry the decision and come
+// first; the rest of the evidence follows.
+func commentOf(reason string, lines []string, e Evidence, limit int) string {
+	for _, r := range e.Earlier {
+		lines = append(lines, fmt.Sprintf("- %s: scan report attested %s, before today, counted as today's was not attested (FR-3); %s", refOf(r.Repository, r.Manifest), r.AttestedAt, Scanner(r.Scanner)))
+	}
+	for _, o := range e.Outside {
+		lines = append(lines, fmt.Sprintf("- %s: reported at %s, below the decision aperture, which holds no issues", refOf(o.Repository, o.Manifest), o.Severity))
+	}
+	for _, image := range e.FiledAgainst {
+		lines = append(lines, "- filed against "+image)
+	}
+	for _, d := range e.Examined {
+		ms := make([]string, 0, len(d.Manifests))
+		for _, m := range d.Manifests {
 			ms = append(ms, short(m))
 		}
-		fmt.Fprintf(&b, "- %s (%s): manifests %s\n", refOf(d.repo, d.index), strings.Join(d.tags, ", "), strings.Join(ms, ", "))
+		lines = append(lines, fmt.Sprintf("- examined %s (%s): manifests %s", refOf(d.Repository, d.Digest), strings.Join(d.Tags, ", "), strings.Join(ms, ", ")))
+	}
+	shown := min(limit, len(lines))
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\nExamined: %d supported digests; %s.\n\n", reason, len(e.Examined), Scanner(e.Scanner))
+	for _, l := range lines[:shown] {
+		b.WriteString(cutLine(l) + "\n")
+	}
+	if left := len(lines) - shown; left > 0 {
+		fmt.Fprintf(&b, "\nShown: %d of %d evidence lines; %d left out.\n", shown, len(lines), left)
+	}
+	if e.Label != "" {
+		fmt.Fprintf(&b, "\nLabel: %s\n", e.Label)
 	}
 	return b.String()
 }
 
-// earlierLines names the earlier attested scan reports a close counted
-// (FR-3, Req 6.54); empty when it counted none.
-func earlierLines(examined []digestRef, in LifecycleInputs) string {
-	var b strings.Builder
-	for _, d := range examined {
-		if !d.earlier {
-			continue
-		}
-		for _, m := range d.manifests {
-			e := in.Earlier[m]
-			fmt.Fprintf(&b, "- %s: attested %s, %s\n", refOf(d.repo, m), e.AttestedAt, e.Scanner)
-		}
+// cutLine puts a line's text on one line, each run of whitespace a single
+// space, and shortens it to maxLineLength characters, the last one "…".
+func cutLine(line string) string {
+	line = strings.Join(strings.Fields(line), " ")
+	if r := []rune(line); len(r) > maxLineLength {
+		return string(r[:maxLineLength-1]) + "…"
 	}
-	if b.Len() == 0 {
-		return ""
-	}
-	return "\nScan reports attested before today, counted where today's were not attested (FR-3):\n" + b.String()
-}
-func filedAgainst(is CVEIssue) string {
-	if len(is.Images) == 0 {
-		return ""
-	}
-	return "Filed against: " + strings.Join(is.Images, ", ") + ".\n\n"
+	return line
 }
 
 // closeCovered: Req 6.53, graded by the covering artifacts (Req 6.56). The
 // weakest grade wins: an exception anywhere is `accepted`, else a
 // not_affected statement anywhere, else every cover is a fixed statement.
-func closeCovered(is CVEIssue, covered []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (string, string) {
+func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string) {
 	grade := "fixed"
-	var lines []string
-	coveredDigests := map[string]bool{}
-	for _, s := range covered {
-		coveredDigests[s.index] = true
+	for _, s := range sightings {
 		for _, c := range s.coverage {
 			switch c.kind {
 			case "accepted":
@@ -623,37 +663,27 @@ func closeCovered(is CVEIssue, covered []sighting, examined []digestRef, scanner
 					grade = "not_affected"
 				}
 			}
-			var line string
-			if c.kind == "accepted" {
-				line = fmt.Sprintf("- %s: accepted-risk exception, %s", refOf(s.repo, s.manifest), c.source)
-			} else {
-				line = fmt.Sprintf("- %s: OpenVEX statement %s, applied from %s", refOf(s.repo, s.manifest), c.kind, filepath.Base(c.source))
-				if srcs := in.VEXSources[is.ID]; len(srcs) > 0 {
-					line += ", source " + strings.Join(srcs, ", ")
-				}
-			}
-			if c.statement != "" {
-				line += fmt.Sprintf(": \"%s\"", c.statement)
-			}
-			lines = append(lines, line)
 		}
 	}
-	var absent []string
-	for _, d := range examined {
-		if !coveredDigests[d.index] {
-			absent = append(absent, fmt.Sprintf("%s (%s)", refOf(d.repo, d.index), strings.Join(d.tags, ", ")))
+	e := coveredEvidence(is, in.labelFor(grade), examined, sightings, scanner, in)
+	var lines []string
+	for _, c := range e.Covering {
+		var line string
+		if c.Kind == "accepted" {
+			line = fmt.Sprintf("- %s: accepted-risk exception, %s", refOf(c.Repository, c.Manifest), c.Source)
+		} else {
+			line = fmt.Sprintf("- %s: OpenVEX statement %s, applied from %s", refOf(c.Repository, c.Manifest), c.Kind, c.Source)
+			if len(c.VEXSources) > 0 {
+				line += ", source " + strings.Join(c.VEXSources, ", ")
+			}
 		}
+		if c.Statement != "" {
+			line += fmt.Sprintf(": \"%s\"", c.Statement)
+		}
+		lines = append(lines, line)
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists %s lists it as covered.\n\n", is.ID)
-	b.WriteString(filedAgainst(is))
-	b.WriteString("Covering artifacts:\n" + strings.Join(lines, "\n") + "\n")
-	if len(absent) > 0 {
-		b.WriteString("\nAbsent, reported or suppressed, from the other supported digests examined: " + strings.Join(absent, "; ") + ".\n")
-	}
-	b.WriteString(earlierLines(examined, in))
-	fmt.Fprintf(&b, "\n%s.\nLabel: %s\n", scanner, in.labelFor(grade))
-	return in.labelFor(grade), b.String()
+	reason := fmt.Sprintf("Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists %s lists it as covered.", is.ID)
+	return e, commentOf(reason, lines, e, in.EvidenceLines)
 }
 
 // closeAbsent: Req 6.52, graded by the attested SBOMs (Req 6.56): `fixed`
@@ -662,27 +692,19 @@ func closeCovered(is CVEIssue, covered []sighting, examined []digestRef, scanner
 // and never a claim without every examined manifest's SBOM in hand. The
 // SBOMs read are those of the images the issue names; an issue naming none
 // is read over every supported digest's (Req 6.56).
-func closeAbsent(is CVEIssue, examined []digestRef, outside []string, scanner Scanner, in LifecycleInputs) (string, string) {
+func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string) {
 	manifests, sboms, named := issueManifests(is, examined, in.SBOMs)
 	var grade string
-	var evidence []string
+	var lines []string
 	if len(is.Images) > 0 && len(manifests) == 0 {
 		grade = "absent"
-		evidence = []string{fmt.Sprintf("- none of the issue's images (%s) holds a supported digest today; no bump is claimed, the finding is absent from every report", strings.Join(named, ", "))}
+		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (%s)", strings.Join(named, ", "))}
 	} else {
-		grade, evidence = sbomGrade(is, manifests, sboms)
+		grade, lines = sbomGrade(is, manifests, sboms)
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today.\n\n", is.ID)
-	b.WriteString(filedAgainst(is))
-	fmt.Fprintf(&b, "Examined, %s:\n%s", scanner, examinedLines(examined))
-	b.WriteString(earlierLines(examined, in))
-	if len(outside) > 0 {
-		b.WriteString("\nListed below the decision aperture, which holds no issues: " + strings.Join(outside, "; ") + ".\n")
-	}
-	b.WriteString("\nSBOM evidence, attested CycloneDX read through verification (Req 6.56):\n" + strings.Join(evidence, "\n") + "\n")
-	fmt.Fprintf(&b, "\nLabel: %s\n", in.labelFor(grade))
-	return in.labelFor(grade), b.String()
+	e := absentEvidence(is, in.labelFor(grade), examined, sightings, scanner, in)
+	reason := fmt.Sprintf("Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today.", is.ID)
+	return e, commentOf(reason, lines, e, in.EvidenceLines)
 }
 
 // issueManifests picks the manifests whose SBOMs grade the issue: those of
@@ -728,6 +750,8 @@ func imageRepo(image string) string {
 	return repo
 }
 
+// sbomGrade is the grade the SBOMs give and its evidence lines. A line says
+// its verdict before any list, so shortening it cuts the list, not the verdict.
 func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent) (string, []string) {
 	if len(is.Packages) == 0 {
 		return "absent", []string{"- the issue records no package, so no version bump can be shown; the finding is absent from every report"}
@@ -739,13 +763,8 @@ func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent
 		}
 	}
 	if len(missing) > 0 {
-		return "absent", []string{"- no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ") + ", so no bump is claimed; the finding is absent from every report"}
+		return "absent", []string{"- no bump is claimed, the finding is absent from every report: no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ")}
 	}
-	keys := make([]string, 0, len(sboms))
-	for m := range sboms {
-		keys = append(keys, m)
-	}
-	sort.Strings(keys)
 	bumped, removed, same := 0, 0, 0
 	var lines []string
 	for _, p := range is.Packages {
@@ -755,32 +774,28 @@ func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent
 			continue
 		}
 		var now, still []string
-		for _, m := range keys {
-			for _, c := range sboms[m] {
-				if !strings.EqualFold(c.Name, p.Name) {
-					continue
-				}
-				if bumpedTo(p, c.Version) {
-					now = append(now, fmt.Sprintf("%s (%s)", c.Version, short(m)))
-				} else {
-					still = append(still, fmt.Sprintf("%s (%s)", c.Version, short(m)))
-				}
+		for _, f := range foundIn(p, sboms) {
+			at := fmt.Sprintf("%s (%s)", f.Version, short(f.Manifest))
+			if f.Bumped {
+				now = append(now, at)
+			} else {
+				still = append(still, at)
 			}
 		}
 		fixedNote := ""
 		if p.Fixed != "" {
-			fixedNote = ", fixed in " + p.Fixed
+			fixedNote = "; fixed in " + p.Fixed
 		}
 		switch {
 		case len(now) == 0 && len(still) == 0:
 			removed++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed%s; in no supported manifest's SBOM now", p.Name, p.Installed, fixedNote))
+			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; in no supported manifest's SBOM now%s", p.Name, p.Installed, fixedNote))
 		case len(still) == 0:
 			bumped++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed%s; now %s: every occurrence bumped", p.Name, p.Installed, fixedNote, strings.Join(now, ", ")))
+			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; every occurrence bumped%s; now %s", p.Name, p.Installed, fixedNote, strings.Join(now, ", ")))
 		default:
 			same++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed%s; still %s: not shown as bumped, the scanner stopped reporting it", p.Name, p.Installed, fixedNote, strings.Join(still, ", ")))
+			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; not shown as bumped, the scanner stopped reporting it%s; still %s", p.Name, p.Installed, fixedNote, strings.Join(still, ", ")))
 		}
 	}
 	switch {

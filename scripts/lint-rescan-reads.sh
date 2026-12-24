@@ -184,8 +184,8 @@
 #      used to run in step lifecycle_apply (its jq read of the record, with
 #      a record whose last line is cut off and with a whole one) is held
 #      there now, by the Go tests TestLoadReattestRecord_RefusesALineCutOff
-#      and TestRescanLifecycle_ReadsTheRecordAndTheEarlierReports, and step
-#      lifecycle_apply reads no record. Example: an edit rewraps the call
+#      and TestRescanLifecycle_ReadsTheRecordAndTheEarlierReports, and the job
+#      lifecycle-apply, which applies the decision, reads no record. Example: an edit rewraps the call
 #      and drops the argument; the command then refuses to run every day, so
 #      no close or reopen is ever decided, and the lint names it before a
 #      run does; a call handed another file
@@ -285,6 +285,43 @@
 #          the same here, as they are to GitHub; a comment does not count.
 #          Example: a job preview with 'env: KEY: ${{
 #          secrets.STATUS_DATA_DEPLOY_KEY }}' is refused.
+#      And (Req 6.72; task 26.4) a close or reopen is applied after the commit
+#      that holds its evidence, by a job of its own, since its comment links
+#      the evidence file at that commit:
+#      (k) every command of step lifecycle that calls cmd/rescan-lifecycle
+#          carries --evidence-dir "$OUT/status/data", given once: the folder
+#          step status_upload uploads. Elsewhere the comment links a file the
+#          commit does not hold;
+#      (l) status-data has the output commit: ${{ steps.commit.outputs.commit }},
+#          and its step that commits has id: commit and, after the commit
+#          command, the line
+#          echo "commit=$(cut -d' ' -f2 "${RUNNER_TEMP}/status-commit.txt")" >> "$GITHUB_OUTPUT"
+#          so a failed commit, which ends the step, leaves the output empty;
+#      (m) the job lifecycle-apply needs exactly rescan and status-data, its
+#          if: is exactly
+#          always() && needs.rescan.outputs.lifecycle == 'success' (it also
+#          runs when the commit failed, to name what was not applied), and
+#          one of its steps has under env:, exactly,
+#          COMMIT: ${{ needs.status-data.outputs.commit }} and runs exactly
+#          scripts/lifecycle-apply.sh lifecycle "$COMMIT" > "${RUNNER_TEMP}/lifecycle-counts.txt" || rc=$?
+#          Example: github.sha there is a commit of main, and every link is
+#          dead;
+#      (n) its permissions are contents: read and issues: write and nothing
+#          else: it reads its checkout and writes issues;
+#      (o) no other step calls scripts/lifecycle-apply.sh, and no run block
+#          holds 'gh issue close' or 'gh issue reopen': a close made there
+#          could come before the commit. scripts/status-publish.sh closes the
+#          month's issue inside the script;
+#      (p) the step that calls the script has the line rc=0 before the call
+#          and exit "$rc" as its last command, so a failed apply writes its
+#          summary line and still makes the job red;
+#      (q) the decided actions reach that job: rescan has the output
+#          lifecycle: ${{ steps.lifecycle_upload.outcome }}; its step
+#          lifecycle_upload, after step lifecycle, uses
+#          actions/upload-artifact with name: lifecycle-actions, its if:
+#          naming steps.lifecycle.outcome == 'success'; and lifecycle-apply
+#          has a step actions/download-artifact with name: lifecycle-actions
+#          and path: lifecycle before the call.
 #      The if:
 #      of step status_previous (it runs after a successful or failed
 #      re-attestation) is held by scripts/lint-rescan-steps.sh;
@@ -443,6 +480,10 @@
 #   expression, all secrets handed on at once (toJSON(secrets),
 #   'secrets: inherit'), and what the token may do where neither the job nor
 #   the workflow declares permissions (the repository's default).
+#   For the job lifecycle-apply (Req 6.72): not found are an if: on one of
+#   its steps, a second rc=0 or an 'exit 0' between the call and the last
+#   command, a close or reopen spelled another way (gh api) or made inside
+#   another script, and which files step lifecycle_upload uploads (its path:).
 #   For R7 also: it holds that the two file names sit on the lines named,
 #   not that the reporter is then called with that argument.
 #   For R8 also: what the 'if ! ' branch does (the ::error:: line, the
@@ -524,6 +565,21 @@ DATA_ENV = "status-data"                               # the environment that ho
 DATA_CHECKOUT = "actions/checkout@"                    # the first step of that job (R6, task 26.5)
 DATA_SECRET = "STATUS_DATA_DEPLOY_KEY"                 # the deploy key the job pushes with (R6, task 26.5)
 DATA_KEY = "${{ secrets." + DATA_SECRET + " }}"        # the checkout's whole ssh-key: (R6, task 26.5)
+EVIDENCE_ARG = '--evidence-dir "$OUT/status/data"'     # the evidence files, written beside the status data (R6, Req 6.72)
+DATA_COMMIT_ID = "commit"                              # the id of the step of DATA_JOB that commits (R6, Req 6.72)
+COMMIT_OUTPUT = "${{ steps.commit.outputs.commit }}"   # the whole output commit of DATA_JOB (R6, Req 6.72)
+COMMIT_LINE = 'echo "commit=$(cut -d\' \' -f2 "${RUNNER_TEMP}/status-commit.txt")" >> "$GITHUB_OUTPUT"'  # the whole line writing it (R6, Req 6.72)
+APPLY_JOB = "lifecycle-apply"                          # the job that applies the decision (R6, Req 6.72)
+APPLY_IF = "always() && needs.rescan.outputs.lifecycle == 'success'"  # its whole if: (R6, Req 6.72)
+APPLY_COMMIT = "${{ needs.status-data.outputs.commit }}"  # its applying step's whole COMMIT (R6, Req 6.72)
+APPLY_SCRIPT = "scripts/lifecycle-apply.sh"
+APPLY_CALL = 'scripts/lifecycle-apply.sh lifecycle "$COMMIT" > "${RUNNER_TEMP}/lifecycle-counts.txt" || rc=$?'  # the whole command (R6, Req 6.72)
+APPLY_EXIT = 'exit "$rc"'                              # that step's last command (R6, Req 6.72)
+ISSUE_STATE = re.compile(r'(?<![\w-])gh\s+issue\s+(close|reopen)(?![\w-])')  # a close or reopen made inline (R6, Req 6.72)
+UPLOAD = "lifecycle_upload"                            # step id uploading the decided actions (R6, Req 6.72)
+UPLOAD_OUTPUT = "${{ steps.lifecycle_upload.outcome }}"  # the whole output lifecycle of the job rescan (R6, Req 6.72)
+UPLOAD_IF = "steps.lifecycle.outcome == 'success'"     # in the if: of that step (R6, Req 6.72)
+ACTIONS_NAME, ACTIONS_DIR = "lifecycle-actions", "lifecycle"  # the artifact, and the folder it is downloaded to (R6, Req 6.72)
 # The inputs under OUT that the lines of step status above its guard ask
 # for in the real workflow (.github/workflows/rescan.yml, step id status:
 # the files its loop tests with '[ -e' and the folder it tests with '[ -d');
@@ -1071,6 +1127,102 @@ KEY_LINE = ("jobs", DATA_JOB, "steps", 0, "with", "ssh-key")
 named_in = [at for at, text in texts(wf) if DATA_SECRET.lower() in text.lower() and not (at == KEY_LINE and text == DATA_KEY)]
 for place in dict.fromkeys(f"job '{at[1]}'" if at[0] == "jobs" else f"the top-level key '{at[0]}'" for at in named_in):
     err(f"{place} names the secret {DATA_SECRET} outside the ssh-key: line of the checkout of the job '{DATA_JOB}'; that line alone may read the deploy key (Req 6.71, R6)")
+# a close or reopen is applied after the commit that holds its evidence (R6,
+# Req 6.72, task 26.4)
+# (k) the evidence files lie beside the status data
+for l in (l for l in run_lines(by_id[LIFECYCLE]) if LIFECYCLE_TOOL in l):
+    if EVIDENCE_ARG not in l or len(re.findall(r'(?<!\S)--?evidence-dir(?=[\s=]|$)', l)) != 1:
+        err(f"step '{LIFECYCLE}' calls {LIFECYCLE_TOOL} in the command '{l.strip()}', which does not carry {EVIDENCE_ARG} exactly once; the commit holds the files of that folder only, and a comment links its evidence file at that commit (Req 6.72, R6)")
+# (l) the commit handed on
+if data_job:
+    who = f"job '{DATA_JOB}'"
+    if (data_job.get("outputs") or {}).get("commit") != COMMIT_OUTPUT:
+        err(f"{who} does not have the output 'commit: {COMMIT_OUTPUT}', exactly; the job '{APPLY_JOB}' links each comment to the commit that holds its evidence (Req 6.72, R6)")
+    if commit_at is not None:
+        if data_step.get("id") != DATA_COMMIT_ID:
+            err(f"{who} commits in a step without id: {DATA_COMMIT_ID}; its output commit reads that step, and would stay empty for ever (Req 6.72, R6)")
+        if not any(l.strip() == COMMIT_LINE for l in data_lines[commit_at + 1:]):
+            err(f"{who} has no line '{COMMIT_LINE}' after its commit command; the output names the commit made, and a failed commit leaves it empty (Req 6.72, R6)")
+# (m) the job that applies
+apply_job = jobs.get(APPLY_JOB)
+apply_step = None  # the one step of the workflow that may apply
+if not apply_job:
+    err(f"no job '{APPLY_JOB}'; it applies the decided closes and reopens after the commit that holds their evidence (Req 6.72, R6)")
+else:
+    who = f"job '{APPLY_JOB}'"
+    needs = apply_job.get("needs") or []
+    needs = [needs] if isinstance(needs, str) else needs
+    if sorted(needs) != sorted([DATA_NEEDS, DATA_JOB]):
+        what = f"has needs: {', '.join(needs)}" if needs else "declares no needs:"
+        err(f"{who} {what}, not exactly {DATA_NEEDS} and {DATA_JOB}; the one decided the actions, the other committed their evidence (Req 6.72, R6)")
+    cond = str(apply_job.get("if") or "")
+    if cond != APPLY_IF:
+        what = "declares no if:" if not cond else f"has if: '{cond}'"
+        err(f"{who} {what}, which is not exactly '{APPLY_IF}'; it runs whenever actions were decided, also when the commit failed or was skipped, to name what was not applied (Req 6.72, R6)")
+    # (n) its token reads the checkout and writes issues
+    if apply_job.get("permissions") != {"contents": "read", "issues": "write"}:
+        what = f"has the permissions {json.dumps(apply_job['permissions'])}" if "permissions" in apply_job else "declares no permissions"
+        err(f"{who} {what}, not exactly contents: read and issues: write; it reads its checkout and writes issues, nothing else (Req 6.72, R6)")
+    apply_steps = apply_job.get("steps") or []
+    apply_step = (next((s for s in apply_steps if any(l.strip() == APPLY_CALL for l in run_lines(s))), None)
+                  or next((s for s in apply_steps if any(APPLY_SCRIPT in l for l in run_lines(s))), None))
+    apply_lines = run_lines(apply_step or {})
+    calls = [i for i, l in enumerate(apply_lines) if APPLY_SCRIPT in l]
+    if not calls:
+        err(f"{who} does not run '{APPLY_CALL}'; the tested script applies the decision (Req 6.72, R6)")
+    for i in calls:
+        l = apply_lines[i].strip()
+        if l != APPLY_CALL:
+            err(f"{who} calls {APPLY_SCRIPT} in the command '{l}', which is not exactly '{APPLY_CALL}'; the script is handed the commit that holds the evidence, and its exit code is kept (Req 6.72, R6)")
+    if calls:
+        given = apply_step.get("env") or {}
+        if given.get("COMMIT") != APPLY_COMMIT:
+            what = f"COMMIT: {given['COMMIT']}" if "COMMIT" in given else "no COMMIT"
+            err(f"{who} calls {APPLY_SCRIPT} in a step with {what} under env:, not exactly 'COMMIT: {APPLY_COMMIT}'; each comment links its evidence at that commit, and an empty one applies nothing (Req 6.72, R6)")
+        # (p) a failed apply makes the job red
+        if not any(l.strip() == "rc=0" for l in apply_lines[:calls[0]]):
+            err(f"{who} calls {APPLY_SCRIPT} in a step without the line 'rc=0' before its call; the call sets rc only when the script fails (Req 6.72, R6)")
+        last_line = next((l.strip() for l in reversed(apply_lines) if l.strip()), "")
+        if last_line != APPLY_EXIT:
+            err(f"{who} calls {APPLY_SCRIPT} in a step that ends with '{last_line}', without '{APPLY_EXIT}' as its last command; the step goes on after a failed apply, and only that command makes the job red (Req 6.72, R6)")
+        # (q) the download, before the call
+        def downloads(s):
+            given = s.get("with") or {}
+            return str(s.get("uses") or "").startswith("actions/download-artifact@") and given.get("name") == ACTIONS_NAME and given.get("path") == ACTIONS_DIR
+        apply_at = next(i for i, s in enumerate(apply_steps) if s is apply_step)
+        if not any(downloads(s) for s in apply_steps[:apply_at]):
+            err(f"{who} has no step actions/download-artifact with name: {ACTIONS_NAME} and path: {ACTIONS_DIR} before the step that calls {APPLY_SCRIPT}; the script reads the decided actions from that folder (Req 6.72, R6)")
+# (o) nothing else applies a decision
+for jid, job in jobs.items():
+    for n, s in enumerate((job or {}).get("steps") or [], 1):
+        who = s.get("id") or s.get("name")
+        who = f"step '{who}'" if who else f"step {n}"
+        lines = run_lines(s)
+        if s is not apply_step and any(APPLY_SCRIPT in l for l in lines):
+            err(f"{who} of job '{jid}' calls {APPLY_SCRIPT}; one step of the job '{APPLY_JOB}' alone applies the decision, after the commit that holds its evidence (Req 6.72, R6)")
+        for verb in dict.fromkeys(v for l in lines for v in ISSUE_STATE.findall(l)):
+            err(f"{who} of job '{jid}' runs gh issue {verb} itself; a cve issue is closed and reopened by {APPLY_SCRIPT} alone, after the commit that holds its evidence (Req 6.72, R6)")
+# (q) the upload of the decided actions, and its outcome handed on
+rescan_job = jobs.get(DATA_NEEDS) or {}
+if (rescan_job.get("outputs") or {}).get("lifecycle") != UPLOAD_OUTPUT:
+    err(f"job '{DATA_NEEDS}' does not have the output 'lifecycle: {UPLOAD_OUTPUT}', exactly; the job '{APPLY_JOB}' runs only when that output says the decided actions were uploaded (Req 6.72, R6)")
+rescan_steps = rescan_job.get("steps") or []
+upload_at = next((i for i, s in enumerate(rescan_steps) if s.get("id") == UPLOAD), None)
+if upload_at is None:
+    err(f"no step '{UPLOAD}' in the job '{DATA_NEEDS}'; it uploads the decided actions for the job '{APPLY_JOB}' (Req 6.72, R6)")
+else:
+    upload = rescan_steps[upload_at]
+    who = f"step '{UPLOAD}'"
+    if not str(upload.get("uses") or "").startswith("actions/upload-artifact@"):
+        err(f"{who} does not use actions/upload-artifact; the job '{APPLY_JOB}' downloads the decided actions as an artifact (Req 6.72, R6)")
+    if (upload.get("with") or {}).get("name") != ACTIONS_NAME:
+        err(f"{who} does not upload under name: {ACTIONS_NAME}, the artifact the job '{APPLY_JOB}' downloads (Req 6.72, R6)")
+    cond = str(upload.get("if") or "")
+    if UPLOAD_IF not in cond:
+        what = "declares no if:" if not cond else f"has if: '{cond}'"
+        err(f"{who} {what}, which does not name {UPLOAD_IF}; without a decision there is nothing to apply (Req 6.72, R6)")
+    if not any(s is by_id[LIFECYCLE] for s in rescan_steps[:upload_at]):
+        err(f"{who} does not come after step '{LIFECYCLE}' in the job '{DATA_NEEDS}'; before it there are no decided actions to upload (Req 6.72, R6)")
 if not any(LOOKUP in l for l in run_lines(by_id[ENRICH])):
     err(f"step '{ENRICH}' does not run '{LOOKUP}'; the list the EPSS lookup asks is the one step '{FILL}' hands the reporter as {ASKED_ARG} (F18, R7)")
 epss_lines = [l for l in run_lines(by_id[FILL]) if EPSS_ARG in l]
@@ -1172,5 +1324,5 @@ for l in run_lines(by_id.get(SWITCHES) or {}):
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, the decided closes and reopens, their evidence written with {EVIDENCE_ARG}, are applied by the job '{APPLY_JOB}' alone, through {APPLY_SCRIPT} with the commit '{DATA_JOB}' made, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment")
 PY

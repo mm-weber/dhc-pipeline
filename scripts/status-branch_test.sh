@@ -415,15 +415,35 @@ run commit "$BRANCH" "$SB/data" "$MESSAGE"
   && pass "commit, origin unreachable: exit 1, ::error naming the branch" \
   || fail "commit, origin unreachable: want exit 1 and an ::error line naming $BRANCH" "$(seen)"
 
+# 20: a file the index does not name is committed too: evidence/22.json, what
+#     the close of issue #22 rests on (Req 6.72; task 26.4). The next day's
+#     <dir> has none: it is gone from the tip, and a link to the first commit
+#     still finds it.
+fresh
+data "$SB/one" one grafana
+mkdir "$SB/one/evidence"
+printf '{\n  "issue": 22,\n  "action": "close"\n}\n' > "$SB/one/evidence/22.json"
+run commit "$BRANCH" "$SB/one" "$MESSAGE"
+first=$(tip "$BRANCH")
+[ "$RC" -eq 0 ] && [ -n "$first" ] && [ "$OUT" = "committed $first" ] && holds "$first" "$SB/one" \
+  && pass "commit, an evidence file the index does not name: pushed byte for byte, 'committed <sha>'" \
+  || fail "commit, an evidence file the index does not name: want exit 0, 'committed <the tip>' and exactly the files of <dir>" "$(seen)" "$(cat "$SB/diff" 2>/dev/null)"
+data "$SB/two" two grafana
+run commit "$BRANCH" "$SB/two" "$MESSAGE"
+sha=$(tip "$BRANCH")
+[ "$RC" -eq 0 ] && [ "$sha" != "$first" ] && [ "$OUT" = "committed $sha" ] && holds "$sha" "$SB/two" && holds "$first" "$SB/one" \
+  && pass "next commit without the evidence file: gone from the tip, still in the first commit" \
+  || fail "next commit without the evidence file: want it gone from the tip and still in $first" "$(seen)" "$(cat "$SB/diff" 2>/dev/null)"
+
 # ---- over all runs above ----
 
-# 20: no push used a force option or a +refspec.
+# 21: no push used a force option or a +refspec.
 forced=$(grep -E -- '(^| )(-f|--force[^ ]*|--mirror|\\?\+[^ ]*) ' "$ROOT/pushes")
 [ -s "$ROOT/pushes" ] && [ -z "$forced" ] \
   && pass "no push was forced" \
   || fail "want pushes, and none forced" "pushes: $(wc -l < "$ROOT/pushes")" "$forced"
 
-# 21: the checkout's branch, index and working tree are as they were after
+# 22: the checkout's branch, index and working tree are as they were after
 #     every run (and some of those runs did commit).
 [ "$COMMITTED" -gt 0 ] && [ -z "$TOUCHED" ] \
   && pass "the checkout is left as it was in all $RUNS runs" \

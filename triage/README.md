@@ -344,7 +344,10 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    finding is reported again on a supported digest. A digest with a platform
    manifest unscanned (a failed scan, or a failed VEX compile of its digest)
    blocks every close. The
-   comment states evidence, never a decision (Req 6.54).
+   comment states evidence, never a decision (Req 6.54). It is short: the whole
+   evidence is a file, `evidence/<issue number>.json`, committed with the status
+   data, and the comment links it. A job of its own applies the closes and
+   reopens after that commit (`scripts/lifecycle-apply.sh`, Req 6.72).
 4. **New issues.** Findings not tracked by a `cve` issue, open or closed
    (Req 6.65, finding F76: a closed issue's finding is reopened by the
    lifecycle on an attested day, never filed again), are enriched

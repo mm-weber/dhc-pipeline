@@ -2,9 +2,12 @@ package rescan
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // ---- builders for the lifecycle tests ----
@@ -63,6 +66,8 @@ func baseLifecycle() LifecycleInputs {
 		},
 		Scanner:    Scanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
 		VEXSources: map[string][]string{"CVE-2026-21728": {"triage/vex/CVE-2026-21728.openvex.json"}},
+
+		EvidenceLines: 100, // more than any small case has, so a comment shows every line
 	}
 }
 
@@ -174,6 +179,112 @@ func TestLifecycle_AbsentEverywhere_RemovedAndAbsentGrades(t *testing.T) {
 	}
 }
 
+// Req 6.72 (task 26.4): a close because the finding is absent everywhere
+// carries everything examined as data, with full digests, where the comment
+// shortens them. Example: #60 was filed against grafana and cert-manager and
+// trivy now rates its finding MEDIUM on both grafana manifests, so its evidence
+// names all three supported digests and those two reports. #22 names no image
+// and no report lists its finding: those lists are empty, not null, and so are
+// the tags of the untagged valkey digest.
+func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
+	in := baseLifecycle()
+	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	medium := []TrivyVuln{{VulnerabilityID: "CVE-2026-00060", PkgName: "x", Severity: "MEDIUM"}}
+	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, medium), manifestReport(grafanaRepo, grafanaArm, medium)}
+	in.Digests = append(in.Digests, SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyAmd, nil)}})
+	in.SBOMs[grafanaArm] = []SBOMComponent{comp("stdlib", "go1.26.4")}
+	in.SBOMs[valkeyAmd] = []SBOMComponent{{Name: "libssl3", Version: "3.5.7-r1", PURL: "pkg:apk/alpine/libssl3@3.5.7-r1"}}
+	filed := []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"}
+	in.Issues = []CVEIssue{
+		{Number: 60, ID: "CVE-2026-00060", State: "open", Images: filed},
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}},
+	}
+	a := Lifecycle(in)
+	got := []Evidence{closeFor(t, a, 60).Evidence, closeFor(t, a, 22).Evidence}
+	got[0].SBOM, got[1].SBOM = nil, nil       // compared in the next test
+	got[0].Earlier, got[1].Earlier = nil, nil // compared in TestLifecycle_ACloseCarriesTheEarlierReportsItCounted
+
+	scanner := EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"}
+	examined := []ExaminedDigest{
+		{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13-alpine3.23", "13.1.5-alpine3.23"}, Manifests: []string{grafanaAmd, grafanaArm}},
+		{Repository: cmRepo, Digest: cmIdx, Tags: []string{"1.21.1-alpine3.23"}, Manifests: []string{cmAmd}},
+		{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{}, Manifests: []string{valkeyAmd}},
+	}
+	want := []Evidence{
+		{SchemaVersion: 1, Issue: 60, ID: "CVE-2026-00060", Action: "close", Reason: "absent", Label: "resolved:absent", Scanner: scanner,
+			FiledAgainst: filed, Examined: examined, Outside: []OutsideFinding{
+				{Repository: grafanaRepo, Manifest: grafanaAmd, Severity: "MEDIUM"},
+				{Repository: grafanaRepo, Manifest: grafanaArm, Severity: "MEDIUM"},
+			}},
+		{SchemaVersion: 1, Issue: 22, ID: "CVE-2026-27145", Action: "close", Reason: "absent", Label: "resolved:fixed", Scanner: scanner,
+			FiledAgainst: []string{}, Examined: examined, Outside: []OutsideFinding{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a close on absence carries everything it examined, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
+// Req 6.56, 6.72 (task 26.4): a close on absence carries what the SBOMs of
+// the issue's images show of each package it recorded. Example: #71 recorded
+// grpc v1.82.1, fixed in 1.83.1. cert-manager's SBOM holds v1.83.1, bumped, and
+// grafana's holds both versions, so its evidence lists three occurrences, one
+// of them not bumped. #73 recorded no installed version: what the SBOMs hold is
+// listed, but no bump can be shown. An empty list is a list, not null.
+func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
+	in := baseLifecycle()
+	valkeyArm := "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+	in.Digests = append(in.Digests, SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx,
+		Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyAmd, nil), manifestReport(valkeyRepo, valkeyArm, nil)}})
+	in.SBOMs[valkeyArm] = []SBOMComponent{} // read, but without components; valkeyAmd has no SBOM at all
+	in.SBOMs[cmAmd] = append(in.SBOMs[cmAmd], comp("google.golang.org/grpc", "v1.83.1"))
+	grafana, cm, valkey := grafanaRepo+":13-alpine3.23", cmRepo+":1.21.0-alpine3.23", valkeyRepo+":9-alpine3.23"
+	stdlib := Package{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}
+	in.Issues = []CVEIssue{
+		{Number: 70, ID: "CVE-2026-00070", State: "open", Images: []string{grafana, cm}, Packages: []Package{stdlib}},
+		{Number: 71, ID: "CVE-2026-00071", State: "open", Images: []string{grafana, cm}, Packages: []Package{{Name: "google.golang.org/grpc", Installed: "v1.82.1", Fixed: "1.83.1"}}},
+		{Number: 72, ID: "CVE-2026-00072", State: "open", Images: []string{grafana}, Packages: []Package{stdlib, {Name: "github.com/gone/pkg", Installed: "v1.0.0"}}},
+		{Number: 73, ID: "CVE-2026-00073", State: "open", Images: []string{grafana}, Packages: []Package{{Name: "stdlib", Fixed: "1.26.4"}}},
+		{Number: 74, ID: "CVE-2026-00074", State: "open", Images: []string{grafana}},
+		{Number: 75, ID: "CVE-2026-00075", State: "open", Images: []string{cm, valkey}, Packages: []Package{stdlib}},
+		{Number: 76, ID: "CVE-2026-00076", State: "open", Images: []string{"ghcr.io/mm-weber/dhc/drill-app:1"}, Packages: []Package{stdlib}}, // no supported digest
+	}
+	a := Lifecycle(in)
+	got := map[int]*SBOMEvidence{}
+	for _, is := range in.Issues {
+		got[is.Number] = closeFor(t, a, is.Number).Evidence.SBOM
+	}
+
+	none := []string{}
+	inGrafana := PackageFound{Manifest: grafanaAmd, Version: "go1.26.4", Bumped: true}
+	inCM := PackageFound{Manifest: cmAmd, Version: "go1.27.0", Bumped: true}
+	stdlibIn := func(found ...PackageFound) PackageEvidence {
+		return PackageEvidence{Name: "stdlib", Recorded: "v1.26.3", Fixed: "1.26.4", Found: append([]PackageFound{}, found...)}
+	}
+	want := map[int]*SBOMEvidence{
+		70: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Packages: []PackageEvidence{stdlibIn(inCM, inGrafana)}},
+		71: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Packages: []PackageEvidence{
+			{Name: "google.golang.org/grpc", Recorded: "v1.82.1", Fixed: "1.83.1", Found: []PackageFound{
+				{Manifest: cmAmd, Version: "v1.83.1", Bumped: true},
+				{Manifest: grafanaAmd, Version: "v1.82.1", Bumped: false},
+				{Manifest: grafanaAmd, Version: "v1.83.1", Bumped: true},
+			}}}},
+		72: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{
+			stdlibIn(inGrafana), {Name: "github.com/gone/pkg", Recorded: "v1.0.0", Found: []PackageFound{}}}},
+		73: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{
+			{Name: "stdlib", Fixed: "1.26.4", Found: []PackageFound{{Manifest: grafanaAmd, Version: "go1.26.4", Bumped: false}}}}},
+		74: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{}},
+		75: {Read: []string{cmAmd}, Missing: []string{valkeyAmd, valkeyArm}, Packages: []PackageEvidence{stdlibIn(inCM)}},
+		76: {Read: none, Missing: none, Packages: []PackageEvidence{stdlibIn()}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a close on absence carries what the SBOMs of the issue's images show, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
 func TestLifecycle_NoClaimWithoutCompleteEvidence(t *testing.T) {
 	in := baseLifecycle()
 	delete(in.SBOMs, cmAmd) // one scanned manifest without a verified SBOM
@@ -227,6 +338,93 @@ func TestLifecycle_CoveredWhereverListed(t *testing.T) {
 	}
 }
 
+// Req 6.53, 6.72 (task 26.4): a close on coverage carries every covering
+// artifact, in the order of the comment's lines, and every digest examined.
+// Example: a fixed statement covers #23's finding on both grafana manifests, so
+// its evidence lists the statement twice, each time with its two source files
+// in the repository, and cert-manager, whose report does not list the finding,
+// is among the examined digests. #77's finding is covered on grafana by a
+// statement and by an exception: the exception has no source files, an empty
+// list and not null, and so has #25's statement, which none names.
+func TestLifecycle_ACoveredCloseCarriesItsCoveringArtifacts(t *testing.T) {
+	in := baseLifecycle()
+	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	in.Digests[0].Reports = []TrivyReport{
+		manifestReport(grafanaRepo, grafanaAmd, nil, exception("CVE-2026-39822"), vexed("CVE-2026-21728", "fixed"), vexed("CVE-2026-42151", "not_affected"),
+			vexed("CVE-2026-00077", "not_affected"), exception("CVE-2026-00077")),
+		manifestReport(grafanaRepo, grafanaArm, nil, vexed("CVE-2026-21728", "fixed")),
+	}
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-00077", "fixed"))}
+	fixedIn := []string{"triage/vex/CVE-2026-21728.openvex.json", "triage/vex/grafana.openvex.json"}
+	bothIn := []string{"triage/vex/CVE-2026-00077.openvex.json"}
+	in.VEXSources = map[string][]string{"CVE-2026-21728": fixedIn, "CVE-2026-00077": bothIn}
+	filed := []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"}
+	in.Issues = []CVEIssue{
+		{Number: 26, ID: "CVE-2026-39822", State: "open", Images: filed},
+		{Number: 23, ID: "CVE-2026-21728", State: "open"},
+		{Number: 25, ID: "CVE-2026-42151", State: "open"},
+		{Number: 77, ID: "CVE-2026-00077", State: "open"},
+	}
+	a := Lifecycle(in)
+	got := []Evidence{}
+	for _, is := range in.Issues {
+		e := closeFor(t, a, is.Number).Evidence
+		e.Earlier = nil // compared in TestLifecycle_ACloseCarriesTheEarlierReportsItCounted
+		got = append(got, e)
+	}
+
+	none := []string{}
+	covered := func(number int, id, label string, filed []string, covering ...CoveringArtifact) Evidence {
+		return Evidence{SchemaVersion: 1, Issue: number, ID: id, Action: "close", Reason: "covered", Label: label,
+			Scanner:      EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
+			FiledAgainst: filed,
+			Examined: []ExaminedDigest{
+				{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13-alpine3.23", "13.1.5-alpine3.23"}, Manifests: []string{grafanaAmd, grafanaArm}},
+				{Repository: cmRepo, Digest: cmIdx, Tags: []string{"1.21.1-alpine3.23"}, Manifests: []string{cmAmd}},
+			},
+			Outside: []OutsideFinding{}, Covering: covering}
+	}
+	accepted := CoveringArtifact{Repository: grafanaRepo, Digest: grafanaIdx, Manifest: grafanaAmd, Kind: "accepted", Source: "triage/accepted-risk/grafana.yaml",
+		VEXSources: none, Statement: "transfer: waiting on a grafana release that bundles grafana-zipkin-datasource v12.4.7+"}
+	statement := func(repo, digest, manifest, kind string, sources []string) CoveringArtifact {
+		return CoveringArtifact{Repository: repo, Digest: digest, Manifest: manifest, Kind: kind, Source: "grafana.openvex.json",
+			VEXSources: sources, Statement: "Commit ancestry against the pinned source"}
+	}
+	want := []Evidence{
+		covered(26, "CVE-2026-39822", "resolved:accepted", filed, accepted),
+		covered(23, "CVE-2026-21728", "resolved:fixed", none,
+			statement(grafanaRepo, grafanaIdx, grafanaAmd, "fixed", fixedIn),
+			statement(grafanaRepo, grafanaIdx, grafanaArm, "fixed", fixedIn)),
+		covered(25, "CVE-2026-42151", "resolved:not_affected", none,
+			statement(grafanaRepo, grafanaIdx, grafanaAmd, "not_affected", none)),
+		covered(77, "CVE-2026-00077", "resolved:accepted", none,
+			statement(grafanaRepo, grafanaIdx, grafanaAmd, "not_affected", bothIn),
+			accepted,
+			statement(cmRepo, cmIdx, cmAmd, "fixed", bothIn)),
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a close on coverage carries each covering artifact and everything examined, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
+// Req 6.53, 6.72 (task 26.4): a close on coverage also lists the reports of
+// its finding below the decision aperture. Example: a statement covers #25's
+// finding on grafana and trivy rates it MEDIUM on cert-manager, so its evidence
+// names cert-manager's report.
+func TestLifecycle_ACoveredCloseCarriesTheReportsOutsideTheAperture(t *testing.T) {
+	in := baseLifecycle()
+	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, vexed("CVE-2026-42151", "not_affected"))}
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{{VulnerabilityID: "CVE-2026-42151", PkgName: "x", Severity: "MEDIUM"}})}
+	in.Issues = []CVEIssue{{Number: 25, ID: "CVE-2026-42151", State: "open"}}
+	e := closeFor(t, Lifecycle(in), 25).Evidence
+	want := []OutsideFinding{{Repository: cmRepo, Manifest: cmAmd, Severity: "MEDIUM"}}
+	if e.Reason != "covered" || !reflect.DeepEqual(e.Outside, want) {
+		t.Errorf("a close on coverage lists the reports below the decision aperture;\n got  %s %+v\n want covered %+v", e.Reason, e.Outside, want)
+	}
+}
+
 func TestLifecycle_ReportedAnywhereStaysOpen(t *testing.T) {
 	in := baseLifecycle()
 	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, []TrivyVuln{high("CVE-2026-39822")}, exception("CVE-2026-39822"))}
@@ -263,6 +461,150 @@ func TestLifecycle_Reopen(t *testing.T) {
 	in.Issues = append(in.Issues, CVEIssue{Number: 41, ID: "CVE-2026-56852", State: "open"})
 	if a := Lifecycle(in); len(a.Reopen) != 0 {
 		t.Errorf("an open issue already tracks the finding: no reopen; got %+v", a.Reopen)
+	}
+}
+
+// Req 6.57, 6.72 (task 26.4): a reopen carries as data every attested report
+// that names its finding in the decision aperture, in the order of the
+// comment's lines, and everything examined. Example: #39's finding is back on
+// both grafana manifests and on valkey, which has no tags, so its evidence
+// lists three reports, valkey's with an empty tag list and not null. #40's is
+// HIGH on one grafana manifest and MEDIUM on the other, which is listed as
+// outside the aperture. #41's is in cert-manager's earlier attested report,
+// which counts, and in hardened-app's report, which was not attested today and
+// has no earlier one: only cert-manager's is listed.
+func TestLifecycle_AReopenCarriesTheReportsThatNameItsFinding(t *testing.T) {
+	in := baseLifecycle()
+	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	appRepo := "ghcr.io/mm-weber/dhc/hardened-app"
+	appIdx := "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+	appAmd := "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+	medium := TrivyVuln{VulnerabilityID: "CVE-2026-00040", PkgName: "x", Severity: "MEDIUM"}
+	in.Digests[0].Reports = []TrivyReport{
+		manifestReport(grafanaRepo, grafanaAmd, []TrivyVuln{high("CVE-2026-56852"), high("CVE-2026-00040")}),
+		manifestReport(grafanaRepo, grafanaArm, []TrivyVuln{high("CVE-2026-56852"), medium}),
+	}
+	in.Digests[0].Attestation = DigestAttested
+	cmReport := manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-00041")})
+	in.Digests[1].Reports = []TrivyReport{cmReport}
+	in.Digests[1].Attestation, in.Digests[1].AttestationFailed = DigestNotReattestedToday, "scan report attestation"
+	in.Digests = append(in.Digests,
+		SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Attestation: DigestAttested,
+			Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyAmd, []TrivyVuln{critical("CVE-2026-56852")})}},
+		SupportedDigest{Repository: appRepo, Digest: appIdx, Tags: []string{"1.0.0"}, Attestation: DigestNotReattestedToday, AttestationFailed: "scan report attestation",
+			Reports: []TrivyReport{manifestReport(appRepo, appAmd, []TrivyVuln{high("CVE-2026-00041")})}})
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: cmReport, AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+	filed := []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"}
+	in.Issues = []CVEIssue{
+		{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}, Images: filed},
+		{Number: 40, ID: "CVE-2026-00040", State: "closed"},
+		{Number: 41, ID: "CVE-2026-00041", State: "closed"},
+	}
+	got := []Evidence{}
+	for _, r := range Lifecycle(in).Reopen {
+		got = append(got, r.Evidence)
+	}
+
+	grafanaTags, cmTags := []string{"13-alpine3.23", "13.1.5-alpine3.23"}, []string{"1.21.1-alpine3.23"}
+	reopened := func(number int, id string, filed []string, outside []OutsideFinding, reported ...ReportedFinding) Evidence {
+		return Evidence{SchemaVersion: 1, Issue: number, ID: id, Action: "reopen", Reason: "reported",
+			Scanner:      EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
+			FiledAgainst: filed,
+			Examined: []ExaminedDigest{
+				{Repository: grafanaRepo, Digest: grafanaIdx, Tags: grafanaTags, Manifests: []string{grafanaAmd, grafanaArm}},
+				{Repository: cmRepo, Digest: cmIdx, Tags: cmTags, Manifests: []string{cmAmd}},
+				{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{}, Manifests: []string{valkeyAmd}},
+			},
+			Outside: outside,
+			Earlier: []EarlierEvidence{
+				{Repository: cmRepo, Manifest: cmAmd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: EvidenceScanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}},
+			},
+			Reported: reported}
+	}
+	want := []Evidence{
+		reopened(39, "CVE-2026-56852", filed, []OutsideFinding{},
+			ReportedFinding{Repository: grafanaRepo, Digest: grafanaIdx, Tags: grafanaTags, Manifest: grafanaAmd, Severity: "HIGH"},
+			ReportedFinding{Repository: grafanaRepo, Digest: grafanaIdx, Tags: grafanaTags, Manifest: grafanaArm, Severity: "HIGH"},
+			ReportedFinding{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{}, Manifest: valkeyAmd, Severity: "CRITICAL"}),
+		reopened(40, "CVE-2026-00040", []string{}, []OutsideFinding{{Repository: grafanaRepo, Manifest: grafanaArm, Severity: "MEDIUM"}},
+			ReportedFinding{Repository: grafanaRepo, Digest: grafanaIdx, Tags: grafanaTags, Manifest: grafanaAmd, Severity: "HIGH"}),
+		reopened(41, "CVE-2026-00041", []string{}, []OutsideFinding{},
+			ReportedFinding{Repository: cmRepo, Digest: cmIdx, Tags: cmTags, Manifest: cmAmd, Severity: "HIGH"}),
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a reopen carries each attested report that names its finding and everything examined, digests in full and no list null;\n got  %s\n want %s", g, w)
+	}
+}
+
+// Req 6.57, 6.72, FR-3 (task 26.4): a reopen's evidence lists every report that
+// counts for its finding and no other. Example: grafana's report attested today
+// brings #39's finding back. cert-manager was not scanned completely, but the
+// earlier report of its scanned manifest names the finding too, so that report
+// is listed. Neither valkey nor hardened-app was attested today. On valkey's arm64
+// manifest today's scan names the finding at MEDIUM and the earlier report does
+// not name it: neither report is listed. On its amd64 manifest both name it at
+// MEDIUM: both are listed. hardened-app names it at MEDIUM and has no earlier
+// report: it is not listed.
+func TestLifecycle_AReopenListsOnlyTheReportsThatCount(t *testing.T) {
+	in := baseLifecycle()
+	cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
+	valkeyArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	appRepo := "ghcr.io/mm-weber/dhc/hardened-app"
+	appIdx := "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+	appAmd := "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+	found := []TrivyVuln{high("CVE-2026-56852")}
+	medium := []TrivyVuln{{VulnerabilityID: "CVE-2026-56852", PkgName: "x", Severity: "MEDIUM"}}
+	in.Digests[0].Attestation = DigestAttested
+	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, found)}
+	in.Digests[1].Attestation = DigestAttestedEarlier
+	in.Digests[1].Manifests = []string{cmAmd, cmArm} // two platform manifests, one report
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, found)}
+	in.Digests = append(in.Digests,
+		SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Attestation: DigestNotReattestedToday, AttestationFailed: "scan report attestation",
+			Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyArm, medium), manifestReport(valkeyRepo, valkeyAmd, medium)}},
+		SupportedDigest{Repository: appRepo, Digest: appIdx, Attestation: DigestNotReattestedToday, AttestationFailed: "scan report attestation",
+			Reports: []TrivyReport{manifestReport(appRepo, appAmd, medium)}})
+	earlier := func(repo, manifest string, reported []TrivyVuln) EarlierReport {
+		return EarlierReport{Report: manifestReport(repo, manifest, reported), AttestedAt: "2026-09-04T06:41:12Z",
+			Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}
+	}
+	in.Earlier = map[string]EarlierReport{
+		cmAmd:     earlier(cmRepo, cmAmd, found),
+		valkeyArm: earlier(valkeyRepo, valkeyArm, nil),
+		valkeyAmd: earlier(valkeyRepo, valkeyAmd, medium),
+	}
+	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed"}}
+	a := Lifecycle(in)
+	if len(a.Reopen) != 1 {
+		t.Fatalf("grafana's attested report names the finding, so #39 reopens once; got %+v", a.Reopen)
+	}
+
+	type listed struct {
+		Reported []ReportedFinding
+		Earlier  []EarlierEvidence
+		Outside  []OutsideFinding
+	}
+	e := a.Reopen[0].Evidence
+	got := listed{e.Reported, e.Earlier, e.Outside}
+	made := EvidenceScanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}
+	want := listed{
+		Reported: []ReportedFinding{
+			{Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13-alpine3.23", "13.1.5-alpine3.23"}, Manifest: grafanaAmd, Severity: "HIGH"},
+			{Repository: cmRepo, Digest: cmIdx, Tags: []string{"1.21.1-alpine3.23"}, Manifest: cmAmd, Severity: "HIGH"},
+		},
+		Earlier: []EarlierEvidence{
+			{Repository: cmRepo, Manifest: cmAmd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: made},
+			{Repository: valkeyRepo, Manifest: valkeyAmd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: made},
+		},
+		Outside: []OutsideFinding{{Repository: valkeyRepo, Manifest: valkeyAmd, Severity: "MEDIUM"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(want)
+		t.Errorf("a reopen lists every report that counts for its finding and no other;\n got  %s\n want %s", g, w)
 	}
 }
 
@@ -850,6 +1192,54 @@ func TestLifecycle_CoveredCloseNamesTheEarlierReport(t *testing.T) {
 	}
 }
 
+// Req 6.72, FR-3 (task 26.4): a close names each earlier attested scan report
+// it counted as data, in the order of the comment's lines. Example: grafana's
+// two reports could not be attested today, so #22, absent, and #41, covered,
+// both list the two reports attested to its manifests before. cert-manager was
+// attested today, so its earlier report is not counted. With grafana attested
+// today too, both lists are empty, not null.
+func TestLifecycle_ACloseCarriesTheEarlierReportsItCounted(t *testing.T) {
+	in := baseLifecycle()
+	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	amd := manifestReport(grafanaRepo, grafanaAmd, nil, vexed("CVE-2026-21728", "not_affected"))
+	arm := manifestReport(grafanaRepo, grafanaArm, nil)
+	in.Digests[0].Reports = []TrivyReport{amd, arm}
+	in.Digests[0].Attestation = DigestNotReattestedToday
+	in.Digests[0].AttestationFailed = "scan report attestation"
+	in.Digests[1].Attestation = DigestAttested
+	in.Earlier = map[string]EarlierReport{
+		grafanaAmd: {Report: amd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}},
+		grafanaArm: {Report: arm, AttestedAt: "2026-09-03T06:40:07Z", Scanner: Scanner{Version: "0.70.0", DBUpdatedAt: "2026-09-02T12:00:00Z"}},
+		cmAmd:      {Report: in.Digests[1].Reports[0], AttestedAt: "2026-09-04T06:42:30Z", Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}},
+	}
+	in.Issues = []CVEIssue{
+		{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-01T00:00:00Z"},
+		{Number: 41, ID: "CVE-2026-21728", State: "open", Filed: "2026-09-01T00:00:00Z"},
+	}
+	check := func(when string, want []EarlierEvidence) {
+		t.Helper()
+		a := Lifecycle(in)
+		for number, reason := range map[int]string{22: "absent", 41: "covered"} {
+			e := closeFor(t, a, number).Evidence
+			if e.Reason != reason {
+				t.Fatalf("%s: #%d closes as %s; got %q", when, number, reason, e.Reason)
+			}
+			if !reflect.DeepEqual(e.Earlier, want) {
+				g, _ := json.Marshal(e.Earlier)
+				w, _ := json.Marshal(want)
+				t.Errorf("%s: the %s close of #%d names each earlier report it counted, digests in full and the list never null;\n got  %s\n want %s", when, reason, number, g, w)
+			}
+		}
+	}
+	check("grafana not attested today", []EarlierEvidence{
+		{Repository: grafanaRepo, Manifest: grafanaAmd, AttestedAt: "2026-09-04T06:41:12Z", Scanner: EvidenceScanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}},
+		{Repository: grafanaRepo, Manifest: grafanaArm, AttestedAt: "2026-09-03T06:40:07Z", Scanner: EvidenceScanner{Version: "0.70.0", DBUpdatedAt: "2026-09-02T12:00:00Z"}},
+	})
+
+	in.Digests[0].Attestation, in.Digests[0].AttestationFailed = DigestAttested, ""
+	check("every digest attested today", []EarlierEvidence{})
+}
+
 // Req 6.52, 6.54, FR-3 (slice 1.4c): an earlier attested scan report counts on
 // a finding only when its vulnerability database was updated on or after the
 // day that finding's issue was filed, compared by UTC day. A report made with a
@@ -1066,5 +1456,248 @@ func TestLifecycle_PartialScanReopensOnAnEarlierReportThatAgrees(t *testing.T) {
 	}
 	if len(kept22) != 1 {
 		t.Errorf("the close of #22 is kept once for the partial scan; got %+v", a.Kept)
+	}
+}
+
+// Req 6.72 (task 26.4): a comment on a close or a reopen is as long for a
+// thousand supported digests as for ten. It gives the reason, how many digests
+// were examined and with which scanner, and at most EvidenceLines evidence
+// lines, those that carry the decision first. Example: #2's finding is covered
+// by six statements on each of 2,000 manifests; its comment shows ten of them,
+// says that 12,992 lines were left out, and ends with its label. A line longer
+// than 400 characters is cut and ends with "…". When every line fits, all are
+// shown and the comment does not speak of lines left out.
+func TestLifecycle_ACommentStaysShortForAThousandDigests(t *testing.T) {
+	const (
+		absentReason   = "Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): CVE-2026-00001 appears, reported or suppressed, in no supported digest's attested scan report today.\n"
+		coveredReason  = "Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists CVE-2026-00002 lists it as covered.\n"
+		reopenedReason = "Reopened by the rescan (Req 6.57): CVE-2026-00003 is reported again on a supported digest.\n"
+		examinedBy     = " supported digests; scanner trivy 0.72.0, vulnerability database updated 2026-09-04T13:08:55Z."
+	)
+	evidenceLines := func(comment string) []string {
+		var lines []string
+		for _, l := range strings.Split(comment, "\n") {
+			if strings.HasPrefix(l, "- ") {
+				lines = append(lines, l)
+			}
+		}
+		return lines
+	}
+	hasLine := func(comment, line string) bool { return slices.Contains(strings.Split(comment, "\n"), line) }
+
+	t.Run("a thousand digests", func(t *testing.T) {
+		in := baseLifecycle()
+		in.EvidenceLines = 10
+		in.Digests, in.SBOMs = nil, map[string][]SBOMComponent{}
+		var covering [][4]string
+		for i := range 6 {
+			c := vexed("CVE-2026-00002", "not_affected")
+			c[3] = strings.Repeat("x", i) + strings.Repeat("→", 1000) // three bytes each, so a cut by bytes splits one
+			covering = append(covering, c)
+		}
+		var images []string
+		for n := range 1000 {
+			repo := fmt.Sprintf("ghcr.io/mm-weber/dhc/app-%04d", n)
+			d := SupportedDigest{Repository: repo, Digest: fmt.Sprintf("sha256:%012x%052x", n, 0), Tags: []string{"1.0"}}
+			for p := range 2 {
+				m := fmt.Sprintf("sha256:%012x%052x", 10000+2*n+p, 0)
+				d.Reports = append(d.Reports, manifestReport(repo, m, []TrivyVuln{high("CVE-2026-00003")}, covering...))
+				in.SBOMs[m] = []SBOMComponent{comp("stdlib", "go1.26.4")}
+			}
+			in.Digests = append(in.Digests, d)
+			images = append(images, repo+":1.0")
+		}
+		in.Issues = []CVEIssue{
+			{Number: 1, ID: "CVE-2026-00001", State: "open", Images: images, Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}},
+			{Number: 2, ID: "CVE-2026-00002", State: "open", Images: images[:2]},
+			{Number: 3, ID: "CVE-2026-00003", State: "closed", Images: images[:2]},
+		}
+		a := Lifecycle(in)
+		if len(a.Reopen) != 1 {
+			t.Fatalf("#3's finding is reported on every manifest, so #3 reopens; got %d reopens", len(a.Reopen))
+		}
+
+		for _, tc := range []struct {
+			name, comment, reason, label string
+			first                        string // what a line that carries the decision holds
+			carrying                     int    // how many of the ten lines carry it
+			cut                          bool   // those lines are longer than 400 characters
+			shown                        string
+		}{
+			// one package, 1,000 images filed against, 1,000 digests examined
+			{"a close on absence", closeFor(t, a, 1).Comment, absentReason, "resolved:fixed", "`stdlib` recorded v1.26.3", 1, true,
+				"Shown: 10 of 2001 evidence lines; 1991 left out."},
+			// 1,000 digests of two manifests with six statements each, two images, 1,000 digests examined
+			{"a close on coverage", closeFor(t, a, 2).Comment, coveredReason, "resolved:not_affected", "OpenVEX statement not_affected", 10, true,
+				"Shown: 10 of 13002 evidence lines; 12992 left out."},
+			// 1,000 digests of two manifests with one report each, two images, 1,000 digests examined
+			{"a reopen", a.Reopen[0].Comment, reopenedReason, "", "HIGH", 10, false,
+				"Shown: 10 of 3002 evidence lines; 2992 left out."},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if n := utf8.RuneCountInString(tc.comment); n >= 20000 {
+					t.Errorf("the comment has %d characters, want under 20,000", n)
+				}
+				if !utf8.ValidString(tc.comment) {
+					t.Errorf("the comment is not valid UTF-8: a line was cut inside a character")
+				}
+				if !strings.HasPrefix(tc.comment, tc.reason) {
+					t.Errorf("the comment does not start with its reason %q", tc.reason)
+				}
+				for _, want := range []string{"Examined: 1000" + examinedBy, tc.shown} {
+					if !hasLine(tc.comment, want) {
+						t.Errorf("the comment lacks the line %q", want)
+					}
+				}
+				lines := evidenceLines(tc.comment)
+				if len(lines) != 10 {
+					t.Errorf("the comment shows %d evidence lines, want 10", len(lines))
+				}
+				long := 0
+				for _, l := range lines {
+					if utf8.RuneCountInString(l) > 400 {
+						long++
+					}
+				}
+				if long > 0 {
+					t.Errorf("%d evidence lines are longer than 400 characters", long)
+				}
+				for i, l := range lines[:min(tc.carrying, len(lines))] {
+					if !strings.Contains(l, tc.first) || tc.cut && !strings.HasSuffix(l, "…") {
+						t.Errorf("evidence line %d starts %.120q; want one with %q, and one longer than 400 characters ended with \"…\"", i+1, l, tc.first)
+						break
+					}
+				}
+				if tc.label != "" && !strings.HasSuffix(strings.TrimRight(tc.comment, "\n"), "\nLabel: "+tc.label) {
+					t.Errorf("the comment of a close does not end with the line %q", "Label: "+tc.label)
+				}
+			})
+		}
+	})
+
+	t.Run("every line fits", func(t *testing.T) {
+		in := baseLifecycle()
+		in.EvidenceLines = 10
+		in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, []TrivyVuln{{VulnerabilityID: "CVE-2026-00001", PkgName: "x", Severity: "MEDIUM"}})}
+		in.Digests[1].Attestation, in.Digests[1].AttestationFailed = DigestNotReattestedToday, "scan report attestation"
+		in.Earlier = map[string]EarlierReport{cmAmd: {Report: in.Digests[1].Reports[0], AttestedAt: "2026-09-04T06:41:12Z",
+			Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
+		in.Issues = []CVEIssue{{Number: 1, ID: "CVE-2026-00001", State: "open", Filed: "2026-09-01T00:00:00Z",
+			Images:   []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"},
+			Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}}}
+		comment := closeFor(t, Lifecycle(in), 1).Comment
+
+		// what each line holds, in order: the package in the SBOMs, the earlier
+		// report, the report below the aperture, two images, two digests
+		want := []string{"`stdlib` recorded v1.26.3", "attested 2026-09-04T06:41:12Z", "MEDIUM",
+			grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23", grafanaIdx[:19], cmIdx[:19]}
+		lines := evidenceLines(comment)
+		ordered := len(lines) == len(want)
+		for i := 0; ordered && i < len(want); i++ {
+			ordered = strings.Contains(lines[i], want[i])
+		}
+		if !ordered {
+			t.Errorf("the comment shows all seven evidence lines, in the order of %q; got:\n%s", want, comment)
+		}
+		if !hasLine(comment, "Examined: 2"+examinedBy) {
+			t.Errorf("the comment lacks the line %q; got:\n%s", "Examined: 2"+examinedBy, comment)
+		}
+		if strings.Contains(comment, "Shown:") || strings.Contains(comment, "left out") {
+			t.Errorf("nothing was left out, so the comment does not say so; got:\n%s", comment)
+		}
+	})
+}
+
+// Req 6.56, 6.72 (task 26.4): an evidence line says what it shows, on one
+// line, also when it is cut or its text has line breaks. Example: stdlib is
+// bumped in 40 SBOMs, more than 400 characters can list, so "every occurrence
+// bumped" stands before the first version. An exception that reads "waiting on
+// grafana", line break, "Label: until v12.4.7" stays on its one line and adds
+// no second label; the evidence data keeps its text as written.
+func TestLifecycle_AnEvidenceLineSaysItsVerdictOnOneLine(t *testing.T) {
+	stdlib := Package{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}
+	for _, tc := range []struct {
+		name     string
+		packages []Package
+		sbom     []SBOMComponent // what each of the 40 manifests holds
+		verdict  string
+		list     string // how the line's list starts, "" when it has none and is not cut
+	}{
+		{"bumped", []Package{stdlib}, []SBOMComponent{comp("stdlib", "go1.26.4")}, "every occurrence bumped", "go1.26.4"},
+		{"not bumped", []Package{stdlib}, []SBOMComponent{comp("stdlib", "go1.26.3")}, "not shown as bumped", "go1.26.3"},
+		{"no SBOM", []Package{stdlib}, nil, "no bump is claimed", "sha256:"},
+		{"removed", []Package{stdlib}, []SBOMComponent{comp("other", "v1.0.0")}, "in no supported manifest's SBOM now", ""},
+		{"no installed version", []Package{{Name: "stdlib"}}, []SBOMComponent{comp("stdlib", "go1.26.4")}, "no bump can be shown", ""},
+		{"no package", nil, []SBOMComponent{comp("stdlib", "go1.26.4")}, "no version bump can be shown", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := baseLifecycle()
+			in.Digests, in.SBOMs = in.Digests[:1], map[string][]SBOMComponent{}
+			in.Digests[0].Reports = nil
+			for n := range 40 {
+				m := fmt.Sprintf("sha256:%012x%052x", n, 0)
+				in.Digests[0].Reports = append(in.Digests[0].Reports, manifestReport(grafanaRepo, m, nil))
+				in.SBOMs[m] = tc.sbom
+			}
+			in.Issues = []CVEIssue{{Number: 1, ID: "CVE-2026-00001", State: "open", Packages: tc.packages}}
+			_, rest, _ := strings.Cut(closeFor(t, Lifecycle(in), 1).Comment, "\n- ")
+			line, _, _ := strings.Cut(rest, "\n")
+
+			if cut := strings.HasSuffix(line, "…"); cut != (tc.list != "") {
+				t.Fatalf("the line is cut: %t, want %t; got %q", cut, !cut, line)
+			}
+			verdict := strings.Index(line, tc.verdict)
+			if verdict < 0 {
+				t.Fatalf("the line does not say %q; got %q", tc.verdict, line)
+			}
+			if list := strings.Index(line, tc.list); tc.list != "" && list >= 0 && list < verdict {
+				t.Errorf("the line says %q only after its list starts; got %q", tc.verdict, line)
+			}
+		})
+	}
+
+	// covered closes #1 on one artifact with the given text, and gives the line
+	// that holds the text, the comment's other lines, and the text in the data
+	covered := func(t *testing.T, artifact [4]string, text string) (line string, others []string, statement string) {
+		t.Helper()
+		in := baseLifecycle()
+		artifact[3] = text
+		in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, artifact)}
+		in.Issues = []CVEIssue{{Number: 1, ID: artifact[0], State: "open", Images: []string{grafanaRepo + ":13-alpine3.23"}}}
+		c := closeFor(t, Lifecycle(in), 1)
+		if len(c.Evidence.Covering) != 1 {
+			t.Fatalf("one artifact covers the finding; got %+v", c.Evidence.Covering)
+		}
+		others = strings.Split(c.Comment, "\n")
+		i := slices.IndexFunc(others, func(l string) bool { return strings.HasPrefix(l, "- ") })
+		if i < 0 {
+			t.Fatalf("the comment has no evidence line; got:\n%s", c.Comment)
+		}
+		line = others[i]
+		return line, slices.Delete(others, i, i+1), c.Evidence.Covering[0].Statement
+	}
+	for _, artifact := range [][4]string{exception("CVE-2026-00001"), vexed("CVE-2026-00001", "not_affected")} {
+		_, want, _ := covered(t, artifact, "waiting on grafana until v12.4.7")
+		for _, text := range []string{
+			"waiting on grafana\nuntil v12.4.7",
+			"waiting on grafana\r\nuntil v12.4.7",
+			"waiting on grafana\n\nuntil v12.4.7",
+			"waiting on grafana\n- until v12.4.7",
+			"waiting on grafana\nLabel: until v12.4.7",
+			"waiting on grafana until v12.4.7\n", // as a YAML block ends
+		} {
+			t.Run(fmt.Sprintf("%s %q", artifact[1], text), func(t *testing.T) {
+				line, others, statement := covered(t, artifact, text)
+				if !strings.Contains(line, "waiting on grafana") || !strings.Contains(line, "until v12.4.7") || strings.Contains(line, "\r") {
+					t.Errorf("the evidence line does not hold the whole text without its line breaks; got %q", line)
+				}
+				if !slices.Equal(others, want) {
+					t.Errorf("the text changes the comment's other lines;\n got  %q\n want %q", others, want)
+				}
+				if statement != text {
+					t.Errorf("the evidence data keeps the text as written; got %q, want %q", statement, text)
+				}
+			})
+		}
 	}
 }

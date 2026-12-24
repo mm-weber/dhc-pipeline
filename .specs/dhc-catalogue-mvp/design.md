@@ -674,6 +674,29 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      failed one the bound on a close (the report's database at least as new as the day the
      issue was filed) then holds the close until the digest's re-attestation succeeds again,
      and a skipped one's closes stay held by the partial scan, as before.
+   - **As built, amended 2026-12-23 (task 26.4, track close-comment-size_20261223; Req 6.52,
+     6.53, 6.57, 6.72)**: a close or reopen comment stays short, and is posted after its
+     evidence is committed. The comment held every digest and artifact it rests on, so with
+     one finding in every image it would pass the 65,536 characters GitHub documents at about
+     95 to 160 images, and that close would fail every day. Now `cmd/rescan-lifecycle` writes
+     the whole evidence of each close and reopen to `evidence/<issue number>.json` in the
+     status data; the job `status-data` commits it with the rest and hands on the commit; the
+     job `lifecycle-apply` runs `scripts/lifecycle-apply.sh`, which posts the comment and then
+     sets the labels. The comment holds the reason, the number of digests examined, the
+     scanner and database versions, at most `triage.comment_evidence_lines` lines (10) of at
+     most 400 characters, how many were left out, the label, a link to the file at that commit
+     and its SHA-256. In the test with 1,000 digests the largest of three comments is 4,362
+     characters, where the old code wrote 13.5 million; the evidence file of a close with 1,000
+     images is about 1 MB, 256 KB gzip'd. Which issues close or reopen, and with which label,
+     does not change. One failed `gh` call is named and the others are still applied, the job
+     red; before, it stopped the step and every later action. The job is its own, so the one
+     with the deploy key cannot write issues and this one cannot push. The price: a day without
+     a status commit applies no close, reopen or label change; each is named and the next run
+     decides again. Not taken: applying before the commit, since the comment would link a
+     commit that does not exist yet and may never; and a short comment only when the long one
+     does not fit, which is two shapes to test and read, the short one first seen on the day
+     it is needed. The tests: `triage/rescan/lifecycle_test.go`,
+     `scripts/lifecycle-apply_test.sh`, and rule R6 of `lint-rescan-reads.sh`, parts (k) to (q).
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
@@ -1251,6 +1274,11 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      workflow job from another, since all push as one App, but they can tell a deploy key.
      The price is one long-lived secret (register row M36). Not taken: a GitHub App of our
      own, whose private key is as long-lived and which is one more thing to register.
+   - **Added 2026-12-23 (task 26.4, Req 6.72)**: the same commit also holds
+     `evidence/<issue number>.json`, one file per close or reopen decided in that run. The index
+     does not name them, the next rescan does not read them and the page does not carry them;
+     the tip has the latest run's, the history the older ones. The job `lifecycle-apply` waits
+     for this commit (Decision 7, the note of that day).
 
 13. **Live drills: every mechanism exercised once on the real catalogue, with its evidence recorded (Req 7.11; audit of 2026-09-27, decided 2026-10-01)**
     - **Context**: the 2026-09-27 audit counted every step of 1,028 workflow runs and
@@ -1625,7 +1653,9 @@ reopens for which a manifest of that digest has no evidence that counts, the rep
 attested to it earlier counting where it agrees with the day's scan (6.54, review D2;
 task 26.3, 2026-12-18). A scan report counts as attested that day when the re-attestation
 signed it or kept the attested one, which has the same findings and is younger than
-`triage.report_max_age` (6.42, task 26.2, 2026-12-21). Every step after the scan runs under `always()` with its producer's outcome as
+`triage.report_max_age` (6.42, task 26.2, 2026-12-21). What was decided is applied by a job
+of its own, after the job `status-data` has committed the evidence (6.72, task 26.4,
+2026-12-23). Every step after the scan runs under `always()` with its producer's outcome as
 its only condition, refusing by name on a missing input (review D1); the run fails once,
 naming every promise not kept that day.
 
@@ -1678,8 +1708,9 @@ history: more than one legacy issue, a month marker that is not `YYYY-MM`, two i
 naming one month (`#170, #172 both name 2026-12`), a month later than the run's, and the
 month's issue closed; the first is never picked. On
 such a day no status, no status artifact and no page are published and the check of the
-inactive definitions does not run; the scan, the re-attestation, the lifecycle and the
-filing of new issues do not depend on it.
+inactive definitions does not run; the scan, the re-attestation, the lifecycle's decision
+and the filing of new issues do not depend on it. The decided closes and reopens are not
+applied that day, since no commit holds their evidence (6.72).
 
 On a rollover the status is built with `--rollover`, which drops the previous status's fixed
 rows, so a month starts from its open findings and a fixed finding stays in the month it was
@@ -1917,7 +1948,9 @@ after a `set -e...` line, with no fallback and no `gh` call of its own (rule R6,
 F4, F72, review of PR B finding 3). The status branch is read and committed only through
 `scripts/status-branch.sh`, with no fallback, the publish step runs only when the branch was
 found, and the job `status-data` alone reads the deploy key that pushes, with no job
-holding `contents: write` (rule R6, Req 6.47, 6.67, 6.71). For the status step's refusal of a missing or empty
+holding `contents: write` (rule R6, Req 6.47, 6.67, 6.71). The job `lifecycle-apply` alone
+applies the closes and reopens, after that job, with `contents: read` and `issues: write` and
+nothing else (rule R6, Req 6.72). For the status step's refusal of a missing or empty
 re-attestation record and for the summary's line naming the digests not re-attested today
 (rule R6, finding F71) the lint does not stop at the shape: it runs the status step's lines
 through the guard, and the summary step's run block, under bash in a temporary folder with
@@ -2702,6 +2735,8 @@ ports:
 | The month's status issue cannot be looked up (the call fails or answers with no JSON list, after its retries) | the lookup step fails by name and writes no previous data, never "no status issue yet"; no status issue, status artifact or page is published that day, the inactive definitions are not checked, and no second status issue is opened | 6.46, 6.47, 6.67 |
 | The status branch cannot be read, or its index names a file that is missing or does not parse | the read fails its step by name and is never "no branch yet", so the clocks never start afresh; no status, no commit to the branch and no page that day | 6.47, 6.67 |
 | The status data cannot be committed to the status branch | the job `status-data` fails by name with nothing pushed and the branch as it was; the next run carries the clocks forward from the commit before | 6.47, 6.67 |
+| The run makes no status commit (it fails, or no status was built) although closes, reopens or label changes were decided | the job `lifecycle-apply` applies none of them, names each as not applied and is red; the next run decides again | 6.72 |
+| A `gh` call fails on one issue being closed, reopened or relabelled | the job `lifecycle-apply` names the issue and the call, applies the others and is red | 6.72 |
 | The lookup cannot answer without losing or splitting a month's history: more than one issue carries the status marker without a month marker, a month marker is not `YYYY-MM`, two issues name one month, an issue names a month later than the run's, or the month's issue is closed | the lookup step fails naming each issue and picks none; no status or page that day, every day until the owner has removed the extra markers, corrected the marker or reopened the month's issue | 6.46, 6.47, 6.67 |
 | On a month's first status, the month's issue cannot be created, or an earlier issue cannot be commented on, retitled or closed | the create comes first: a failed create changes nothing and the next run rolls over again; a failed comment, retitle or close fails the publish step (`scripts/status-publish.sh`) by name after the month's issue exists, and the next run's lookup lists the issue left open to close, the legacy one also as `legacy K`, so its title is set then | 6.66, 6.67 |
 | Two rescans run at once on a month's first day (the 06:17 schedule and a dispatch) | the workflow's concurrency group `rescan` (`cancel-in-progress: false`) queues the second until the first ends, so the month's issue is created once; without it both would create one and the lookup would refuse the pair from the next day | 6.66, 6.67 |
@@ -2739,8 +2774,8 @@ ports:
 | A scan report handed to the VEX compiler carries no creation time that reads as a time | the compiler refuses naming the report and writes no document; exceptions are never measured against the wall clock | 6.38, 6.41 |
 | A VEX source statement records a status the lane does not author | validate.yml fails naming the statement | 6.39 |
 | An exception lapses (today reaches its `expired_at`, the first day without coverage) | its `affected` statement is replaced by `under_investigation` with the original first-seen timestamp; the finding re-reds the gate | 6.9, 6.41 |
-| A `cve` issue's finding is gone or covered on every supported digest | the rescan closes it, evidence named, label graded (`resolved:fixed` only on SBOM proof; `resolved:absent` names scanner and database versions), never with a judgement | 6.52 to 6.56 |
-| A closed issue's finding returns as a reported finding on a supported digest | the rescan reopens that issue, history intact | 6.57 |
+| A `cve` issue's finding is gone or covered on every supported digest | the rescan closes it, evidence named, label graded (`resolved:fixed` only on SBOM proof; `resolved:absent` names scanner and database versions), never with a judgement; the comment is short and links the whole evidence at its commit | 6.52 to 6.56, 6.72 |
+| A closed issue's finding returns as a reported finding on a supported digest | the rescan reopens that issue, history intact, its comment linking the evidence as on a close | 6.57, 6.72 |
 | Authenticity signal fails at bump time | refresh task writes no field and names the signal; Renovate may still open its own one-line edit, which the version-coherence lint turns red | 3.8, 7.4 |
 | Pinned checksum, served bytes and API statement disagree at PR time | verify-arch-pins fails naming all three values per architecture | 3.9 |
 | Daily authenticity re-verification mismatch | rescan run fails; issue filed labelled as a supply-chain signal | 3.10 |

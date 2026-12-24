@@ -113,6 +113,9 @@ jobs:
       # artifact nobody uploaded. GitHub keeps the outputs of a job that is
       # not run again.
       page_artifact: github-pages-${{ github.run_attempt }}
+      # success once the decided closes and reopens are uploaded: the job
+      # lifecycle-apply keys on it (Req 6.72).
+      lifecycle: ${{ steps.lifecycle_upload.outcome }}
     defaults:
       run:
         # Plain bash, no injected flags (#73): the default shell is
@@ -341,14 +344,17 @@ jobs:
       # attested scan reports, the SBOMs attested to the supported platform
       # manifests (read through verification, Req 6.58) and the merged
       # triage artifacts; the tested Go package decides what closes, with
-      # which evidence-graded label, and what reopens; gh applies it. The
-      # evidence is gathered right after the scan; the decision and the
-      # application wait until after re-attestation (review D2), because
-      # 6.52 to 6.54 and 6.57 close and reopen on ATTESTED reports: the
-      # decision reads the re-attestation record and the reports attested
-      # earlier (track per-digest-lifecycle_20261218, FR-2, FR-3). The dedup
-      # the filer relies on still runs after the application, so nothing is
-      # filed twice (Req 6.57).
+      # which evidence-graded label, and what reopens. The evidence is
+      # gathered right after the scan; the decision waits until after
+      # re-attestation (review D2), because 6.52 to 6.54 and 6.57 close and
+      # reopen on ATTESTED reports: the decision reads the re-attestation
+      # record and the reports attested earlier (track
+      # per-digest-lifecycle_20261218, FR-2, FR-3). Nothing is applied in this
+      # job: the job lifecycle-apply below does that, after the job
+      # status-data has committed the evidence (Req 6.72). The dedup the filer
+      # relies on runs before that and reads every cve issue, open or closed,
+      # so a finding whose issue reopens later is not filed twice (Req 6.57,
+      # 6.65).
       - name: issue lifecycle, the evidence (Req 6.52 to 6.57)
         id: lifecycle_evidence
         if: always() && steps.scan.outcome == 'success'
@@ -374,11 +380,12 @@ jobs:
       # Task 10.3: the open `cve` issues, finding -> URL, read before the
       # compile so a statement the compiler writes can name where the finding
       # is being worked (task 9.1's promise, Req 6.40). Read before today's
-      # closes and reopens are applied (they wait for re-attestation, D2), so
-      # a statement may name an issue that closes minutes later and learns
-      # of a reopened one tomorrow; the link is a pointer, not a status. The
-      # dedup step below reads the same issues again for its own purpose;
-      # both read the marker `<!-- rescan-cve: <ID> -->`, never the title.
+      # closes and reopens are applied (they wait for the commit of their
+      # evidence, in the job lifecycle-apply; Req 6.72), so a statement may
+      # name an issue that closes minutes later and learns of a reopened one
+      # tomorrow; the link is a pointer, not a status. The dedup step below
+      # reads the same issues again for its own purpose; both read the marker
+      # `<!-- rescan-cve: <ID> -->`, never the title.
       # The read is scripts/open-cve-issues.sh (F24; Req 6.37, 6.40): a read
       # that still fails after its retries fails this step and leaves no
       # issues.json behind, where it used to leave an empty map. The
@@ -450,7 +457,11 @@ jobs:
       # without the record it refuses to run and writes no action) and the
       # earlier attested reports (--earlier). A finding whose evidence is
       # missing on a manifest today is held: each held action is named in an
-      # '::error::' line of its own, and the summary counts them (held).
+      # '::error::' line of its own, and the summary counts them (held). The
+      # whole evidence of each close and reopen goes to a file of its own
+      # beside the status data (--evidence-dir), which the job status-data
+      # commits; the comment shows no more lines of it than the policy file
+      # declares (Req 6.72).
       - name: issue lifecycle, decided on evidence (tested)
         id: lifecycle
         if: always() && steps.lifecycle_evidence.outcome == 'success'
@@ -462,72 +473,25 @@ jobs:
             --vex-dir "${GITHUB_WORKSPACE}/triage/vex" --labels "$OUT/lifecycle/labels.json" \
             --aperture "$(scripts/triage-policy.sh . aperture)" \
             --reattest-record "$OUT/reattest.jsonl" --earlier "$OUT/lifecycle/earlier" \
+            --evidence-lines "$(scripts/triage-policy.sh . comment-evidence-lines)" --evidence-dir "$OUT/status/data" \
             --out "$OUT/lifecycle/actions.json"
           for k in close reopen relabel kept held; do
             echo "${k}=$(jq ".${k} | length" "$OUT/lifecycle/actions.json")" >> "$GITHUB_OUTPUT"
           done
 
-      - name: issue lifecycle, applied (Req 6.52, 6.53, 6.56, 6.57)
-        id: lifecycle_apply
+      # The decided actions and the declared labels, for the job
+      # lifecycle-apply. Both files lie in one folder, so the artifact holds
+      # them at its top, without that folder's name.
+      - name: issue lifecycle, the decided actions uploaded (Req 6.72)
+        id: lifecycle_upload
         if: always() && steps.lifecycle.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          # Req 6.52 to 6.54 and 6.57 speak of ATTESTED scan reports (review
-          # D2). The decision above runs after the re-attestation and holds
-          # only the findings whose evidence is missing on a manifest today,
-          # naming each held action itself (FR-4); every other close and
-          # reopen it decided on attested evidence. A digest skipped whole
-          # (its scan failed) needs no rule here: the lifecycle tool treats it
-          # as unscanned and keeps its issues open. This step applies what
-          # was decided.
-          # The graded labels exist before use, idempotently, as the policy
-          # file declares them (Req 6.56).
-          jq -r 'to_entries[] | "\(.value.name)\t\(.value.color)\t\(.value.description)"' "$OUT/lifecycle/labels.json" \
-            | while IFS=$'\t' read -r name color desc; do
-                gh label create "$name" --color "$color" --description "$desc" 2>/dev/null || true
-              done
-          closed=0; reopened=0; relabelled=0
-          # Order: the state change first, the label second, so a failure in
-          # between never leaves an open issue wearing a resolved label; a
-          # closed issue without its label is repaired by the comment's
-          # "Label:" line and by the next run's relabel pass.
-          while read -r action; do
-            [ -n "$action" ] || continue
-            number=$(jq -r '.number' <<<"$action"); label=$(jq -r '.label' <<<"$action")
-            jq -r '.comment' <<<"$action" > "$OUT/lifecycle/comment-${number}.md"
-            echo "closing #${number} as ${label}"
-            gh issue close "$number" --comment "$(cat "$OUT/lifecycle/comment-${number}.md")" > /dev/null
-            remove=$(jq -r '(.remove_labels // []) | join(",")' <<<"$action")
-            [ -z "$remove" ] || gh issue edit "$number" --remove-label "$remove" > /dev/null
-            gh issue edit "$number" --add-label "$label" > /dev/null
-            closed=$((closed + 1))
-          done < <(jq -c '.close[]' "$OUT/lifecycle/actions.json")
-          while read -r action; do
-            [ -n "$action" ] || continue
-            number=$(jq -r '.number' <<<"$action")
-            jq -r '.comment' <<<"$action" > "$OUT/lifecycle/comment-${number}.md"
-            echo "reopening #${number}"
-            remove=$(jq -r '(.remove_labels // []) | join(",")' <<<"$action")
-            [ -z "$remove" ] || gh issue edit "$number" --remove-label "$remove" > /dev/null
-            gh issue reopen "$number" --comment "$(cat "$OUT/lifecycle/comment-${number}.md")" > /dev/null
-            reopened=$((reopened + 1))
-          done < <(jq -c '.reopen[]' "$OUT/lifecycle/actions.json")
-          while read -r action; do
-            [ -n "$action" ] || continue
-            number=$(jq -r '.number' <<<"$action")
-            remove=$(jq -r '(.remove_labels // []) | join(",")' <<<"$action")
-            echo "open #${number} sheds ${remove}: $(jq -r '.reason' <<<"$action")"
-            [ -z "$remove" ] || gh issue edit "$number" --remove-label "$remove" > /dev/null
-            relabelled=$((relabelled + 1))
-          done < <(jq -c '.relabel[]' "$OUT/lifecycle/actions.json")
-          jq -r '.kept[] | "kept open #\(.number) \(.id): \(.reason)"' "$OUT/lifecycle/actions.json"
-          {
-            echo "closed=${closed}"
-            echo "reopened=${reopened}"
-            echo "relabelled=${relabelled}"
-          } >> "$GITHUB_OUTPUT"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lifecycle-actions
+          path: |
+            rescan-out/lifecycle/actions.json
+            rescan-out/lifecycle/labels.json
+          if-no-files-found: error
 
       # The single home for every daily assertion the catalogue makes about
       # its own state (task 9.4): visibility (Req 2.21), the admission proof
@@ -1297,7 +1261,8 @@ jobs:
           # scripts/lint-rescan-reads.sh (R6).
           scripts/status-publish.sh "$OUT/status/answer.txt" "$OUT/status/issue.md" "$MONTH" "$OUT/status/previous.md" >> "$GITHUB_OUTPUT"
 
-      # The index and the files it names, which the job status-data commits.
+      # The index, the files it names and the evidence files of the decided
+      # closes and reopens (Req 6.72), which the job status-data commits.
       - name: upload the status data (Req 6.47)
         id: status_upload
         if: always() && steps.status.outcome == 'success'
@@ -1405,7 +1370,7 @@ jobs:
               echo "- consumer smoke test: ${{ steps.smoke.outputs.ref || 'not run' }}, ${{ steps.smoke.outputs.failed_steps || 0 }} failed step(s); statements: ${{ steps.smoke.outputs.suppressed || 0 }} suppressed a reported finding, ${{ steps.smoke.outputs.unneeded || 0 }} had nothing to suppress, ${{ steps.smoke.outputs.missing || 0 }} missing in the authoritative consumer"
             fi
             echo "- VEX portability: ${{ steps.portability.outputs.blocks || 0 }} supported platform manifest(s) compared, ${{ steps.portability.outputs.divergences || 0 }} divergence(s), ${{ steps.portability.outputs.unmeasured || 0 }} consumer scan(s) not measured"
-            echo "- issues closed on evidence: ${{ steps.lifecycle_apply.outputs.closed || 0 }} of ${{ steps.lifecycle.outputs.close || 0 }} decided, reopened: ${{ steps.lifecycle_apply.outputs.reopened || 0 }} of ${{ steps.lifecycle.outputs.reopen || 0 }}, kept open: ${{ steps.lifecycle.outputs.kept || 0 }}, held (evidence missing on a manifest): ${{ steps.lifecycle.outputs.held || 0 }}"
+            echo "- issues decided on evidence: ${{ steps.lifecycle.outputs.close || 0 }} to close, ${{ steps.lifecycle.outputs.reopen || 0 }} to reopen, ${{ steps.lifecycle.outputs.kept || 0 }} kept open, ${{ steps.lifecycle.outputs.held || 0 }} held (evidence missing on a manifest); the job 'apply the issue closes and reopens' applies them after the status data is committed (Req 6.72)"
             # F71 (Req 6.63): the digests whose re-attestation failed today,
             # from the record's failed lines; the status keeps their last
             # known clocks (scripts/lint-rescan-reads.sh, R6).
@@ -1529,6 +1494,10 @@ jobs:
     permissions:
       contents: read
     environment: status-data
+    outputs:
+      # The commit that holds the evidence files, empty when it was not made:
+      # the job lifecycle-apply links each comment to it (Req 6.72).
+      commit: ${{ steps.commit.outputs.commit }}
     steps:
       # The checkout keeps the deploy key: the script pushes with it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1542,6 +1511,7 @@ jobs:
           path: status-data
 
       - name: commit to the status branch (Req 6.47, 6.67)
+        id: commit
         env:
           MESSAGE: "status: ${{ needs.rescan.outputs.generated }}, run ${{ github.run_id }}"
         run: |
@@ -1550,7 +1520,56 @@ jobs:
           {
             scripts/status-branch.sh commit "$branch" status-data "$MESSAGE"
           } > "${RUNNER_TEMP}/status-commit.txt"
+          echo "commit=$(cut -d' ' -f2 "${RUNNER_TEMP}/status-commit.txt")" >> "$GITHUB_OUTPUT"
           echo "- status data, branch ${branch}: $(cat "${RUNNER_TEMP}/status-commit.txt")" >> "$GITHUB_STEP_SUMMARY"
+
+  # Req 6.52, 6.53, 6.56, 6.57, 6.72 (task 26.4): the closes, reopens and
+  # label changes the rescan job decided, applied after the commit that holds
+  # their evidence, because each comment links its evidence file at that
+  # commit. It also runs when that commit failed or was skipped: COMMIT is
+  # then empty, and the script applies nothing and names each action it did
+  # not apply; the next run decides again. A job of its own, so the job with
+  # the deploy key cannot write issues and this one cannot push. The shape is
+  # held by scripts/lint-rescan-reads.sh (R6).
+  lifecycle-apply:
+    name: apply the issue closes and reopens
+    needs: [rescan, status-data]
+    if: always() && needs.rescan.outputs.lifecycle == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: the decided actions of the rescan job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lifecycle-actions
+          path: lifecycle
+
+      # The script's exit code is kept until the summary line is written, so
+      # a failed apply still says what was applied and the job is red.
+      - name: issue lifecycle, applied (Req 6.52, 6.53, 6.56, 6.57, 6.72)
+        id: lifecycle_apply
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ needs.status-data.outputs.commit }}
+        run: |
+          set -euo pipefail
+          rc=0
+          scripts/lifecycle-apply.sh lifecycle "$COMMIT" > "${RUNNER_TEMP}/lifecycle-counts.txt" || rc=$?
+          applied="not applied (the step's log names why)"
+          # The script prints its counts last, once it has read actions.json.
+          if [ -s "${RUNNER_TEMP}/lifecycle-counts.txt" ]; then
+            count() { sed -n "s/^$1=//p" "${RUNNER_TEMP}/lifecycle-counts.txt"; }
+            decided() { jq ".$1 | length" lifecycle/actions.json; }
+            applied="closed $(count closed) of $(decided close), reopened $(count reopened) of $(decided reopen), relabelled $(count relabelled) of $(decided relabel) decided"
+          fi
+          echo "- issue closes and reopens: ${applied}" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
   # Req 6.61, 6.62 (task 15.8; design Decision 12): the catalogue page goes
   # live. A job of its own so the rescan's token never holds pages: write;

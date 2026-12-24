@@ -1188,6 +1188,103 @@ func previousStatusFixture(t *testing.T) (dir string, args []string) {
 	}
 }
 
+// Req 6.72 (task 26.4): the evidence files share the status data's directory
+// and the index does not name them. One beside the previous status changes no
+// output, and one already in --out-dir is still there, byte for byte.
+//
+// The example is previousStatusFixture's, with evidence/22.json: the evidence
+// rescan-lifecycle wrote when it closed issue #22.
+func TestRescanStatus_AnEvidenceFileIsNeitherReadNorRemoved(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "rescan-status")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	const (
+		registry = "ghcr.io/mm-weber/dhc/"
+		evidence = `{"schema_version":1,"issue":22,"id":"CVE-2026-31001","action":"close","reason":"absent"}` + "\n"
+	)
+	// run puts the evidence file in dir/<beside>, or nowhere when that is
+	// empty, and returns what the command printed and every file it wrote,
+	// without the time of the run.
+	run := func(t *testing.T, beside string) map[string]string {
+		t.Helper()
+		dir, args := previousStatusFixture(t)
+		must(os.WriteFile(filepath.Join(dir, "definitions.tsv"), []byte(
+			"grafana\tactive\t"+registry+"grafana\t13.1.5-alpine3.23\n"+
+				"valkey\tactive\t"+registry+"valkey\t9-alpine3.23\n"), 0o644))
+		if beside != "" {
+			must(os.MkdirAll(filepath.Join(dir, beside, "evidence"), 0o755))
+			must(os.WriteFile(filepath.Join(dir, beside, "evidence", "22.json"), []byte(evidence), 0o644))
+		}
+		out, err := exec.Command(bin, append(args, "--issue-findings", "20", "--index-url", "https://example.org/status/index.json",
+			"--definitions", filepath.Join(dir, "definitions.tsv"),
+			"--previous-dir", filepath.Join(dir, "previous"), "--out-dir", filepath.Join(dir, "split"))...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v; want exit 0\n%s", err, out)
+		}
+		written := map[string]string{"what it printed": string(out)}
+		for _, name := range []string{"metrics.json", "issue.md", "split"} {
+			must(filepath.WalkDir(filepath.Join(dir, name), func(p string, e os.DirEntry, err error) error {
+				if err != nil || e.IsDir() {
+					return err
+				}
+				data, err := os.ReadFile(p)
+				if err != nil {
+					return err
+				}
+				rel, err := filepath.Rel(dir, p)
+				written[filepath.ToSlash(rel)] = string(data)
+				return err
+			}))
+		}
+		var s rescan.StatusData
+		must(json.Unmarshal([]byte(written["metrics.json"]), &s))
+		for name, content := range written {
+			written[name] = strings.ReplaceAll(content, s.GeneratedAt, "the time of the run")
+		}
+		return written
+	}
+	same := func(t *testing.T, got, want map[string]string) {
+		t.Helper()
+		if g, w := slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)); !slices.Equal(g, w) {
+			t.Errorf("the outputs are %q; want %q", g, w)
+		}
+		for name := range want {
+			if got[name] != want[name] {
+				t.Errorf("%s is not the same as without an evidence file; got:\n%s\nwant:\n%s", name, got[name], want[name])
+			}
+		}
+	}
+
+	without := run(t, "")
+	for _, name := range []string{"metrics.json", "issue.md", "split/index.json", "split/definitions/valkey.json"} {
+		if without[name] == "" {
+			t.Fatalf("no %s without an evidence file; want it written", name)
+		}
+	}
+
+	t.Run("in --previous-dir", func(t *testing.T) {
+		same(t, run(t, "previous"), without)
+	})
+
+	t.Run("in --out-dir", func(t *testing.T) {
+		const file = "split/evidence/22.json"
+		got := run(t, "split")
+		if got[file] != evidence {
+			t.Errorf("%s holds %q afterwards; want it as it was: %q", file, got[file], evidence)
+		}
+		delete(got, file)
+		same(t, got, without)
+	})
+}
+
 // Req 6.67 (task 26.1): the move of the previous status from the issue to
 // the files. With --previous-dir and --previous-body together, an empty
 // directory means the files were never written, so the issue is read and no
