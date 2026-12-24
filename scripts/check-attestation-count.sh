@@ -10,7 +10,7 @@
 #
 # Counted where cosign keeps them: the `.att` tag beside each digest is an OCI
 # manifest whose layers are the attestations, each annotated with its predicate
-# type. Read anonymously through crane, the way a consumer reads it; a missing
+# type. Read through crane, in the rescan under the job's ghcr.io login; a missing
 # `.att` tag is zero attestations, not an error.
 #
 # Every deviation is named (repository, digest, kind, count) and any deviation

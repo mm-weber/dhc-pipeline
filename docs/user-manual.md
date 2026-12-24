@@ -1102,8 +1102,8 @@ bottom:
 The daily rescan's summary adds the **consumer smoke test** (Req 9.13: the
 README's verify recipe, its published commands run unchanged, one step per
 shell, against one supported digest (`REF` set to it), each step's result
-(ok or failed, a failed step with its exit code), a missing opening line
-named, each
+(ok or failed; the exit code of a failed step stands in the step's error
+line), a missing opening line named, each
 suppressing statement counted as suppressed a
 reported finding, nothing to suppress (the finding is not reported at
 all) or missing (Trivy still reports the finding, which fails the run), and
@@ -1395,7 +1395,7 @@ the tags:
 - every tag still resolves to the previous digest, so consumers pull what
   they pulled yesterday;
 - nothing needs undoing. The next scheduled rebuild tries again by itself
-  whenever the new package set differs from the tagged digest's (it compares
+  unless the new package set is proven equal to the tagged digest's (it compares
   against the digest the tag points at, which is still the old one); a
   dispatch of `build` for the image releases at once, whatever the
   comparison would say.
@@ -2599,7 +2599,8 @@ Beneath the card: the clocks table with the decision beside each clock (the
 full attested statement opens under the row, no script needed). Every number
 is the status data's or a count over it; the pages load nothing from anywhere
 and run no code. They are today's picture and draw no history across days;
-the status branch's commits hold that.
+the status branch's commits hold that. A fuller website, for example one that
+draws each finding's clocks over the months, is not built.
 
 What each digest's attestation word means (F69; Req 6.63, 6.64). The status
 reads it from the day's re-attestation record, one word per digest, and the
@@ -3794,8 +3795,9 @@ it is unsigned, so there is nothing to verify it against.
 Req 1.17, the seam design Decision 11 declared and did not build: what the
 build backend takes in and what it must hand out, so that everything after
 it (scan gate, rescan, publish-on-change, VEX compilation, charts, status)
-depends on the outputs alone and a fork can swap the backend without
-touching a downstream plane. Today the backend is the `dhi.io/build`
+depends on the outputs, and on the five parts of the definition named at the
+end of this section, and a fork can swap the backend without touching a
+downstream plane. Today the backend is the `dhi.io/build`
 frontend for both archetypes; the declared alternative is apko plus Wolfi
 through the same contract.
 
@@ -3900,7 +3902,7 @@ there.
 | Build frontend `dhi.io/build` | substrate-inherited | digest-pinned `# syntax=` line; docker datasource, bumps reviewed by hand | apko plus Wolfi, the documented backend a fork targets; [the builder contract per archetype](#the-builder-contract-per-archetype) (Req 1.17: definition directory in, image by digest plus SBOM material out) is the seam |
 | Builder images `dhi.io/golang:*-dev` | substrate-inherited | digest-pinned `uses:`; reviewed by hand | Wolfi toolchain images through [the same contract](#the-builder-contract-per-archetype) |
 | Package repositories `dhi.io/apk/<distro>/<release>/main` and their keyring | substrate-inherited | `/main` lines only, enforced by `lint-pins.sh`; packages float by design (Req 1.9), the resolved set is recorded per digest in the attested SBOMs | Wolfi apk repositories; the `dhi.io` login the build step needs is an adoption constraint, stated, not hidden |
-| Runtime base layers (baselayout, certificates, libc) | substrate-inherited | from the repositories above; rebuilt daily, published on change (Req 2.14 to 2.16) | comes with the backend |
+| Runtime base layers (baselayout, certificates, libc) | substrate-inherited | from the repositories above; rebuilt daily, published unless proven equal (Req 2.14 to 2.16) | comes with the backend |
 | cert-manager sources (controller, webhook, cainjector) | upstream-inherited, `signed-tag` | GitHub's verification statement for the annotated tag, at bump time and daily | none needed; the class is per definition |
 | valkey sources (runtime and compat) | upstream-inherited, `signed-commit` | GitHub's verification statement for the commit the tag points at, at bump time and daily | none needed |
 | hardened-app source (the owner's own upstream) | upstream-inherited, `signed-commit` | the same, since v0.1.1 | none needed |
@@ -4019,7 +4021,7 @@ documentation — each states what it enforces and why it exists.
 | `vex-consumer.sh` | `<consumer> <out.jsonl> --root <dir> (--report <trivy.json> \| --scan <ref> …)` | One adapter per declared consumer, emitting the normalised suppression shape (Req 9.11); its trivy starts as `scan-image.sh` starts it, with an empty ignore file (Req 6.70) |
 | `vex-portability.sh` | `--root <dir> --label <l> --out <md> --json <auth.jsonl> [<other.jsonl>…]` | The portability block: agree, DIVERGENCE, absent per statement and consumer (Req 9.12) |
 | `portability-step.sh` | `<out-dir> <outputs-file>` | The rescan's VEX portability step, run by `rescan.yml` from the repository root (Req 9.12; findings F33, F34): for each authoritative report in `<out-dir>/trivy` it normalises the report through `vex-consumer.sh --report` (no second Trivy run), scans the same manifest with each other declared consumer and the digest's compiled documents, and appends one section to `<out-dir>/portability/block.md` through `vex-portability.sh`; the counts go to `<outputs-file>` as `blocks=`, `divergences=` and `unmeasured=` lines. A report that is not JSON or names no artifact, a failed authoritative normalisation, a manifest left without its section, and a divergence under `consumers.gating` each fail by name, exit 1 at the end, the other manifests still compared; a consumer whose scan produced no record is a warning and counts as unmeasured |
-| `consumer-smoke.sh` | `--root <dir> --readme <file> --ref <digest> --out <md> --json <f>` | The README's verify recipe, its published commands run unchanged, one step per shell, against one supported digest (`REF` set to it), the provenance step among its steps; the report names each step with its result (ok or failed), a failed step with its exit code (Req 9.13). Before the first step it runs `trivy-env-check.sh` on the root and refuses to run the recipe while a `TRIVY_` setting other than the declared database address is in the step's environment (Req 6.70); the recipe already runs in an empty folder, so no file of the repository reaches it. A refusal writes both reports anyway, `{"ran": false, "reason": ...}` and a "recipe: not run, because ..." line, and the rescan's summary says the smoke was not run and why instead of counting zeros (rule R10) |
+| `consumer-smoke.sh` | `--root <dir> --readme <file> --ref <digest> --out <md> --json <f>` | The README's verify recipe, its published commands run unchanged, one step per shell, against one supported digest (`REF` set to it), the provenance step among its steps; the report names each step with its result (ok or failed), the exit code of a failed step stands in its error line (Req 9.13). Before the first step it runs `trivy-env-check.sh` on the root and refuses to run the recipe while a `TRIVY_` setting other than the declared database address is in the step's environment (Req 6.70); the recipe already runs in an empty folder, so no file of the repository reaches it. A refusal writes both reports anyway, `{"ran": false, "reason": ...}` and a "recipe: not run, because ..." line, and the rescan's summary says the smoke was not run and why instead of counting zeros (rule R10) |
 
 ### Renovate managers
 
@@ -4323,7 +4325,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | Kyverno gate fails a carried policy: *"policy disallow-privilege-escalation -> resource default/Deployment/<name> failed: 1 - Privilege escalation is disallowed. All containers must set the securityContext.allowPrivilegeEscalation field to `false`."* (or another of the nineteen, each named for its control, for example `require-run-as-nonroot`, `restrict-seccomp-strict`, `disallow-capabilities-strict`) | A pod or one of its containers, init containers or ephemeral containers breaks the restricted Pod Security Standard (finding F16); the policy's name and its message name the control and the field | Set the named field in `config/values-hardened.yaml` at the level the message names; the canonical block is in [Adapt a chart](#adapt-a-chart). Never edit the carried file: `scripts/lint-carried.sh` fails validate on it (Req 7.14) |
 | e2e fails before any spec runs: `chart "<name>" is in the harness registry (test/harness) but has no entry in componentSpecs (test/e2e/components_test.go): no spec would run for it` | The chart was added to `harness.Components` only; the specs iterate `componentSpecs`, so nothing would install or probe it | Add the chart's entry to `componentSpecs` in `test/e2e/components_test.go`: its pod selector, the replica count readiness waits on, any extra install arguments |
 | e2e pods stuck `ImagePullBackOff` locally | Chart pins the index digest; a `kind load`-ed image can't match it | Let pods pull from ghcr (public), or mirror the workflow's kubelet-credential step |
-| grafana bump PR never opens for a release you can see | No public index carries its build id yet (recurring upstream gap on 13.x) | Wait, or confirm the id and pass `REFRESH_GRAFANA_BUILD_ID`; the refresh refuses rather than guesses |
+| grafana bump PR carries the version edit alone and fails validate's coherence lint | No public index carries its build id yet (recurring upstream gap on 13.x) | Wait, or confirm the id and pass `REFRESH_GRAFANA_BUILD_ID`; the refresh refuses rather than guesses |
 | Build-layer bump green everywhere except one image's scan gate | Toolchain bump fixed compiled images' stdlib CVEs; a repackage image's prebuilt binaries keep theirs | Triage the repackage image separately — usually the transfer lane |
 | `go get` / network call inside a definition's `runs:` fails: *network is unreachable* | Build stages have no egress — by design; acquisition happens only in the declared fetch phase | Declare the source in `files:`, or use the frontend's bump action for dependency surgery |
 | `validate`, step "live-evidence ledger covers every criterion (Req 7.11)": `::error file=docs/live-evidence.md::live evidence (Req 7.11): row <criterion> unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'` | An `unexercised` row's evidence cell starts with anything else, for example `No release-time scan has failed yet` (finding F31) | Start the cell with its kind: `awaiting: <the event that will exercise it>`, or, only where a live exercise harms consumers, `harms consumers: <why>` |

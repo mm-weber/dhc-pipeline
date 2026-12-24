@@ -11,7 +11,7 @@ How the lanes connect. Each lane is drawn below.
 flowchart LR
     U["Upstream tracking<br/>Renovate, at most every 6 h (Req 3.1),<br/>configured every 4 h"] --> G["Pull-request gate<br/>validate, build, scan, chart, e2e<br/>Req 1, 4, 5, 6.1, 7"]
     G -->|merge to main| R["Release<br/>build, scan, sign, attest<br/>Req 2"]
-    S["Daily rebuild<br/>04:47 UTC, published on change<br/>Req 2.14 to 2.17"] --> R
+    S["Daily rebuild<br/>04:47 UTC, published unless proven equal<br/>Req 2.14 to 2.17"] --> R
     DSP["Dispatch by the owner<br/>one image or all"] --> R
     R --> P["SLSA provenance<br/>Req 2.27 to 2.30<br/>Decision 15"]
     P --> T(["Tags move<br/>Req 2.7"])
@@ -199,7 +199,7 @@ flowchart LR
     TS["Renovate's rendered tracking scope<br/>equals a fresh render<br/>Req 1.14 · Decision 11"]
     PB["Every active definition has a chart probe<br/>or a proof of kind none with a reason<br/>Req 5.8 to 5.10 · Decision 14"]
     VR["The Kyverno policies and README block<br/>equal a fresh render<br/>Req 7.8, 7.9 · Decision 6"]
-    WP["Every cron, permissions block and<br/>dispatch input equals the declaration<br/>Req 7.10 · Decision 6"]
+    WP["Every cron, dispatch input, permissions block,<br/>runner and top-level env value<br/>equals the declaration<br/>Req 7.10 · Decision 6"]
     RW["Release switches well formed<br/>Req 2.13, 2.14, 2.17, 7.7"]
     AR["Accepted-risk files complete, no expiry<br/>past the largest ceiling, no ignore file elsewhere<br/>Req 6.11, 6.12 · Decision 7"]
     SC["Every key named in the schema; every value<br/>of its key's type, word list or pattern<br/>Req 7.12 · Decision 6"]
@@ -538,7 +538,7 @@ flowchart TB
 
 ## The release
 
-This lane turns a definition into a published image: one that carries tags, a signature, SBOMs, a VEX document and scan reports. It runs in `build.yml` on `main` and has three entries: a merge to `main` that changes a definition, the daily rebuild at 04:47 UTC, and a dispatch by the owner naming one image or none (none means every active definition). The daily rebuild first builds locally and publishes only when the packages inside changed. Every release pushes the image by digest (its content address) with no tag, scans exactly that digest, signs and attests it, and moves the tags last. Why this order: Decision 6, "publish with status". The provenance steps between the attestations and the tags are drawn once, in the [SLSA provenance](#slsa-provenance) lane.
+This lane turns a definition into a published image: one that carries tags, a signature, SBOMs, a VEX document and scan reports. It runs in `build.yml` on `main` and has three entries: a merge to `main` that changes a definition, the daily rebuild at 04:47 UTC, and a dispatch by the owner naming one image or none (none means every active definition). The daily rebuild first builds locally and publishes a definition unless its package set is proven equal to the published one. Every release pushes the image by digest (its content address) with no tag, scans exactly that digest, signs and attests it, and moves the tags last. Why this order: Decision 6, "publish with status". The provenance steps between the attestations and the tags are drawn once, in the [SLSA provenance](#slsa-provenance) lane.
 
 ### Which definitions
 
@@ -977,7 +977,7 @@ flowchart TB
     IN(["Today's supported reports and the KEV feed,<br/>from the graphs above"])
     AP[/"triage.aperture<br/>Req 6.49"/]
     ENR["Enrich: one EPSS lookup for the day's CVE ids,<br/>retried on every failure; a lookup that still fails,<br/>or whose answer is cut short, is recorded<br/>with its day and the run warns;<br/>KEV from the feed fetched above<br/>Req 6.3, 6.60"]
-    DED["Dedup: the ids open cve issues carry<br/>in their hidden marker · Req 6.3"]
+    DED["Dedup: the ids every cve issue, open or closed,<br/>carries in its hidden marker · Req 6.3, 6.65"]
     FILL["Fill in open issues: read their bodies,<br/>rewrite the KEV cell from today's catalogue<br/>and an EPSS cell that says unavailable,<br/>for an id today's lookup asked for<br/>Req 6.3"]
     UPD(["Open cve issues with their<br/>EPSS and KEV cells up to date"])
     NOEDIT(["The step fails by name; no further<br/>open issue edited today"])

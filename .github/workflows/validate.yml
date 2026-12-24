@@ -243,9 +243,9 @@ jobs:
       # The record of the failed scans is held too (F9): the scan step
       # creates unscanned.tsv and appends to it, and the job's last step
       # reads it back through scripts/check-unscanned.sh with no fallback.
-      # The read of the one open status issue is held the same way (F4): it
-      # goes through scripts/status-issue.sh with no fallback, the call being
-      # exactly the assignment number=$(scripts/status-issue.sh ...) after a
+      # The read of the month's status issue, among open and closed ones, is
+      # held the same way (F4, F72): it goes through scripts/status-issue.sh with no fallback, the call being
+      # exactly the assignment answer=$(scripts/status-issue.sh ...) after a
       # 'set -e' line, with no 'gh issue list' and no 'gh issue view' of the
       # step's own, and the status step runs only when it succeeded.
       # The fill-in step is handed the ids the EPSS lookup asked for (F18):

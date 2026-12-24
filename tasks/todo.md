@@ -42,7 +42,7 @@ track (`conductor/tracks.md`).
       its image.
       DONE 2026-12-08 with the bump to valkey 9.2.1 (the update round in
       one pull request): the comment names `docs/user-manual.md`.
-- [ ] The requirements checked against the code (the owner's call of
+- [x] (closed 2026-12-24) The requirements checked against the code (the owner's call of
       2026-11-21): a track of its own, right after task group 19. A
       read-only review holds every criterion of
       `.specs/dhc-catalogue-mvp/requirements.md` against the code and the

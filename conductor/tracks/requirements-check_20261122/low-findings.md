@@ -2,6 +2,12 @@
 
 **What this is.** The 56 low findings of [review.md](./review.md) (F39 to F94), each put as a decision: what it is, what the code does today, who is affected, and two to four options with cost and risk. F1 to F38 are decided in review.md; where one of those decisions (or a phase 3 cluster in [plan.md](./plan.md)) already covers or changes a low finding, the entry says so, and "covered by F<n>'s fix" is an option where that is true.
 
+## Status on 2026-12-24: closed
+
+**All 56 are fixed.** 26 already carried a status line saying so. The other 30 still read "still open" or "partly fixed", so four read-only reader agents read each of them against main cb8c83bb on 2026-12-24; their outputs are kept unedited in `readings/lows-2026-12-24/` ([readings/README.md](./readings/README.md)). 28 of the 30 were fixed in every part the owner had decided. Two lacked a part: F76 one box of a diagram, F81 a sentence a later pull request had dropped. The track's closing pull request adds both, and corrects the same false statements where the readers found them in places no decision had named.
+
+The sections below are the record of the earlier readings.
+
 ## Status on 2026-12-18
 
 **What changed.** Batch 3 is complete. F64, F66 and F68 are fixed by #536 (pull request A, merged 2026-12-16, 0806c42), and F65 by #536 and #545 (pull request B, merged 2026-12-17, 4dc4801, the owner's answers of 2026-12-16, with #544 widening Req 7.10); F67 by its own track, `go-function-presence_20261210`; F73, F74 and F77 by the documents pull request of batch 3, #512 (merged 2026-12-10, 636facb), whose text is still on main. The 28 findings of batches 4 to 7 were read again on 2026-12-18 against main b68ecea3 by four read-only reader agents, one per batch; their outputs are kept unedited in `readings/lows-2026-12-18/` ([readings/README.md](./readings/README.md)): batch4.md to batch7.md, the 46 commits since f127ebf in commits-since-f127ebf.txt and the checksums in SHA256SUMS. One of the 28 was fixed on the way: #529 rewrote the CONVENTIONS.md sentence of F41. F43 and F82 are wider than on 2026-12-08. Batch 4 was decided by the owner the same day. Batch 4's documents merged as #565 on 2026-12-18 (78aa535), and batch 5 was decided by the owner the same day. Batch 5's documents merged as #568 on 2026-12-19 (b6105af), and batch 6 was decided by the owner on 2026-12-21. Batch 6's documents merged as #575 the same day (cee816a), and its code is built in #577. Each finding of batches 4 to 7 carries a status line of 2026-12-18 above the one of 2026-12-08, and F73, F74 and F77 one above their line of 2026-12-10.
@@ -318,6 +324,8 @@ Decided 2026-12-24 (owner): option 2, code, with Req 1.6 reworded. scripts/lint-
 
 ## F42: The builder contract says nothing downstream reads a definition; several steps do
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch5.md)): fixed by #568.** The same statement left in another place is corrected by the closing pull request.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** The paragraph's wording is unchanged; it moved to docs/user-manual.md:3457-3465 ("None of them reads a definition to learn about an image", :3462). One more downstream reader came with #531 (a723e16): the start step reads the definition's version.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** The paragraph's wording is unchanged; it moved from :2752-2757 to :3235-3243. One more downstream reader was added by #485 (7ca2272).
@@ -346,6 +354,8 @@ Decided 2026-12-24 (owner): option 2, code, with Req 1.6 reworded. scripts/lint-
 Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5. The builder contract's paragraph "Downstream reads outputs only" (docs/user-manual.md:3506-3514 since #565; "None of them reads a definition to learn about an image" at :3511) names what steps after the build read from a definition: the option's three fields, the directory name, `image:` and `tags:`, a fourth since #531, `vars.VERSION`, which the start-up check reads for the text the image must print (scripts/smoke.sh:98-110, called at build.yml:535 and :1253), and a fifth, the source stanza, which the rescan's daily re-check of authenticity reads by class (scripts/check-authenticity.sh:98-125: the `# authenticity:` marker and the `git+https://` source with its `checksum:`, or the tarball url template with its per-architecture sha256 pins and `SEMVER_VERSION`). Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F43: The manual's list of validate checks is incomplete and out of order
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch4.md)): fixed by #565.**
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): still open, and wider.** Since 2026-12-08 the `conventions` job gained five check steps and the battery named one of them (#507, in run order); of the job's 120 steps, 37 are neither the checkout nor a suite, and 22 of those 37 are not named. The local block (docs/user-manual.md:3197-3202) is unchanged, and the scripts table has 74 rows for 81 scripts, `lint-carried.sh` and `lint-smoke.sh` among the seven without one.
 
@@ -517,6 +527,8 @@ Decided 2026-12-21 (owner): option 1, code, widened by one step. scripts/lint-re
 
 ## F49: The manual's cron table names one publish reason of several
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch4.md)): fixed by #565.** The same statement left in another place is corrected by the closing pull request.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): still open.** Neither cell changed (docs/user-manual.md:342 and :1175). A third place gives the narrow reason: .specs/dhc-catalogue-mvp/design.md:179-180, "publishes only when the resolved package set changed".
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): still open.** Nothing changed.
@@ -543,6 +555,8 @@ Decided 2026-12-21 (owner): option 1, code, widened by one step. scripts/lint-re
 Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 4. The two cells (docs/user-manual.md:342 and :1175) say a definition is published unless its package set is proven equal, pointing to the nightly paragraph (:903-918); the rule is build.yml:464-466 (the option's ":406-411" is stale). design.md:179-180 states the narrow reason too and is corrected in the same pull request. Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F50: Decision 6 says attestations use --recursive, and cites retired criteria
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch5.md)): fixed by #568.**
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** design.md:164-165 still says the attestations use `--recursive`, where build.yml:1404-1418 attests per target. The one commit on the decision since f127ebf, #551, changed a different clause.
 
@@ -573,6 +587,8 @@ Decided 2026-12-18 (owner): option 2, docs only, in the documents pull request o
 
 ## F51: Decision 6 still says workflows read the switches with yq
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch5.md)): fixed by #568.**
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** design.md:259 still says "Workflows read the switches at run time with `yq`", unchanged and on the same line; the workflows read them through scripts/release-policy.sh (build.yml:284-310, rescan.yml:166-167).
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** The sentence is unchanged and on the same line.
@@ -597,6 +613,8 @@ Decided 2026-12-18 (owner): option 2, docs only, in the documents pull request o
 Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5. The sentence "Workflows read the switches at run time with `yq`" (design.md:266 since #565; the option's ":256") points to D3's correction: the switches come through one reader, `scripts/release-policy.sh` (build.yml:284-310, rescan.yml:166-167, validate.yml:200 runs its `check`), as the D3 note says (:412-425), 146 lines on. Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F52: The manual's artifact list calls BuildKit provenance the verifiable link and leaves out the SLSA statement
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.**
 
 **Status 2026-12-03 (main 7c6024e): still open.** The artifact list still says BuildKit provenance "is what connects the SBOM's claims to verifiable materials" and still does not list the SLSA statement (docs/user-manual.md:211-214). #453 (F37) changed SECURITY.md and the recipe text, but not this list. Confidence: medium. Not verified here: re-read the full per-mode wording #453 put into SECURITY.md.
 
@@ -623,6 +641,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F53: Decision 10 says the manual's recipe runs daily; the README's copy is what runs
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.**
+
 **Status 2026-12-03 (main 7c6024e): still open.** Decision 10 still says "the manual's consumer recipe runs verbatim daily", now at .specs/dhc-catalogue-mvp/design.md:679-680. The rescan runs the README's copy (rescan.yml:662). Confidence: medium. Not verified here: re-check that the two copies are byte-identical today.
 
 **In short:** The consumer recipe (the commands a user runs to verify an image) appears in both the README and the manual, rendered from one source and held equal by a drift check. Decision 10 says the daily test runs "the manual's" recipe; it runs the README's. The two are the same text today, so this is wording only.
@@ -644,6 +664,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F54: The documents say every built-in Renovate manager is off; two are on
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch4.md)): fixed by #565.**
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): partly fixed, as on 2026-12-03 and 2026-12-08 (the partial fix is #469, a2af1e3).** Nothing merged since f127ebf touches the four wrong sentences (design.md:112-113, docs/user-manual.md:74, :345 and :1311), and three built-in managers are on, not two: `github-actions`, `gomod` and `npm` (renovate.json5:15).
 
@@ -672,6 +694,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 Decided 2026-12-18 (owner): option 1, docs only. Cluster 3.13 merged as #467, so this goes in a pull request of its own, the documents pull request of batch 4. The four places left (design.md:112-113, docs/user-manual.md:74, :345 and :1311) say custom regex managers plus three built-in managers on purpose, `github-actions`, `gomod` and `npm`, as renovate.json5:15 enables them; the option's text named only two, and npm is on since review F29 (#468). docs/CONVENTIONS.md:513-517 already says so and is not touched. Plan: spec.md, "Plan 2.4, batch 4".
 
 ## F55: lanes.md draws a refused refresh as a dead end; Renovate still opens the pull request
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch4.md)): fixed by #565.** The same statement left in another place is corrected by the closing pull request.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): still open.** No commit since f127ebf changed docs/lanes.md:88 or the nodes REF1 and REF2 (:106-107). Run on a copy holding the edit Renovate's manager makes (`#v1.21.4` in cert-manager-controller's definition), the refresh refused and wrote nothing, and `lint-pins.sh` then failed the edit by name.
 
@@ -732,6 +756,8 @@ Decided 2026-12-24 (owner): option 2, code, with Req 4.5 reworded. chart/chart.s
 
 ## F57: cert-manager's CRD install flag is a deviation the README does not list
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch5.md)): fixed by #577 and #578.**
+
 **Status 2026-12-22: the test's own flag goes in #578 (slice 79), the last part of option 1.** The cert-manager e2e installs with chart/cert-manager/config/values-hardened.yaml alone, and no component can carry an install argument of its own any more. Rendered from the pinned v1.21.3 archive: 6 CRDs with the overlay, 0 without its `crds` key.
 
 **Status 2026-12-21: built in #577 (batch 6's code pull request), option 1; the test's flag goes in slice 79.** chart/cert-manager/config/values-hardened.yaml sets `crds.enabled: true`, with a row in the README's deviations table. The e2e still passes the same value itself (test/e2e/components_test.go:31) until the follow-up pull request.
@@ -763,6 +789,8 @@ Decided 2026-12-21 (owner): option 1. `crds.enabled: true` moves into chart/cert
 
 ## F58: Two cases skip the daily compat-lapse report
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch2.md)): fixed by #476.**
+
 **Status 2026-12-03 (main 7c6024e): still open.** scripts/check-authenticity.sh was not touched in b233a53..7c6024e. Only the summary line in rescan.yml moved. Confidence: high. The probe was not rerun.
 
 **In short:** The daily rescan reports each compat decision whose review-by date has passed. In two cases it reports nothing: when the active-set read refuses, the script exits before the compat loop, yet the summary shows "0 lapsed"; and when a chart.yaml does not parse, that chart is skipped with no message. Validate refuses both inputs on any pull request, so they reach main only by a direct push.
@@ -784,6 +812,8 @@ Decided 2026-12-21 (owner): option 1. `crds.enabled: true` moves into chart/cert
 Decided 2026-12-05 (owner): option 1. A chart.yaml that does not parse is named and counted as not evaluated; when the script stops before the compat loop the summary says the compat dates were not evaluated, never 0. Req 4.10 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR A.
 
 ## F59: CONVENTIONS.md says there is no kyverno binary in the devcontainer
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch5.md)): fixed by #568.**
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** The sentence (docs/CONVENTIONS.md:765-768) is unchanged. CI's pin moved to Kyverno 1.20.0 (#553), so the devcontainer's 1.18.2 is now two minor versions behind.
 
@@ -811,6 +841,8 @@ Decided 2026-12-05 (owner): option 1. A chart.yaml that does not parse is named 
 Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request of batch 5. docs/CONVENTIONS.md:765-768 says the policy tests run in CI with the pinned kyverno (validate.yml:156-159), that `scripts/install-tool.sh` installs the same version locally, and that the devcontainer's copy may be older. Two details the option's text lacks: here the script needs `~/.local/bin` as its second argument, the manual's form (docs/user-manual.md:3259), since without one it installs into /usr/local/bin (install-tool.sh:51), which the devcontainer's user cannot write and which holds the image's 1.18.2; and CI's version is 1.20.0 since #553 (install-tool.sh:62), not 1.19.2. Option 2, moving the devcontainer, is a workspace change and was not chosen. Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F60: The hardened-app README says the image is private
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.**
 
 **Status 2026-12-03 (main 7c6024e): still open.** chart/hardened-app/README.md was not touched in the range. The comment is unchanged. Confidence: high
 
@@ -895,6 +927,8 @@ Decided 2026-12-24 (owner): option 2, code, with Req 5.9 and 5.10 reworded. scri
 Decided 2026-12-21 (owner): option 1. `test/go.mod` and `test/go.sum` join the harness pattern of e2e.yml:89, so a pull request that changes only them smoke-tests on the simplest component. Plan: spec.md, "Plan 2.4, batch 6".
 
 ## F63: design.md says e2e-framework creates the kind cluster; in CI the workflow does
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch5.md)): fixed by #568.**
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** The sentence is unchanged; it moved from design.md:1743 to :1851.
 
@@ -1021,6 +1055,8 @@ Decided 2026-12-10 (owner): option 2. In lint-log-anchors.sh, the section a not-
 
 **Done 2026-12-15** by track go-function-presence_20261210 (#511, #517, #523, #530, #533 and the pull request of task 23.6): every Go binary read for the functions an advisory names, stripped or not; the evidence kinds follow the measurement, `callers` added; the texts corrected, the earlier readings named in LOG 2026-12-15.
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch5.md)): fixed by the track go-function-presence_20261210 (#511, #517, #523, #530, #533, #535, #538).**
+
 **Status 2026-12-10 (main c8c1290): still open, put again twice that day.** govulncheck v1.6.0, the pin, reports a stripped binary at symbol level for every function an advisory names (its own test, `testdata/strip`), and four of the five images with Go binaries are stripped. Decided the same day: the track `go-function-presence_20261210` (#511) reads which listed functions each binary contains, inlined copies included; its pull request records the decision below.
 
 **Status 2026-12-03 (main 7c6024e): still open.** #463 added evidence kinds but does not define `govulncheck` as a symbol- or package-level result. No check reads a statement or its LOG entry against govulncheck levels. govulncheck-report.sh was not touched in the range. Confidence: high. Not verified here: re-run the probe.
@@ -1072,6 +1108,8 @@ Decided 2026-12-10 (owner): option 1. lint-accepted-risk.sh refuses a second ent
 
 ## F69: "Attested" on the page means today's document was compiled, and a skipped digest shows "not attested" though it is
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch2.md)): fixed by #480 and #481.**
+
 **Status 2026-12-03 (main 7c6024e): still open.** The meaning of "attested" is unchanged: the template draws it from `.Document`, which is loaded from the compiled out/*.openvex.json. A digest skipped today still has no document and is drawn "not attested". The manual sentence is unchanged and has moved. Confidence: medium. Not verified here: trace whether #454 (F9, unscanned run red) changes what is published on a skip day. The page step still depends only on the status step's success.
 
 **In short:** The catalogue page shows each digest as "attested" or "not attested". "Attested" is drawn when today's compiled OpenVEX document exists, not when an attestation was read from the registry. In practice a failed attestation withholds the whole page that day, so the page never shows "attested" wrongly. The opposite case does happen: a digest whose scan failed today is drawn "not attested", although yesterday's attestation is still on it.
@@ -1094,6 +1132,8 @@ Decided 2026-12-10 (owner): option 1. lint-accepted-risk.sh refuses a second ent
 Decided 2026-12-05 (owner): option 2; done in this branch. A digest skipped today is drawn 'attested earlier, not re-checked today' from the re-attestation record, which then carries what the registry shows on it; 'not attested' only when the registry shows no OpenVEX attestation. Req 6.64 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C. Review of PR C, 2026-12-06 (owner): the out-of-scope finding, option A, extended it to the findings' clocks (Req 6.64 amended): a skipped digest's findings keep their last published clocks, as a failed digest's do; PR D (spec.md, the same plan).
 
 ## F70: The "scanned without its VEX" safeguard can never trigger
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch2.md)): fixed by #476.**
 
 **Status 2026-12-03 (main 7c6024e): partly fixed by #456.** #456 (64b8853, "Review of the time rule, finding 5", option A) removed `|| true`. A failed compile now skips all of the digest's manifests, records them in unscanned.tsv and counts them as failed (.github/workflows/rescan.yml:265-273). The run goes red in the final step (:1279-1283), and with no reports the digest files no issues and blocks closes. What remains: the unreachable `VEXUnresolved` path, the "unresolved, no VEX applied" summary row, and stale docs. Confidence: high for the workflow change. Medium on whether every stale doc sentence is listed.
 
@@ -1120,6 +1160,8 @@ Decided 2026-12-05 (owner): finish the cleanup of option 1, whose workflow half 
 
 ## F71: One failed re-attestation withholds the whole day's status, issue and page
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch2.md)): fixed by #480, #481 and #483.**
+
 **Status 2026-12-03 (main 7c6024e): still open.** Nothing about this changed. When any digest fails, the script still exits 1 (scripts/reattest.sh:349). status_previous still runs only when the reattest step succeeded (.github/workflows/rescan.yml:973), and every later step and the page job still depend on it. #454 (F3) did add a new way for a digest to fail, and that failure is counted in the same total. Confidence: high. Not verified here: run reattest_test.sh.
 
 **In short:** Each day the rescan re-attests every digest's OpenVEX document. If any one digest fails, the script exits 1, and the status, the status issue and the page are not produced that day for any definition. This is a stated design choice (the documents are the clocks' input), and the run names the failure.
@@ -1141,6 +1183,8 @@ Decided 2026-12-05 (owner): finish the cleanup of option 1, whose workflow half 
 Decided 2026-12-05 (owner): option 2, withhold per digest; done in this branch. The status, the status issue and the page are built for every definition; a digest whose re-attestation failed shows 'not re-attested today' with its last known clocks; the run stays red naming the digest. Req 6.63 (new). Plan: spec.md, 'Plan 2.4, batch 2', PR C. Review of PR C, 2026-12-06 (owner): finding 1, option A, Req 6.63 amended: a finding last published fixed that the failed digest's report carries again reads undecided, not fixed; findings 5 and the out-of-scope finding go to two follow-up pull requests (spec.md, the review round of PR C).
 
 ## F72: The status issue body grows without limit
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch2.md)): fixed by #477.** The same statement left in another place is corrected by the closing pull request.
 
 **Status 2026-12-03 (main 7c6024e): still open.** Fixed findings are still carried forward for ever, and the body still holds every fixed row plus the full JSON. No size guard exists: a grep of triage/rescan, the workflows and scripts for 65536, "65,536" and "body limit" finds nothing. The publish step is still a plain `gh issue edit` under `set -euo pipefail`. Confidence: high
 
@@ -1241,6 +1285,8 @@ Decided 2026-12-10 (owner): option 1. Done in the documents pull request of batc
 
 ## F76: "One issue per CVE" is one issue per scanner id, and a closed issue can be filed again
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch2.md)): fixed by #477, its last part by the track's closing pull request.** docs/lanes.md still drew the duplicate check as reading open issues alone.
+
 **Status 2026-12-03 (main 7c6024e): partly fixed by #457.** Both documents now say "finding id, a CVE or a GHSA advisory": triage/README.md:249-251 and docs/user-manual.md:1237-1238, both changed by 5ea5ac0 (#457). The duplicate check still reads only open issues, so the code half of the finding is still there. Confidence: high. Not verified here: trace whether the reporter excludes ids of closed issues by any other route; found none.
 
 **In short:** The documents say the rescan files "one issue per CVE". It files one per scanner id, which can be a CVE or a GHSA advisory id. The duplicate check reads only open issues (up to 500); on a day the lifecycle withholds reopens, a finding whose issue is closed gets a second, new issue.
@@ -1314,6 +1360,8 @@ Decided 2026-12-10 (owner): option 1. The three places say that the cron announc
 
 ## F79: The manual's scan-gate steps leave out the KEV exception-tier step
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch4.md)): fixed by #565.** The same statement left in another place is corrected by the closing pull request.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): still open.** The scan-gate list (docs/user-manual.md:443-574) gained text in four places since 2026-12-08 but still has no item for the tier step (build.yml:1089), and item 5 still writes the range as a fixed `HIGH,CRITICAL` (:499).
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch4.md)): still open.** Nothing changed.
@@ -1340,6 +1388,8 @@ Decided 2026-12-18 (owner): option 1, docs only. Cluster 3.6 merged as #457, so 
 
 ## F80: design.md says a drill run publishes attestations only
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch2.md)): fixed by #476.**
+
 **Status 2026-12-03 (main 7c6024e): still open.** The sentence has not changed. It now sits at .specs/dhc-catalogue-mvp/design.md:2284 (it was at :1744). The rescan still runs enrich, report, status and page after a `kev-synthetic` fetch, and the manual's per-drill account is still correct at docs/user-manual.md:1012-1023. Confidence: high for the text. Not verified here: re-trace every `if:` chain for the kev-outage case.
 
 **In short:** The rescan can be run as a "drill" that swaps the KEV feed for a test one. The design says a drill run publishes attestations only, and the issues, status and page wait for the next scheduled run. With the `kev-synthetic` drill the issues, status and page all run; with `kev-outage` the issue set and status are withheld but issue closes and supply-chain issues still happen. The manual says this correctly.
@@ -1360,6 +1410,8 @@ Decided 2026-12-18 (owner): option 1, docs only. Cluster 3.6 merged as #457, so 
 Decided 2026-12-05 (owner): option 1. design.md says what each drill publishes, as the manual does. Plan: spec.md, 'Plan 2.4, batch 2', PR A.
 
 ## F81: The manual says a Pages dashboard does not exist yet
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch2.md)): fixed by #476, restored by the track's closing pull request.** #579 had rewritten the section and dropped the sentence that a fuller website is not built.
 
 **Status 2026-12-03 (main 7c6024e): still open.** The sentence has not changed. It moved from :859-860 to docs/user-manual.md:1538-1539. The page is still built and deployed. Confidence: high.
 
@@ -1519,6 +1571,8 @@ Decided 2026-12-21 (owner): option 1, docs and code. Req 7.7 admits a free-text 
 
 ## F87: CONVENTIONS.md says the frontend compiles every definition on each PR build
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch5.md)): fixed by #568.**
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch5.md)): still open.** The sentence (docs/CONVENTIONS.md:377-379) is unchanged, and #531 gave build.yml's `detect` step one more reason to build a definition a pull request does not change: a changed smoke check under `smoke:` (build.yml:166-178).
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch5.md)): still open.** The sentence is unchanged.
@@ -1543,6 +1597,8 @@ Decided 2026-12-21 (owner): option 1, docs and code. Req 7.7 admits a free-text 
 Decided 2026-12-18 (owner): option 1, docs only, with the option's wording widened to what the code does. Cluster 3.15 merged as #469, so this goes in the documents pull request of batch 5. docs/CONVENTIONS.md:377-379 says what a pull request compiles: the definitions it changes (build.yml:120) and those it affects otherwise, the images named by changed VEX statements (:132-153), a canary on a change to build.yml (:154-159), the image of a changed accepted-risk file (:160-165) and, since #531, the definition whose smoke check changed (:166-178). Plan: spec.md, "Plan 2.4, batch 5".
 
 ## F88: The manual's line for the workflow-policy lint leaves out dispatch inputs
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch4.md)): fixed by #500 and #565.**
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch4.md)): partly fixed by #500 (00ca296, merged 2026-12-09).** The manual's row (docs/user-manual.md:3554) names the dispatch inputs, the top-level `env:` block, the runners and the variables that steer a tool. The validate step keeps its name "workflow schedule + permissions vs policy file (Req 7.10)" (validate.yml:179), quoted 14 times in five files (15 with triage/LOG.md:6300-6301, which breaks the name across two lines), and conductor/tracks/policy-runs-on_20261210/spec.md:88 records the choice to keep it.
 
@@ -1602,6 +1658,8 @@ Decided 2026-12-24 (owner): option 1, code, in both readers, with Req 9.18 rewor
 
 ## F90: The documents say the smoke test runs the recipe verbatim and reports every step's exit code
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.** The closing pull request corrects where the exit code stands and one comment; comments and pass messages of scripts/consumer-smoke_test.sh still say "verbatim".
+
 **Status 2026-12-03 (main 7c6024e): partly fixed by #453.** #453 (6a32991) removed both "every step's exit code" (user-manual.md:841-843 now says "each step's result (ok or failed)") and the added pipefail (consumer-smoke.sh:142 is a plain `bash -c`, and the recipe opens with `set -euo pipefail`). It also rewrote the lanes.md truth line. The "verbatim" claim remains in several places, while the script still splits the recipe into steps and substitutes REF. Confidence: high
 
 **In short:** The daily smoke test runs the README's verify recipe against one published image. The documents say it runs the recipe "verbatim" and reports "every step's exit code". In fact it splits the recipe into steps, puts the real digest in place of `REF`, runs each step in its own shell with `pipefail` added, and records only "ok" or "failed"; the exit code appears only in a failed step's error line.
@@ -1625,6 +1683,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F91: SECURITY.md says no digest has been revoked and no advisory published
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.**
+
 **Status 2026-12-03 (main 7c6024e): still open.** SECURITY.md was edited by #453, #468 and #470, but neither sentence changed. The lines only moved. Confidence: high
 
 **In short:** SECURITY.md says "No digest has been revoked" and that no advisory "has been published as of 2026-09-07". The revocation drill (task 16.12) revoked the drill image's digest on 2026-11-05, and its advisory was published on 2026-11-07. The advisory sentence is dated, so it was true for its date, but a reader takes it as current.
@@ -1647,6 +1707,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F92: The terms memo's re-verification date has passed
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474 and #478.**
 
 **Status 2026-12-03 (main 7c6024e): still open.** There is no new memo, and the date is unchanged everywhere. #465 (review-by) and #456 (lint-time) did not add a check on register-row dates. Confidence: medium. Not verified here: trace every lint for a register-date rule. A grep of scripts for M6 or register dates found none.
 
@@ -1674,6 +1736,8 @@ Option 3 added 2026-12-05 (owner): `scripts/lint-register-dates.sh` reads every 
 
 ## F93: Decision 10 says the daily checks are all anonymous
 
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.** The same statement left in another place is corrected by the closing pull request.
+
 **Status 2026-12-03 (main 7c6024e): still open.** Decision 10's sentence is unchanged, and rescan still logs in with no logout. New since the sheet: #459 added a third anonymous check, check-removed.sh (rescan.yml:530-541, via curl, which does not read docker's config). That leaves the logged-in checks as they were. Confidence: high. Not verified here: re-check check-visibility.sh beyond its header.
 
 **In short:** Decision 10 says the new daily checks are "all anonymous reads or pulls, no new permissions", so they see what a consumer sees. The rescan job logs in to ghcr.io at the start and never logs out, so the smoke test, the portability scans and the revoked-tags listing run with the workflow's login. Only the governance and visibility checks read anonymously. That images can be pulled anonymously is asserted separately (Req 2.21).
@@ -1699,6 +1763,8 @@ Option 3 added 2026-12-05 (owner): `scripts/lint-register-dates.sh` reads every 
 Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F94: The revocation schema does not require the tombstone digest
+
+**Status 2026-12-24 (main cb8c83bb; [reading](./readings/lows-2026-12-24/batch1.md)): fixed by #474.**
 
 **Status 2026-12-03 (main 7c6024e): still open.** No PR in b233a53..7c6024e touched triage/revocations.schema.yaml or triage/revocations.yaml. The tombstone field is still optional for every withdrawal kind. Confidence: high for the schema text. Not verified here: run yamale.
 

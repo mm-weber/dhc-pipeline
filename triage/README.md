@@ -193,7 +193,10 @@ daemon:
 2. **Grype** runs as an independent **second opinion** — different DB and matcher
    — whenever a `CRITICAL` remains (a convention; its criterion, Req 6.6, was
    retired 2026-08-26 for the declared consumers, Req 9.11 to 9.13).
-3. The gate **fails the PR** if any `HIGH` or `CRITICAL` survives suppression
+3. **Each exception is held to its tier** against the KEV feed (Req 6.50): an
+   entry past the ceiling its finding earns, or a feed that cannot be read
+   (Req 6.59), fails the PR by name.
+4. The gate **fails the PR** if any `HIGH` or `CRITICAL` survives suppression
    (Req 6.1). Trivy and Grype reports are attached as workflow artifacts, and the
    counts are written to the job summary.
 

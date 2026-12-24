@@ -1055,7 +1055,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      nothing about Decision 7 changes. The builder contract is documented per
      archetype (1.17): a definition directory in, an image pushed by digest
      plus per-platform SBOM material with pull checksums out; downstream
-     planes consume only contract outputs, already true by construction, and
+     planes consume only contract outputs, already true by construction
+     (corrected 2026-12-24, finding F42: they also read five parts of the
+     definition, which the manual's builder contract names), and
      the trust-boundary table names each archetype's installed backend and
      its alternative. Grafana's tarball ships as a reference definition
      behind the active-set switch. Two boundaries drawn on the review's
@@ -1157,7 +1159,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      concepts.md carries the builder contract per archetype (one definition
      directory in; an image pushed by digest and per-platform SPDX plus
      CycloneDX SBOMs carrying apk pull checksums out; the source stanza the only
-     per-archetype difference; every downstream plane reading outputs alone),
+     per-archetype difference; every downstream plane reading outputs alone,
+     which finding F42 corrected: five parts of the definition too),
      linked from the trust-boundary table's two backend rows (Req 1.17).
      CONVENTIONS gained the active-set section (reference set, active set, what
      deactivation changes the same day and what it leaves running, the avoid
