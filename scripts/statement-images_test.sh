@@ -31,7 +31,8 @@
 # definition's image: line. For each the script prints no line on standard output and one
 # ::notice line on standard error, which holds the product's @id as written and says not measured,
 # and goes on. scripts/lint-vex-product.sh refuses such a product (Req 6.17); this script only says
-# what it did not read.
+# what it did not read. A new claim without a version whose definitions list no tag gets the same
+# line: nothing is published for its product, and Req 6.73 asks that it be named.
 #
 # Nothing is a stand-in here. The script runs the real scripts/lint-vex-append.sh and reads the
 # definitions through the real scripts/definition-lib.sh, and a case builds the base and the head
@@ -65,12 +66,13 @@ fresh() {
 # definition: the definition $2 of the tree $1, which publishes the repository $3 under the tags
 # given: image/$2/image.yaml with its image: line and its tags: list, and its name in the active
 # set of the tree's catalogue-policy.yaml. The lint reads that file for its removed list, of which
-# there is none here.
+# there is none here. Given no tag, the definition has no tags: key at all.
 definition() { # tree, name, repository, tag...
   local root=$1 name=$2 repository=$3 tag
   shift 3
   mkdir -p "$root/image/$name"
-  { printf 'name: %s\nimage: %s\ntags:\n' "$name" "$repository"
+  { printf 'name: %s\nimage: %s\n' "$name" "$repository"
+    [ $# -eq 0 ] || printf 'tags:\n'
     for tag in "$@"; do printf '  - %s\n' "$tag"; done
     printf 'platforms:\n  - linux/amd64\n  - linux/arm64\n'
   } > "$root/image/$name/image.yaml"
@@ -273,6 +275,39 @@ if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES 
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
 elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the one line of the product a definition publishes" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 elif [ "$notices" != "$want_notices" ]; then fail "$name" "the ::notice lines on stderr are not exactly two, one for each product that names no image" "--- wanted, in any order:" "$want_notices" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 6: a new claim without a version about an image whose definitions list no tag is not measured,
+# by name (Req 6.73). Such a claim names every tag of its definitions, and here there is none, so
+# nothing is published for its product. Two definitions: loki, whose image.yaml has its image: line
+# and no tags: key, and grafana, with a floating pair and an exact tag. The base holds one
+# statement about grafana at an older release, whose tag the head no longer lists, and the head
+# keeps it. The head adds one statement on CVE-2026-6001 in a file of its own, not_affected with
+# vulnerable_code_not_in_execute_path, about two products without a version, loki first and grafana
+# after it. The lint counts two new claims. The script exits 0, stdout is exactly grafana's three
+# lines, and stderr holds exactly one ::notice line of the script, the line every product without
+# an image gets, with loki's @id.
+name="one new statement without a version about an image whose definition lists no tags and about one with three: stdout is the three lines of the second, stderr one ::notice line of not measured with the first product's @id, exit 0"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+tags=(13-alpine3.23 13.1-alpine3.23 13.1.7-alpine3.23)
+untagged="pkg:oci/loki?repository_url=ghcr.io%2Facme%2Fdhc%2Floki"
+for tree in "$BASE" "$HEAD"; do
+  definition "$tree" loki ghcr.io/acme/dhc/loki
+  definition "$tree" grafana "$repo" "${tags[@]}"
+done
+published=$(statement CVE-2026-1001 "$STATUS" "$JUSTIFICATION" 2026-12-01T00:00:00Z "pkg:oci/grafana@13.0.9-alpine3.23?repository_url=ghcr.io%2Facme%2Fdhc%2Fgrafana")
+added=$(statement CVE-2026-6001 "$STATUS" "$JUSTIFICATION" 2026-12-20T00:00:00Z "$untagged" "pkg:oci/grafana?repository_url=ghcr.io%2Facme%2Fdhc%2Fgrafana")
+for tree in "$BASE" "$HEAD"; do vex "$tree" CVE-2026-1001.openvex.json <<<"$published"; done
+vex "$HEAD" CVE-2026-6001.openvex.json <<<"$added"
+for tag in "${tags[@]}"; do printf '%s\t%s\n' "$repo" "$tag"; done | LC_ALL=C sort > "$SB/want"
+want_notices="::notice::statement-images: $untagged names no image this catalogue publishes, so nothing is read for it: not measured (Req 6.73)"
+run
+notices=$(grep -- '^::notice::' <<<"$ERR")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the three lines of the definition that lists tags" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ "$notices" != "$want_notices" ]; then fail "$name" "the ::notice lines on stderr are not exactly one, for the product whose definition lists no tags" "--- wanted:" "$want_notices" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo

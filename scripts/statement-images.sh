@@ -19,11 +19,12 @@
 # sorted (LC_ALL=C), each once, which scripts/image-manifests.sh reads, and nothing else.
 # A new claim with that status and that justification whose product names no image of this
 # catalogue is not measured, by name, and fails nothing: a product whose purl is not of type oci,
-# and a pkg:oci product whose name no definition of the head publishes. For each the script prints
-# no line on standard output and one line on standard error,
+# a pkg:oci product whose name no definition of the head publishes, and one without a version
+# whose definitions list no tag, since nothing is published for it. For each the script prints no
+# line on standard output and one line on standard error,
 #   ::notice::statement-images: <the product's @id as written> names no image this catalogue publishes, so nothing is read for it: not measured (Req 6.73)
-# and goes on; scripts/lint-vex-product.sh is what refuses such a product (Req 6.17). A new claim
-# of another status or justification is passed over without a word.
+# and goes on; scripts/lint-vex-product.sh is what refuses a product of the first two kinds
+# (Req 6.17). A new claim of another status or justification is passed over without a word.
 # A change the append lint refuses is not read. When the lint ends with any exit code but 0, which
 # claims are new is not settled, though the lint writes its file then too. The script reads no
 # claim from it, prints nothing on standard output, lets the lint's own lines through on standard
@@ -43,7 +44,7 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
 fi
 root="${2:-$HERE/..}"
 
-# The lint's file of the new claims lives here.
+# The lint's file of the new claims lives here, and the pairs of the claim being read.
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
@@ -61,18 +62,19 @@ fi
 jq -r 'select(.status == "not_affected" and .justification == "vulnerable_code_not_in_execute_path")
        | [.type, .name, .version, .product] | join("\u001f")' "$tmp/new" |
   while IFS=$'\x1f' read -r type name version product; do
-    definitions=""
-    [ "$type" != oci ] || definitions=$(definitions_publishing "$root" "$name")
-    if [ -z "$definitions" ]; then
-      echo "::notice::statement-images: $product names no image this catalogue publishes, so nothing is read for it: not measured (Req 6.73)" >&2
-      continue
-    fi
-    while IFS= read -r definition; do
+    # The claim's pairs go through a file, so that a claim that gave none can be named.
+    : >"$tmp/pairs"
+    [ "$type" != oci ] || definitions_publishing "$root" "$name" | while IFS= read -r definition; do
       repository=$(published_repository "$root/$definition")
       if [ -n "$version" ]; then
         printf '%s\n' "$version"
       else
         published_tags "$root/$definition"
       fi | while IFS= read -r tag; do printf '%s\t%s\n' "$repository" "$tag"; done
-    done <<<"$definitions"
+    done >"$tmp/pairs"
+    if [ ! -s "$tmp/pairs" ]; then
+      echo "::notice::statement-images: $product names no image this catalogue publishes, so nothing is read for it: not measured (Req 6.73)" >&2
+      continue
+    fi
+    cat "$tmp/pairs"
   done | LC_ALL=C sort -u
