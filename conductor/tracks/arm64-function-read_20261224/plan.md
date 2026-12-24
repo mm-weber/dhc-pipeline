@@ -26,7 +26,7 @@ Dependency: phase 0 merged. Written for the drafted answers.
 - [x] **1.3 RED and GREEN:** a position-independent arm64 build of go1.27; an arm64 build with a Go experiment (5a7306d2: the position-independent case; the experiment case not built, see the deviations)
 - [x] **1.4 RED and GREEN:** a third processor refused by name with its release (386, riscv64); the refusal says which pairs the command reads (in 3cd56156; the refusal names the binary's own pair, see the deviations)
 - [x] **1.5** ADR 0007's amendment; the command's doc comment, `triage/README.md` and the manual where they say amd64 only (the doc comment in 3cd56156; the README and the manual say it nowhere about this command, so they stay; the stub refusals of `scripts/go-function-scan_test.sh` and `scripts/go-function-report_test.sh` follow the command's new line)
-- [ ] **1.6** The pull request; the owner merges (checkpoint)
+- [ ] **1.6** The pull request; the owner merges (checkpoint): #589, opened 2026-12-24
 
 ### Verification (orchestrator)
 
