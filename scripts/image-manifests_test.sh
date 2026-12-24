@@ -11,10 +11,11 @@
 # the platform as os/architecture and the digest that manifest's own (sha256:...), so that each can
 # be pulled by digest. Entries of the index whose platform is unknown/unknown, or that carry the
 # annotation vnd.docker.reference.type (BuildKit's attestation manifests), are no images and are
-# left out, as scripts/enumerate-catalogue.sh leaves them out. Several tags that serve the same
-# manifest give one row, the tags joined by commas. A tag the registry does not hold is a notice
-# and not a failure. Any other failed read, a tag that serves no index, and a platform other than
-# linux/amd64 and linux/arm64 fail by name. Messages go to standard error.
+# left out, as scripts/enumerate-catalogue.sh leaves them out. Several tags of a repository that
+# serve the same manifest give one row, the tags joined by commas in the order the pairs arrived.
+# A tag the registry does not hold is a notice and not a failure. Any other failed read, a tag that
+# serves no index, and a platform other than linux/amd64 and linux/arm64 fail by name. Messages go
+# to standard error.
 #
 # crane is a stand-in here: a small script in the case's sandbox, first on PATH, that appends its
 # name and arguments to one log and prints what the case has the registry serve for the reference
@@ -157,6 +158,45 @@ if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFES
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
 elif ! called "crane manifest $repo:$tag"; then fail "$name" "no call: crane manifest $repo:$tag" "--- calls:" "$(cat "$CALLS")"
 elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows, one per platform manifest" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 2: several tags of a repository that serve the same manifest give one row for it (FR-2). The
+# catalogue's floating tags are the reason: 13-alpine3.23, 13.1-alpine3.23 and 13.1.11-alpine3.23
+# serve one index, and each platform manifest is to be read once, not once per tag. Three pairs of
+# one repository whose tags serve the fixture index, in an order that is not the sorted one, and
+# between them a pair of another repository whose tag serves an index with other digests. stdout
+# is exactly four rows: for the first repository one row per platform, its three tags joined by
+# commas in the order the pairs arrived; for the second one row per platform with its one tag.
+# Two tags of a repository are joined only in a row whose platform and digest are the same.
+name="three tags of one repository that serve the same index, not in sorted order, and a tag of another repository with other digests: four rows, one per platform and repository, the three tags joined by commas in the order they arrived, exit 0"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+other=ghcr.io/acme/dhc/valkey
+other_amd64=sha256:e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4
+other_arm64=sha256:f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5
+sed -e "s/$AMD64/$other_amd64/" -e "s/$ARM64/$other_arm64/" \
+  -e "s/$AMD64_ATTESTATION/sha256:0606060606060606060606060606060606060606060606060606060606060606/" \
+  -e "s/$ARM64_ATTESTATION/sha256:1717171717171717171717171717171717171717171717171717171717171717/" \
+  "$FIX/index.json" > "$FIX/other-index.json"
+for tag in 13.1.11-alpine3.23 13-alpine3.23 13.1-alpine3.23; do serve "$repo:$tag"; done
+serve "$other:9.0-alpine3.23" "$FIX/other-index.json"
+printf '%s\t%s\n' "$repo" 13.1.11-alpine3.23 "$other" 9.0-alpine3.23 "$repo" 13-alpine3.23 "$repo" 13.1-alpine3.23 > "$SB/pairs"
+run < "$SB/pairs"
+tags=13.1.11-alpine3.23,13-alpine3.23,13.1-alpine3.23
+want=$(printf '%s\t%s\t%s\t%s\n' \
+  "$repo" "$tags" linux/amd64 "$AMD64" \
+  "$repo" "$tags" linux/arm64 "$ARM64" \
+  "$other" 9.0-alpine3.23 linux/amd64 "$other_amd64" \
+  "$other" 9.0-alpine3.23 linux/arm64 "$other_arm64" | LC_ALL=C sort)
+got=$(LC_ALL=C sort <<<"$OUT")
+missing=()
+for ref in "$repo:13.1.11-alpine3.23" "$other:9.0-alpine3.23" "$repo:13-alpine3.23" "$repo:13.1-alpine3.23"; do
+  called "crane manifest $ref" || missing+=("no call: crane manifest $ref")
+done
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFESTS is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "${#missing[@]}" -gt 0 ]; then fail "$name" "${missing[@]}" "--- calls:" "$(cat "$CALLS")"
+elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the four rows, one per platform manifest of each repository, the tags that serve it joined" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
