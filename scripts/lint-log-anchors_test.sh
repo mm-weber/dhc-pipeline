@@ -585,5 +585,27 @@ out=$(run statements); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" \
   && pass "a statement of the rule's day whose only evidence kind is structural is not asked for a report" || fail "structural as the only evidence kind" "rc=$rc" "$out"
 
+# 10d: a report's heading counts only on a line that also names the run it comes from: a reviewer
+#      follows the run to the report, and a heading alone points nowhere. 10a's sandbox and
+#      statement, the cited section holding the linux/amd64 line with its run, as before, and the
+#      linux/arm64 heading on a line of its own, the run alone on the line before it, so the run is
+#      asked on the heading's own line and not somewhere in the section. Refused with exactly one
+#      ::error line, on the statement's file, which names linux/arm64 and Req 6.74 and says that
+#      the line names the run. No ::error line names linux/amd64.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64"$'\n'"run 51615086375"$'\n'"${REPORT_ARM64#run 51615086375, }" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+said=${errs#*::error file=triage/vex/CVE-2026-100349.openvex.json::}
+if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
+   && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+   && grep -qF "linux/arm64" <<<"$said" && grep -qF "Req 6.74" <<<"$said" && grep -qw "run" <<<"$said" \
+   && ! grep -qF "linux/amd64" <<<"$errs"; then
+  pass "a report's heading on a line without its run does not count: refused, naming linux/arm64, the run and Req 6.74"
+else
+  fail "a report's heading on a line without its run" "rc=$rc errors=$n" "$out"
+fi
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

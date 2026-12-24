@@ -52,9 +52,11 @@
 # Req 6.74 (task 27.4): such a statement is attached to every platform
 # manifest of its image, so, its citations resolved and F22 and F66 passed, it
 # is asked for one cited report for each platform of each published image its
-# products name. A cited report is a line, in a section the statement cites,
-# that holds the heading the read of a published image prints
-# (scripts/go-function-published.sh, Req 6.73):
+# products name. A cited report is one line, in a section the statement
+# cites, that holds both the run the report comes from and the heading the
+# read of a published image prints (scripts/go-function-published.sh,
+# Req 6.73), the run before the heading or after it:
+#   run <digits>
 #   Go functions: <repository>:<tags> (<platform>, sha256:<64 hex>)
 # A product is asked when it is a pkg:oci purl that carries a version and one
 # repository_url. The repository is that repository_url, decoded, and the
@@ -167,7 +169,9 @@ def uncited_reports(products, cited):
     """Req 6.74: (repository, version, platform) for each report the cited sections do not hold. A product is asked
     when it is a pkg:oci purl with a version and one repository_url, for each platform of its name's definitions."""
     text = "\n".join(section_text(*resolve(c.rstrip("."))[:2]) for c in cited)
-    held = {(r, t, p) for r, tags, p in re.findall(r"Go functions: (\S+):(\S+) \((\S+), sha256:[0-9a-f]{64}\)", text) for t in tags.split(",")}
+    # A heading counts on a line that also names its run, before it or after it: the run is what a reviewer follows to the report.
+    held = {(r, t, p) for line in text.splitlines() if re.search(r"\brun \d+", line)
+            for r, tags, p in re.findall(r"Go functions: (\S+):(\S+) \((\S+), sha256:[0-9a-f]{64}\)", line) for t in tags.split(",")}
     out = []
     for product in products if isinstance(products, list) else []:
         pid = product.get("@id") if isinstance(product, dict) else None
@@ -274,7 +278,7 @@ if mode in ("statements", "all"):
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and kinds_named(vuln, found) & MEASURED and names_cve([vuln] + aliases, found) and not before_rule_day(s.get("timestamp")):
                 for repository, version, platform in uncited_reports(s.get("products"), found):
                     no_report += 1
-                    error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository}:{version} for {platform}, a line with 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)' as the read of the published image prints it; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
+                    error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository}:{version} for {platform}: one line that names the run of the read, 'run <number>', and holds the heading that read prints, 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)'; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
                 if ok:
