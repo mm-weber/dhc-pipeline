@@ -81,12 +81,17 @@
 #     above name what broke), so nothing of this manifest is reported: a partial report would read
 #     as measured (Req 6.73, finding F21)
 # standard output stays empty, and nothing is appended to GITHUB_STEP_SUMMARY.
+# The read never ends red without naming its manifest. Whatever else fails, the build of
+# gofunc-address and advisory-functions, scripts/go-advisories-db.sh, the report, a full disk, is
+# caught by one guard on the way out, which adds one more line on standard error, the last,
+#   ::error::<repository>@<digest> (<platform>): the read ended early with exit <code> (the lines
+#     above say where), so nothing more of this manifest is reported (Req 6.73, finding F21)
+# <code> being the failing command's. A failure that has a line of its own gets no second one.
 # What go, docker and the scripts it runs print goes to standard error, so that it never lands in
-# the section. Exit 0 when the manifest was read, also when it holds no Go binary; 1 when
-# govulncheck did not install, the manifest could not be pulled, its filesystem could not be
-# exported or the scan did not read every Go binary, whatever the tool's exit code was, or when a
-# Go binary of it could not be read precisely; 2 for usage, or when GOVULNCHECK_VERSION is not
-# set. Any other command that fails ends the read where it stands, with its exit code.
+# the section. Exit 0 when the manifest was read, also when it holds no Go binary, and no
+# ::error:: line then; 2 for usage, or when GOVULNCHECK_VERSION is not set, with the one line that
+# says so; 1 for every other end, whatever the failing command's exit code was, named by its
+# manifest in one of the ::error:: lines above.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -106,10 +111,25 @@ digest=$4
 # The manifest is named by its digest wherever the build's step names its ref.
 ref="$repository@$digest"
 
+# The guard on the way out, set before anything of the read can fail. The work directory goes,
+# and a read that ends red without a line of its own gets the one that names its manifest, with
+# exit 1 whatever the failing command's code was (finding F21). A failure that prints its own line
+# sets named and gets no second one; a usage error ends above, before the guard is set; a read
+# that ends well prints none.
+work=""
+named=false
+on_exit() {
+  local code=$?
+  [ -z "$work" ] || rm -rf "$work" || true
+  if [ "$code" -ne 0 ] && [ "$named" != true ]; then
+    echo "::error::${ref} (${platform}): the read ended early with exit ${code} (the lines above say where), so nothing more of this manifest is reported (Req 6.73, finding F21)" >&2
+    exit 1
+  fi
+}
+trap on_exit EXIT
 # The tools built here, the export, what the scan writes and the report live here, and go when
 # the script ends.
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 
 # The tools of the read, before anything is pulled. What they print goes to standard error:
 # standard output is the notices and the section.
@@ -128,7 +148,7 @@ attempt=1; total=$(DHC_RETRY_RESTS="$retry_rests" retry_total)
 until go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" >&2; do
   if ! rest=$(DHC_RETRY_RESTS="$retry_rests" retry_rest "$attempt"); then
     echo "::error::${ref} (${platform}): govulncheck ${GOVULNCHECK_VERSION} did not install after ${attempt} attempts, so nothing of this manifest was read (Req 6.73, finding F21)" >&2
-    exit 1
+    named=true; exit 1
   fi
   attempt=$((attempt + 1))
   echo "retrying go install govulncheck@${GOVULNCHECK_VERSION} in ${rest%%|*}s (attempt ${attempt} of ${total})" >&2
@@ -155,7 +175,7 @@ localdb="$work/go-advisories-db"
 # a section would read as a reading, and the exit is 1 whatever docker's was.
 if ! docker pull "$ref" >&2; then
   echo "::error::${ref} (${platform}): the manifest could not be pulled, so nothing of it was read (Req 6.73)" >&2
-  exit 1
+  named=true; exit 1
 fi
 
 # Export the image filesystem rather than guessing paths: which Go binaries an upstream tarball
@@ -186,7 +206,7 @@ chmod -R u+rwX "$work/rootfs" || echo "::warning::some files of ${ref} could not
 # standard output, where a section would read as a reading. The exit is 1 whatever the tool's was.
 if [ "$export_ok" != true ]; then
   echo "::error::${ref} (${platform}): the filesystem could not be exported, so nothing of it was read: a partial filesystem would read as measured (Req 6.73, finding F21)" >&2
-  exit 1
+  named=true; exit 1
 fi
 
 # Every Go binary of the manifest (scripts/go-function-scan.sh), asked against govulncheck's own
@@ -197,7 +217,7 @@ fi
 # the scan's was.
 if ! "$HERE/go-function-scan.sh" "$work/rootfs" "$work/gv" default "file://$localdb" >&2; then
   echo "::error::${ref} (${platform}): the scan did not read every Go binary (its lines above name what broke), so nothing of this manifest is reported: a partial report would read as measured (Req 6.73, finding F21)" >&2
-  exit 1
+  named=true; exit 1
 fi
 
 # binaries.tsv gives each Go binary's label and directory, which is what the report is called with.
@@ -263,5 +283,6 @@ if [ "${#args[@]}" -gt 0 ]; then
     echo "> **not measured**: no answer, with its reason; never cited as evidence (Req 6.16)."
   } >>"$summary"
 fi
-# The section is printed whole, the binary that was not read among it; the read is red for it.
-[ "$refused_n" = 0 ] || exit 1
+# The section is printed whole, the binary that was not read among it; the read is red for it,
+# by the lines printed above for each such binary.
+[ "$refused_n" = 0 ] || { named=true; exit 1; }

@@ -69,6 +69,14 @@
 #   ::error::<repository>@<digest> (<platform>): govulncheck <version> did not install after <n>
 #     attempts, so nothing of this manifest was read (Req 6.73, finding F21)
 # standard output stays empty, docker is not called, and the exit is 1.
+# The read never ends red without naming its manifest. Whatever else fails, the build of
+# gofunc-address and advisory-functions, scripts/go-advisories-db.sh, the report, a full disk,
+# ends the read with one more line on standard error, the last,
+#   ::error::<repository>@<digest> (<platform>): the read ended early with exit <code> (the
+#     lines above say where), so nothing more of this manifest is reported (Req 6.73, finding F21)
+# and with exit 1, whatever the failing command's code was. A failure that has a line of its own
+# gets no second one, a usage error stays exit 2 without it, and a read that ends well prints
+# none.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -114,7 +122,9 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # the second the second's, and a call past the last line goes well. Empty unless a case writes
 # one. The sleep stand-in returns at once, so no case waits, and its calls are in CALLS. RESTS is
 # what run sets DHC_RETRY_RESTS to, two rests of no seconds: a case that empties it before run
-# leaves the variable unset, so the script's own rests show in the calls of sleep.
+# leaves the variable unset, so the script's own rests show in the calls of sleep. BUILD_FAILS
+# holds, where a case writes it, the one line <exit code> <text>: go build then prints the text
+# on standard error and ends with that code.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
@@ -126,6 +136,7 @@ fresh() {
   RELEASES="$SB/releases"; : > "$RELEASES"
   EXTRACT_FAILS="$SB/extract-fails"; : > "$EXTRACT_FAILS"
   INSTALL_FAILS="$SB/install-fails"; : > "$INSTALL_FAILS"
+  BUILD_FAILS="$SB/build-fails"; : > "$BUILD_FAILS"
   SUMMARY=""
   RESTS="0 0"
   VERSION=v1.6.0
@@ -197,7 +208,10 @@ case "${1:-}" in
     n=$(grep -c '^go install ' "$CALLS")
     text=$(sed -n "${n}p" "$SB/install-fails")
     [ -z "$text" ] || { printf '%s\n' "$text" >&2; exit 1; } ;;
-  build) printf 'go: build run in %s\n' "$(pwd -P)" >> "$CALLS" ;;
+  # A build fails where BUILD_FAILS has its line, with the text and the exit code listed there.
+  build)
+    printf 'go: build run in %s\n' "$(pwd -P)" >> "$CALLS"
+    if read -r code text < "$SB/build-fails"; then printf '%s\n' "$text" >&2; exit "$code"; fi ;;
   env) [ "${2:-}" = GOPATH ] || exit 2; printf '%s\n' "$SB/gopath" ;;
   *) exit 2 ;;
 esac
@@ -316,8 +330,8 @@ called() { grep -qFx -- "$1" "$CALLS"; }
 # Standard output holds the heading, which names the tags, the platform and the digest; below it
 # the section scripts/go-function-report.sh writes for usr/bin/app from what govulncheck printed,
 # opened by its line #### `usr/bin/app`; and one notice, which names the manifest by its digest
-# and the binary.
-name="a manifest with one Go binary that keeps its symbol table: docker pull <repository>@<digest>, no docker call with a tag or --platform, the heading with tags, platform and digest, the report's section below it, one notice naming the manifest and the binary, exit 0"
+# and the binary. Standard error holds no ::error:: line: a read that ends well names no failure.
+name="a manifest with one Go binary that keeps its symbol table: docker pull <repository>@<digest>, no docker call with a tag or --platform, the heading with tags, platform and digest, the report's section below it, one notice naming the manifest and the binary, no ::error:: line, exit 0"
 fresh
 elf "$IMAGE/usr/bin/app"
 repo=ghcr.io/acme/imgs/app
@@ -337,6 +351,7 @@ elif ! grep -qFx -- "$heading" <<<"$OUT"; then fail "$name" "no line on stdout: 
 elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the heading, stdout does not hold the section scripts/go-function-report.sh writes for usr/bin/app:" "$want" "--- stdout:" "$OUT"
 elif [ "$(grep -c . <<<"$notices")" -ne 1 ]; then fail "$name" "not exactly one ::notice:: line on stdout" "--- stdout:" "$OUT"
 elif [[ "$notices" != *"$repo@$digest"* ]] || [[ "$notices" != *usr/bin/app* ]]; then fail "$name" "the notice does not name $repo@$digest and usr/bin/app" "$notices"
+elif grep -q '^::error::' <<<"$ERR"; then fail "$name" "stderr holds an ::error:: line, and the read ended well:" "$(grep '^::error::' <<<"$ERR")"
 else pass "$name"; fi
 
 # 2: the script prepares the tools of the read itself, before it pulls anything, as the build's
@@ -624,6 +639,30 @@ elif [ "$rests" != $'sleep 10\nsleep 30' ]; then fail "$name" "the rests are not
 elif [ -n "$dockers" ]; then fail "$name" "docker was called for a read that has no govulncheck:" "$dockers"
 elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty, and a section would read as a reading" "--- stdout:" "$OUT"
 elif ! grep -qFx -- "$no_answer" <<<"$ERR"; then fail "$name" "stderr does not hold go's text: $no_answer" "--- stderr:" "$ERR"
+elif [ "$(tail -n1 <<<"$ERR")" != "$want" ] || [ "$(grep -c '^::error::' <<<"$ERR")" -ne 1 ]; then fail "$name" "stderr does not end with the one ::error:: line:" "$want" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 11: the read never ends red without naming its manifest (FR-4, Req 6.73, finding F21). The go
+# stand-in fails the build of gofunc-address and advisory-functions with a compiler's text and
+# the exit code 2, where go's own is 1, so that a script that passes the code on, or writes a 1
+# of its own into the line, would show. This failure has no line of its own, so after go's text
+# standard error ends with the one line that names the manifest, its platform and the code.
+# Standard output is empty, nothing is pulled, and the exit is 1.
+name="go build of gofunc-address and advisory-functions fails with exit 2: stderr holds go's text and ends with one ::error:: line naming <repository>@<digest>, the platform and exit 2, nothing on stdout, no docker call, exit 1"
+fresh
+elf "$IMAGE/usr/bin/app"
+compiler='cmd/gofunc-address/main.go:41:2: undefined: moduleRecord'
+printf '%s\n' "2 $compiler" > "$BUILD_FAILS"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+want="::error::$repo@$digest (linux/arm64): the read ended early with exit 2 (the lines above say where), so nothing more of this manifest is reported (Req 6.73, finding F21)"
+dockers=$(grep -E '^docker( |$)' "$CALLS")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty, and a section would read as a reading" "--- stdout:" "$OUT"
+elif [ -n "$dockers" ]; then fail "$name" "docker was called for a read whose tools did not build:" "$dockers"
+elif ! grep -qFx -- "$compiler" <<<"$ERR"; then fail "$name" "stderr does not hold go's text: $compiler" "--- stderr:" "$ERR"
 elif [ "$(tail -n1 <<<"$ERR")" != "$want" ] || [ "$(grep -c '^::error::' <<<"$ERR")" -ne 1 ]; then fail "$name" "stderr does not end with the one ::error:: line:" "$want" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
