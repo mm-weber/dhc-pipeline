@@ -23,6 +23,12 @@
 #   prints one ::notice:: line per Go binary, which names the manifest and the binary with its
 #     answers counted, as the build's step does.
 # It exits 0 when every Go binary of the manifest was read, also when it holds none.
+# A manifest that cannot be pulled is red by name: after docker's own text, standard error ends
+# with the one line
+#   ::error::<repository>@<digest> (<platform>): the manifest could not be pulled, so nothing
+#     of it was read (Req 6.73)
+# standard output stays empty, since a section would read as a reading, docker is not called
+# again, and the exit is 1, whatever docker's was.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -50,13 +56,16 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # the container id docker create prints, made up: 64 hex digits, as docker writes one. VERSION is
 # what run sets GOVULNCHECK_VERSION to, the build's pin unless a case names another before run.
 # NOT_GO lists the ELF files the go stand-in refuses as go refuses a C program, one path below the
-# image's root per line: none unless a case writes one.
+# image's root per line: none unless a case writes one. DOCKER_FAILS lists the calls the docker
+# stand-in fails, one per line as <call> <exit code> <text>, the call being pull, create, export
+# or rm and the text what docker prints on standard error: none unless a case writes one.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
   mkdir -p "$IMAGE" "$ADV" "$FIX" "$SB/bin" "$SB/tmp" "$SB/cwd"
   CALLS="$SB/calls"; : > "$CALLS"
   NOT_GO="$SB/not-go"; : > "$NOT_GO"
+  DOCKER_FAILS="$SB/docker-fails"; : > "$DOCKER_FAILS"
   VERSION=v1.6.0
   CID=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88
   # What govulncheck -mode=extract prints: the header, then the body (the shape of the samples),
@@ -71,7 +80,11 @@ fresh() {
   standin docker <<'SH'
 # pull and rm go well and print nothing; create prints the container's id. export, asked for that
 # container, prints the image filesystem as a tar archive, its names without ./ in front, as
-# docker writes them.
+# docker writes them. A call DOCKER_FAILS lists does none of that: it prints the text listed on
+# standard error and ends with the exit code listed.
+while read -r call code text; do
+  [ "$call" != "${1:-}" ] || { printf '%s\n' "$text" >&2; exit "$code"; }
+done < "$SB/docker-fails"
 case "${1:-}" in
   pull|rm) ;;
   create) printf '%s\n' "$CID" ;;
@@ -269,6 +282,31 @@ elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:
 elif ! grep -qE '^go version -m [^ ]*/usr/bin/busybox$' "$CALLS"; then fail "$name" "go version -m was not asked about usr/bin/busybox, so nothing says it is no Go binary" "--- calls:" "$(cat "$CALLS")"
 elif [ "$OUT" != "$want" ]; then fail "$name" "stdout is not exactly the heading, an empty line and the sentence:" "$want" "--- stdout:" "$OUT"
 elif grep -q '^::notice::' <<<"$ERR"; then fail "$name" "a ::notice:: line on stderr, where there is no binary to count" "$(grep '^::notice::' <<<"$ERR")"
+else pass "$name"; fi
+
+# 4: a manifest that cannot be pulled is red by name (FR-4, Req 6.73). The docker stand-in fails
+# the pull as docker does for a digest the registry does not hold, with the exit code 125, so that
+# a script that only passes docker's code on would show. The manifest's filesystem is the one of
+# case 1: were the read to go on, there would be a binary to report. Standard error holds docker's
+# text and ends with the one ::error:: line, which names the manifest by its digest and its
+# platform. Standard output is empty, since a section would read as a reading. docker is called
+# once, for the pull: there is no create, export or rm of an image that is not there. The exit
+# is 1.
+name="a manifest that cannot be pulled: stderr holds docker's text and ends with one ::error:: line naming <repository>@<digest> and the platform, nothing on stdout, no docker call after the pull, exit 1 whatever docker's exit code"
+fresh
+elf "$IMAGE/usr/bin/app"
+printf '%s\n' 'pull 125 Error response from daemon: manifest unknown' > "$DOCKER_FAILS"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+want="::error::$repo@$digest (linux/arm64): the manifest could not be pulled, so nothing of it was read (Req 6.73)"
+dockers=$(grep -E '^docker ' "$CALLS")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "$dockers" != "docker pull $repo@$digest" ]; then fail "$name" "the docker calls are not the one pull alone: docker pull $repo@$digest" "--- calls:" "$(cat "$CALLS")"
+elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty, and a section would read as a reading" "--- stdout:" "$OUT"
+elif ! grep -qFx -- 'Error response from daemon: manifest unknown' <<<"$ERR"; then fail "$name" "stderr does not hold docker's text: Error response from daemon: manifest unknown" "--- stderr:" "$ERR"
+elif [ "$(tail -n1 <<<"$ERR")" != "$want" ] || [ "$(grep -c '^::error::' <<<"$ERR")" -ne 1 ]; then fail "$name" "stderr does not end with the one ::error:: line:" "$want" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo

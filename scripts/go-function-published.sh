@@ -33,10 +33,17 @@
 # least one binary, is not called, no notice is printed, and below the heading and the empty line
 # stands the build step's sentence
 #   _no Go binaries found in this image (no ELF file that `go version -m` reads)._
+# A manifest that cannot be pulled is red by name. The pull is tried once: a red job is rerun by
+# hand, and the line says what to rerun. After docker's own text, standard error ends with the one
+# line
+#   ::error::<repository>@<digest> (<platform>): the manifest could not be pulled, so nothing of
+#     it was read (Req 6.73)
+# standard output stays empty, since a section would read as a reading, and docker is not called
+# again.
 # What go, docker and the scripts it runs print goes to standard error, so that it never lands in
-# the section. Exit 0 when the manifest was read, also when it holds no Go binary; 2 for usage, or
-# when GOVULNCHECK_VERSION is not set. A command that fails ends the read where it stands, with its
-# exit code.
+# the section. Exit 0 when the manifest was read, also when it holds no Go binary; 1 when it could
+# not be pulled, whatever docker's exit code was; 2 for usage, or when GOVULNCHECK_VERSION is not
+# set. Any other command that fails ends the read where it stands, with its exit code.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -83,8 +90,13 @@ ADVISORIES=${ADVISORIES:-$(dirname "$HERE")/triage/go-advisories}
 localdb="$work/go-advisories-db"
 "$HERE/go-advisories-db.sh" "$ADVISORIES" "$localdb" >&2
 
-# docker's own output goes to standard error too.
-docker pull "$ref" >&2
+# docker's own output goes to standard error too. One attempt: a red job is rerun by hand, and the
+# line below says what to rerun. Nothing was read, so nothing is printed on standard output, where
+# a section would read as a reading, and the exit is 1 whatever docker's was.
+if ! docker pull "$ref" >&2; then
+  echo "::error::${ref} (${platform}): the manifest could not be pulled, so nothing of it was read (Req 6.73)" >&2
+  exit 1
+fi
 
 # Export the image filesystem rather than guessing paths: which Go binaries an upstream tarball
 # ships is exactly what we do not know in advance.
