@@ -29,24 +29,30 @@ import (
 	"strings"
 )
 
-// gofuncPlaces is, by Go minor release, the offset at which the module record holds
-// the address of go:func.*, and the section that address lies in. The offset is that
-// of the field gofunc of the struct moduledata in the release's
-// src/runtime/symtab.go. Every minor is written out, because a release nobody
-// measured must not inherit either. A new release needs its entry here and its
-// case in TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows.
-var gofuncPlaces = map[string]struct {
+// gofuncKey is a Go minor release and the processor a binary is built for.
+type gofuncKey struct {
+	minor   string
+	machine elf.Machine
+}
+
+// gofuncPlaces is, by Go minor release and processor, the offset at which the module
+// record holds the address of go:func.*, and the section that address lies in. The
+// offset is that of the field gofunc of the struct moduledata in the release's
+// src/runtime/symtab.go. Every pair is written out, because a release or a
+// processor nobody measured must not inherit either. A new release needs its entry
+// here and its case in TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows.
+var gofuncPlaces = map[gofuncKey]struct {
 	offset  int
 	section string
 }{
-	"go1.20": {320, ".rodata"},
-	"go1.21": {320, ".rodata"},
-	"go1.22": {320, ".rodata"},
-	"go1.23": {320, ".rodata"},
-	"go1.24": {320, ".rodata"},
-	"go1.25": {320, ".rodata"},
-	"go1.26": {320, ".gopclntab"},
-	"go1.27": {344, ".gopclntab"},
+	{"go1.20", elf.EM_X86_64}: {320, ".rodata"},
+	{"go1.21", elf.EM_X86_64}: {320, ".rodata"},
+	{"go1.22", elf.EM_X86_64}: {320, ".rodata"},
+	{"go1.23", elf.EM_X86_64}: {320, ".rodata"},
+	{"go1.24", elf.EM_X86_64}: {320, ".rodata"},
+	{"go1.25", elf.EM_X86_64}: {320, ".rodata"},
+	{"go1.26", elf.EM_X86_64}: {320, ".gopclntab"},
+	{"go1.27", elf.EM_X86_64}: {344, ".gopclntab"},
 }
 
 func main() {
@@ -107,7 +113,7 @@ func gofuncAddress(path string) (_ uint64, err error) {
 	// A build with a Go experiment says so after its release: up to go1.25 after a space,
 	// which is cut off here, from go1.26 as "-X:", which go/version reads.
 	plain, _, _ := strings.Cut(release, " ")
-	place, known := gofuncPlaces[version.Lang(plain)]
+	place, known := gofuncPlaces[gofuncKey{version.Lang(plain), f.Machine}]
 	if !known {
 		return 0, errors.New("a Go release whose module record this command does not know")
 	}

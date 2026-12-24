@@ -72,17 +72,18 @@ var onePerGoMinor = []string{
 // Req 6.13, 6.16: an entry in gofuncPlaces that no build stands behind is a guess, and
 // its address looks like any other. The builds are skipped under -short; this is not.
 func TestGofuncPlaces_HoldsTheGoMinorsThatAreBuiltHereAndNoOther(t *testing.T) {
-	built := map[string]bool{}
+	built := map[gofuncKey]bool{}
 	for _, release := range onePerGoMinor {
-		minor := version.Lang(release)
-		built[minor] = true
-		if _, known := gofuncPlaces[minor]; !known {
-			t.Errorf("onePerGoMinor has %s, but gofuncPlaces has no entry %s", release, minor)
+		// Every program of this suite that the command reads is built for this processor.
+		key := gofuncKey{version.Lang(release), elf.EM_X86_64}
+		built[key] = true
+		if _, known := gofuncPlaces[key]; !known {
+			t.Errorf("onePerGoMinor has %s, but gofuncPlaces has no entry %s for %s", release, key.minor, key.machine)
 		}
 	}
-	for minor := range gofuncPlaces {
-		if !built[minor] {
-			t.Errorf("gofuncPlaces has the entry %s, but onePerGoMinor has no release of it", minor)
+	for key := range gofuncPlaces {
+		if !built[key] {
+			t.Errorf("gofuncPlaces has the entry %s for %s, but no build here stands behind it", key.minor, key.machine)
 		}
 	}
 }

@@ -3,7 +3,7 @@
 **Track ID:** arm64-function-read_20261224
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-24
-**Status:** [~] phase 0 in review
+**Status:** [~] phase 1 in progress
 
 ## Overview
 
@@ -13,7 +13,7 @@ Four phases, four pull requests. Phase 0 is this pull request: the track, Req 6.
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`
 - [x] **0.2** Req 6.73 and 6.74 with their amendment note; the design's passage and two error-handling rows; ledger rows 6.73 and 6.74; task group 27 and its coverage
-- [ ] **0.3** The pull request; the owner merges (checkpoint)
+- [x] **0.3** The pull request; the owner merges (checkpoint): #587, merged 2026-12-24 as 1e3a88e1 with no review comment, so the four drafted answers stand
 
 ## Phase 1: the restore step reads arm64 (task 27.2, one pull request)
 
@@ -21,7 +21,7 @@ Dependency: phase 0 merged. Written for the drafted answers.
 
 ### Tasks
 
-- [ ] **1.1 RED and GREEN:** one arm64 program of the suite's own Go release, stripped and unstripped, read at the address its symbol table names
+- [~] **1.1 RED and GREEN:** one arm64 program of the suite's own Go release, stripped and unstripped, read at the address its symbol table names
 - [ ] **1.2 RED and GREEN:** the table keyed by Go release and processor; one case per pair, go1.20 to go1.27, linux/amd64 and linux/arm64; a pair that does not prove left out and logged below
 - [ ] **1.3 RED and GREEN:** a position-independent arm64 build of go1.27; an arm64 build with a Go experiment
 - [ ] **1.4 RED and GREEN:** a third processor refused by name with its release (386, riscv64); the refusal says which pairs the command reads
