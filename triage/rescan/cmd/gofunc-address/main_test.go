@@ -72,6 +72,13 @@ var builtHere = []struct {
 	{"go1.25.14", "amd64", elf.EM_X86_64},
 	{"go1.26.11", "amd64", elf.EM_X86_64},
 	{"go1.27.5", "amd64", elf.EM_X86_64},
+	{"go1.20.14", "arm64", elf.EM_AARCH64},
+	{"go1.21.13", "arm64", elf.EM_AARCH64},
+	{"go1.22.12", "arm64", elf.EM_AARCH64},
+	{"go1.23.12", "arm64", elf.EM_AARCH64},
+	{"go1.24.13", "arm64", elf.EM_AARCH64},
+	{"go1.25.14", "arm64", elf.EM_AARCH64},
+	{"go1.26.11", "arm64", elf.EM_AARCH64},
 	{"go1.27.5", "arm64", elf.EM_AARCH64},
 }
 

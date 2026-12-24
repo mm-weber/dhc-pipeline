@@ -54,6 +54,13 @@ var gofuncPlaces = map[gofuncKey]struct {
 	{"go1.25", elf.EM_X86_64}:  {320, ".rodata"},
 	{"go1.26", elf.EM_X86_64}:  {320, ".gopclntab"},
 	{"go1.27", elf.EM_X86_64}:  {344, ".gopclntab"},
+	{"go1.20", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.21", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.22", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.23", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.24", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.25", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.26", elf.EM_AARCH64}: {320, ".gopclntab"},
 	{"go1.27", elf.EM_AARCH64}: {344, ".gopclntab"},
 }
 
@@ -79,7 +86,7 @@ func main() {
 //
 // An address outside the section its release puts go:func.* in is refused too. One
 // inside is no proof of the right field: up to go1.25 the fields on both sides of
-// it also point into .rodata, so there the suite's build per Go minor is what
+// it also point into .rodata, so there the suite's build per pair is what
 // proves the offset.
 func gofuncAddress(path string) (_ uint64, err error) {
 	// debug/elf checks little of what a file says about itself, and its documentation
