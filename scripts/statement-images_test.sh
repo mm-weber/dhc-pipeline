@@ -16,7 +16,9 @@
 # image is found as the rest of the repository finds it (scripts/definition-lib.sh): the
 # definitions of the head whose image: ends in the product's name (definitions_publishing), the
 # repository being that image: line (published_repository). A claim at a version names
-# <repository>:<version>, the version being the tag.
+# <repository>:<version>, the version being the tag. A claim without a version speaks for every
+# release: it names every tag (published_tags) of each definition of the head that publishes to its
+# repository, a runtime and its variant alike.
 #
 # Nothing is a stand-in here. The script runs the real scripts/lint-vex-append.sh and reads the
 # definitions through the real scripts/definition-lib.sh, and a case builds the base and the head
@@ -116,6 +118,37 @@ run
 if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
 elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the one line of the added claim, its repository and its tag" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 2: a claim without a version names every tag of each definition that publishes to its repository
+# (FR-2). Such a claim speaks for every release. Two definitions publish ghcr.io/acme/dhc/valkey, as
+# image/valkey and image/valkey-compat do in the catalogue: the runtime under a floating pair and
+# an exact tag, its variant under the same three with -compat at the end. A third, grafana,
+# publishes another repository under three tags of its own. The base holds one statement, about
+# grafana at its exact tag, and the head keeps it: that claim is not new, and no statement the head
+# adds names grafana. The head adds one statement in a file of its own, on CVE-2026-2001,
+# not_affected with vulnerable_code_not_in_execute_path, about pkg:oci/valkey without a version.
+# The lint counts one new claim, so stdout is exactly six lines, the repository with each tag of
+# the runtime and of its variant, sorted (LC_ALL=C), and no line for grafana.
+name="a new claim without a version about a repository two definitions publish to: stdout is the six lines <repository><TAB><tag>, every tag of both, sorted, and none of a third definition, exit 0"
+fresh
+repo=ghcr.io/acme/dhc/valkey
+runtime=(9-alpine3.23 9.2-alpine3.23 9.2.2-alpine3.23)
+compat=(9-alpine3.23-compat 9.2-alpine3.23-compat 9.2.2-alpine3.23-compat)
+for tree in "$BASE" "$HEAD"; do
+  definition "$tree" valkey "$repo" "${runtime[@]}"
+  definition "$tree" valkey-compat "$repo" "${compat[@]}"
+  definition "$tree" grafana ghcr.io/acme/dhc/grafana 13-alpine3.23 13.1-alpine3.23 13.1.7-alpine3.23
+done
+published=$(statement CVE-2026-1001 "$STATUS" "$JUSTIFICATION" 2026-12-01T00:00:00Z "pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Facme%2Fdhc%2Fgrafana")
+added=$(statement CVE-2026-2001 "$STATUS" "$JUSTIFICATION" 2026-12-20T00:00:00Z "pkg:oci/valkey?repository_url=ghcr.io%2Facme%2Fdhc%2Fvalkey")
+for tree in "$BASE" "$HEAD"; do vex "$tree" CVE-2026-1001.openvex.json <<<"$published"; done
+vex "$HEAD" CVE-2026-2001.openvex.json <<<"$added"
+for tag in "${runtime[@]}" "${compat[@]}"; do printf '%s\t%s\n' "$repo" "$tag"; done | LC_ALL=C sort > "$SB/want"
+run
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the six lines, the repository with every tag of the two definitions that publish to it, sorted" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo

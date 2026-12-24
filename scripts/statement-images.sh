@@ -13,9 +13,11 @@
 # is a pkg:oci purl, and finds the image of each as the rest of the repository finds it
 # (scripts/definition-lib.sh): the definitions of the head whose image: ends in the product's name
 # (definitions_publishing), the repository being that image: line (published_repository). A claim
-# at a version names <repository>:<version>, the version being the tag. It prints on standard
-# output the lines <repository><TAB><tag>, sorted (LC_ALL=C), each once, which
-# scripts/image-manifests.sh reads, and nothing else. Exit 0 with the lines; 2 for usage.
+# at a version names <repository>:<version>, the version being the tag. A claim without a version
+# speaks for every release: it names every tag (published_tags) of each of those definitions, a
+# runtime and its variant alike. It prints on standard output the lines <repository><TAB><tag>,
+# sorted (LC_ALL=C), each once, which scripts/image-manifests.sh reads, and nothing else. Exit 0
+# with the lines; 2 for usage.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -38,10 +40,15 @@ LINT_VEX_APPEND_NEW="$tmp/new" "$HERE/lint-vex-append.sh" "$1" "$root" >&2
 # The lint writes a purl's type in lower case, its name as the last path segment and "" for no
 # version.
 jq -r 'select(.status == "not_affected" and .justification == "vulnerable_code_not_in_execute_path"
-         and .type == "oci" and .version != "")
+         and .type == "oci")
        | "\(.name)\t\(.version)"' "$tmp/new" |
   while IFS=$'\t' read -r name version; do
     definitions_publishing "$root" "$name" | while IFS= read -r definition; do
-      printf '%s\t%s\n' "$(published_repository "$root/$definition")" "$version"
+      repository=$(published_repository "$root/$definition")
+      if [ -n "$version" ]; then
+        printf '%s\n' "$version"
+      else
+        published_tags "$root/$definition"
+      fi | while IFS= read -r tag; do printf '%s\t%s\n' "$repository" "$tag"; done
     done
   done | LC_ALL=C sort -u
