@@ -328,6 +328,20 @@ check "proof_entries: a scalar entry is refused (exit 2)" "2" "$rc"
 case "$out" in *"app"*"Req 5.10"*) check "proof_entries: the refusal names the scalar entry and Req 5.10" "ok" "ok" ;;
   *) check "proof_entries: the refusal names the scalar entry and Req 5.10" "names app and Req 5.10" "$out" ;; esac
 
+# 28a: a none reason of more than one line is refused by name (Req 5.10): each entry is printed as one tab-separated line, so
+#      everything after the first line would be lost. Newlines at the ends alone do not count: a block of one line is one line
+fresh
+def app 'image: ghcr.io/acme/imgs/app'
+policy 'active_set: [app]' 'proofs:' '  app:' '    kind: none' '    reason: |' '      the chart follows the first publish' '      second line, it will never get a chart'
+out=$(proof_entries "$SB" 2>"$SB/stderr"); rc=$?; err=$(cat "$SB/stderr")
+policy 'active_set: [app]' 'proofs:' '  app:' '    kind: none' '    reason: |' '      drill fixture'
+one="$(proof_entries "$SB") lines=$(proof_entries "$SB" | wc -l | tr -d ' ')"
+if [ "$rc" = 2 ] && [ -z "$out" ] && grep -qE "^::error.*proof_entries: proofs entry 'app'.*one line.*Req 5\.10" <<<"$err" && [ "$one" = "$(printf 'app\tnone\tdrill fixture lines=1')" ]; then
+  check "proof_entries: a reason of more than one line is refused, a one-line block prints as one line" "ok" "ok"
+else check "proof_entries: a reason of more than one line is refused, a one-line block prints as one line" \
+  "two lines: rc=2, no entry line, an ::error naming app, one line and Req 5.10; one-line block: app<tab>none<tab>drill fixture lines=1" \
+  "two lines: rc=$rc stdout=$out stderr=$err; one-line block: $one"; fi
+
 # 29: proof_of: an active definition no entry names is proved by a chart, the default
 fresh
 def app 'image: ghcr.io/acme/imgs/app'
