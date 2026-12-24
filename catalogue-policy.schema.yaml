@@ -288,7 +288,7 @@ role:
 # a missing block as one without an entry. It is a map keyed by the
 # permission's name, and each entry is one of the three levels GitHub takes.
 # A block written as one word (GitHub's read-all, write-all) is no map: the
-# reader ends on a Python trace there, and here it fails by its key.
+# reader names its workflow, place and word, and here it fails by its key.
 # `inputs` and `jobs` are maps keyed by an input's and a job's name; a
 # workflow without a dispatch input, or without a job that carries
 # permissions or a runner of its own, leaves the key out. In all three maps
