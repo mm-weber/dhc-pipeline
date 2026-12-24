@@ -257,7 +257,7 @@ else pass "$name"; fi
 name="a refused binary: its section is one not-measured line with the reason, no row for x_DHC-2026-137181, whatever else the directory holds"
 SB=$(mktemp -d); SANDBOXES+=("$SB")
 mkdir -p "$SB/grafana"
-reason='built by "go1.28.0": a Go release whose module record this command does not know'
+reason='built by "go1.28.0": this command does not know the module record of that Go release for EM_X86_64'
 printf '%s\n' "$reason" > "$SB/grafana/refused"
 extract_json '[{"pkg":"'"$GRAPH"'","name":"union"},{"pkg":"'"$GRAPH"'","name":"LocalChecker.weight2"}]' > "$SB/grafana/extract.json"
 { scan_head; osv_openfga_graph; finding_module x_DHC-2026-137181 "$OPENFGA" v1.18.3 v1.23.0; } > "$SB/grafana/scan.json"

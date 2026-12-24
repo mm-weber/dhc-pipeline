@@ -3,16 +3,16 @@
 // which functions a binary contains, inlined copies included, from that symbol.
 // The address is read from the Go runtime's module record, which a stripped binary
 // still has. Where the binary's symbol table names go:func.*, it is the control:
-// the two must give the same address. The command is for linux/amd64, the only
-// platform its answers are tested on.
+// the two must give the same address. The command reads a binary only for a pair
+// of Go release and processor in gofuncPlaces, the pairs its answers are tested on.
 //
 // Usage:
 //
 //	gofunc-address <binary>
 //
 // Exit 0: stdout is the address, 0x plus lowercase hex. Exit 1: the binary
-// cannot be read, is for another processor than amd64, was built by a Go release
-// whose module record the command does not know, has no module record the command
+// cannot be read, was built by a Go release whose module record the command does
+// not know for the binary's processor, has no module record the command
 // can find or more than one, names another address in its symbol table, or has an
 // address in the record that lies outside the section its Go release puts go:func.*
 // in; stdout is empty and stderr gives the reason in one line, with the Go release
@@ -29,24 +29,39 @@ import (
 	"strings"
 )
 
-// gofuncPlaces is, by Go minor release, the offset at which the module record holds
-// the address of go:func.*, and the section that address lies in. The offset is that
-// of the field gofunc of the struct moduledata in the release's
-// src/runtime/symtab.go. Every minor is written out, because a release nobody
-// measured must not inherit either. A new release needs its entry here and its
-// case in TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows.
-var gofuncPlaces = map[string]struct {
+// gofuncKey is a Go minor release and the processor a binary is built for.
+type gofuncKey struct {
+	minor   string
+	machine elf.Machine
+}
+
+// gofuncPlaces is, by Go minor release and processor, the offset at which the module
+// record holds the address of go:func.*, and the section that address lies in. The
+// offset is that of the field gofunc of the struct moduledata in the release's
+// src/runtime/symtab.go. Every pair is written out, because a release or a
+// processor nobody measured must not inherit either. A new pair needs its entry
+// here and in builtHere, the suite's list of the pairs that
+// TestGofuncAddress_PrintsTheRightAddressForEveryPairItKnows builds a program for.
+var gofuncPlaces = map[gofuncKey]struct {
 	offset  int
 	section string
 }{
-	"go1.20": {320, ".rodata"},
-	"go1.21": {320, ".rodata"},
-	"go1.22": {320, ".rodata"},
-	"go1.23": {320, ".rodata"},
-	"go1.24": {320, ".rodata"},
-	"go1.25": {320, ".rodata"},
-	"go1.26": {320, ".gopclntab"},
-	"go1.27": {344, ".gopclntab"},
+	{"go1.20", elf.EM_X86_64}:  {320, ".rodata"},
+	{"go1.21", elf.EM_X86_64}:  {320, ".rodata"},
+	{"go1.22", elf.EM_X86_64}:  {320, ".rodata"},
+	{"go1.23", elf.EM_X86_64}:  {320, ".rodata"},
+	{"go1.24", elf.EM_X86_64}:  {320, ".rodata"},
+	{"go1.25", elf.EM_X86_64}:  {320, ".rodata"},
+	{"go1.26", elf.EM_X86_64}:  {320, ".gopclntab"},
+	{"go1.27", elf.EM_X86_64}:  {344, ".gopclntab"},
+	{"go1.20", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.21", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.22", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.23", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.24", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.25", elf.EM_AARCH64}: {320, ".rodata"},
+	{"go1.26", elf.EM_AARCH64}: {320, ".gopclntab"},
+	{"go1.27", elf.EM_AARCH64}: {344, ".gopclntab"},
 }
 
 func main() {
@@ -64,13 +79,14 @@ func main() {
 
 // gofuncAddress is the address of go:func.* in the module record. A symbol table
 // that names another address is a refusal: the offset for that release is then
-// wrong, or the binary is, and nothing here tells which. A release missing from
-// gofuncPlaces is refused before either is read: nobody has measured where it
-// keeps that data, and a wrong address looks like any other.
+// wrong, or the binary is, and nothing here tells which. A pair of release and
+// processor missing from gofuncPlaces is refused before either is read: nobody has
+// measured where such a binary keeps that data, and a wrong address looks like any
+// other.
 //
 // An address outside the section its release puts go:func.* in is refused too. One
 // inside is no proof of the right field: up to go1.25 the fields on both sides of
-// it also point into .rodata, so there the suite's build per Go minor is what
+// it also point into .rodata, so there the suite's build per pair is what
 // proves the offset.
 func gofuncAddress(path string) (_ uint64, err error) {
 	// debug/elf checks little of what a file says about itself, and its documentation
@@ -99,17 +115,15 @@ func gofuncAddress(path string) (_ uint64, err error) {
 		return 0, err
 	}
 	release = info.GoVersion
-	// Only now, so that the refusal names the release too and a file that is no Go
-	// program is refused as that.
-	if f.Machine != elf.EM_X86_64 {
-		return 0, fmt.Errorf("a binary for %s; this command reads %s only", f.Machine, elf.EM_X86_64)
-	}
 	// A build with a Go experiment says so after its release: up to go1.25 after a space,
 	// which is cut off here, from go1.26 as "-X:", which go/version reads.
 	plain, _, _ := strings.Cut(release, " ")
-	place, known := gofuncPlaces[version.Lang(plain)]
+	// A pair missing from gofuncPlaces is one refusal, whichever half nobody measured. It
+	// names the processor, and the deferred function adds the release. The processor is
+	// judged only here, so that a file that is no Go program is refused as that.
+	place, known := gofuncPlaces[gofuncKey{version.Lang(plain), f.Machine}]
 	if !known {
-		return 0, errors.New("a Go release whose module record this command does not know")
+		return 0, fmt.Errorf("this command does not know the module record of that Go release for %s", f.Machine)
 	}
 	addr, err := addressInModuleRecord(f, place.offset)
 	if err != nil {

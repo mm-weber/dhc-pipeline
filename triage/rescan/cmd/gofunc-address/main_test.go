@@ -57,51 +57,67 @@ func TestGofuncAddress_PrintsTheSameAddressForTheStrippedBuild(t *testing.T) {
 	}
 }
 
-// onePerGoMinor is a release of every Go minor the command knows.
-var onePerGoMinor = []string{
-	"go1.20.14",
-	"go1.21.13",
-	"go1.22.12",
-	"go1.23.12",
-	"go1.24.13",
-	"go1.25.14",
-	"go1.26.11",
-	"go1.27.5",
+// builtHere is every pair of Go release and processor the command knows: a release of
+// its Go minor, the GOARCH a program is built with for that processor, and the machine
+// that GOARCH gives.
+var builtHere = []struct {
+	release, goarch string
+	machine         elf.Machine
+}{
+	{"go1.20.14", "amd64", elf.EM_X86_64},
+	{"go1.21.13", "amd64", elf.EM_X86_64},
+	{"go1.22.12", "amd64", elf.EM_X86_64},
+	{"go1.23.12", "amd64", elf.EM_X86_64},
+	{"go1.24.13", "amd64", elf.EM_X86_64},
+	{"go1.25.14", "amd64", elf.EM_X86_64},
+	{"go1.26.11", "amd64", elf.EM_X86_64},
+	{"go1.27.5", "amd64", elf.EM_X86_64},
+	{"go1.20.14", "arm64", elf.EM_AARCH64},
+	{"go1.21.13", "arm64", elf.EM_AARCH64},
+	{"go1.22.12", "arm64", elf.EM_AARCH64},
+	{"go1.23.12", "arm64", elf.EM_AARCH64},
+	{"go1.24.13", "arm64", elf.EM_AARCH64},
+	{"go1.25.14", "arm64", elf.EM_AARCH64},
+	{"go1.26.11", "arm64", elf.EM_AARCH64},
+	{"go1.27.5", "arm64", elf.EM_AARCH64},
 }
 
 // Req 6.13, 6.16: an entry in gofuncPlaces that no build stands behind is a guess, and
 // its address looks like any other. The builds are skipped under -short; this is not.
-func TestGofuncPlaces_HoldsTheGoMinorsThatAreBuiltHereAndNoOther(t *testing.T) {
-	built := map[string]bool{}
-	for _, release := range onePerGoMinor {
-		minor := version.Lang(release)
-		built[minor] = true
-		if _, known := gofuncPlaces[minor]; !known {
-			t.Errorf("onePerGoMinor has %s, but gofuncPlaces has no entry %s", release, minor)
+func TestGofuncPlaces_HoldsThePairsThatAreBuiltHereAndNoOther(t *testing.T) {
+	built := map[gofuncKey]bool{}
+	for _, pair := range builtHere {
+		key := gofuncKey{version.Lang(pair.release), pair.machine}
+		built[key] = true
+		if _, known := gofuncPlaces[key]; !known {
+			t.Errorf("builtHere has %s for %s, but gofuncPlaces has no entry %s for %s", pair.release, pair.goarch, key.minor, key.machine)
 		}
 	}
-	for minor := range gofuncPlaces {
-		if !built[minor] {
-			t.Errorf("gofuncPlaces has the entry %s, but onePerGoMinor has no release of it", minor)
+	for key := range gofuncPlaces {
+		if !built[key] {
+			t.Errorf("gofuncPlaces has the entry %s for %s, but no build here stands behind it", key.minor, key.machine)
 		}
 	}
 }
 
 // Req 6.13: the runtime's module record is not the same in every Go release, and
-// an address read from the wrong place in it looks like any other address. So
-// one release of every minor the command knows is built here for real. A Go
-// release that changes the runtime's layout is added here and in the command
-// together.
-func TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows(t *testing.T) {
+// an address read from the wrong place in it looks like any other address. Nothing
+// says that a release lays the record out alike for every processor either. So a
+// program is built here for real for every pair of Go release and processor the
+// command knows; Go builds one for another processor on this machine. A pair is
+// added to builtHere and to the command together.
+func TestGofuncAddress_PrintsTheRightAddressForEveryPairItKnows(t *testing.T) {
 	if testing.Short() {
-		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for stripped builds of every Go minor release the command knows")
+		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for stripped builds of every pair of Go release and processor the command knows")
 	}
-	for _, release := range onePerGoMinor {
-		t.Run(release, func(t *testing.T) {
-			kept := buildProgram(t, release, "")
-			stripped := buildProgram(t, release, "-s -w")
-			requireBuiltBy(t, kept, release)
-			requireBuiltBy(t, stripped, release)
+	for _, pair := range builtHere {
+		t.Run(pair.release+"_"+pair.goarch, func(t *testing.T) {
+			kept := buildSourceWith(t, "GOARCH="+pair.goarch, pair.release, "", tinySource)
+			stripped := buildSourceWith(t, "GOARCH="+pair.goarch, pair.release, "-s -w", tinySource)
+			requireBuiltBy(t, kept, pair.release)
+			requireBuiltBy(t, stripped, pair.release)
+			requireBuiltFor(t, kept, pair.machine)
+			requireBuiltFor(t, stripped, pair.machine)
 			requireNoSymbolTable(t, stripped)
 
 			exit, stdout, stderr := runGofuncAddress(t, stripped)
@@ -380,7 +396,7 @@ func TestGofuncAddress_RefusesWhatItCannotRead(t *testing.T) {
 			if testing.Short() {
 				t.Skip("-short: needs the network to download Go releases; not proven now: that a position-independent build of go1.25 is refused although its symbol table offers an address")
 			}
-			bin := buildPositionIndependent(t, "go1.25.14", "", ".data.rel.ro.gopclntab")
+			bin := buildPositionIndependent(t, "go1.25.14", "amd64", elf.EM_X86_64, "", ".data.rel.ro.gopclntab")
 			nmAddress(t, bin)
 			return bin
 		}},
@@ -388,7 +404,7 @@ func TestGofuncAddress_RefusesWhatItCannotRead(t *testing.T) {
 			if testing.Short() {
 				t.Skip("-short: needs the network to download Go releases; not proven now: that a stripped position-independent build of go1.25 is refused")
 			}
-			bin := buildPositionIndependent(t, "go1.25.14", "-s -w", ".data.rel.ro.gopclntab")
+			bin := buildPositionIndependent(t, "go1.25.14", "amd64", elf.EM_X86_64, "-s -w", ".data.rel.ro.gopclntab")
 			requireNoSymbolTable(t, bin)
 			return bin
 		}},
@@ -621,8 +637,9 @@ func TestGofuncAddress_KeepsARefusalOnOneLineWhateverTheBinarySays(t *testing.T)
 	}
 }
 
-// Req 6.13: only linux/amd64 binaries are measured, and every build in this suite that
-// gets an address is one. For another processor the address may well be right, but
+// Req 6.13: a binary is read only for a pair of Go release and processor that a build
+// in builtHere stands behind, and no build there is for riscv64 or for 386. On riscv64,
+// a 64-bit processor like those that are read, the address may well be right, but
 // nothing here would notice if it were not. The machine is named, or whoever reads the
 // refusal would look for the fault in the module record.
 func TestGofuncAddress_RefusesABinaryForAnotherProcessor(t *testing.T) {
@@ -630,19 +647,12 @@ func TestGofuncAddress_RefusesABinaryForAnotherProcessor(t *testing.T) {
 		goarch  string
 		machine elf.Machine
 	}{
-		{"arm64", elf.EM_AARCH64},
+		{"riscv64", elf.EM_RISCV},
 		{"386", elf.EM_386},
 	} {
 		t.Run(tc.goarch, func(t *testing.T) {
 			bin := buildSourceWith(t, "GOARCH="+tc.goarch, "local", "", tinySource)
-			f, err := elf.Open(bin)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if f.Machine != tc.machine {
-				t.Fatalf("the program is for %s; want %s", f.Machine, tc.machine)
-			}
+			requireBuiltFor(t, bin, tc.machine)
 			inTable := nmAddress(t, bin)
 
 			exit, stdout, stderr := runGofuncAddress(t, bin)
@@ -697,30 +707,43 @@ func TestGofuncAddress_PrintsTheAddressForABuildWithAGoExperiment(t *testing.T) 
 
 // Req 6.13: from go1.26 a position-independent build keeps its function table in
 // .gopclntab like any other build, and its module record in the file holds the same
-// addresses its symbol table names. So it is read and not refused.
+// addresses its symbol table names. So it is read and not refused. What the linker
+// leaves in the file of such a build is each processor's own matter, so the build is
+// made for both processors the command reads, and each is held to the address its own
+// unstripped build names.
 func TestGofuncAddress_PrintsTheAddressForAPositionIndependentBuildOfGo127(t *testing.T) {
 	if testing.Short() {
-		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for a position-independent build of go1.27")
+		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for a position-independent build of go1.27 for amd64 and for arm64")
 	}
-	kept := buildPositionIndependent(t, "go1.27.5", "", ".gopclntab")
-	stripped := buildPositionIndependent(t, "go1.27.5", "-s -w", ".gopclntab")
-	requireNoSymbolTable(t, stripped)
-	want := nmAddress(t, kept) + "\n"
-	for _, tc := range []struct{ name, bin string }{
-		{"symbol table kept", kept},
-		{"stripped", stripped},
+	for _, pair := range []struct {
+		goarch  string
+		machine elf.Machine
+	}{
+		{"amd64", elf.EM_X86_64},
+		{"arm64", elf.EM_AARCH64},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			exit, stdout, stderr := runGofuncAddress(t, tc.bin)
+		t.Run(pair.goarch, func(t *testing.T) {
+			kept := buildPositionIndependent(t, "go1.27.5", pair.goarch, pair.machine, "", ".gopclntab")
+			stripped := buildPositionIndependent(t, "go1.27.5", pair.goarch, pair.machine, "-s -w", ".gopclntab")
+			requireNoSymbolTable(t, stripped)
+			want := nmAddress(t, kept) + "\n"
+			for _, tc := range []struct{ name, bin string }{
+				{"symbol table kept", kept},
+				{"stripped", stripped},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					exit, stdout, stderr := runGofuncAddress(t, tc.bin)
 
-			if exit != 0 {
-				t.Errorf("exit %d; want 0", exit)
-			}
-			if stdout != want {
-				t.Errorf("stdout is %q; want %q, the address go tool nm lists in the unstripped build", stdout, want)
-			}
-			if stderr != "" {
-				t.Errorf("stderr must stay empty; got %q", stderr)
+					if exit != 0 {
+						t.Errorf("exit %d; want 0", exit)
+					}
+					if stdout != want {
+						t.Errorf("stdout is %q; want %q, the address go tool nm lists in the unstripped build", stdout, want)
+					}
+					if stderr != "" {
+						t.Errorf("stderr must stay empty; got %q", stderr)
+					}
+				})
 			}
 		})
 	}
@@ -810,13 +833,15 @@ func buildProgram(t *testing.T, toolchain, ldflags string, flags ...string) stri
 
 const tinySource = "package main\n\nfunc main() { println(\"tiny\") }\n"
 
-// buildPositionIndependent builds that program with -buildmode=pie and stops the test
-// unless Go keeps its function table in the given section: .data.rel.ro.gopclntab up to
-// go1.25, .gopclntab as in any other build from go1.26.
-func buildPositionIndependent(t *testing.T, release, ldflags, functionTable string) string {
+// buildPositionIndependent builds that program with -buildmode=pie for the given GOARCH
+// and stops the test unless the build is for the given machine and Go keeps its function
+// table in the given section: .data.rel.ro.gopclntab up to go1.25, .gopclntab as in any
+// other build from go1.26.
+func buildPositionIndependent(t *testing.T, release, goarch string, machine elf.Machine, ldflags, functionTable string) string {
 	t.Helper()
-	bin := buildProgram(t, release, ldflags, "-buildmode=pie")
+	bin := buildSourceWith(t, "GOARCH="+goarch, release, ldflags, tinySource, "-buildmode=pie")
 	requireBuiltBy(t, bin, release)
+	requireBuiltFor(t, bin, machine)
 	f, err := elf.Open(bin)
 	if err != nil {
 		t.Fatal(err)
@@ -924,6 +949,20 @@ func requireBuiltBy(t *testing.T, bin, release string) {
 	}
 	if info.GoVersion != release {
 		t.Fatalf("the program was built by %s; want %s", info.GoVersion, release)
+	}
+}
+
+// requireBuiltFor stops the test when the binary is for another processor: the
+// result would then be reported for a processor that was never tried.
+func requireBuiltFor(t *testing.T, bin string, machine elf.Machine) {
+	t.Helper()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if f.Machine != machine {
+		t.Fatalf("the program is for %s; want %s", f.Machine, machine)
 	}
 }
 

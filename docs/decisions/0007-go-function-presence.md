@@ -1,6 +1,6 @@
 # ADR 0007: Which vulnerable functions a Go binary contains, stripped or not
 
-Date: 2026-12-11 · Status: **accepted** 2026-12-11 by the merge of #517 (measured that day, spike runs 48742388964 to 48744802479), **amended 2026-12-14** (the table holds a section beside each offset; see the amendment below) · Requirements: Req 6.13 to 6.16, 6.69, 7.5, 7.13; design Decision 7; conductor track `go-function-presence_20261210`, task 23.2
+Date: 2026-12-11 · Status: **accepted** 2026-12-11 by the merge of #517 (measured that day, spike runs 48742388964 to 48744802479), **amended 2026-12-14** (the table holds a section beside each offset; see the amendment below), **amended 2026-12-24** (arm64 is read, the table keyed by Go release and processor; see the last amendment) · Requirements: Req 6.13 to 6.16, 6.69, 7.5, 7.13; design Decision 7; conductor track `go-function-presence_20261210`, task 23.2
 
 ## Context
 
@@ -71,3 +71,27 @@ Phase 4 wired decision 2 into the build (task 23.5). Merging the folder into Go'
 1. **govulncheck asks its own database, as before, and the folder is a database of its own.** `scripts/go-advisories-db.sh` writes the folder into an empty directory; the build's scan runs `govulncheck -mode=binary` once without `-db` and once with `-db file://<that directory>` on each binary's extract, and the report reads both streams as one. The address of Go's database stays govulncheck's own, written nowhere in this repository.
 2. **The report joins by alias.** Where Go's entry names no function and the folder's entry shares an alias, the row is the folder's; where Go's entry names functions, the row is Go's and names the folder's file to delete (`scripts/go-function-report.sh`, Req 6.69). The merge's own rule for leaving an entry out is not reached in the build, since Go's entries are not in that directory.
 3. **What it costs:** one more govulncheck run per binary on its extract, 0.6 s on grafana's server (measured 2026-12-15).
+
+## Amendment (2026-12-24): arm64 is read, each pair of Go release and processor behind its own build
+
+Point 4 of the amendment of 2026-12-14 refused every processor but amd64, because the suite held nothing for the others. Task 27.2 (conductor track `arm64-function-read_20261224`; Req 6.13, 6.16, on the way to Req 6.73) gives the suite arm64. Decision 1 stands as it is.
+
+1. **The table is keyed by the pair of Go minor release and processor.** It holds sixteen entries: go1.20 to go1.27, each for amd64 and for arm64. A binary whose pair has no entry is refused in one line that names the processor, with the release as in every refusal, for example `built by "go1.27.5": this command does not know the module record of that Go release for EM_RISCV`. The separate check of the processor is gone, and so is the separate refusal of an unknown release.
+2. **Every arm64 entry was measured, not copied from amd64.** For each release an arm64 program was built with its symbol table, and the address `go tool nm` lists for `go:func.*` was looked up in the module record. Each showed one record, the address at one offset only, and that address inside one section.
+
+   | Go release | Section that holds the module record | Offset of the address in it | Section the address lies in |
+   | --- | --- | --- | --- |
+   | go1.20.14, go1.21.13, go1.22.12, go1.23.12, go1.24.13, go1.25.14 | `.noptrdata` | 320 | `.rodata` |
+   | go1.26.11 | `.go.module` | 320 | `.gopclntab` |
+   | go1.27.5 | `.go.module` | 344 | `.gopclntab` |
+
+   Offset and section are those of amd64 for all eight releases. Each pair is written out all the same: the next release may differ between processors, and an inherited entry would look like a measured one.
+3. **The suite builds a program for every pair** (`builtHere` in the test file), with its symbol table and stripped, and holds the stripped build to the address the other one names. Go builds the arm64 programs on the amd64 machine (`GOARCH=arm64`), so the suite needs no arm64 runner. The table's own test fails for an entry without a build and for a build without an entry, also under `-short`. Each arm64 case was seen failing first: refused, after its program was built and its address named.
+4. **A position-independent arm64 build of go1.27 is read like amd64's.** Its module record holds the addresses in the file. The case passed at once, so it was seen failing another way: with the entry taken out of the table, both builds were refused.
+5. **riscv64 and 386 are the suite's refused processors.** On a 64-bit processor such as riscv64 the address may well be right (point 4 of the amendment of 2026-12-14), and it is refused all the same, because no build stands behind it.
+6. **Seen on the way:** on arm64, go1.20 and go1.21 place `.gopclntab` lower in the stripped build than in the unstripped one. `.rodata` and `go:func.*` do not move, so the address agrees. From go1.22 the two builds are laid out alike.
+
+What this does not show:
+
+- The suite's programs are tiny and built here. A binary stripped by its upstream, as grafana's two plugins are, is first read in task 27.3, on the published arm64 image, with grafana's server as the control.
+- The step still runs on a pull request's linux/amd64 build alone, and `objcopy` on the amd64 runner opens no arm64 file. Task 27.3 reads each published platform manifest on a runner of its processor.
