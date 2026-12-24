@@ -490,7 +490,7 @@ check(
   const isChartVersion = (v) => /^v?[0-9]+\.[0-9]+\.[0-9]+$/.test(v ?? "");
   for (const [file, name, registry] of [
     ["chart/cert-manager/chart.yaml", "cert-manager", "https://charts.jetstack.io"],
-    ["chart/grafana/chart.yaml", "grafana", "https://grafana.github.io/helm-charts"],
+    ["chart/grafana/chart.yaml", "grafana", "https://grafana-community.github.io/helm-charts"],
     ["chart/valkey/chart.yaml", "valkey", "https://valkey-io.github.io/valkey-helm"],
   ]) {
     check(`charts: manager file pattern matches ${file}`, !!helmMgr && filePatternMatches(helmMgr, file));

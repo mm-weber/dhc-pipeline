@@ -287,9 +287,9 @@ Per-chart notes worth knowing before you deploy:
   (the custom resource types cert-manager defines) by default and issues no
   certificate without them; the command above therefore needs no extra flag
   (finding F57).
-- **grafana** — the upstream chart lags the app (newest chart targets 12.x);
-  the templates are version-stable, so the overlay deploys the hardened 13.x
-  build on them. The digest rides on the `tag` value; the chart's bare-hex
+- **grafana** — the chart comes from grafana-community, where it moved on
+  2026-01-30. Its own default image can be another grafana version; the overlay
+  deploys the hardened build on its templates. The digest rides on the `tag` value; the chart's bare-hex
   `sha:` field is deliberately unused.
 - **valkey** — deploys the `-compat` variant (see the taxonomy above);
   persistence is off by default and stated explicitly — `/data` is an
