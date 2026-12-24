@@ -21,7 +21,11 @@
 # repository, a runtime and its variant alike. A new claim of another kind names nothing: one with
 # another status (fixed, affected, under_investigation), whatever justification it carries, and one
 # that says not_affected with another justification. Req 6.73 asks the read for the one kind of
-# claim that rests on the function report.
+# claim that rests on the function report. A change the append lint refuses is not read: when
+# scripts/lint-vex-append.sh ends with any exit code but 0, which claims are new is not settled, so
+# the script prints nothing on standard output, lets the lint's own lines through on standard
+# error, adds one ::error line of its own there, which names the lint and its exit code, and exits
+# 1, whatever the lint's code was.
 #
 # Nothing is a stand-in here. The script runs the real scripts/lint-vex-append.sh and reads the
 # definitions through the real scripts/definition-lib.sh, and a case builds the base and the head
@@ -194,6 +198,37 @@ run
 if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
 elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the one line of the claim that counts; a line at another tag names a claim of another kind" "--- the claims added, each with its tag, its status and its justification:" "$kinds" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 4: a change the append lint refuses is not read, by name. Which claims are new is not settled
+# then, so no image is listed for it. The fixture is case 1's but for one timestamp: the statement
+# the head adds about grafana at the other tag carries the timestamp of the base's statement, as
+# one does that was copied from it with only its tag changed. It is of the kind that counts and its
+# tag is published, so nothing but the lint's refusal keeps it off the list: the lint's A2 refuses
+# a new claim that is not later than a published claim about the same CVE and product, with one
+# ::error line and exit 1. The script exits 1, stdout is empty, and stderr holds the lint's own
+# ::error line for that claim and, as its last line, the script's own, which names the lint and its
+# exit code. set -e alone would end the script with the lint's exit code, which is 1 here too, so
+# it is that last line that tells a refusal by name from a script that just stopped.
+name="the head adds a claim not later than the base's about the same CVE and product, which the lint refuses: exit 1, stdout empty, stderr the lint's ::error line for that claim and, last, the script's own line naming the lint and its exit 1"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+older=13.1.6-alpine3.23
+newer=13.1.7-alpine3.23
+qualifier=repository_url=ghcr.io%2Facme%2Fdhc%2Fgrafana
+for tree in "$BASE" "$HEAD"; do definition "$tree" grafana "$repo" "$older" "$newer"; done
+published=$(statement CVE-2026-1001 "$STATUS" "$JUSTIFICATION" 2026-12-01T00:00:00Z "pkg:oci/grafana@$older?$qualifier")
+added=$(statement CVE-2026-1001 "$STATUS" "$JUSTIFICATION" 2026-12-01T00:00:00Z "pkg:oci/grafana@$newer?$qualifier")
+vex "$BASE" CVE-2026-1001.openvex.json <<<"$published"
+printf '%s\n' "$published" "$added" | vex "$HEAD" CVE-2026-1001.openvex.json
+refusal="::error::statement-images: scripts/lint-vex-append.sh refuses this change (exit 1, its lines above), so the statements it adds are not listed (Req 6.73)"
+run
+lint_line=$(grep -F -- "::error file=triage/vex/CVE-2026-1001.openvex.json::lint-vex-append: " <<<"$ERR" | grep -F -- "pkg:oci/grafana@$newer?$qualifier")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ -s "$SB/.stdout" ]; then fail "$name" "stdout is not empty: an image is listed for a change the lint refuses" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ -z "$lint_line" ]; then fail "$name" "stderr does not hold the lint's own ::error line for the added claim" "--- stderr:" "$ERR"
+elif [ "$(tail -n1 <<<"$ERR")" != "$refusal" ]; then fail "$name" "the last line of stderr is not the script's own, which names the lint and its exit code" "--- wanted as the last line:" "$refusal" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo

@@ -16,8 +16,14 @@
 # at a version names <repository>:<version>, the version being the tag. A claim without a version
 # speaks for every release: it names every tag (published_tags) of each of those definitions, a
 # runtime and its variant alike. It prints on standard output the lines <repository><TAB><tag>,
-# sorted (LC_ALL=C), each once, which scripts/image-manifests.sh reads, and nothing else. Exit 0
-# with the lines; 2 for usage.
+# sorted (LC_ALL=C), each once, which scripts/image-manifests.sh reads, and nothing else.
+# A change the append lint refuses is not read. When the lint ends with any exit code but 0, which
+# claims are new is not settled, though the lint writes its file then too. The script reads no
+# claim from it, prints nothing on standard output, lets the lint's own lines through on standard
+# error and adds as the last line there
+#   ::error::statement-images: scripts/lint-vex-append.sh refuses this change (exit <code>, its lines above), so the statements it adds are not listed (Req 6.73)
+# Exit 0 with the lines; 1 when the lint refuses the change, whatever its exit code was; 2 for
+# usage.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -35,7 +41,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 # Standard output holds only the pairs, so what the lint prints goes to standard error.
-LINT_VEX_APPEND_NEW="$tmp/new" "$HERE/lint-vex-append.sh" "$1" "$root" >&2
+LINT_VEX_APPEND_NEW="$tmp/new" "$HERE/lint-vex-append.sh" "$1" "$root" >&2 && code=0 || code=$?
+# The lint writes its file also when it refuses the change, so the file is not read then.
+if [ "$code" -ne 0 ]; then
+  echo "::error::statement-images: scripts/lint-vex-append.sh refuses this change (exit $code, its lines above), so the statements it adds are not listed (Req 6.73)" >&2
+  exit 1
+fi
 
 # The lint writes a purl's type in lower case, its name as the last path segment and "" for no
 # version.
