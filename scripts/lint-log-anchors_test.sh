@@ -493,6 +493,9 @@ out=$(run statements); rc=$?
 #     cited report is one line, in a section the statement cites, that holds both
 #       run <digits>
 #       Go functions: <repository>:<tags> (<platform>, sha256:<64 hex>)
+#     or such a line anywhere in the log that also names the statement's vulnerability id: a
+#     published statement and a written LOG entry are not edited, so a report read later, as for
+#     a platform a definition gains, is cited from a later entry, as an evidence kind is.
 #     The statement is asked for one such line for each product that is a pkg:oci purl and each
 #     platform declared (platforms: in image/<name>/image.yaml) by the definitions that publish
 #     that product's repository. The repository is the product's repository_url and, when the
@@ -734,9 +737,10 @@ nie_on 2026-12-24T00:00:00Z "$PRODUCT"
 out=$(run statements); rc=$?
 missing_arm64 "a report of another repository does not count: refused for linux/arm64" "$out" "$rc"
 
-# 10l: a report line in a section the statement does not cite does not count. The linux/arm64 line
-#      stands in the later section of the same level, which the statement does not cite: refused
-#      for linux/arm64.
+# 10l: a report line in a section the statement does not cite does not count, unless the line
+#      names the statement's vulnerability id (10r). The linux/arm64 line stands in the later
+#      section of the same level, which the statement does not cite, and names no id: refused for
+#      linux/arm64.
 nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" "$REPORT_ARM64"
 definition grafana "$GRAFANA" linux/amd64 linux/arm64
 nie_on 2026-12-24T00:00:00Z "$PRODUCT"
@@ -809,6 +813,35 @@ out=$(run all); rc=$?
 last=$(tail -n 1 <<<"$out")
 [ "$rc" -eq 1 ] && grep -qF "1 citation(s) do not resolve" <<<"$last" && grep -qF "1 report(s)" <<<"$last" && grep -qF "Req 6.74" <<<"$last" \
   && pass "the closing line counts a missing report apart from a citation that does not resolve" || fail "closing line words for Req 6.74" "rc=$rc" "$out"
+
+# 10r: a report line anywhere in the log counts when the line also names the statement's
+#      vulnerability id. A published statement is never edited (scripts/lint-vex-append.sh) and a
+#      written LOG entry is not edited either, so on the day a definition gains a platform the
+#      cited section cannot gain the new report: a later entry carries it, as a later entry
+#      carries 'Evidence kind (<CVE id>): <kind>'. 10a's sandbox and statement, the cited section
+#      holding the linux/amd64 line alone, and the later section, which the statement does not
+#      cite, holding the linux/arm64 line of a later run behind 'CVE-2026-100349: ': exit 0, no
+#      ::error line.
+LATER_ARM64="${REPORT_ARM64/51615086375/51700000001}"
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" "CVE-2026-100349: $LATER_ARM64"
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" \
+  && pass "a report line outside the cited sections counts when it names the statement's vulnerability id" || fail "a report line that names the statement's id" "rc=$rc" "$out"
+#      Two guards, which pass before the behaviour exists and after it: the same line naming
+#      another statement's id, CVE-2026-100351, and the same line naming CVE-2026-1003490, a
+#      longer id that begins with this one, do not count. Each is refused for linux/arm64.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" "CVE-2026-100351: $LATER_ARM64"
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a report line outside the cited sections that names another statement's id does not count: refused for linux/arm64" "$out" "$rc"
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" "CVE-2026-1003490: $LATER_ARM64"
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a report line outside the cited sections that names a longer id beginning with this one does not count: refused for linux/arm64" "$out" "$rc"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

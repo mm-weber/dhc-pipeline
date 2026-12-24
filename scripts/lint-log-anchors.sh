@@ -52,12 +52,19 @@
 # Req 6.74 (task 27.4): such a statement is attached to every platform
 # manifest of its image, so, its citations resolved and F22 and F66 passed, it
 # is asked for one cited report for each platform of each published image its
-# products name. A cited report is one line, in a section the statement
-# cites, that holds both the run the report comes from and the heading the
-# read of a published image prints (scripts/go-function-published.sh,
-# Req 6.73), the run before the heading or after it:
+# products name. A cited report is one line that holds both the run the
+# report comes from and the heading the read of a published image prints
+# (scripts/go-function-published.sh, Req 6.73), the run before the heading or
+# after it:
 #   run <digits>
 #   Go functions: <repository>:<tags> (<platform>, sha256:<64 hex>)
+# The line counts in two places: in a section the statement cites, or anywhere
+# in the log when it also names the statement's vulnerability id or an alias,
+# read as F66 reads an id (not inside a longer word, no digit after it). The
+# second place exists because a published statement is never edited
+# (scripts/lint-vex-append.sh) and a written LOG entry is not edited either:
+# a report read later, as for a platform a definition gains, is cited from a
+# later entry, as an evidence kind is ('Evidence kind (<CVE id>): <kind>').
 # A product is asked when it is a pkg:oci purl that carries one
 # repository_url. The repository is that repository_url, decoded, and where
 # the product carries a version, the tags, joined by commas, hold it. A
@@ -154,9 +161,12 @@ def kinds_named(vuln, cited):
         named.update(re.findall(r"Evidence kind:\s*`?([\w-]+)", section_text(kind, key)))
     named.update(k for cve, k in re.findall(r"Evidence kind \((CVE-[\d-]+)\):\s*`?([\w-]+)", "\n".join(lines)) if cve == vuln)
     return named & KINDS
+def id_pattern(ids):
+    """Where one of ids is named: not inside a longer word and with no digit after it, so CVE-2026-100352 does not name CVE-2026-10035."""
+    return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(i) for i in ids) + r")(?!\d)")
 def names_cve(ids, cited):
     """F66 (Req 6.15): the claim cites its evidence, so a cited section names the CVE or an alias."""
-    pat = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(i) for i in ids) + r")(?!\d)")
+    pat = id_pattern(ids)
     return any(pat.search(section_text(*resolve(c.rstrip("."))[:2])) for c in cited)
 RULE_DAY = datetime.date(2026, 12, 24)  # the rule's day (Req 6.74), in UTC: a statement of an earlier day is kept as recorded (Req 6.22)
 RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})")
@@ -178,15 +188,18 @@ def platforms(name):
     asked = subprocess.run(["bash", "-c", '. "$1" && definitions_publishing "$2" "$3"', "bash", lib, root, name],
                            stdout=subprocess.PIPE, text=True, check=True)
     return sorted({p for d in asked.stdout.splitlines() for p in (yaml.safe_load(open(os.path.join(root, d))) or {}).get("platforms") or []})
-def uncited_reports(products, cited):
-    """Req 6.74: (repository, version, platform) for each report the cited sections do not hold. A product is asked
+def uncited_reports(products, cited, ids):
+    """Req 6.74: (repository, version, platform) for each report cited in neither of its two places: a section the
+    statement cites, or a line anywhere in the log that also names one of ids, the statement's id and its aliases
+    (a written entry is not edited, so a report read later is cited from a later entry). A product is asked
     when it is a pkg:oci purl with one repository_url, for each platform of its name's definitions. The version is None
     for a product without one, which is asked for the platform alone. The platform is None, once, for a product for which
     no platform is known: nothing can be asked for it, and it is named, not passed."""
     text = "\n".join(section_text(*resolve(c.rstrip("."))[:2]) for c in cited)
+    named = id_pattern(ids)
     # A heading counts on a line that also names its run, before it or after it: the run is what a reviewer follows to the report.
     # It counts for each of its tags and, whatever they are, for a product without a version (None).
-    held = {(r, t, p) for line in text.splitlines() if re.search(r"\brun \d+", line)
+    held = {(r, t, p) for line in text.splitlines() + [l for l in lines if named.search(l)] if re.search(r"\brun \d+", line)
             for r, tags, p in re.findall(r"Go functions: (\S+):(\S+) \((\S+), sha256:[0-9a-f]{64}\)", line) for t in (None, *tags.split(","))}
     out = []
     for product in products if isinstance(products, list) else []:
@@ -201,7 +214,7 @@ slugs = {s for s, _ in headings}
 failures = 0
 no_kind = 0  # the failures that are a missing or unknown evidence kind (F22); the rest are citations
 no_cve = 0  # the failures that are a cited section not naming the CVE (F66)
-no_report = 0  # the failures of Req 6.74: a platform's report no cited section holds, or a product no definition publishes for a platform
+no_report = 0  # the failures of Req 6.74: a platform's report cited in neither of its two places, or a product no definition publishes for a platform
 malformed = 0  # the failures that are a statement, or its vulnerability, that cannot be read
 def error(rel, msg):
     global failures
@@ -290,15 +303,15 @@ if mode in ("statements", "all"):
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not names_cve([vuln] + aliases, found):
                 no_cve += 1
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section names its CVE id {vuln} or an alias; the claim must cite the evidence for this CVE (Req 6.15)")
-            # Req 6.74: asked once the citations resolve and the two checks above pass, because a report is looked for in the sections the statement cites,
-            # and not asked of a statement whose own timestamp is of a day before the rule's, nor of one that names no measured kind.
+            # Req 6.74: asked once the citations resolve and the two checks above pass, because a report is looked for in the sections the statement cites
+            # (and on the lines of the log that name its id), and not asked of a statement whose own timestamp is of a day before the rule's, nor of one that names no measured kind.
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and kinds_named(vuln, found) & MEASURED and names_cve([vuln] + aliases, found) and not before_rule_day(s.get("timestamp")):
-                for repository, version, platform in uncited_reports(s.get("products"), found):
+                for repository, version, platform in uncited_reports(s.get("products"), found, [vuln] + aliases):
                     no_report += 1
                     if platform is None:
                         error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) names the product {repository + (':' + version if version else '')}, and no definition publishes it for a platform: no image/<name>/image.yaml whose image: ends in the product's name declares one under platforms:, so there is no report to ask for; the decision is not recorded for a product no image is published for (Req 6.74)")
                         continue
-                    error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository + (':' + version if version else '')} for {platform}: one line that names the run of the read, 'run <number>', and holds the heading that read prints, 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)'; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
+                    error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no report of {repository + (':' + version if version else '')} for {platform} is cited: one line that names the run of the read, 'run <number>', and holds the heading that read prints, 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)', either in a section the statement cites or, for a report read after that entry was written, anywhere in the log on a line that also names {vuln}; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
                 if ok:
@@ -317,7 +330,7 @@ if failures:
     if no_cve:
         said.append(f"{no_cve} vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)")
     if no_report:
-        said.append(f"{no_report} report(s) asked of vulnerable_code_not_in_execute_path statement(s) are in no cited section, or cannot be asked for because no definition publishes the product for a platform; such a statement cites one report for each platform of each published image it names (Req 6.74)")
+        said.append(f"{no_report} report(s) asked of vulnerable_code_not_in_execute_path statement(s) are cited neither in a section the statement cites nor on a line of the log that names its id, or cannot be asked for because no definition publishes the product for a platform; such a statement cites one report for each platform of each published image it names (Req 6.74)")
     if malformed:
         said.append(f"{malformed} statement(s) are malformed, not an object or their vulnerability not an object whose name is a string, so nothing in them was checked")
     print("lint-log-anchors: " + "; ".join(said))
