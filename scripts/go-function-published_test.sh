@@ -60,6 +60,10 @@
 #     would read as measured (Req 6.73, finding F21)
 # standard output stays empty, nothing is appended to GITHUB_STEP_SUMMARY, and the exit is 1,
 # whatever the scan's was.
+# The install of govulncheck is tried up to three times, as the build's step tries it, with a
+# rest after each attempt that failed, as scripts/definition-lib.sh sets it (retry_rest): 10 s and
+# 30 s, or what DHC_RETRY_RESTS names, which is the seam of this suite. An install that works on
+# a later attempt lets the read go on as if nothing had happened.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -100,7 +104,10 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # the file run names in GITHUB_STEP_SUMMARY: none unless a case names one before run.
 # EXTRACT_FAILS lists the binaries on which the govulncheck stand-in breaks in extract mode, one
 # per line as <path below the image's root> <exit code> <text>, the text being what it prints on
-# standard error: none unless a case writes one.
+# standard error: none unless a case writes one. INSTALL_FAILS holds what go install prints on
+# standard error when it fails, one line per call that fails: the first line is the first call's,
+# the second the second's, and a call past the last line goes well. Empty unless a case writes
+# one. The sleep stand-in returns at once, so no case waits, and its calls are in CALLS.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
@@ -111,6 +118,7 @@ fresh() {
   STRIPPED="$SB/stripped"; : > "$STRIPPED"
   RELEASES="$SB/releases"; : > "$RELEASES"
   EXTRACT_FAILS="$SB/extract-fails"; : > "$EXTRACT_FAILS"
+  INSTALL_FAILS="$SB/install-fails"; : > "$INSTALL_FAILS"
   SUMMARY=""
   VERSION=v1.6.0
   CID=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88
@@ -175,7 +183,12 @@ case "${1:-}" in
   # and write nothing, so that govulncheck, gofunc-address and advisory-functions stay the
   # stand-ins, and a GOPATH inside the sandbox, whose bin holds no tool. A build also logs the
   # directory it is run in, which is where go looks for the packages it is given.
-  install) ;;
+  # An install fails with exit 1, as go does, while INSTALL_FAILS has a line for it. The call is
+  # already in CALLS, so its number is the count of installs there.
+  install)
+    n=$(grep -c '^go install ' "$CALLS")
+    text=$(sed -n "${n}p" "$SB/install-fails")
+    [ -z "$text" ] || { printf '%s\n' "$text" >&2; exit 1; } ;;
   build) printf 'go: build run in %s\n' "$(pwd -P)" >> "$CALLS" ;;
   env) [ "${2:-}" = GOPATH ] || exit 2; printf '%s\n' "$SB/gopath" ;;
   *) exit 2 ;;
@@ -235,6 +248,9 @@ SH
   standin advisory-functions <<'SH'
 exit 0
 SH
+  standin sleep <<'SH'
+exit 0
+SH
 }
 
 # standin: a stand-in named $1 in the sandbox's bin, its behaviour read from stdin. It logs first,
@@ -261,12 +277,14 @@ elf() { # path
 # TMPDIR is a folder of the sandbox, so a work directory the script makes with mktemp is removed
 # with the sandbox. GITHUB_STEP_SUMMARY names SUMMARY where a case set one. Otherwise it is
 # unset, also where the suite itself runs in a workflow: no case writes to that run's summary.
+# DHC_RETRY_RESTS names two rests of no seconds, as the other suites set it: three attempts as
+# scripts/definition-lib.sh counts them, and no rest of the build's 10 s and 30 s.
 run() { # repository, tags, platform, digest
   OUT=$(cd "$SB/cwd" || exit
     unset GITHUB_STEP_SUMMARY
     [ -z "$SUMMARY" ] || export GITHUB_STEP_SUMMARY="$SUMMARY"
     PATH="$SB/bin:$PATH" GOVULNCHECK_VERSION="$VERSION" ADVISORIES="$ADV" TMPDIR="$SB/tmp" \
-      "$PUBLISHED" "$@" 2>"$SB/.stderr"); RC=$?
+      DHC_RETRY_RESTS="0 0" "$PUBLISHED" "$@" 2>"$SB/.stderr"); RC=$?
   ERR=$(cat "$SB/.stderr")
 }
 
@@ -537,6 +555,36 @@ elif ! cmp -s "$SB/summary.before" "$SUMMARY"; then fail "$name" "the summary fi
 elif [[ "$scan_error" != *"$text"* ]]; then fail "$name" "stderr does not hold the scan's own ::error::go-function-scan: line for usr/bin/app with govulncheck's text: $text" "--- stderr:" "$ERR"
 elif [ "$(tail -n1 <<<"$ERR")" != "$want_error" ]; then fail "$name" "stderr does not end with the line:" "$want_error" "--- stderr:" "$ERR"
 elif [ "$(grep -c . <<<"$errors")" -ne 2 ]; then fail "$name" "not exactly two ::error:: lines, the scan's and the read's" "$errors"
+else pass "$name"; fi
+
+# 9: the install of govulncheck is tried up to three times, as the build's step tries it
+# (Req 6.73, 6.13). The manifest of case 1. The go stand-in fails go install twice, with a text
+# as go has it for a proxy that does not answer in time, and the third call goes well. The read
+# goes on as if nothing had happened: the install is in the call log three times, standard output
+# is as in case 1, and the exit is 0. After each install that failed the script rests as
+# DHC_RETRY_RESTS names it, here twice for 0 seconds: a script that took its rests from elsewhere
+# would show in the calls of the sleep stand-in, and the suite would not wait for it.
+name="go install govulncheck fails twice and goes well the third time: three installs in the call log, the two rests DHC_RETRY_RESTS names between them, stdout as in case 1, exit 0"
+fresh
+elf "$IMAGE/usr/bin/app"
+install="go install golang.org/x/vuln/cmd/govulncheck@$VERSION"
+no_answer="go: golang.org/x/vuln/cmd/govulncheck@$VERSION: Get \"https://proxy.golang.org/golang.org/x/vuln/@v/$VERSION.info\": net/http: TLS handshake timeout"
+printf '%s\n' "$no_answer" "$no_answer" > "$INSTALL_FAILS"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+heading="### Go functions: $repo:1.0,1 (linux/arm64, $digest)"
+want=$("$HERE/go-function-report.sh" "usr/bin/app=$FIX")
+below=$(awk -v h="$heading" 'f { print } $0 == h { f = 1 }' <<<"$OUT")
+notices=$(grep -E '^::notice::' <<<"$OUT")
+rests=$(grep -E '^sleep( |$)' "$CALLS")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "$(grep -cFx -- "$install" "$CALLS")" -ne 3 ]; then fail "$name" "not three calls: $install" "--- calls:" "$(cat "$CALLS")"
+elif [ "$rests" != $'sleep 0\nsleep 0' ]; then fail "$name" "the rests are not the two DHC_RETRY_RESTS names, 0 and 0 seconds:" "$rests" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -qFx -- "$heading" <<<"$OUT"; then fail "$name" "no line on stdout: $heading" "--- stdout:" "$OUT"
+elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the heading, stdout does not hold the section scripts/go-function-report.sh writes for usr/bin/app:" "$want" "--- stdout:" "$OUT"
+elif [ "$(grep -c . <<<"$notices")" -ne 1 ] || [[ "$notices" != *"$repo@$digest"* ]] || [[ "$notices" != *usr/bin/app* ]]; then fail "$name" "not exactly one ::notice:: line on stdout that names $repo@$digest and usr/bin/app" "--- stdout:" "$OUT"
 else pass "$name"; fi
 
 echo

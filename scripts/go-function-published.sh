@@ -19,6 +19,11 @@
 #                        the folder ADVISORIES names (default triage/go-advisories of that
 #                        repository), written as a database of its own by
 #                        scripts/go-advisories-db.sh
+# An install that fails is tried again, as the build's step tries it, resting between attempts as
+# scripts/definition-lib.sh sets it (retry_rest): the rests DHC_RETRY_RESTS names, the seam of the
+# suite, or else 10 s and 30 s, which is three attempts, the build's own. Each retry is one line
+# on standard error, and an install that works on a later attempt lets the read go on as if
+# nothing had happened.
 # The image is then pulled as <repository>@<digest>, never by a tag and never with a platform
 # flag. Its filesystem is exported (docker create, docker export into tar, docker rm) into the
 # work directory and removed as soon as the scan is done. scripts/go-function-scan.sh reads its Go
@@ -106,7 +111,20 @@ trap 'rm -rf "$work"' EXIT
 go version >&2
 # govulncheck at the exact version the job pins, compiled from source via the module proxy; the Go
 # sumdb gives every module version go.sum-style checksum verification.
-go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" >&2
+# The install is retried as the build's step retries it: three attempts, resting 10s and 30s
+# between them (definition-lib.sh's retry_rest), or with the rests DHC_RETRY_RESTS names. Each
+# retry is one line on standard error. With no retry left, retry_rest fails and the read ends
+# there, as it does for any command that fails.
+# shellcheck source=scripts/definition-lib.sh
+. "$HERE/definition-lib.sh"
+retry_rests=${DHC_RETRY_RESTS:-10 30}
+attempt=1; total=$(DHC_RETRY_RESTS="$retry_rests" retry_total)
+until go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" >&2; do
+  rest=$(DHC_RETRY_RESTS="$retry_rests" retry_rest "$attempt")
+  attempt=$((attempt + 1))
+  echo "retrying go install govulncheck@${GOVULNCHECK_VERSION} in ${rest%%|*}s (attempt ${attempt} of ${total})" >&2
+  sleep "${rest%%|*}"
+done
 PATH="$(go env GOPATH)/bin:$PATH"; export PATH
 
 # The measurement of FR-2 to FR-5: our own two commands, built from triage/rescan of the
