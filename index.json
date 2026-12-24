@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T08:35:46Z",
+  "generated_at": "2026-12-24T14:24:18Z",
   "month": "2026-12",
-  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/51543466871",
+  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/51600165351",
   "policy": {
     "aperture": [
       "CRITICAL",
