@@ -42,9 +42,9 @@ WHEN a scheduled rescan decides to close or to reopen a cve issue THE Scan Pipel
 
 **Acceptance criteria:**
 
-- [ ] The lifecycle tool's suite: a close on absence, a close on coverage and a reopen each give a file holding every digest, manifest, covering artifact, SBOM version and earlier report today's comment names; each case seen failing first
-- [ ] A run that closes and reopens nothing writes no such file, and the previous run's are gone from the tip and still in the history
-- [ ] The next run's read of the status data (Req 6.67) is unchanged by these files
+- [x] The lifecycle tool's suite: a close on absence, a close on coverage and a reopen each give a file holding every digest, manifest, covering artifact, SBOM version and earlier report today's comment names; each case seen failing first
+- [x] A run that closes and reopens nothing writes no such file, and the previous run's are gone from the tip and still in the history
+- [x] The next run's read of the status data (Req 6.67) is unchanged by these files
 
 ### FR-2: A comment of bounded size (Req 6.52, 6.53, 6.57 amended)
 
@@ -52,9 +52,9 @@ WHEN THE Scan Pipeline closes or reopens a cve issue THE Scan Pipeline SHALL com
 
 **Acceptance criteria:**
 
-- [ ] The suite: 1,000 generated digests, all carrying one finding with six covering artifacts per manifest, give a comment under 20,000 characters; the same for a close on absence and a reopen
-- [ ] The checksum in the comment is that of the committed file, byte for byte
-- [ ] The number of lines is declared in `catalogue-policy.yaml` and held by its schema
+- [x] The suite: 1,000 generated digests, all carrying one finding with six covering artifacts per manifest, give a comment under 20,000 characters; the same for a close on absence and a reopen
+- [x] The checksum in the comment is that of the committed file, byte for byte
+- [x] The number of lines is declared in `catalogue-policy.yaml` and held by its schema
 
 ### FR-3: Applied after the commit (Req 6.52, 6.53, 6.57)
 
@@ -62,10 +62,10 @@ WHEN that run's status data is committed to that status branch THE Scan Pipeline
 
 **Acceptance criteria:**
 
-- [ ] The job holds `issues: write` and no other write permission, and does not name the deploy key or its environment (rule R6 of `lint-rescan-reads.sh` still green)
-- [ ] The apply step is a script with a suite and a stub `gh`: the order of state change and label as today; one issue's failure named, the others still applied, the job red
-- [ ] A lint rule holds that the job runs only after a successful commit, seen failing first
-- [ ] The next run decides an action that was not applied again, from that day's evidence
+- [x] The job holds `issues: write` and no other write permission, and does not name the deploy key or its environment (rule R6 of `lint-rescan-reads.sh` still green)
+- [x] The apply step is a script with a suite and a stub `gh`: the order of state change and label as today; one issue's failure named, the others still applied, the job red
+- [x] A lint rule holds that the job runs only after a successful commit, seen failing first
+- [x] The next run decides an action that was not applied again, from that day's evidence
 
 ### FR-4: Seen live and recorded (Req 7.11)
 
@@ -73,7 +73,7 @@ THE Repository SHALL record this change and its first live close in its ledger a
 
 **Acceptance criteria:**
 
-- [ ] Ledger rows 6.52, 6.53 and 6.57 name the change; one LOG entry
+- [x] Ledger rows 6.52, 6.53 and 6.57 name the change; one LOG entry
 - [ ] The first close on main read: the link opens, the checksum equals the file's
 
 ## Scope

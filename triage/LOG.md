@@ -6847,3 +6847,24 @@ Ledger row 6.72 waits for the first close or reopen on main.
 
 **Left for a task of its own (26.6).** The body of a new issue names every
 manifest too and has the same limit at about 285 images.
+
+## 2026-12-24: the job that applies closes and reopens, its first run on main (task 26.4)
+
+*Images: none (the rescan's own record). Req 6.72.*
+
+**Read:** rescan 51543466871, dispatched by the owner at 08:14Z on 845857da,
+the merge of #585. All four jobs green.
+
+- **The order.** The status commit e076ecf4 was made at 08:36:09Z. The job
+  `lifecycle-apply` started at 08:36:28Z.
+- **The hand-over.** The step's log, read by the owner, shows `COMMIT` as
+  e076ecf44c21face81f055b6b12315c39a7a48d7, that commit. It prints the five
+  issues kept open, #546, #548, #549, #550 and #554, so the decisions arrived.
+- **Nothing to apply.** The commit holds no evidence file, and the state, the
+  labels and the number of comments of all 48 cve issues are as before the run.
+
+**Why the log was needed.** With nothing decided the script ends green without
+a commit too, so a green job alone does not show the hand-over.
+
+**Not seen live.** A close or reopen: its short comment, its link and its
+checksum. Ledger row 6.72 and task 26.4 stay open for the first one.
