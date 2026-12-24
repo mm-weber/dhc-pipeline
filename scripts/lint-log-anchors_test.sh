@@ -486,5 +486,79 @@ out=$(run statements); rc=$?
 [ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" \
   && pass "a fenced '# comment' line does not end the cited section before its evidence kind" || fail "comment in a fence" "rc=$rc" "$out"
 
+# 10: Req 6.74 (FR-5 of the track arm64-function-read_20261224; task 27.4): a not_affected statement
+#     whose justification is vulnerable_code_not_in_execute_path is attached to every platform
+#     manifest of its image, so its LOG entry cites one report for each platform. A report is what
+#     the read of a published image prints (scripts/go-function-published.sh, Req 6.73), and a
+#     cited report is one line, in a section the statement cites, that holds both
+#       run <digits>
+#       Go functions: <repository>:<tags> (<platform>, sha256:<64 hex>)
+#     The statement is asked for one such line for each product that is a pkg:oci purl and each
+#     platform declared (platforms: in image/<name>/image.yaml) by the definitions that publish
+#     that product's repository. The repository is the product's repository_url and, when the
+#     product carries a version, the tags hold it. A missing report is one ::error line on the
+#     statement's file, which names the vulnerability, the repository with its version, the
+#     platform and Req 6.74. The rule's day is 2026-12-24. The rule comes after the checks of
+#     group 9 and replaces none of them.
+#
+# definition: a definition of the current sandbox, image/$1/image.yaml, which publishes the
+# repository $2 for the platforms given. scripts/definition-lib.sh needs no more than that file and
+# its top-level image: line to find it (definitions_publishing, published_repository): no name:,
+# no tags: and no catalogue-policy.yaml. The platforms: list is what the rule reads beside it.
+# Given no platform, the definition has no platforms: key at all.
+definition() { # name repository platform... (written into the current sandbox)
+  local name="$1" repository="$2"; shift 2
+  mkdir -p "$SB/image/$name"
+  { printf 'image: %s\n' "$repository"
+    [ $# -eq 0 ] || { printf 'platforms:\n'; printf '  - %s\n' "$@"; }
+  } > "$SB/image/$name/image.yaml"
+}
+# nie_on: CVE-2026-100349's document with one statement of that justification, which carries its
+# own timestamp $1 and one product for each @id after it, and cites the section nie_log writes.
+# The document's timestamp stays the day nie gives it, 2026-10-21, as it does in a file that a
+# later statement is appended to.
+nie_on() { # the statement's own timestamp, product @id... (written into the current sandbox)
+  local stamp="$1" products="" id; shift
+  for id in "$@"; do products="${products:+$products,}{\"@id\":\"$id\"}"; done
+  cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
+{"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","timestamp":"$stamp","products":[$products],"status_notes":"the read of the published image; see triage/LOG.md#$S349."}]}
+EOF
+}
+GRAFANA=ghcr.io/mm-weber/dhc/grafana
+PRODUCT="pkg:oci/grafana@13.1.11-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+REPORT_AMD64="run 51615086375, Go functions: $GRAFANA:13.1.11-alpine3.23 (linux/amd64, sha256:86773a174c5f2623735b03364630f730353cd7d987595e0d075aed5910812698)"
+REPORT_ARM64="run 51615086375, Go functions: $GRAFANA:13.1.11-alpine3.23 (linux/arm64, sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da)"
+
+# 10a: a statement recorded on the rule's day (its own timestamp is 2026-12-24T00:00:00Z) whose
+#      cited section names its CVE and 'Evidence kind: govulncheck', so the checks of group 9 pass.
+#      Its one product is grafana at 13.1.11-alpine3.23, and the sandbox's one definition publishes
+#      that repository for linux/amd64 and linux/arm64. The cited section holds one report line,
+#      for linux/amd64. The statement is refused with exactly one ::error line, on its file, which
+#      names the CVE, the repository, the version, linux/arm64 and Req 6.74. No ::error line names
+#      linux/amd64, whose report is cited, and nothing is a traceback.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+said=${errs#*::error file=triage/vex/CVE-2026-100349.openvex.json::}
+if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
+   && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+   && grep -qF "CVE-2026-100349" <<<"$said" && grep -qF "$GRAFANA" <<<"$said" && grep -qF "13.1.11-alpine3.23" <<<"$said" \
+   && grep -qF "linux/arm64" <<<"$said" && grep -qF "Req 6.74" <<<"$said" && ! grep -qF "linux/amd64" <<<"$errs"; then
+  pass "an execute-path statement of the rule's day that cites a report for linux/amd64 alone is refused, naming linux/arm64 and Req 6.74"
+else
+  fail "an execute-path statement of the rule's day that cites a report for linux/amd64 alone is refused, naming linux/arm64 and Req 6.74" "rc=$rc errors=$n" "$out"
+fi
+#      A guard, which passes before the rule exists and after it: the same sandbox built again,
+#      the report line for linux/arm64 added to the cited section, exits 0 with no ::error line.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64"$'\n'"$REPORT_ARM64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" \
+  && pass "the same statement with a report cited for each of the two platforms passes" || fail "a report cited for each platform" "rc=$rc" "$out"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

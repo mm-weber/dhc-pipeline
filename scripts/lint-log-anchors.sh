@@ -49,18 +49,38 @@
 # F66 (Req 6.15) asks such a statement, its citations resolved, to cite at
 # least one section that names its CVE id or an alias (the vulnerability's
 # aliases list), or it is named with its citations.
+# Req 6.74 (task 27.4): such a statement is attached to every platform
+# manifest of its image, so, its citations resolved and F22 and F66 passed, it
+# is asked for one cited report for each platform of each published image its
+# products name. A cited report is a line, in a section the statement cites,
+# that holds the heading the read of a published image prints
+# (scripts/go-function-published.sh, Req 6.73):
+#   Go functions: <repository>:<tags> (<platform>, sha256:<64 hex>)
+# A product is asked when it is a pkg:oci purl that carries a version and one
+# repository_url. The repository is that repository_url, decoded, and the
+# tags, joined by commas, hold the version. The platforms are those declared
+# (platforms: in image.yaml) by the definitions that publish the product's
+# name. Which definitions those are is not read a second time here: the Python
+# asks scripts/definition-lib.sh (definitions_publishing) through a shell that
+# sources it, because the name is known only once a statement is read. A
+# missing report is one line that names the statement's vulnerability, the
+# repository with the version, and the platform, and the closing line counts
+# such reports apart from the citations that do not resolve.
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
 case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root] | resolve root <citation>..." >&2; exit 2 ;; esac
 shift $(( $# < 2 ? $# : 2 ))  # what is left: the citations of the resolve mode
 LOG="$ROOT/triage/LOG.md"
 [ -f "$LOG" ] || { echo "::error::lint-log-anchors: no triage/LOG.md under ${ROOT}; nothing to resolve citations against (Req 9.18)" >&2; exit 2; }
+# The library the Python asks which definitions publish an image (Req 6.74); it lies beside this script.
+LIB="$(cd "$(dirname "$0")" && pwd)/definition-lib.sh"
 
-python3 - "$MODE" "$ROOT" "$@" <<'PY'
-import difflib, glob, json, os, re, sys
+python3 - "$MODE" "$ROOT" "$LIB" "$@" <<'PY'
+import difflib, glob, json, os, re, subprocess, sys
+from urllib.parse import unquote
 import yaml
 
-mode, root = sys.argv[1:3]
+mode, root, lib = sys.argv[1:4]
 log = os.path.join(root, "triage", "LOG.md")
 
 def gh_slug(text):
@@ -115,10 +135,30 @@ def names_cve(ids, cited):
     """F66 (Req 6.15): the claim cites its evidence, so a cited section names the CVE or an alias."""
     pat = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(i) for i in ids) + r")(?!\d)")
     return any(pat.search(section_text(*resolve(c.rstrip("."))[:2])) for c in cited)
+def platforms(name):
+    """The platforms declared (platforms: in image.yaml) by the definitions that publish the image name, sorted,
+    each once. Which definitions those are is scripts/definition-lib.sh's to say (definitions_publishing)."""
+    asked = subprocess.run(["bash", "-c", '. "$1" && definitions_publishing "$2" "$3"', "bash", lib, root, name],
+                           stdout=subprocess.PIPE, text=True, check=True)
+    return sorted({p for d in asked.stdout.splitlines() for p in (yaml.safe_load(open(os.path.join(root, d))) or {}).get("platforms") or []})
+def uncited_reports(products, cited):
+    """Req 6.74: (repository, version, platform) for each report the cited sections do not hold. A product is asked
+    when it is a pkg:oci purl with a version and one repository_url, for each platform of its name's definitions."""
+    text = "\n".join(section_text(*resolve(c.rstrip("."))[:2]) for c in cited)
+    held = {(r, t, p) for r, tags, p in re.findall(r"Go functions: (\S+):(\S+) \((\S+), sha256:[0-9a-f]{64}\)", text) for t in tags.split(",")}
+    out = []
+    for product in products if isinstance(products, list) else []:
+        pid = product.get("@id") if isinstance(product, dict) else None
+        m = re.fullmatch(r"pkg:oci/(?:[^?#]*/)?([^/@?#]+)@([^/@?#]+)\?([^#]*)(?:#.*)?", pid, re.I) if isinstance(pid, str) else None
+        urls = [unquote(v) for k, _, v in (q.partition("=") for q in m.group(3).split("&")) if k.lower() == "repository_url"] if m else []
+        if len(urls) == 1:
+            out += [(urls[0], m.group(2), p) for p in platforms(m.group(1)) if (urls[0], m.group(2), p) not in held]
+    return out
 slugs = {s for s, _ in headings}
 failures = 0
 no_kind = 0  # the failures that are a missing or unknown evidence kind (F22); the rest are citations
 no_cve = 0  # the failures that are a cited section not naming the CVE (F66)
+no_report = 0  # the failures that are a platform's report no cited section holds (Req 6.74)
 malformed = 0  # the failures that are a statement, or its vulnerability, that cannot be read
 def error(rel, msg):
     global failures
@@ -141,7 +181,7 @@ def nearest(slug):
     return f"; nearest: LOG.md#{cands[0]}" if cands else ""
 
 if mode == "resolve":
-    for c in sys.argv[3:]:
+    for c in sys.argv[4:]:
         print(f"{'ok' if resolve(c)[2] else 'no'}\t{c}")
     sys.exit(0)
 
@@ -207,6 +247,11 @@ if mode in ("statements", "all"):
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not names_cve([vuln] + aliases, found):
                 no_cve += 1
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section names its CVE id {vuln} or an alias; the claim must cite the evidence for this CVE (Req 6.15)")
+            # Req 6.74: asked once the citations resolve and the two checks above pass, because a report is looked for in the sections the statement cites.
+            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and has_kind(vuln, found) and names_cve([vuln] + aliases, found):
+                for repository, version, platform in uncited_reports(s.get("products"), found):
+                    no_report += 1
+                    error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository}:{version} for {platform}, a line with 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)' as the read of the published image prints it; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
                 if ok:
@@ -218,12 +263,14 @@ if mode in ("statements", "all"):
 
 if failures:
     said = []
-    if failures - no_kind - no_cve - malformed:
-        said.append(f"{failures - no_kind - no_cve - malformed} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
+    if failures - no_kind - no_cve - no_report - malformed:
+        said.append(f"{failures - no_kind - no_cve - no_report - malformed} citation(s) do not resolve; every exception ref and statement citation must name a triage/LOG.md heading (Req 9.18)")
     if no_kind:
         said.append(f"{no_kind} vulnerable_code_not_in_execute_path statement(s) name no evidence kind; the cited section or an 'Evidence kind (<CVE id>): <kind>' line names govulncheck, callers, function-table or structural (Req 6.14, 6.15)")
     if no_cve:
         said.append(f"{no_cve} vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)")
+    if no_report:
+        said.append(f"{no_report} report(s) of a platform of a published image are held by no section that the vulnerable_code_not_in_execute_path statement naming the image cites; such a statement cites one report for each platform (Req 6.74)")
     if malformed:
         said.append(f"{malformed} statement(s) are malformed, not an object or their vulnerability not an object whose name is a string, so nothing in them was checked")
     print("lint-log-anchors: " + "; ".join(said))
