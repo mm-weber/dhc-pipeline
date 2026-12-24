@@ -6964,3 +6964,70 @@ no image: the suites hold both, with the registry's two answers,
 `MANIFEST_UNKNOWN` and `DENIED`, measured by hand against ghcr.io on this day.
 A manifest that cannot be pulled or exported. A Go release and processor the
 restore step does not know.
+
+## 2026-12-24: a measured execute-path claim cites one report per platform (task 27.4)
+
+*Images: none (validate only); no statement recorded. Req 6.74.*
+
+**Built (#593).** `scripts/lint-log-anchors.sh` asks a `not_affected`
+statement with `vulnerable_code_not_in_execute_path` for one cited report per
+platform of each published image its products name. Such a statement is
+attached to every platform manifest of its image, and until today a reading of
+the linux/amd64 build could stand for linux/arm64 as well.
+
+- **Who is asked.** A statement whose evidence kind is `govulncheck`,
+  `callers` or `function-table`, recorded on 2026-12-24 or later by its own
+  timestamp, read in UTC. A statement on a structural basis measures no binary
+  and is not asked. An earlier statement is kept as recorded (Req 6.22).
+- **What a cited report is.** One line of this log that holds the run's number
+  and the heading the read of that platform manifest prints (Req 6.73), for
+  the product's own repository. For a product at a version the heading's tags
+  hold that version; a product without one takes any report of its repository
+  on that platform.
+- **Where the line stands.** In a section the statement cites, or anywhere in
+  this log on a line that also names the statement's id.
+- **Which platforms.** Those under `platforms:` in the definitions that
+  publish the image, asked of `scripts/definition-lib.sh`.
+- **Refused beside a missing report.** A product no definition publishes for a
+  platform, since nothing could be asked for it.
+
+**Read on the tree.** Six statements carry this justification, all on grafana,
+recorded from 2026-07-26 to 2026-10-23, five of kind function-table and one
+structural. None is asked, and the lint prints what it printed before:
+`1 exception ref(s) and 16 statement citation(s) resolve to LOG.md headings`.
+Before the rule's day was built, the lint did ask the four of them that name
+grafana `13.1.7-alpine3.23` and refused each for linux/amd64 and for
+linux/arm64, eight lines. So it reads the real statements and the real
+definition.
+
+**Rehearsed on a copy of the tree.** One made-up statement of this day, kind
+govulncheck, naming grafana `13.1.11-alpine3.23` and cert-manager-webhook
+without a version:
+
+- with no report cited the lint named four, both platforms of both images;
+- with the three headings of run 51615086375 written into the cited entry
+  (grafana on both platforms, cert-manager-webhook on linux/amd64) it named
+  one, cert-manager-webhook on linux/arm64;
+- with that last heading written into a later entry, on a line beside the
+  statement's id and the run 51621389472, it passed.
+
+**Decided on the way.**
+
+- **Only a statement's own timestamp counts,** as in
+  `scripts/lint-vex-append.sh` and `scripts/lint-vex-product.sh`: the
+  compiler discards the document's. A statement whose own timestamp is absent
+  or cannot be read is asked, so leaving it out exempts nothing.
+- **A report read later is cited from a later entry.** A published statement
+  and a written entry are not edited. On the day a definition gains a
+  platform, every measured statement recorded since the rule's day is asked
+  for a report on it, and without this second place nothing the author may do
+  would turn the lint green. It is the way out the evidence kind already has.
+- **The first push of such a pull request is red at this step.** The run that
+  reads the images has no number before it ran. The second push carries the
+  lines. `triage/README.md` says the order of work.
+- **The lint holds that a report is cited, not what it shows.** Whether the
+  report bears the claim out stays with the reviewer (ADR 0007, decision 3).
+
+**Not seen live.** No statement of a measured kind has been recorded since the
+rule's day, so no pull request has met the rule. Ledger row 6.74 stays
+unexercised until the first one does.

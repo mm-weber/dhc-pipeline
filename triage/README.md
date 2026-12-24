@@ -604,6 +604,62 @@ file table, read with `debug/gosym` by
 absent from the server, and govulncheck had no report for the CVE. A new entry
 writes the bare line `Evidence kind: function-table` in its own section.
 
+**A measured claim cites one report per platform (Req 6.74).** A compiled
+statement is attached to every platform manifest of its image (Req 6.29), and
+the binary built for linux/arm64 is not the one built for linux/amd64. So a
+statement with this justification whose kind is `govulncheck`, `callers` or
+`function-table` cites one report for each platform of each published image
+its products name. The reports are the ones its own pull request makes: the
+legs "functions of published `<image>:<tags>` (`<platform>`)" of `build.yml`
+read every platform manifest the statement names (Req 6.73) and print each
+report in their summary under a heading. A cited report is one line of the log
+that holds the run's number and that heading:
+
+```text
+- run 51615086375, Go functions: ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23 (linux/amd64, sha256:86773a174c5f2623735b03364630f730353cd7d987595e0d075aed5910812698)
+- run 51615086375, Go functions: ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23 (linux/arm64, sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da)
+```
+
+The order of work follows from that, since a run has no number before it ran:
+
+1. Push the statement and its entry. Validate is red at "VEX statement LOG
+   citations (Req 9.18)" and names each report it misses, while the build's
+   legs read the images.
+2. Copy each leg's heading from its summary and write one line per platform,
+   with the run's number (`run <number>`, the number in the run's address)
+   on the same line, before the heading or after it.
+3. Push again.
+
+What `scripts/lint-log-anchors.sh` reads:
+
+- **Which reports.** One per product and platform. The platforms are the
+  ones under `platforms:` in the definitions that publish the product's
+  image. The repository in the heading is the product's `repository_url`.
+  For a product at a version, the heading's tags hold that version. A product
+  without a version claims every tag, and tags move with each release while a
+  recorded statement does not, so any report of that repository on that
+  platform counts.
+- **Where the line stands.** In a section the statement cites, or anywhere in
+  the log on a line that also names the statement's CVE id, or an alias the
+  statement lists. The second place is for a report read later, such as the one a statement needs on the day its
+  definition gains a platform: a published statement and a written entry are
+  not edited, so a later entry carries the line, as a later entry carries
+  `Evidence kind (<CVE id>): <kind>`.
+- **Who is not asked.** A statement whose only kind is `structural`, which
+  measures no binary. A statement recorded before 2026-12-24, the rule's day,
+  by its own timestamp read in UTC: it is kept as recorded (Req 6.22). Other
+  justifications.
+- **What is refused beside a missing report.** A product that no definition
+  publishes for a platform, because nothing could be asked for it. A tag
+  nothing is published under yet has no report either (the legs say
+  `not measured`), so a measured claim is not recorded for it: the finding
+  is decided by a time-boxed exception in that pull request and by a statement
+  once the version is published.
+
+The lint holds that a report is cited for each platform, not that the report
+shows what the claim says: that stays with the reviewer, who follows the run
+to the report.
+
 - **What you write here is source. A scanner never sees it.** `scripts/compile-vex.sh`
   renders these documents per build: it replaces the product version with the
   digest of the image being scanned (Req 6.29) and drops any statement scoped to

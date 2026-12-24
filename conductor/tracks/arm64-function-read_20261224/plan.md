@@ -3,7 +3,7 @@
 **Track ID:** arm64-function-read_20261224
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-24
-**Status:** [~] phase 2 in review (#591)
+**Status:** [x] complete with the merge of #593, the last phase (2026-12-24); phase 0 #587, phase 1 #589 (fa15df2b), phase 2 #591 (cb8c83bb)
 
 ## Overview
 
@@ -45,7 +45,7 @@ Dependency: phase 1 merged; the owner's answers 1, 3 and 4, or the drafts.
 - [x] **2.5 RED and GREEN:** the job in `build.yml` and its evidence gate; its runner in `catalogue-policy.yaml`; the workflow lint and the pin lint green (ed0b52e0: three jobs, the gate, the policy entry, validate's three suite steps, the Renovate fixture test; 0d7d65da: the pin linter's suite; eb7c51b5: the step condition #590 brought; no gate step, see the deviations)
 - [x] **2.6** Live: one drill commit that adds a statement naming grafana and cert-manager-webhook, taken out before the merge; every Go binary of their four manifests read; the control on grafana's arm64 server (two drill commits, 149b0929 and 16a4ab4e, pushed and run before the rebase as 789001ea and 711a4810, taken out in 0cb7d819; runs 51615086375 and 51621389472; the control 394,385 functions both ways; LOG 2026-12-24)
 - [x] **2.7** The manual, the lane diagram, the design's passage as built; ledger row 6.73; the LOG entry (e5ce76f8: the manual and the lane document; 27214fc3: the design, the ledger, the LOG entry, the task, this track's spec)
-- [~] **2.8** The pull request; the owner merges (checkpoint): #591, open
+- [x] **2.8** The pull request; the owner merges (checkpoint): #591, merged 2026-12-24 as cb8c83bb with no review comment
 
 ### Verification (orchestrator)
 
@@ -57,14 +57,14 @@ Dependency: phase 2 merged; the owner's answer 2, or the draft.
 
 ### Tasks
 
-- [ ] **3.1 RED and GREEN:** the anchor lint asks a statement of kind `govulncheck`, `function-table` or `callers`, dated from the rule's day, for one cited report per platform its definition declares
-- [ ] **3.2 RED and GREEN:** a statement dated before that day is not asked; a structural one is not asked
-- [ ] **3.3** `docs/CONVENTIONS.md`, the manual, `triage/README.md`; ledger row 6.74; task group 27 and the track's closing ticks
-- [ ] **3.4** The pull request; the owner merges (checkpoint)
+- [x] **3.1 RED and GREEN:** the anchor lint asks a statement of kind `govulncheck`, `function-table` or `callers`, dated from the rule's day, for one cited report per platform its definition declares (6c06704b the report per platform; 6661746a the run on the heading's line; 7d424b5b a product without a version; b84d979a a product no definition publishes; a0b33a98 a later entry beside the statement's id; the pinning cases f59e99a6 and 84187b9e)
+- [x] **3.2 RED and GREEN:** a statement dated before that day is not asked; a structural one is not asked (331b18d3 the rule's day; a6658c96 structural)
+- [x] **3.3** `docs/CONVENTIONS.md`, the manual, `triage/README.md`; ledger row 6.74; task group 27 and the track's closing ticks (d8b68ee1 the texts, the design's passage, the ledger row, the log entry and the task ticks; the closing ticks in the commit after it)
+- [x] **3.4** The pull request: #593; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] `scripts/lint-log-anchors_test.sh` and `scripts/lint-log-anchors.sh statements .` green; `scripts/lint-conventions.sh` green
+- [x] `scripts/lint-log-anchors_test.sh` and `scripts/lint-log-anchors.sh statements .` green; `scripts/lint-conventions.sh` green (the whole chain on 5bcf85a7, every suite and the lints as validate runs them: 107 checks, 106 of them exit 0. The suite holds 63 cases, the lint on the tree prints `16 statement citation(s) resolve to LOG.md headings`, and the conventions lint counts 75 rules, each marked. The one other exit is `provenance-real_test`, which asks for cosign 2.6.5 and finds 3.x in the devcontainer. The lint was also rehearsed on a copy of the tree with one made-up statement: four reports named, then one, then none)
 
 ## Deviations log
 
@@ -86,3 +86,10 @@ Dependency: phase 2 merged; the owner's answer 2, or the draft.
 | 2026-12-24 | 2.5 | No failing test written for the wiring | Workflow files are configuration; their tests are the lints and the suites that read the real files | Seen red on the way and fixed: the Renovate fixture test (three govulncheck pins at one version), the pin linter's setup-go rule and its suite's count of Go jobs, and #590's step condition |
 | 2026-12-24 | 2.6 | Two drill commits, the second naming cert-manager-webhook alone | The red path is in the criterion and was not in the plan's 2.6. grafana's own build is red today at the scan gate (17 uncovered HIGH findings this change does not touch), and the build gate stops at a red build before it comes to the read | Run 51621389472: the arm64 leg red by name, the amd64 leg green, the gate red with `function-read-arm64: failure` |
 | 2026-12-24 | 2 | The branch was rebased once in the phase | #590 merged while the pull request was open and changed files this phase touches | 36 commits replayed, one conflict in the manual's script table (both rows kept); the hashes in the tasks above are the rebased ones |
+| 2026-12-24 | 3.1, 3.2 | Eight cycles and twelve pinning cases where the plan names two tasks | One behaviour per failing case. The plan did not name the run on the heading's line, a product without a version, a product no definition publishes, or a report read later | Cases 10a to 10s of `scripts/lint-log-anchors_test.sh`; 10a to 10f and 10r seen failing first |
+| 2026-12-24 | 3.1 | The twelve pinning cases went to the RED agent in two dispatches, eleven and one, written one at a time | Each passed at once and no production change followed it, so no red phase held several tests | Each case was seen failing against its own copy of the lint with one line altered; two cases needed a copy per half |
+| 2026-12-24 | 3.1 | A report also counts on any line of the log that names the statement's id or an alias it carries (the spec's FR-5 said "in a section it cites") | A published statement and a written entry are not edited. On the day a definition gains a platform, a measured statement would be asked for a report its cited section cannot gain, and nothing the author may do would turn the lint green | Cycle 8 (a0b33a98), the way out the evidence kind already has; the spec's paragraph amended |
+| 2026-12-24 | 3.2 | Only a statement's own timestamp counts, and one that is absent or cannot be read is asked | The compiler discards the document's timestamp, and `scripts/lint-vex-append.sh` and `scripts/lint-vex-product.sh` read it the same way. A fallback to the document's would exempt a new statement written into an old document | Case 10o pins both halves; case 10p pins that the day is read in UTC from the parsed timestamp |
+| 2026-12-24 | 3.1 | The lint's Python asks `scripts/definition-lib.sh` through a shell, and reads a definition's `platforms:` itself | The image's name is known only once a statement is read, and an exported shell function is steering under `scripts/lint-workflow-policy.sh` (Req 7.10). The library has no reader of platforms | `definitions_publishing` stays the one place that maps a name to its definitions; the library's header names the lint as a reader |
+| 2026-12-24 | 3.3 | No live reading of the rule, and no drill statement in this pull request | The plan names none for this phase, and no statement of a measured kind has been recorded since the rule's day | Rehearsed on a copy of the tree with one made-up statement (four reports named, then one, then none); ledger row 6.74 stays unexercised until the first such statement |
+| 2026-12-24 | 3.4 | The pull request was opened before the documents were written | The ledger row, the task line and the log entry cite its number | #593 opened on the code alone, its text replaced when the documents were in |

@@ -7,6 +7,8 @@
 # "Naming"). Everything that has to map between a directory and a published image
 # name goes through here: scripts/compile-vex.sh, scripts/lint-pins.sh,
 # scripts/lint-vex-product.sh, and build.yml's affected-definitions step.
+# scripts/lint-log-anchors.sh goes through here too: its Python asks
+# definitions_publishing through a shell that sources this file (Req 6.74).
 #
 # Shared rather than copied because of the failure mode, not the line count. The
 # reader that misses a spelling does not error — it resolves to the directory

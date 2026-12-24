@@ -24,7 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| arm64-function-read_20261224 | in progress | medium | [spec](./tracks/arm64-function-read_20261224/spec.md) | [plan](./tracks/arm64-function-read_20261224/plan.md) |
+| arm64-function-read_20261224 | completed | medium | [spec](./tracks/arm64-function-read_20261224/spec.md) | [plan](./tracks/arm64-function-read_20261224/plan.md) |
 | close-comment-size_20261223 | in progress | low | [spec](./tracks/close-comment-size_20261223/spec.md) | [plan](./tracks/close-comment-size_20261223/plan.md) |
 | status-data-writer_20261223 | completed | medium | [spec](./tracks/status-data-writer_20261223/spec.md) | [plan](./tracks/status-data-writer_20261223/plan.md) |
 | status-record-size_20261218 | completed | medium | [spec](./tracks/status-record-size_20261218/spec.md) | [plan](./tracks/status-record-size_20261218/plan.md) |
@@ -137,3 +137,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-23 | attest-on-change_20261218 | Track completed: a scan report is signed again only when its findings change or it is 7 days old (#576); four rescans on main read, 25 of 67 reports signed in the first and none in the three since; a report signed for its age is due from 2026-12-28 (task 26.2) |
 | 2026-12-23 | close-comment-size_20261223 | Track created at the owner's go of 2026-12-23, from the owner's answer 3 of 2026-12-18: task 26.4 |
 | 2026-12-24 | arm64-function-read_20261224 | Track created at the owner's choice of 2026-12-24 (option B) after the council of 2026-12-23: the pull request that adds an execute-path statement reads every platform manifest of the published images it names, a stripped arm64 binary included; an absence or call-site claim cites a report per platform manifest (6.73 and 6.74 added; task group 27) |
+| 2026-12-24 | arm64-function-read_20261224 | Track completed: the restore step reads arm64 for go1.20 to go1.27 (#589); the pull request that adds an execute-path statement reads every platform manifest of the published images it names, four manifests read live and grafana's arm64 server 394,385 functions as shipped and stripped (#591); a measured claim cites one report per platform, held by the anchor lint (#593). No such statement has been recorded since, so ledger row 6.74 waits for the first (task group 27) |
