@@ -58,16 +58,21 @@
 # Req 6.73), the run before the heading or after it:
 #   run <digits>
 #   Go functions: <repository>:<tags> (<platform>, sha256:<64 hex>)
-# A product is asked when it is a pkg:oci purl that carries a version and one
-# repository_url. The repository is that repository_url, decoded, and the
-# tags, joined by commas, hold the version. The platforms are those declared
+# A product is asked when it is a pkg:oci purl that carries one
+# repository_url. The repository is that repository_url, decoded, and where
+# the product carries a version, the tags, joined by commas, hold it. A
+# product without a version claims every tag of its image, and the tags of a
+# definition move with every release while a recorded statement does not: it
+# is asked for each platform alone, and any report of its repository on that
+# platform counts, whatever its tags. The platforms are those declared
 # (platforms: in image.yaml) by the definitions that publish the product's
 # name. Which definitions those are is not read a second time here: the Python
 # asks scripts/definition-lib.sh (definitions_publishing) through a shell that
 # sources it, because the name is known only once a statement is read. A
 # missing report is one line that names the statement's vulnerability, the
-# repository with the version, and the platform, and the closing line counts
-# such reports apart from the citations that do not resolve.
+# repository, with the version where the product carries one, and the
+# platform, and the closing line counts such reports apart from the citations
+# that do not resolve.
 # The rule's day is 2026-12-24: a statement whose own timestamp is of an
 # earlier day in UTC is kept as recorded (Req 6.22) and is not asked. The
 # timestamp is parsed as scripts/lint-vex-append.sh parses one (RFC 3339, any
@@ -167,18 +172,21 @@ def platforms(name):
     return sorted({p for d in asked.stdout.splitlines() for p in (yaml.safe_load(open(os.path.join(root, d))) or {}).get("platforms") or []})
 def uncited_reports(products, cited):
     """Req 6.74: (repository, version, platform) for each report the cited sections do not hold. A product is asked
-    when it is a pkg:oci purl with a version and one repository_url, for each platform of its name's definitions."""
+    when it is a pkg:oci purl with one repository_url, for each platform of its name's definitions. The version is None
+    for a product without one, which is asked for the platform alone."""
     text = "\n".join(section_text(*resolve(c.rstrip("."))[:2]) for c in cited)
     # A heading counts on a line that also names its run, before it or after it: the run is what a reviewer follows to the report.
+    # It counts for each of its tags and, whatever they are, for a product without a version (None).
     held = {(r, t, p) for line in text.splitlines() if re.search(r"\brun \d+", line)
-            for r, tags, p in re.findall(r"Go functions: (\S+):(\S+) \((\S+), sha256:[0-9a-f]{64}\)", line) for t in tags.split(",")}
+            for r, tags, p in re.findall(r"Go functions: (\S+):(\S+) \((\S+), sha256:[0-9a-f]{64}\)", line) for t in (None, *tags.split(","))}
     out = []
     for product in products if isinstance(products, list) else []:
         pid = product.get("@id") if isinstance(product, dict) else None
-        m = re.fullmatch(r"pkg:oci/(?:[^?#]*/)?([^/@?#]+)@([^/@?#]+)\?([^#]*)(?:#.*)?", pid, re.I) if isinstance(pid, str) else None
+        m = re.fullmatch(r"pkg:oci/(?:[^?#]*/)?([^/@?#]+)(?:@([^/@?#]*))?\?([^#]*)(?:#.*)?", pid, re.I) if isinstance(pid, str) else None
         urls = [unquote(v) for k, _, v in (q.partition("=") for q in m.group(3).split("&")) if k.lower() == "repository_url"] if m else []
         if len(urls) == 1:
-            out += [(urls[0], m.group(2), p) for p in platforms(m.group(1)) if (urls[0], m.group(2), p) not in held]
+            version = m.group(2) or None  # an empty version (grafana@) is none, as scripts/lint-vex-append.sh reads it
+            out += [(urls[0], version, p) for p in platforms(m.group(1)) if (urls[0], version, p) not in held]
     return out
 slugs = {s for s, _ in headings}
 failures = 0
@@ -278,7 +286,7 @@ if mode in ("statements", "all"):
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and kinds_named(vuln, found) & MEASURED and names_cve([vuln] + aliases, found) and not before_rule_day(s.get("timestamp")):
                 for repository, version, platform in uncited_reports(s.get("products"), found):
                     no_report += 1
-                    error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository}:{version} for {platform}: one line that names the run of the read, 'run <number>', and holds the heading that read prints, 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)'; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
+                    error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository + (':' + version if version else '')} for {platform}: one line that names the run of the read, 'run <number>', and holds the heading that read prints, 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)'; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
                 if ok:

@@ -496,12 +496,13 @@ out=$(run statements); rc=$?
 #     The statement is asked for one such line for each product that is a pkg:oci purl and each
 #     platform declared (platforms: in image/<name>/image.yaml) by the definitions that publish
 #     that product's repository. The repository is the product's repository_url and, when the
-#     product carries a version, the tags hold it. A missing report is one ::error line on the
-#     statement's file, which names the vulnerability, the repository with its version, the
-#     platform and Req 6.74. The rule's day is 2026-12-24: a statement whose timestamp is of an
-#     earlier day in UTC is kept as recorded and is not asked. Nor is a statement whose only
-#     evidence kind is structural, which measures no binary. The rule comes after the checks of
-#     group 9 and replaces none of them.
+#     product carries a version, the tags hold it. A product without a version is asked for each
+#     platform alone, whatever the tags. A missing report is one ::error line on the statement's
+#     file, which names the vulnerability, the repository (with its version when the product has
+#     one), the platform and Req 6.74. The rule's day is 2026-12-24: a statement whose timestamp
+#     is of an earlier day in UTC is kept as recorded and is not asked. Nor is a statement whose
+#     only evidence kind is structural, which measures no binary. The rule comes after the checks
+#     of group 9 and replaces none of them.
 #
 # definition: a definition of the current sandbox, image/$1/image.yaml, which publishes the
 # repository $2 for the platforms given. scripts/definition-lib.sh needs no more than that file and
@@ -605,6 +606,29 @@ if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
   pass "a report's heading on a line without its run does not count: refused, naming linux/arm64, the run and Req 6.74"
 else
   fail "a report's heading on a line without its run" "rc=$rc errors=$n" "$out"
+fi
+
+# 10e: a product without a version is asked too, for each platform alone. Such a statement claims
+#      every tag of the image, and the tags of a definition move with every release while a
+#      recorded statement does not, so any report of that repository on a platform counts,
+#      whatever its tags. 10a's sandbox, its product written without a version: the cited
+#      linux/amd64 line, whose tags are 13.1.11-alpine3.23, counts for linux/amd64, and the
+#      statement is refused with exactly one ::error line, on its file, which names the CVE, the
+#      repository, linux/arm64 and Req 6.74. No ::error line names linux/amd64, and the line shows
+#      no version that the product does not carry, neither grafana:13.1.11 nor grafana:None.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+out=$(run statements); rc=$?
+errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+said=${errs#*::error file=triage/vex/CVE-2026-100349.openvex.json::}
+if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
+   && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+   && grep -qF "CVE-2026-100349" <<<"$said" && grep -qF "$GRAFANA" <<<"$said" && grep -qF "linux/arm64" <<<"$said" && grep -qF "Req 6.74" <<<"$said" \
+   && ! grep -qF "linux/amd64" <<<"$errs" && ! grep -qF "grafana:13.1.11" <<<"$errs" && ! grep -qF "grafana:None" <<<"$errs"; then
+  pass "a product without a version is asked for each platform alone: refused, naming linux/arm64 and Req 6.74, and no version"
+else
+  fail "a product without a version" "rc=$rc errors=$n" "$out"
 fi
 
 echo
