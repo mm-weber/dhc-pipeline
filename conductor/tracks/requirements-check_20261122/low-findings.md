@@ -12,6 +12,7 @@
 - Still open: 24 (F39, F40, F42, F43, F45, F47, F48, F49, F50, F51, F55, F56, F57, F59, F61, F62, F63, F79, F82, F83, F85, F86, F87, F89); F43 and F82 are wider.
 - Decided on 2026-12-18, and counted above by what the code does today: the six of batch 4 (F43, F49, F54, F55, F79, F88) and the six of batch 5 (F42, F50, F51, F59, F63, F87).
 - Decided on 2026-12-21, and counted above the same way: the seven of batch 6 (F45, F47, F48, F57, F62, F85, F86). Since then 1 is done by #575 (F85) and 6 are built in #577 (F45, F47, F48, F57, F62, F86); F57's last part, the e2e's own flag, goes in #578 (slice 79).
+- Decided on 2026-12-24, and counted above the same way: the eight of batch 7 (F39, F40, F44, F56, F61, F82, F83, F89), each run again or read against main 64aaa4b0 that day. F82 is done by the documents pull request; the other seven need the code pull request.
 
 ## Status on 2026-12-10
 
@@ -145,6 +146,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 | F83 | A string permissions block crashes the workflow lint instead of naming the value | open |
 | F82 | yamllint skips three paths | open |
 
+**Decided 2026-12-24** by the owner, each entry below says how; the plan is in [spec.md](./spec.md), "Plan 2.4, batch 7". Req 1.6, 4.5, 5.9, 5.10, 7.2 and 9.18 are reworded and 7.17 is added, documents first; F82 is documents only, the other seven need the code pull request.
+
 ### Fixed since 2026-11-29 (the boxes stay, for the record)
 
 | Finding | Title | Fixed by |
@@ -227,6 +230,8 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 ## F39: A failing validate step hides the lints after it
 
+**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Read in the workflow: 124 steps, one with a condition, the event filter of step 28.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** No step of the `conventions` job has gained a condition that lets it run after an earlier failure (its one `if:`, validate.yml:302, is still the event filter). The job grew from 105 to 120 steps, five of the new ones lints that stand before the probe lint.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.** No commit since 2026-12-03 gave any step of the `conventions` job a condition that lets it run after an earlier failure.
@@ -251,9 +256,13 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 2. **Run every lint step regardless, with a lint that keeps it so.** Each lint step in `conventions` gets `if: ${{ !cancelled() }}` (the steps that install tools stay as they are, and a lint whose tool did not install refuses by name), and a small check, the twin of lint-rescan-steps.sh, fails validate when a lint step lacks it. Cost: two test-first slices (the check, then the conditions). Risk: a failed install step (yamllint's pip install also provides PyYAML for later lints, validate.yml:87-88) makes several later steps fail with noise instead of one clear line.
 3. **Split the job into several jobs.** Independent jobs run in parallel and each reports alone. Cost: a restructure of validate.yml, new required checks in main_sec.json, and F32's `governance:` list (cluster 3.16) then names more jobs. More work than the finding is worth unless validate is restructured anyway.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-24 (owner): option 2, code, with Req 7.17 added. Every step of validate's conventions job after the checkout runs although an earlier one failed, provided the checkout succeeded; a new lint, scripts/lint-validate-steps.sh, holds the condition on every step, the ones that install tools included, so that the suites behind them do not fail for a missing tool. Without the checkout's condition a failed checkout would turn every step red. The price: a red run takes as long as a green one. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F40: The lint does not check which build frontend a definition names
+
+**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** The pin lint still asks only for a digest on the `# syntax=` line and for that line to be line 1 (scripts/lint-pins.sh:304-318); no check anywhere compares the frontend's name.
 
@@ -275,7 +284,9 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 1. **Leave it.** Review holds it; a wrong frontend almost always breaks the build. Cost: none. Risk: the one real hole (a look-alike under another name) stays open.
 2. **lint-pins.sh checks the frontend name.** The `# syntax=` line of a definition must name `dhi.io/build` (or a name read from one place, e.g. the policy file, so a fork can change it). Cost: one test-first slice. It fits cluster 3.12 (F5, F6, F7: the definition lints), which already reopens lint-pins.sh. Risk: low.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [ ] 1  [x] 2   Notes:
+
+Decided 2026-12-24 (owner): option 2, code, with Req 1.6 reworded. scripts/lint-pins.sh requires the name dhi.io/build on a definition's `# syntax=` line, compared whole. The name stands in the lint, not in the policy file: one frontend, one reader. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F41: CONVENTIONS.md still says the drill definition declares a none proof
 
@@ -360,6 +371,8 @@ Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples 
 
 ## F44: Only the version part of a tag is checked
 
+**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): partly fixed, as on 2026-12-03 and 2026-12-08 (by #469).** The OS part and the variant suffix are checked; the number of tags and their order are not, and build.yml:438-440 still takes the last tag as the full release tag.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): partly fixed, as on 2026-12-03 (by #469, before the range).** The OS part and the variant suffix are checked. The number of tags and their order are not, and build.yml still takes the last tag.
@@ -382,7 +395,9 @@ Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples 
 2. **Covered by F28's fix, with its scope written down.** The F28 slice is written to check, for each definition: exactly three tags; major, major.minor, full version in that order (so build.yml:382 reads the right one); the OS segment equal to the definition's base; the variant suffix equal to the directory's variant. Cost: one more test case inside the same slice. Risk: low.
 3. **Leave it.** Risk: as above; F28 is decided, so this is only a choice about scope.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-24 (owner): option 2, code, as a slice of its own since F28's is merged. scripts/lint-pins.sh asks for exactly three tags in the order major, major.minor, full, the order build.yml reads the full release tag by; the alpine release and the suffix are checked since #469. The naming rule in docs/CONVENTIONS.md follows in the code pull request. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F45: Two publish reasons publish without showing what changed in the package set
 
@@ -678,6 +693,8 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 
 ## F56: The README half of the compat decision is unchecked
 
+**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** No script reads a chart's README for the compat decision, and `issue:` still takes any text.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
@@ -701,7 +718,9 @@ Decided 2026-12-18 (owner): option 1, docs only, in the documents pull request o
 2. **Schema only.** `issue:` must be a URL (a yamale regex). Cost: one small slice. Catches "n/a", not an empty README.
 3. **lint-compat checks the README too.** The chart's README must have a "Compat-variant decision" section naming the variant, and `issue:` must be a URL. Cost: two test-first slices. Risk: a heading-text check is brittle against a rewording.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-24 (owner): option 2, code, with Req 4.5 reworded. chart/chart.schema.yaml takes an https address for `compat.issue` and nothing else. That the README tells the decision stays held at review. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F57: cert-manager's CRD install flag is a deviation the README does not list
 
@@ -807,6 +826,8 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 
 ## F61: The none-proof report is not printed on every validation run
 
+**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** The probe lint and its reader are unchanged, the probe lint now stands 30th in the job (validate.yml:352-353), and two of the new earlier steps refuse a new definition's onboarding before it is reached.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
@@ -829,7 +850,9 @@ Decided 2026-12-04 (owner): option 1; done in this branch.
 2. **Follow F39, and refuse multi-line reasons.** If F39's option 2 is taken, the line prints after an earlier failure too; definition-lib.sh additionally refuses a reason containing a newline (one test-first slice). Without F39's option 2 this only fixes the multi-line case.
 3. **Narrow the sentence.** Req 5.9 and the eleven places above say "on every validation run that reaches the probe lint". Docs only, but many places.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
+
+Decided 2026-12-24 (owner): option 2, code, with Req 5.9 and 5.10 reworded. scripts/definition-lib.sh refuses a none proof whose reason has more than one line; F39's option 2 makes the report print after an earlier failure. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F62: A pull request changing only test/go.mod runs no e2e test, though the documents say a harness change smoke-tests
 
@@ -1349,6 +1372,8 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 
 ## F82: yamllint skips three paths
 
+**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Run on a copy: with `data/` checked, nine errors, all in the files #559 keeps broken on purpose.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open, and wider.** The ignore list (.yamllint.yaml:17-22) holds a fourth path, `policies/pod-security-vpol/`, since #543, and `data/` holds YAML since #559, nine of its files YAML that does not parse (the record of that measurement).
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
@@ -1369,9 +1394,13 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 2. **Lint data/ too.** Remove `data/` from the ignore list. Cost: one line; a future malformed research file then fails validate.
 3. **Docs only.** Req 7.2's ledger row or the conventions name the three skips and why.
 
-**Decision:** [ ] 1  [ ] 2  [ ] 3   Notes:
+**Decision:** [ ] 1  [ ] 2  [x] 3   Notes:
+
+Decided 2026-12-24 (owner): option 3, documents only, with Req 7.2 reworded. `.yamllint.yaml` gives the reason for each of the four skipped paths, and docs/lanes.md names all four. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F83: A string permissions block crashes the workflow lint instead of naming the value
+
+**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** scripts/lint-workflow-policy.sh grew by three readers since 2026-12-08, but `diff_perms` (:409-416) still calls `.get` on whatever the block holds.
 
@@ -1392,7 +1421,9 @@ Decided 2026-12-05 (owner): option 1, widened. The manual tells the simple catal
 1. **Name the value.** A permissions value that is not a map fails with an `::error` naming the workflow and the value ("permissions must be a map of scopes; found 'write-all'"). Cost: one test-first slice. Risk: none.
 2. **Leave it.** It is red either way; nobody writes the string form here.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-24 (owner): option 1, code, no new wording (Req 7.10 already asks the value to be named). scripts/lint-workflow-policy.sh names the workflow, the place and the value when a permissions block is one word. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F84: govulncheck's checksum is not recorded here
 
@@ -1526,6 +1557,8 @@ Decided 2026-12-18 (owner): option 2, with the step renamed too, so that its nam
 
 ## F89: A LOG citation can resolve to a heading inside a code block
 
+**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
+
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): still open.** The resolver (scripts/lint-log-anchors.sh:67-80) still takes every `^#{1,6}\s` line as a heading, fence or not, and since #536 a third check reads the sections it cuts.
 
 **Status 2026-12-08 (main f127ebf; [reading](./readings/lows-2026-12-08/batch7.md)): still open.**
@@ -1547,7 +1580,9 @@ Decided 2026-12-18 (owner): option 2, with the step renamed too, so that its nam
 1. **Track fences in the resolver.** Lines inside ``` or ~~~ fences are not headings. Cost: one test-first slice. It would fit cluster 3.9 or 3.16, before F22 and F31 rely on the resolver more.
 2. **Leave it.** No fenced heading-like line exists.
 
-**Decision:** [ ] 1  [ ] 2   Notes:
+**Decision:** [x] 1  [ ] 2   Notes:
+
+Decided 2026-12-24 (owner): option 1, code, in both readers, with Req 9.18 reworded. scripts/lint-log-anchors.sh and the second reader in scripts/lint-live-evidence.sh pass over lines inside a fenced code block, so a fenced line is neither a heading nor the end of a section. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F90: The documents say the smoke test runs the recipe verbatim and reports every step's exit code
 
