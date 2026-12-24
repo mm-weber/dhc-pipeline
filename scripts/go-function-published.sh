@@ -23,7 +23,12 @@
 # scripts/definition-lib.sh sets it (retry_rest): the rests DHC_RETRY_RESTS names, the seam of the
 # suite, or else 10 s and 30 s, which is three attempts, the build's own. Each retry is one line
 # on standard error, and an install that works on a later attempt lets the read go on as if
-# nothing had happened.
+# nothing had happened. A govulncheck that does not install is red by name: when the last attempt
+# has failed too, standard error ends, after go's own text, with the one line
+#   ::error::<repository>@<digest> (<platform>): govulncheck <version> did not install after <n>
+#     attempts, so nothing of this manifest was read (Req 6.73, finding F21)
+# standard output stays empty, and docker is not called: nothing is pulled for a read that has no
+# tool.
 # The image is then pulled as <repository>@<digest>, never by a tag and never with a platform
 # flag. Its filesystem is exported (docker create, docker export into tar, docker rm) into the
 # work directory and removed as soon as the scan is done. scripts/go-function-scan.sh reads its Go
@@ -77,11 +82,11 @@
 #     as measured (Req 6.73, finding F21)
 # standard output stays empty, and nothing is appended to GITHUB_STEP_SUMMARY.
 # What go, docker and the scripts it runs print goes to standard error, so that it never lands in
-# the section. Exit 0 when the manifest was read, also when it holds no Go binary; 1 when it could
-# not be pulled, its filesystem could not be exported or the scan did not read every Go binary,
-# whatever the tool's exit code was, or when a Go binary of it could not be read precisely; 2 for
-# usage, or when GOVULNCHECK_VERSION is not set. Any other command that fails ends the read where
-# it stands, with its exit code.
+# the section. Exit 0 when the manifest was read, also when it holds no Go binary; 1 when
+# govulncheck did not install, the manifest could not be pulled, its filesystem could not be
+# exported or the scan did not read every Go binary, whatever the tool's exit code was, or when a
+# Go binary of it could not be read precisely; 2 for usage, or when GOVULNCHECK_VERSION is not
+# set. Any other command that fails ends the read where it stands, with its exit code.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -113,14 +118,18 @@ go version >&2
 # sumdb gives every module version go.sum-style checksum verification.
 # The install is retried as the build's step retries it: three attempts, resting 10s and 30s
 # between them (definition-lib.sh's retry_rest), or with the rests DHC_RETRY_RESTS names. Each
-# retry is one line on standard error. With no retry left, retry_rest fails and the read ends
-# there, as it does for any command that fails.
+# retry is one line on standard error. Silence reads as failure: with no retry left the read is
+# red by name, before anything is pulled, so that no section can say "no Go binaries" about a
+# manifest nobody looked at.
 # shellcheck source=scripts/definition-lib.sh
 . "$HERE/definition-lib.sh"
 retry_rests=${DHC_RETRY_RESTS:-10 30}
 attempt=1; total=$(DHC_RETRY_RESTS="$retry_rests" retry_total)
 until go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" >&2; do
-  rest=$(DHC_RETRY_RESTS="$retry_rests" retry_rest "$attempt")
+  if ! rest=$(DHC_RETRY_RESTS="$retry_rests" retry_rest "$attempt"); then
+    echo "::error::${ref} (${platform}): govulncheck ${GOVULNCHECK_VERSION} did not install after ${attempt} attempts, so nothing of this manifest was read (Req 6.73, finding F21)" >&2
+    exit 1
+  fi
   attempt=$((attempt + 1))
   echo "retrying go install govulncheck@${GOVULNCHECK_VERSION} in ${rest%%|*}s (attempt ${attempt} of ${total})" >&2
   sleep "${rest%%|*}"
