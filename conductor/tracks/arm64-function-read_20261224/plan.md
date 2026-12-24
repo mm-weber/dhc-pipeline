@@ -64,7 +64,7 @@ Dependency: phase 2 merged; the owner's answer 2, or the draft.
 
 ### Verification (orchestrator)
 
-- [ ] `scripts/lint-log-anchors_test.sh` and `scripts/lint-log-anchors.sh statements .` green; `scripts/lint-conventions.sh` green
+- [x] `scripts/lint-log-anchors_test.sh` and `scripts/lint-log-anchors.sh statements .` green; `scripts/lint-conventions.sh` green (the whole chain on 5bcf85a7, every suite and the lints as validate runs them: 107 checks, 106 of them exit 0. The suite holds 63 cases, the lint on the tree prints `16 statement citation(s) resolve to LOG.md headings`, and the conventions lint counts 75 rules, each marked. The one other exit is `provenance-real_test`, which asks for cosign 2.6.5 and finds 3.x in the devcontainer. The lint was also rehearsed on a copy of the tree with one made-up statement: four reports named, then one, then none)
 
 ## Deviations log
 
