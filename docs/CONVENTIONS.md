@@ -28,8 +28,11 @@ with both, with a `Check:` naming no file in the repository, or with a
   - `<semver>` is the upstream version, without a `v` prefix
   - `<os><osver>` follows the upstream catalog's dotted form: `alpine3.23`
     (alpine-only for now — ADR 0001; the deb path is unverified)
-  - Each release also carries major and major.minor alias tags
-    (`0-alpine3.23`, `0.1-alpine3.23`), catalog-style
+  - Each release also carries major and major.minor alias tags,
+    catalog-style: `tags:` holds exactly three, in the order major,
+    major.minor, full (`0-alpine3.23`, `0.1-alpine3.23`,
+    `0.1.1-alpine3.23`). The order matters because `build.yml` reads the
+    last one as the full release tag
   - Check: `scripts/lint-pins.sh`. Every tag a definition declares under
     `tags:` is `<version>-alpine<M>.<m>[-dev|-compat]` or its major or
     major.minor alias: the version is `vars: VERSION` without a `v` (a `+`
@@ -38,8 +41,9 @@ with both, with a `Check:` naming no file in the repository, or with a
     Example: for version 0.1.0 on v3.23, `v0.1.0-alpine3.23`,
     `0.1.0-alpine323`, `0.1.0-alpine3.22`, `0.1.0-alpine3.23-debug` and
     `0.2-alpine3.23` each fail as `release tag shape`; `0.1.0-alpine3.23`,
-    `0.1-alpine3.23` and `0-alpine3.23` pass. That a release carries both
-    aliases is read at review.
+    `0.1-alpine3.23` and `0-alpine3.23` pass. A missing alias, a fourth tag
+    and the three in another order each fail as `release tags` (low finding
+    F44).
 - Variants: no suffix = runtime (non-root, minimal). `-dev` = build-stage tooling,
   root permitted, never deployed. `-compat` = runtime plus shell/coreutils for
   charts that assume them; using it requires a documented decision (Req 4.5).
@@ -268,7 +272,10 @@ check that holds it or `Held at review.`:
   # syntax=dhi.io/build:2-alpine3.22@sha256:<digest>
   ```
 
-  Check: `scripts/lint-pins.sh`.
+  The name is `dhi.io/build` and no other (Req 1.6, low finding F40): a digest
+  pins whatever the line names, so
+  `# syntax=ghcr.io/example/lookalike:2-alpine3.23@sha256:<digest>` fails
+  although its digest is valid. Check: `scripts/lint-pins.sh`.
 
 - Top-level `image:` is the publish name — a bare repository reference
   (`ghcr.io/mm-weber/dhc/<name>`): its digest cannot exist before the build,
@@ -421,10 +428,10 @@ authenticity re-check; the probe lint (Req 5.8 to 5.10).
   default a chart proves it: the chart names the definition under `deploys:`
   and declares the probe the e2e suite runs once its pods are Ready (Req 5.5,
   5.8). A definition no chart deploys declares a proof of kind `none` in the
-  policy file's `proofs:` map, with a reason (Req 5.9): validate prints the
+  policy file's `proofs:` map, with a reason of one line (Req 5.9): validate prints the
   entry by name on every run, so the gap is never silent; a kind the
   catalogue does not implement, an entry naming a definition outside the
-  active set, a none without its reason, or a none for a definition a chart
+  active set, a none without its reason or with a reason of more than one line, or a none for a definition a chart
   deploys is refused by name (Req 5.10; `scripts/definition-lib.sh`'s
   `proof_entries` is the one reader, `scripts/lint-probes.sh` the one
   consumer). A none entry carries no date: the chart pull request that
@@ -856,7 +863,8 @@ status issue as their summary (Req 6.46, 6.47), all through the unit-tested `tri
   an exception's `ref:` and a statement's `status_notes` name a
   `triage/LOG.md` heading as `LOG.md#<slug>` (the heading's GitHub anchor)
   or `LOG.md <date>` (a day heading); `scripts/lint-log-anchors.sh` fails
-  validate on a citation that names no heading and on a decision without
+  validate on a citation that names no heading (a line inside a fenced code
+  block is none, as GitHub renders it) and on a decision without
   one, so renaming a heading is caught by the records that rest on it.
   Check: `scripts/lint-log-anchors.sh`.
 - **A hand-written Go advisory names its functions and its fix** (Req 6.69):
