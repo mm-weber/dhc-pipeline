@@ -73,6 +73,14 @@
 # repository, with the version where the product carries one, and the
 # platform, and the closing line counts such reports apart from the citations
 # that do not resolve.
+# A product the rule asks for which no platform is known, because no
+# definition publishes its name or none that does declares a platform, is
+# refused by name in one line and counted with those reports: the rule would
+# otherwise pass with nothing asked, and Req 6.74 does not let the decision be
+# recorded for a product no image is published for. A product of another
+# shape (no pkg:oci purl, or not one repository_url) is not this rule's to
+# refuse: that its shape is right is held by scripts/lint-vex-product.sh
+# (Req 6.17), which runs in the same validate.
 # The rule's day is 2026-12-24: a statement whose own timestamp is of an
 # earlier day in UTC is kept as recorded (Req 6.22) and is not asked. The
 # timestamp is parsed as scripts/lint-vex-append.sh parses one (RFC 3339, any
@@ -173,7 +181,8 @@ def platforms(name):
 def uncited_reports(products, cited):
     """Req 6.74: (repository, version, platform) for each report the cited sections do not hold. A product is asked
     when it is a pkg:oci purl with one repository_url, for each platform of its name's definitions. The version is None
-    for a product without one, which is asked for the platform alone."""
+    for a product without one, which is asked for the platform alone. The platform is None, once, for a product for which
+    no platform is known: nothing can be asked for it, and it is named, not passed."""
     text = "\n".join(section_text(*resolve(c.rstrip("."))[:2]) for c in cited)
     # A heading counts on a line that also names its run, before it or after it: the run is what a reviewer follows to the report.
     # It counts for each of its tags and, whatever they are, for a product without a version (None).
@@ -186,13 +195,13 @@ def uncited_reports(products, cited):
         urls = [unquote(v) for k, _, v in (q.partition("=") for q in m.group(3).split("&")) if k.lower() == "repository_url"] if m else []
         if len(urls) == 1:
             version = m.group(2) or None  # an empty version (grafana@) is none, as scripts/lint-vex-append.sh reads it
-            out += [(urls[0], version, p) for p in platforms(m.group(1)) if (urls[0], version, p) not in held]
+            out += [(urls[0], version, p) for p in platforms(m.group(1)) or [None] if (urls[0], version, p) not in held]
     return out
 slugs = {s for s, _ in headings}
 failures = 0
 no_kind = 0  # the failures that are a missing or unknown evidence kind (F22); the rest are citations
 no_cve = 0  # the failures that are a cited section not naming the CVE (F66)
-no_report = 0  # the failures that are a platform's report no cited section holds (Req 6.74)
+no_report = 0  # the failures of Req 6.74: a platform's report no cited section holds, or a product no definition publishes for a platform
 malformed = 0  # the failures that are a statement, or its vulnerability, that cannot be read
 def error(rel, msg):
     global failures
@@ -286,6 +295,9 @@ if mode in ("statements", "all"):
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and kinds_named(vuln, found) & MEASURED and names_cve([vuln] + aliases, found) and not before_rule_day(s.get("timestamp")):
                 for repository, version, platform in uncited_reports(s.get("products"), found):
                     no_report += 1
+                    if platform is None:
+                        error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) names the product {repository + (':' + version if version else '')}, and no definition publishes it for a platform: no image/<name>/image.yaml whose image: ends in the product's name declares one under platforms:, so there is no report to ask for; the decision is not recorded for a product no image is published for (Req 6.74)")
+                        continue
                     error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository + (':' + version if version else '')} for {platform}: one line that names the run of the read, 'run <number>', and holds the heading that read prints, 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)'; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
             for c in found:
                 kind, key, ok = resolve(c.rstrip("."))
@@ -305,7 +317,7 @@ if failures:
     if no_cve:
         said.append(f"{no_cve} vulnerable_code_not_in_execute_path statement(s) cite no section that names their CVE id or an alias; the claim cites its evidence (Req 6.15)")
     if no_report:
-        said.append(f"{no_report} report(s) of a platform of a published image are held by no section that the vulnerable_code_not_in_execute_path statement naming the image cites; such a statement cites one report for each platform (Req 6.74)")
+        said.append(f"{no_report} report(s) asked of vulnerable_code_not_in_execute_path statement(s) are in no cited section, or cannot be asked for because no definition publishes the product for a platform; such a statement cites one report for each platform of each published image it names (Req 6.74)")
     if malformed:
         said.append(f"{malformed} statement(s) are malformed, not an object or their vulnerability not an object whose name is a string, so nothing in them was checked")
     print("lint-log-anchors: " + "; ".join(said))

@@ -501,8 +501,10 @@ out=$(run statements); rc=$?
 #     file, which names the vulnerability, the repository (with its version when the product has
 #     one), the platform and Req 6.74. The rule's day is 2026-12-24: a statement whose timestamp
 #     is of an earlier day in UTC is kept as recorded and is not asked. Nor is a statement whose
-#     only evidence kind is structural, which measures no binary. The rule comes after the checks
-#     of group 9 and replaces none of them.
+#     only evidence kind is structural, which measures no binary. A product no definition
+#     publishes has no platform to ask for and is refused by name, since the decision is not
+#     recorded for a product no image is published for. The rule comes after the checks of
+#     group 9 and replaces none of them.
 #
 # definition: a definition of the current sandbox, image/$1/image.yaml, which publishes the
 # repository $2 for the platforms given. scripts/definition-lib.sh needs no more than that file and
@@ -629,6 +631,29 @@ if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
   pass "a product without a version is asked for each platform alone: refused, naming linux/arm64 and Req 6.74, and no version"
 else
   fail "a product without a version" "rc=$rc errors=$n" "$out"
+fi
+
+# 10f: a product for which no platform is known is refused by name, because the rule would
+#      otherwise pass with nothing asked: Req 6.74 ends by saying that the decision is not recorded
+#      for a product no image is published for. The statement of the rule's day names ghost at 1.0,
+#      and the sandbox's one definition is grafana's, so no definition publishes ghost. So that
+#      nothing else is missing, the cited section holds a whole report line for ghost on each of
+#      linux/amd64 and linux/arm64: 10a's two lines, the image's name and tag replaced. Refused
+#      with exactly one ::error line, on the statement's file, which names the CVE, the repository
+#      and Req 6.74 and says that no definition publishes it.
+nie_log "Evidence kind: govulncheck"$'\n\n'"${REPORT_AMD64/grafana:13.1.11-alpine3.23/ghost:1.0}"$'\n'"${REPORT_ARM64/grafana:13.1.11-alpine3.23/ghost:1.0}" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "pkg:oci/ghost@1.0?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fghost"
+out=$(run statements); rc=$?
+errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+said=${errs#*::error file=triage/vex/CVE-2026-100349.openvex.json::}
+if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
+   && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+   && grep -qF "CVE-2026-100349" <<<"$said" && grep -qF "ghcr.io/mm-weber/dhc/ghost" <<<"$said" && grep -qF "Req 6.74" <<<"$said" \
+   && grep -qF "no definition" <<<"$said"; then
+  pass "a product no definition publishes is refused by name, with Req 6.74, though its reports are cited"
+else
+  fail "a product no definition publishes" "rc=$rc errors=$n" "$out"
 fi
 
 echo
