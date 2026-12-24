@@ -7076,3 +7076,17 @@ build (2.34), and a tag that reads back another digest (2.36).
 e2e harness (R1), listing the whole registry namespace daily (I1), and the
 grafana chart pin, deprecated upstream (I3). Three claims that no second reader
 confirmed stay listed in review.md, "Held out, unconfirmed".
+
+## 2026-12-24: DRILL, CVE-2026-999674, a made-up claim for the rule of one report per platform (Req 6.74)
+
+*Images: cert-manager-webhook, read only; no statement recorded. Req 6.74.*
+
+**This entry is a drill.** CVE-2026-999674 does not exist. The entry and its
+statement, `triage/vex/CVE-2026-999674.openvex.json`, stand on one pull request
+that is closed without a merge. They are written as a decision on a
+function-table basis would be, so that validate meets the rule live.
+
+Evidence kind: function-table
+
+**The reports.** None yet. The legs of this pull request's first build read
+the images, and one line per platform follows with the second push.
