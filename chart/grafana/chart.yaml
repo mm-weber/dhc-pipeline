@@ -2,10 +2,10 @@
 # from this exact version with config/values-hardened.yaml as the only overlay.
 upstream:
   name: grafana
-  repository: https://grafana.github.io/helm-charts
-  version: 10.5.15   # chart appVersion 12.3.1
-  # archive sha256, equal to the repository index digest (measured 2026-12-02)
-  sha256: c08c87969270402e7d5227edb8385af67cc32ee34817bff89773ad02303b5d79
+  repository: https://grafana-community.github.io/helm-charts
+  version: 15.5.4   # chart appVersion 13.4.1
+  # archive sha256, equal to the repository index digest (measured 2026-12-24)
+  sha256: f58b5ea158044b0a23b10b0001743c9520f6e1204ddcbfb4f3f8cb2389701e59
 
 # The definition this chart deploys (task 14.2, Req 1.14, 5.2).
 deploys:
@@ -15,16 +15,14 @@ deploys:
 # /api/health answers 2xx, so the server is up and its database is reachable.
 probe: http-health
 
-# NOTE: the grafana Helm chart lags the app — the newest chart (10.5.15 when
-# this was written, 2026-08) ships
-# appVersion 12.3.1, and no chart targets grafana 13.x. We pin the latest chart
-# for its templates and override the image to our hardened grafana 13.x build
-# (image.registry/repository/tag in config/values-hardened.yaml, kept current
-# by Renovate's chart-pin manager). Grafana's grafana.ini + `grafana server`
-# CLI are stable across 12->13, so the 12.3.1 templates deploy 13.x unchanged;
-# the phase-6 e2e HTTP-health probe validates the running deployment.
+# NOTE: the chart moved from grafana.github.io/helm-charts to grafana-community
+# on 2026-01-30; the old address ends at 10.5.15, marked deprecated. We pin the
+# chart for its templates and override its image with our hardened grafana 13.1.x
+# build (image.registry/repository/tag in config/values-hardened.yaml, kept
+# current by Renovate's chart-pin manager). The chart's own default is a newer
+# 13.x minor; the e2e HTTP-health probe validates our build on its templates.
 
 # Render (chart CI gate, task 5.5) and install (e2e, phase 6):
 #   helm template dhc-grafana grafana \
-#     --repo https://grafana.github.io/helm-charts --version <the version above> \
+#     --repo https://grafana-community.github.io/helm-charts --version <the version above> \
 #     -f chart/grafana/config/values-hardened.yaml

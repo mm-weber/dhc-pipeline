@@ -1,6 +1,6 @@
 # grafana (hardened adaptation)
 
-Upstream chart `grafana` from https://grafana.github.io/helm-charts, at the exact
+Upstream chart `grafana` from https://grafana-community.github.io/helm-charts, at the exact
 version and archive sha256 [`chart.yaml`](chart.yaml) pins (Renovate moves both,
 so they are not quoted here), consumed unmodified (Req 4.1; finding F15). All deltas live in
 [`config/values-hardened.yaml`](config/values-hardened.yaml) and are applied
@@ -11,7 +11,7 @@ Render: pull the pinned archive, check its sha256, render the checked file:
 ```bash
 c=chart/grafana
 d=$(mktemp -d)
-helm pull grafana --repo https://grafana.github.io/helm-charts \
+helm pull grafana --repo https://grafana-community.github.io/helm-charts \
   --version "$(yq -r '.upstream.version' $c/chart.yaml)" --destination "$d"
 tgz=$(ls "$d"/*.tgz)   # the single .tgz helm pull wrote
 echo "$(yq -r '.upstream.sha256' $c/chart.yaml)  $tgz" | sha256sum -c -
@@ -22,13 +22,16 @@ helm template dhc-grafana "$tgz" -f $c/config/values-hardened.yaml
 the e2e installer installs the same checked file. The manual's "Bumping a chart
 pin by hand" says how the version and the sha256 move together.)
 
-**Version note:** the grafana Helm chart lags the app. The newest chart (10.5.15
-when this was written, 2026-08) shipped appVersion `12.3.1`, and no chart targets grafana 13.x. We pin the latest
-chart for its templates and override the image to our hardened grafana **13.x**
-build (the exact pin lives in `config/values-hardened.yaml`, kept current by
-Renovate's chart-pin manager). Grafana's `grafana.ini` and `grafana server` CLI
-are stable across 12→13, so the templates deploy 13.x unchanged; the phase-6
-e2e HTTP-health probe validates the running deployment.
+**Where the chart lives:** Grafana's own repository, https://grafana.github.io/helm-charts,
+handed the chart over to grafana-community on 2026-01-30. The old address ends at
+10.5.15, marked deprecated, so Renovate had nothing to offer from there. This
+catalogue moved from 10.5.15 to 15.5.4 on 2026-12-24.
+
+**Version note:** we pin the chart for its templates and override the image with
+our hardened grafana **13.1.x** build (the exact pin lives in
+`config/values-hardened.yaml`, kept current by Renovate's chart-pin manager).
+The chart's own default image is a newer 13.x minor (13.4.1 in chart 15.5.4); the
+e2e HTTP-health probe validates our build on its templates.
 
 **Upstream authenticity:** the image comes from `image/grafana/`, whose source
 is declared `cross-origin-checksum`. Grafana publishes no signature for its
@@ -43,10 +46,10 @@ agreement of independent origins, not a signature.
 |---|---|---|
 | `image` → the digest-pinned catalogue tag `config/values-hardened.yaml` carries (registry/repository/tag; the digest rides on `tag`; Renovate moves it) | Deploy the hardened catalogue build, not upstream `docker.io/grafana/grafana`; digest-pinned. The chart's bare-hex `sha:` field is deliberately unused: Renovate's chart-pin manager (task 8.7) writes digests as `sha256:<hex>`, and the chart strips a trailing `@sha…` from the tag for its version label (`_helpers.tpl`), so the tag carries the digest the same way valkey's does | Req 4.2 |
 | `securityContext.runAsUser/runAsGroup/fsGroup: 65532` | The chart defaults to grafana's UID **472**; our runtime image runs as 65532 | Req 4.3 |
-| `containerSecurityContext.readOnlyRootFilesystem: true` | The chart omits it; the rest (drop-ALL caps, `allowPrivilegeEscalation: false`, seccomp RuntimeDefault) are chart defaults and merge in | Req 4.3 |
+| `containerSecurityContext.readOnlyRootFilesystem: true` | The chart's default since 13.0.0, stated so a changed default cannot drop it; the rest (drop-ALL caps, `allowPrivilegeEscalation: false`, seccomp RuntimeDefault) are chart defaults and merge in | Req 4.3 |
 | `initChownData.enabled: false` | It chowns the data dir via a **busybox shell** init container; with an emptyDir data volume + `fsGroup`, the kubelet sets ownership, so it's unnecessary — and our images ship no shell (see compat note) | Req 4.5, Req 4.6 |
 | `testFramework.enabled: false` | Renders a Helm-test Pod from a non-catalogue `bats` image; disabled so the policy gate only sees catalogue images | Req 4.6 |
-| `extraVolumes`/`extraVolumeMounts`: emptyDir at `/tmp` and `/var/log/grafana` | Writable paths grafana needs under `readOnlyRootFilesystem`; from the definition's writable-path inventory | Req 4.4 |
+| `extraVolumes`/`extraVolumeMounts`: emptyDir at `/var/log/grafana` | A writable path grafana needs under `readOnlyRootFilesystem`; from the definition's writable-path inventory. `/tmp` is the chart's own since 13.0.0 | Req 4.4 |
 
 ## Writable-path inventory → volumes (Req 4.4)
 
@@ -57,7 +60,7 @@ by a volume (verified in the rendered manifests):
 |---|---|
 | `/var/lib/grafana` (data, plugins) | chart `storage` emptyDir (persistence off) |
 | `/var/lib/grafana-search` (search index) | chart `search` emptyDir |
-| `/tmp` | overlay emptyDir |
+| `/tmp` | chart `tmp` emptyDir |
 | `/var/log/grafana` (file logger) | overlay emptyDir |
 | `/etc/grafana/grafana.ini`, `provisioning/` | read-only config mounts / baked-in dirs — grafana reads, never writes |
 

@@ -68,4 +68,7 @@ check covers beyond the fix.
   pin, or record why it stays.
 - **Why not now:** it is not one of the review's findings, and F16's fix
   needs no chart change.
-- **Recorded:** 2026-11-29, from the phase 2 review; the owner's call is open.
+- **Recorded:** 2026-11-29, from the phase 2 review.
+- **Taken, 2026-12-24 (owner):** the chart moved to grafana-community upstream on
+  2026-01-30; the pin moves from 10.5.15 to its 15.5.4, so this entry is no
+  longer kept for later.

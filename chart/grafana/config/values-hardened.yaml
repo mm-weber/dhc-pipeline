@@ -20,9 +20,10 @@ securityContext:
   runAsGroup: 65532
   fsGroup: 65532
 
-# The chart omits readOnlyRootFilesystem; add it (Req 4.3). The other container
-# settings (drop-ALL caps, allowPrivilegeEscalation false, seccomp) are chart
-# defaults and merge in.
+# readOnlyRootFilesystem is the chart's default since 13.0.0; stated here so a
+# changed default cannot drop it (Req 4.3). The other container settings
+# (drop-ALL caps, allowPrivilegeEscalation false, seccomp) are chart defaults
+# and merge in.
 containerSecurityContext:
   readOnlyRootFilesystem: true
 
@@ -38,17 +39,14 @@ testFramework:
   enabled: false
 
 # Writable paths under readOnlyRootFilesystem (Req 4.4). The chart already
-# mounts emptyDir at /var/lib/grafana (data, persistence off) and
-# /var/lib/grafana-search; grafana additionally writes /tmp and, via the
-# default file logger at GF_PATHS_LOGS, /var/log/grafana. From the definition's
+# mounts emptyDir at /var/lib/grafana (data, persistence off),
+# /var/lib/grafana-search and, since 13.0.0, /tmp (a second /tmp here would be
+# refused by the API server); grafana additionally writes, via the default file
+# logger at GF_PATHS_LOGS, /var/log/grafana. From the definition's
 # writable-path inventory:
 extraVolumes:
-  - name: tmp
-    emptyDir: {}
   - name: log
     emptyDir: {}
 extraVolumeMounts:
-  - name: tmp
-    mountPath: /tmp
   - name: log
     mountPath: /var/log/grafana
