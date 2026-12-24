@@ -3,7 +3,7 @@
 **Track ID:** arm64-function-read_20261224
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-24
-**Status:** [~] phase 2 in progress
+**Status:** [~] phase 2 in review (#591)
 
 ## Overview
 
@@ -38,18 +38,18 @@ Dependency: phase 1 merged; the owner's answers 1, 3 and 4, or the drafts.
 
 ### Tasks
 
-- [ ] **2.1** A drill run first: the tools the scripts call, listed on `ubuntu-24.04-arm`, kept as a reading
-- [ ] **2.2 RED and GREEN:** which images a pull request's added statements name, a script with a suite: a version, no version, two definitions on one repository, another justification, a statement only the base has
-- [ ] **2.3 RED and GREEN:** a tag resolved to its platform manifests, one line per manifest for the job's matrix; a tag the registry does not hold named, not failed (stub tools)
-- [ ] **2.4 RED and GREEN:** the read of one manifest as a script: pulled by digest, exported, scanned, reported, counted (stub tools); an export that fails is red by name
-- [ ] **2.5 RED and GREEN:** the job in `build.yml` and its evidence gate; its runner in `catalogue-policy.yaml`; the workflow lint and the pin lint green
-- [ ] **2.6** Live: one drill commit that adds a statement naming grafana and cert-manager-webhook, taken out before the merge; every Go binary of their four manifests read; the control on grafana's arm64 server
-- [ ] **2.7** The manual, the lane diagram, the design's passage as built; ledger row 6.73; the LOG entry
-- [ ] **2.8** The pull request; the owner merges (checkpoint)
+- [x] **2.1** A drill run first: the tools the scripts call, listed on `ubuntu-24.04-arm`, kept as a reading (not first, see the deviations: the tools are a notice of run 51621389472; LOG 2026-12-24)
+- [x] **2.2 RED and GREEN:** which images a pull request's added statements name, a script with a suite: a version, no version, two definitions on one repository, another justification, a statement only the base has (`scripts/statement-images.sh`, six cases: df357638, ca5fb113, d77d359b, 2c47d9e2, 4dbd1597, c5cca3dc; the append lint writes its new claims to a file, so that added has one definition: cf8564e7, 208c2d20)
+- [x] **2.3 RED and GREEN:** a tag resolved to its platform manifests, one line per manifest for the job's matrix; a tag the registry does not hold named, not failed (stub tools) (`scripts/image-manifests.sh`, eight cases: 6c6c81ee, df2cb9df, 36239d98, dccb155e, b08feea8, 6b901da2, e2ea4e0e, 5b955516)
+- [x] **2.4 RED and GREEN:** the read of one manifest as a script: pulled by digest, exported, scanned, reported, counted (stub tools); an export that fails is red by name (`scripts/go-function-published.sh`, fourteen cases: ffd0e030, db2fb228, 21d580d6, af979e54, 889ef057, eef879f4, 2cfdbb06, 4e4ba5b5, 0e77d7e4, f58a9d38, e600ff79, 6ff5aa5b, 57af2ceb, d34bb37c)
+- [x] **2.5 RED and GREEN:** the job in `build.yml` and its evidence gate; its runner in `catalogue-policy.yaml`; the workflow lint and the pin lint green (ed0b52e0: three jobs, the gate, the policy entry, validate's three suite steps, the Renovate fixture test; 0d7d65da: the pin linter's suite; eb7c51b5: the step condition #590 brought; no gate step, see the deviations)
+- [x] **2.6** Live: one drill commit that adds a statement naming grafana and cert-manager-webhook, taken out before the merge; every Go binary of their four manifests read; the control on grafana's arm64 server (two drill commits, 149b0929 and 16a4ab4e, pushed and run before the rebase as 789001ea and 711a4810, taken out in 0cb7d819; runs 51615086375 and 51621389472; the control 394,385 functions both ways; LOG 2026-12-24)
+- [x] **2.7** The manual, the lane diagram, the design's passage as built; ledger row 6.73; the LOG entry (e5ce76f8: the manual and the lane document; 27214fc3: the design, the ledger, the LOG entry, the task, this track's spec)
+- [~] **2.8** The pull request; the owner merges (checkpoint): #591, open
 
 ### Verification (orchestrator)
 
-- [ ] Every suite green; `scripts/lint-workflow-policy.sh`, `scripts/lint-pins.sh` and `scripts/render-verification.sh --check .` as validate runs them; yamllint on the workflow and the policy file
+- [x] Every suite green; `scripts/lint-workflow-policy.sh`, `scripts/lint-pins.sh` and `scripts/render-verification.sh --check .` as validate runs them; yamllint on the workflow and the policy file (run by the orchestrator on 0cb7d819, the tree this line was written on, the drill out and #590 under it. 89 of the 90 suites under `scripts/` exit 0, among them the three new ones with 6, 8 and 14 cases, `scripts/lint-vex-append_test.sh` and `scripts/lint-pins_test.sh`. The ninetieth, `scripts/provenance-real_test.sh`, did not start: it asks for cosign 2.6.5 on PATH, the devcontainer has another, and validate runs it with the pinned tools. The three lints named here exit 0, and so do `scripts/lint-validate-steps.sh`, `scripts/lint-release-steps.sh`, `scripts/lint-log-anchors.sh statements`, `scripts/lint-live-evidence.sh`, `scripts/lint-conventions.sh`, lychee offline and the Renovate fixture test; yamllint reports no error. `scripts/statement-images.sh` against main lists nothing, so the two reads are handed nothing)
 
 ## Phase 3: the triage rule held (task 27.4, one pull request)
 
@@ -77,3 +77,12 @@ Dependency: phase 2 merged; the owner's answer 2, or the draft.
 | 2026-12-24 | 1.3 | No arm64 build with a Go experiment | The experiment is cut from the release text before the pair is looked up, so an arm64 case would prove nothing the two amd64 cases do not | Not built |
 | 2026-12-24 | 1.4 | No slice of its own, and the refusal lists no pairs | riscv64 took arm64's place in the test of a refused processor in 1.1's red phase, as a guard that passes before and after. A list of pairs in the refusal would repeat the table | One refusal for a missing pair: it names the binary's processor and, as every refusal, its release |
 | 2026-12-24 | 0 | No measurement of the agent's own in this phase | The local run, one program per Go release built for arm64 against a scratch copy of the restore step, needed an approval that did not come | Phase 1's first slices are that measurement, kept in the suite |
+| 2026-12-24 | 2.1 | The tools of the arm64 runner were read last, not first | The scripts were built against stand-in tools, and the first live run was itself the reading of the real ones | A notice of run 51621389472: Ubuntu 24.04.5, GNU Binutils 2.42, Docker 28.0.4, jq 1.7, GNU tar 1.35, go1.27.5 after the job's setup |
+| 2026-12-24 | 2.2 | Added is what `scripts/lint-vex-append.sh` counts as new, and the lint gained a report for it (two cycles) | A second reading of the base against the head could disagree with the lint that guards the same change | `LINT_VEX_APPEND_NEW` names a file that gets the new claims; a change the lint refuses is not read, by name |
+| 2026-12-24 | 2.2 to 2.4 | Thirty cycles where the plan names about ten cases | One behaviour per failing case; the plan did not name a product that names no image, a refused change, the registry's second answer (`DENIED`), a third platform, an index naming no image, the install's retries, an early end without a name, the Go release whole | All in the four suites; a case that passed at once was seen failing against an altered copy of its script |
+| 2026-12-24 | 2.4, 2.5 | No evidence gate step in the read jobs (the spec's FR-4, first box) | The build's step is `continue-on-error` and needs a gate behind it. The read's step is not, so each failure can end the script with its own line | `scripts/go-function-published.sh` names the manifest on every red end, a guard on exit included; the build gate judges the jobs' results |
+| 2026-12-24 | 2.4 | The build's own step does not call the new script | It reads an image the leg built, under `continue-on-error` with its gate; moving it would change Req 6.13's path, which this task leaves as it is | Left, and named to the owner in the pull request; the two share `scripts/go-function-scan.sh` and `scripts/go-function-report.sh` |
+| 2026-12-24 | 2.5 | Two read jobs, one per processor, and Go set up with `actions/setup-go` (the spec's FR-3 said no tool beyond the build job's) | `scripts/lint-workflow-policy.sh` holds a job's runner to a declared value, so one matrix cannot carry two runners. The build's step uses the Go its runner image carries, which the repository neither names nor checks; a second runner image would make that two | The read jobs take `rescan.yml`'s way, the same pinned action and the `go.mod` toolchain, held by `scripts/lint-pins.sh` |
+| 2026-12-24 | 2.5 | No failing test written for the wiring | Workflow files are configuration; their tests are the lints and the suites that read the real files | Seen red on the way and fixed: the Renovate fixture test (three govulncheck pins at one version), the pin linter's setup-go rule and its suite's count of Go jobs, and #590's step condition |
+| 2026-12-24 | 2.6 | Two drill commits, the second naming cert-manager-webhook alone | The red path is in the criterion and was not in the plan's 2.6. grafana's own build is red today at the scan gate (17 uncovered HIGH findings this change does not touch), and the build gate stops at a red build before it comes to the read | Run 51621389472: the arm64 leg red by name, the amd64 leg green, the gate red with `function-read-arm64: failure` |
+| 2026-12-24 | 2 | The branch was rebased once in the phase | #590 merged while the pull request was open and changed files this phase touches | 36 commits replayed, one conflict in the manual's script table (both rows kept); the hashes in the tasks above are the rebased ones |
