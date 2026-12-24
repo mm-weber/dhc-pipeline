@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] arm64-function-read_20261224: The function read on every platform a statement speaks for
+
+**Description:** A statement saying "not affected, the vulnerable code is never run" is attached to every platform manifest of its image (Req 6.29), and the report it rests on (Req 6.13) reads a pull request's linux/amd64 build alone; the restore step refuses a stripped arm64 binary, and no step is handed one. The pull request that adds such a statement reads the published images it names, every platform manifest from its own image, the restore step's table keyed by Go release and processor with one built program per pair; an absence or call-site claim cites one report per platform manifest (the council of 2026-12-23; the owner's choice of 2026-12-24, option B; Req 6.73 and 6.74 added; task group 27)
+**Priority:** medium (no clock: no statement on an absence or a call-site basis names a current tag today)
+**Folder:** [./tracks/arm64-function-read_20261224/](./tracks/arm64-function-read_20261224/)
+
+---
+
 ### [~] close-comment-size_20261223: A close comment that stays short, its evidence in the data branch
 
 **Description:** A close comment carries every digest and artifact it rests on and outgrows GitHub's documented limit at about 95 to 160 images sharing one finding; the evidence goes to a file per issue in the data branch, the comment stays short with a link and a checksum, and the closes are applied after that commit (the owner's answer 3 of 2026-12-18; Req 6.47, 6.52, 6.53, 6.57 to be amended; task 26.4)

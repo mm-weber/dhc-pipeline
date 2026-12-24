@@ -670,6 +670,16 @@
   - [ ] 26.6 The body of a new cve issue within GitHub's limit at a thousand images: its row "Affected images" names every platform manifest in full (#547: 1,134 characters for five images) and passes 65,536 characters at about 285 images carrying one finding; the rescan reads that row back to grade a close (Req 6.56), so it needs a design of its own (split from 26.4 by the owner's answer of 2026-12-23) [no track yet]
     - _Requirements: Req 6.3, Req 6.56_
 
+- [ ] 27. The function read on every platform a statement speaks for (ADR 0007 left "arm64 binaries" undecided; the council of 2026-12-23 on the proposal to read stripped arm64 binaries; the owner's choice of 2026-12-24: option B, the pull request that adds a statement reads the published images it names). A statement is attached to every platform manifest of its image (6.29), and the report of 6.13 reads a pull request's linux/amd64 build alone. One pull request per task, code test-first; conductor track arm64-function-read_20261224
+  - [x] 27.1 The track: its spec and its plan; Req 6.73 and 6.74 with their amendment note, the design's passage and two error-handling rows, their ledger rows; four open questions put to the owner, each drafted to its recommendation (where an arm64 binary is given its symbol back, a statement at a tag not published yet, which statements start the read, the published amd64 manifest)
+    - _Requirements: Req 6.73, Req 6.74_
+  - [ ] 27.2 The restore step reads arm64, test-first: its table keyed by Go release and processor, one built program per pair in the suite, go1.20 to go1.27 for linux/amd64 and linux/arm64, every other pair refused by name; ADR 0007 amended
+    - _Requirements: Req 6.13, Req 6.16_
+  - [ ] 27.3 The read of the published platform manifests, test-first: which images a pull request's added statements name, each platform manifest pulled by its digest and read by the step's two scripts in a job on a runner of its processor (drafted), the evidence gate red on a binary or a manifest that cannot be read; live on a pull request with one drill statement, grafana's arm64 server stripped and read again as the control
+    - _Requirements: Req 6.73, Req 6.16, Req 7.10, Req 7.11_
+  - [ ] 27.4 The triage rule held: the anchor lint asks an absence or call-site statement for one cited report per platform, test-first; the texts; one log entry; ledger rows 6.73 and 6.74; the track's closing ticks
+    - _Requirements: Req 6.74, Req 6.15, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -679,8 +689,8 @@
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
-| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.6 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.5 |
+| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.6, 27.1 to 27.4 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.5, 27.3, 27.4 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -703,6 +713,8 @@ Task group 22 (the published policies in the kinds Kyverno 1.20 runs) rewords no
 Task group 23 (which vulnerable functions each Go binary contains) rewords 6.13 to 6.16 and adds 6.69 with its first step: the four criteria named govulncheck's levels, which do not measure what they seemed to, so they now name the measurement, and 6.14 gains the caller clause (the owner's decision of 2026-12-10).
 
 Task group 24 (held rows) adds no criterion and amends 6.63 and 6.64 with its first step: a finding the status holds at its last published clocks, its repository not looked at completely that day, is shown held since the day its clocks were last computed, with the reason; which findings are held, and their clocks, stay as they were.
+
+Task group 27 (the function read on every platform a statement speaks for) adds 6.73 and 6.74 with its first step and rewords no criterion: 6.13 to 6.16 keep the pull request's own build as their subject, 6.73 adds the published images a new statement names, each platform manifest read from its own image, and 6.74 asks an absence or call-site claim for a report on each (the owner's choice of 2026-12-24).
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
