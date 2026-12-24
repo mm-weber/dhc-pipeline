@@ -14,6 +14,11 @@
 # reason a further condition that names 'steps.<id>' for an id no earlier step
 # of the job carries is refused naming the step and the id: it would silently
 # never run.
+#
+# The further condition cannot undo the rule: its opening parenthesis closes at
+# its end, it holds no status function and no job.status, and it names an id as
+# steps.<id>, never as steps['<id>']. Nor can 'continue-on-error' with a value
+# other than a literal false, on the job, the checkout step or a later step.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-validate-steps.sh"
@@ -33,6 +38,9 @@ wf() { # writes $SB/validate.yml: the checkout step, then the step lines given
 }
 fresh() { SB=$(mktemp -d); }
 IF_GOOD="\${{ !cancelled() && steps.checkout.outcome != 'failure' }}"
+further_step() { # a step named $1 whose condition carries $2 behind ' && '
+  printf '%s\n' "      - name: $1" "        if: ${IF_GOOD%' }}'} && $2 }}" '        run: true'
+}
 
 # 1: a step after the checkout without an if: is skipped by any earlier
 #    failure, and is refused by name
@@ -67,6 +75,42 @@ wf '      - name: lint one' "        if: \${{ !cancelled() || steps.checkout.out
 out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
 expect "a condition with || in place of && is refused" 1 "$rc" "$out" "step 'lint one'" "step 'lint two'" "2 violation(s)"
 
+# 4b: the further condition stands in one pair of parentheses, its opening one
+#     closing at the end: in '(a) || (b)' the second side alone runs the step
+fresh
+wf "$(further_step 'lint one' "(github.event_name == 'push') || (always())")" \
+   "$(further_step 'lint two' "(github.event_name == 'push') || (github.ref == 'refs/heads/main')")"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "a further condition of two parenthesised sides is refused" 1 "$rc" "$out" "::error" "step 'lint one'" "step 'lint two'"
+fresh
+wf "$(further_step 'lint one' "(github.event_name == 'push') || true")"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "text after the last parenthesis is refused" 1 "$rc" "$out" "::error" "step 'lint one'" "1 violation(s)"
+
+# 4c: a parenthesis inside a string does not count. A string stands in single
+#     quotes, and a quote inside it is doubled
+fresh
+wf "$(further_step 'lint one' "(x == '(') || (github.ref != ')')")"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "two sides that only parentheses in strings join are refused" 1 "$rc" "$out" "::error" "step 'lint one'" "1 violation(s)"
+fresh
+wf "$(further_step 'lint one' "((github.event_name == 'push') && (github.ref == 'refs/heads/main' || (github.actor == 'x')))")" \
+   "$(further_step 'lint two' "(contains(github.ref, ')') || github.ref != 'it''s (')")"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "nested parentheses and parentheses in strings pass" 0 "$rc" "$out" "2 step(s) after the checkout"
+
+# 4d: a status function or job.status in the further condition replaces or
+#     narrows the default: '(success())' skips the step after an earlier
+#     failure again. GitHub reads them in any case of letters
+fresh
+wf "$(further_step 'lint one' "(success())")" \
+   "$(further_step 'lint two' "(github.ref == 'x' && Failure ())")" \
+   "$(further_step 'lint three' "(ALWAYS())")" \
+   "$(further_step 'lint four' "(!Cancelled ())")" \
+   "$(further_step 'lint five' "(Job.Status != 'success')")"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "a status function or job.status in a further condition is refused" 1 "$rc" "$out" "::error" "step 'lint one'" "step 'lint two'" "step 'lint three'" "step 'lint four'" "step 'lint five'" "5 violation(s)"
+
 # 5: "== 'success'" is refused: a lost 'id: checkout' would skip the step and
 #    leave the job green
 fresh
@@ -98,6 +142,22 @@ wf '      - name: lint two' "        if: $IF_NAMED" '        run: true' \
 out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
 expect_id "an id only a later step carries is refused naming step and id" "$rc" "$out"
 
+# 6b: GitHub reads 'steps' in any case of letters, so the check does too
+fresh
+wf '      - name: lint one' "        if: $IF_GOOD" '        run: true' \
+   "$(further_step 'lint two' "(STEPS.npm-signatures.outcome == 'success')")"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect_id "an id no step carries is refused behind 'STEPS.' too" "$rc" "$out"
+
+# 6c: the lint does not read the bracket form, so it refuses it, whether or
+#     not a step carries the id
+fresh
+wf '      - name: lint one' '        id: npm-signatures' "        if: $IF_GOOD" '        run: true' \
+   "$(further_step 'lint two' "(steps['npm-signatures'].outcome == 'success')")" \
+   "$(further_step 'lint three' "(steps['gone'].outcome == 'success')")"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "the bracket form steps['<id>'] is refused" 1 "$rc" "$out" "::error" "step 'lint two'" "step 'lint three'" "steps["
+
 # 7: the boundary itself: a checkout without the id every condition reads, no
 #    checkout step, and no job 'conventions' are refusals, not vacuous passes
 fresh
@@ -115,6 +175,32 @@ wf '      - name: lint one' "        if: $IF_GOOD" '        run: true'
 sed -i 's/^  conventions:$/  other:/' "$SB/validate.yml"
 out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
 expect "no job 'conventions' is refused" 1 "$rc" "$out" "no job 'conventions'"
+
+# 7b: continue-on-error hides a failure. On the checkout GitHub goes on with
+#     outcome 'failure', every later step is skipped and the job is green; on a
+#     later step it hides that step's failure; on the job, the job's. Any value
+#     but a literal false is refused, as in scripts/lint-release-steps.sh
+fresh
+wf '      - name: lint one' "        if: $IF_GOOD" '        run: true'
+sed -i 's/^    runs-on: ubuntu-latest$/&\n    continue-on-error: true/' "$SB/validate.yml"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "continue-on-error on the job is refused naming it" 1 "$rc" "$out" "::error" "job 'conventions'" "continue-on-error" "1 violation(s)"
+fresh # the first line still belongs to the checkout step
+wf '        continue-on-error: true' \
+   '      - name: lint one' "        if: $IF_GOOD" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "continue-on-error on the checkout step is refused naming it" 1 "$rc" "$out" "::error" "step 'actions/checkout@abc'" "continue-on-error" "1 violation(s)"
+fresh
+wf '      - name: lint one' '        continue-on-error: true' "        if: $IF_GOOD" '        run: true' \
+   '      - name: lint two' "        continue-on-error: \${{ github.event_name == 'push' }}" "        if: $IF_GOOD" '        run: true'
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "continue-on-error on a later step is refused naming it" 1 "$rc" "$out" "::error" "step 'lint one'" "step 'lint two'" "continue-on-error" "2 violation(s)"
+fresh
+wf '        continue-on-error: false' \
+   '      - name: lint one' '        continue-on-error: false' "        if: $IF_GOOD" '        run: true'
+sed -i 's/^    runs-on: ubuntu-latest$/&\n    continue-on-error: false/' "$SB/validate.yml"
+out=$("$LINT" "$SB/validate.yml" 2>&1); rc=$?
+expect "continue-on-error: false on job and steps passes" 0 "$rc" "$out" "1 step(s) after the checkout"
 
 out=$("$LINT" "$HERE/../.github/workflows/validate.yml" 2>&1); rc=$?
 expect "the repo's validate.yml passes the lint" 0 "$rc" "$out"
