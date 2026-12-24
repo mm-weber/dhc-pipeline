@@ -2314,8 +2314,18 @@ is read only where the suite builds a program for it and finds the address its
 symbol table names, and every other pair is refused by name. A binary that
 cannot be read fails that pull request, never main. A tag nothing is published
 under yet is reported not measured and fails nothing, and an absence or
-call-site claim is not recorded for it. `scripts/lint-log-anchors.sh` asks such
-a claim for one cited report per platform (task 27.4). Not taken: a read at
+call-site claim is not recorded for it. Built 2026-12-24 (task 27.4):
+`scripts/lint-log-anchors.sh` asks such a claim, recorded on the rule's day
+2026-12-24 or later by its own timestamp, for one cited report per product and
+platform, the platforms being those its image's definitions declare (asked of
+`scripts/definition-lib.sh`). A cited report is one line of the log with the
+run's number and the heading the read prints, in a section the statement cites
+or, for a report read later, on any line that names the statement's id: neither
+a published statement nor a written entry is edited, so a definition that gains
+a platform is answered by a later entry. A claim on a structural basis measures
+no binary and is not asked, and a product no definition publishes for a
+platform is refused. The lint holds that a report is cited for each platform,
+the reviewer that it shows what the claim says (ADR 0007, decision 3). Not taken: a read at
 every release, whose report has no row for an advisory published later, and the
 daily rescan, which would export every platform image every day (the owner's
 choice of 2026-12-24).
@@ -2800,6 +2810,8 @@ ports:
 | An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
 | A pull request adds an execute-path statement and a Go binary in a published platform manifest it names cannot be read precisely, or that manifest cannot be pulled or exported (from task 27.3) | the binary or the manifest is reported not measured by name, a binary with its Go release and processor; the read's own leg fails naming it, and the build gate with it | 6.73, 6.16 |
 | Such a statement names a tag nothing is published under (from task 27.3) | the tag is reported not measured by name and nothing fails; an absence or call-site claim for it has no report to cite and is refused by the anchor lint (from task 27.4) | 6.73, 6.74 |
+| An absence or call-site statement recorded from 2026-12-24 on cites no report for a platform of a published image it names, or names a product no definition publishes for a platform (from task 27.4) | validate.yml fails naming the statement, the image and the platform | 6.74 |
+| A definition gains a platform after such a statement was recorded (from task 27.4) | validate.yml fails naming each such statement and the new platform until a later log entry carries that report on a line that names the statement's id; the statement and its entry stay as recorded | 6.74, 6.22 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, a reason of more than one line, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A start of an image does not print its definition's smoke text within 60 seconds | the build fails at the start naming the definition and the platform, the start's first and last lines under it, each behind a mark so none opens a workflow command; on main nothing is scanned, signed or tagged and the pushed digest stays untagged | 5.11, 5.12 |

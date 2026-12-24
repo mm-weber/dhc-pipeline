@@ -868,6 +868,20 @@ status issue as their summary (Req 6.46, 6.47), all through the unit-tested `tri
   block is none, as GitHub renders it) and on a decision without
   one, so renaming a heading is caught by the records that rest on it.
   Check: `scripts/lint-log-anchors.sh`.
+- **A measured execute-path claim cites one report per platform** (Req 6.74):
+  a `not_affected` statement with `vulnerable_code_not_in_execute_path` whose
+  evidence kind is `govulncheck`, `callers` or `function-table`, recorded on
+  2026-12-24 or later, cites for each platform of each published image it
+  names one line of `triage/LOG.md` that holds the run's number and the
+  heading the read of that platform manifest prints (Req 6.73). The line
+  stands in a section the statement cites, or anywhere in the log beside the
+  statement's CVE id, which is how a later entry adds a report, since neither
+  a published statement nor a written entry is edited. A claim on a structural
+  basis measures no binary and is not asked. Example: a claim that names
+  grafana cites one line for linux/amd64 and one for linux/arm64. Whether a
+  report shows what the claim says is the reviewer's call
+  (`triage/README.md`, Authoring a statement).
+  Check: `scripts/lint-log-anchors.sh`.
 - **A hand-written Go advisory names its functions and its fix** (Req 6.69):
   one OSV record per advisory, `triage/go-advisories/<id>.json`, the id
   `x_DHC-<year>-<number>` (`x_` is the OSV prefix of a local database),
