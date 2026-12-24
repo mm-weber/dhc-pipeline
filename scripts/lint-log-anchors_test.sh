@@ -493,9 +493,10 @@ out=$(run statements); rc=$?
 #     cited report is one line, in a section the statement cites, that holds both
 #       run <digits>
 #       Go functions: <repository>:<tags> (<platform>, sha256:<64 hex>)
-#     or such a line anywhere in the log that also names the statement's vulnerability id: a
-#     published statement and a written LOG entry are not edited, so a report read later, as for
-#     a platform a definition gains, is cited from a later entry, as an evidence kind is.
+#     or such a line anywhere in the log that also names the statement's vulnerability id, or an
+#     alias the statement carries: a published statement and a written LOG entry are not edited,
+#     so a report read later, as for a platform a definition gains, is cited from a later entry,
+#     as an evidence kind is.
 #     The statement is asked for one such line for each product that is a pkg:oci purl and each
 #     platform declared (platforms: in image/<name>/image.yaml) by the definitions that publish
 #     that product's repository. The repository is the product's repository_url and, when the
@@ -530,15 +531,17 @@ definition() { # name repository platform... (written into the current sandbox)
 # nie_on: CVE-2026-100349's document with one statement of that justification, which carries its
 # own timestamp $1 and one product for each @id after it, and cites the section nie_log writes.
 # The document's timestamp stays the day nie gives it, 2026-10-21, as it does in a file that a
-# later statement is appended to. JUSTIFICATION, set for one call, names another justification.
-# Given an empty $1, the statement has no timestamp of its own.
+# later statement is appended to. JUSTIFICATION, set for one call, names another justification,
+# and ALIAS, set for one call, gives the vulnerability that one alias. Given an empty $1, the
+# statement has no timestamp of its own.
 nie_on() { # the statement's own timestamp, product @id... (written into the current sandbox)
-  local stamp="$1" own="" products="" id; shift
+  local stamp="$1" own="" aliases="" products="" id; shift
   [ -z "$stamp" ] || own="\"timestamp\":\"$stamp\","
+  [ -z "${ALIAS:-}" ] || aliases=",\"aliases\":[\"$ALIAS\"]"
   for id in "$@"; do products="${products:+$products,}{\"@id\":\"$id\"}"; done
   cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
 {"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
- "statements":[{"vulnerability":{"name":"CVE-2026-100349"},"status":"not_affected","justification":"${JUSTIFICATION:-vulnerable_code_not_in_execute_path}",$own"products":[$products],"status_notes":"the read of the published image; see triage/LOG.md#$S349."}]}
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349"$aliases},"status":"not_affected","justification":"${JUSTIFICATION:-vulnerable_code_not_in_execute_path}",$own"products":[$products],"status_notes":"the read of the published image; see triage/LOG.md#$S349."}]}
 EOF
 }
 GRAFANA=ghcr.io/mm-weber/dhc/grafana
@@ -842,6 +845,24 @@ definition grafana "$GRAFANA" linux/amd64 linux/arm64
 nie_on 2026-12-24T00:00:00Z "$PRODUCT"
 out=$(run statements); rc=$?
 missing_arm64 "a report line outside the cited sections that names a longer id beginning with this one does not count: refused for linux/arm64" "$out" "$rc"
+
+# 10s: a report line outside the cited sections counts when it names an alias the statement
+#      carries, and does not count when it names an advisory id the statement does not carry.
+#      10r's sandbox, the statement's vulnerability carrying the alias GHSA-aaaa-bbbb-cccc (made
+#      up, well formed), and the later section holding the linux/arm64 line behind
+#      'GHSA-aaaa-bbbb-cccc: ': exit 0, no ::error line. Behind 'GHSA-xxxx-yyyy-zzzz: ', an id
+#      the statement does not carry, the line does not count: refused for linux/arm64.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" "GHSA-aaaa-bbbb-cccc: $LATER_ARM64"
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+ALIAS=GHSA-aaaa-bbbb-cccc nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" \
+  && pass "a report line outside the cited sections counts when it names an alias the statement carries" || fail "a report line that names the statement's alias" "rc=$rc" "$out"
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" "GHSA-xxxx-yyyy-zzzz: $LATER_ARM64"
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+ALIAS=GHSA-aaaa-bbbb-cccc nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a report line outside the cited sections that names an advisory id the statement does not carry does not count: refused for linux/arm64" "$out" "$rc"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
