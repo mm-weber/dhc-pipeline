@@ -45,7 +45,8 @@
 # and the exit is 1. The processor is the manifest's platform. The Go release is what go version
 # <file> prints for the binary after "<file>: ", whole: a binary built with a Go experiment has
 # more than one word there (go1.21.0 X:boringcrypto). It is asked while the exported filesystem
-# is still there: not every reason the scan records names it.
+# is still there: not every reason the scan records names it. Where go cannot say it, the line
+# says unknown Go release in its place, and the read is red for the refusal alone.
 # Where GITHUB_STEP_SUMMARY names a file, the section is also appended to it, for the reader of
 # the run: the heading, the empty line and the report, and below the report the legend of the
 # build's step "govulncheck reachability (Req 6.13)", its empty line and its three lines as they
@@ -131,7 +132,9 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # what run sets DHC_RETRY_RESTS to, two rests of no seconds: a case that empties it before run
 # leaves the variable unset, so the script's own rests show in the calls of sleep. BUILD_FAILS
 # holds, where a case writes it, the one line <exit code> <text>: go build then prints the text
-# on standard error and ends with that code.
+# on standard error and ends with that code. NO_RELEASE lists the files for which go version
+# <file> fails while go version -m still reads them, one path below the image's root per line:
+# none unless a case writes one.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
@@ -144,6 +147,7 @@ fresh() {
   EXTRACT_FAILS="$SB/extract-fails"; : > "$EXTRACT_FAILS"
   INSTALL_FAILS="$SB/install-fails"; : > "$INSTALL_FAILS"
   BUILD_FAILS="$SB/build-fails"; : > "$BUILD_FAILS"
+  NO_RELEASE="$SB/no-release"; : > "$NO_RELEASE"
   SUMMARY=""
   RESTS="0 0"
   VERSION=v1.6.0
@@ -190,7 +194,9 @@ case "${1:-}" in
     # go version <file>: the file and the Go release that built it, the one RELEASES lists for it
     # or else go1.25.9. go version -m <file>: that line and the build information of a Go binary,
     # or, for a file NOT_GO lists, the line and the exit 1 go has for a C program. A file that is
-    # not there gets the line and the exit 1 go has for it.
+    # not there gets the line and the exit 1 go has for it. For a file NO_RELEASE lists, go
+    # version <file> without -m fails, with a line in go's shape and exit 1, while go version -m
+    # still reads it.
     file=${!#}
     [ -e "$file" ] || { echo "stat $file: no such file or directory" >&2; exit 1; }
     release=go1.25.9
@@ -203,6 +209,9 @@ case "${1:-}" in
       done < "$SB/not-go"
       printf '%s: %s\n\tpath\texample.com/app\n\tmod\texample.com/app\t(devel)\t\n' "$file" "$release"
     else
+      while IFS= read -r unsaid; do
+        [[ "$file" != */"$unsaid" ]] || { echo "$file: could not read Go build info from $file: unexpected EOF" >&2; exit 1; }
+      done < "$SB/no-release"
       printf '%s: %s\n' "$file" "$release"
     fi ;;
   # What the script asks of go when it prepares its tools: an install and a build that go well
@@ -722,6 +731,39 @@ if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISH
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
 elif ! grep -qFx -- "$want_error" <<<"$ERR"; then fail "$name" "no line on stderr:" "$want_error" "--- the ::error:: lines:" "$errors"
 elif [ "$(grep -c . <<<"$errors")" -ne 1 ]; then fail "$name" "not exactly one ::error:: line, the refused binary's" "$errors"
+else pass "$name"; fi
+
+# 14: where go cannot say a refused binary's release, the line still names the binary and says
+# unknown Go release, and the read is red for the refusal, not for go's failure (FR-4, Req 6.73,
+# 6.16). The two binaries of case 6 and its reason. For the refused one go version <file> fails,
+# while go version -m still reads it, so the scan counts it as a Go binary and records its
+# refusal. Standard error holds the one ::error:: line of the refusal, with (unknown Go release)
+# in the parentheses and no release taken from the reason, and no second line from the guard on
+# the way out. Standard output holds the whole section, as in case 6. The exit is 1.
+name="a refused binary whose release go cannot say, go version <file> failing for it: one ::error:: line naming the binary with (unknown Go release) and the recorded reason, no second line, the whole section on stdout, exit 1"
+fresh
+elf "$IMAGE/usr/bin/app"
+elf "$IMAGE/usr/local/bin/plugin"
+reason='built by "go1.28.0": this command does not know the module record of that Go release for EM_AARCH64'
+printf '%s %s\n' usr/local/bin/plugin "$reason" > "$STRIPPED"
+printf '%s\n' usr/local/bin/plugin > "$NO_RELEASE"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+heading="### Go functions: $repo:1.0,1 (linux/arm64, $digest)"
+mkdir -p "$SB/plugin"
+printf '%s\n' "$reason" > "$SB/plugin/refused"
+want=$("$HERE/go-function-report.sh" "usr/bin/app=$FIX" "usr/local/bin/plugin=$SB/plugin")
+below=$(awk -v h="$heading" 'f { print } $0 == h { f = 1 }' <<<"$OUT")
+want_error="::error::$repo@$digest (linux/arm64): usr/local/bin/plugin (unknown Go release): not read, $reason (Req 6.73, 6.16)"
+errors=$(grep '^::error::' <<<"$OUT"$'\n'"$ERR")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qE '^go version [^ ]*/usr/local/bin/plugin$' "$CALLS"; then fail "$name" "go version <file> was not asked for usr/local/bin/plugin, so nothing shows that go could not say its release" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -qFx -- "$want_error" <<<"$ERR"; then fail "$name" "no line on stderr:" "$want_error" "--- the ::error:: lines:" "$errors"
+elif [ "$(grep -c . <<<"$errors")" -ne 1 ]; then fail "$name" "not exactly one ::error:: line, the refused binary's" "$errors"
+elif ! grep -qFx -- "$heading" <<<"$OUT"; then fail "$name" "no line on stdout: $heading" "--- stdout:" "$OUT"
+elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the heading, stdout does not hold the section scripts/go-function-report.sh writes for the two binaries:" "$want" "--- stdout:" "$OUT"
 else pass "$name"; fi
 
 echo
