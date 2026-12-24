@@ -568,6 +568,25 @@ printf '# syntax=dhi.io/build:2-alpine3.22@sha256:TODO\nbase: ghcr.io/mm-weber/d
   "$DIGEST" > "$SB/image/app/image.yaml"
 run_case "placeholder frontend digest fails" 1 "syntax="
 
+# 242: the frontend is dhi.io/build (ADR 0001). A digest pins whatever the line
+#      names, so another frontend under a valid one is refused by file:line,
+#      naming the frontend found and the one required.
+fresh
+printf '# syntax=ghcr.io/example/lookalike:2-alpine3.23@%s\nbase: ghcr.io/mm-weber/dhc/base@%s\n' \
+  "$DIGEST" "$DIGEST" > "$SB/image/app/image.yaml"
+AT="::error file=image/app/image.yaml,line=1::pinning convention (docs/CONVENTIONS.md): "
+before=$FAILURES
+run_case "another frontend under a valid digest fails, naming file:line" 1 "$AT"
+if [ "$FAILURES" -eq "$before" ]; then
+  out=$("$LINT" "$SB" 2>&1)
+  if grep -F "$AT" <<<"$out" | grep -F 'ghcr.io/example/lookalike' | grep -qF 'dhi.io/build'; then
+    echo "ok   another frontend under a valid digest, naming it and dhi.io/build"
+  else
+    echo "FAIL another frontend: no line names 'ghcr.io/example/lookalike' and 'dhi.io/build'"; echo "$out" | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  fi
+fi
+
 # --- authenticity (Req 1.10 to 1.12; task 11.2) -----------------------------
 
 auth_def() { # source-url-line [marker-line] -> a definition around one source
