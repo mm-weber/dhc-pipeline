@@ -113,6 +113,8 @@
 # image's, and is not read. The frontend's repository name is: every
 # '# syntax=' line of a definition names dhi.io/build (ADR 0001), compared
 # whole, so another frontend fails by file:line even under a valid digest.
+# Every '# syntax=' line carries its digest at the end of its first word, the
+# only word the build tool reads (Req 1.6).
 #
 # Release tags have the full Naming shape (review F28, docs/CONVENTIONS.md
 # Naming): every entry of a definition's top-level tags:, read from the parsed
@@ -309,13 +311,14 @@ PY
   # Frontend pin (ADR 0001): any '# syntax=' line carries a digest, and in a
   # definition it names dhi.io/build
   while IFS=: read -r line_no rest; do
-    if ! [[ "$rest" =~ ${DIGEST_RE} ]]; then
+    # the build tool reads the first word after '=' only
+    IFS=$' \t\r' read -r frontend _ <<<"${rest#*=}"
+    if ! [[ "$frontend" =~ ${DIGEST_RE}$ ]]; then
       echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): '# syntax=' must pin the frontend by @sha256 digest (64 hex)"
       violations=$((violations + 1))
     fi
     if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
-      # the repository name: the first word after '=', without digest and tag
-      read -r frontend _ <<<"${rest#*=}"
+      # the repository name: that word without digest and tag
       frontend="${frontend%%@*}"
       [[ "$frontend" =~ ^(.*):[^/]*$ ]] && frontend="${BASH_REMATCH[1]}"
       if [ "$frontend" != dhi.io/build ]; then
