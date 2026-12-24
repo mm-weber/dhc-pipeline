@@ -31,7 +31,7 @@ compat: include('compat', required=False)
 # a range Helm would resolve to a newer chart. upstream.sha256 is the sha256
 # of the upstream chart archive, 64 lower-case hex without a prefix.
 # compat.issue is the upstream issue's https web address, without whitespace,
-# so the ask can be followed up.
+# with a dot in its host and a path after it, so the ask can be followed up.
 upstream:
   name: str()
   repository: str()
@@ -40,6 +40,6 @@ upstream:
 compat:
   variant: str()
   reason: str()
-  issue: regex('https://[^\s/]+(/\S*)?\Z')
+  issue: regex('https://[^\s/]+\.[^\s/]+/\S+\Z')
   decided_at: day()
   review_by: day()
