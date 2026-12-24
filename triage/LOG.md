@@ -7088,5 +7088,12 @@ function-table basis would be, so that validate meets the rule live.
 
 Evidence kind: function-table
 
-**The reports.** None yet. The legs of this pull request's first build read
-the images, and one line per platform follows with the second push.
+**The reports,** read by the two legs of run 51674403794 of `build.yml`, this
+pull request's first push:
+
+- run 51674403794, Go functions: ghcr.io/mm-weber/dhc/cert-manager-webhook:1.21.3-alpine3.23 (linux/amd64, sha256:99c1f819bf14f4dcae086e5f63d6c6aa71f819268b22096bf6ee369ac080c562)
+- run 51674403794, Go functions: ghcr.io/mm-weber/dhc/cert-manager-webhook:1.21.3-alpine3.23 (linux/arm64, sha256:0e42f758f8be8c0db327af47edde5173360e4ba949d3e813715e896cb1b73cc9)
+
+**Taken out with the second push:** the product `drill-nothing-published`, an
+image no definition publishes, which the first push carried to meet the
+refusal of such a product.
