@@ -22,7 +22,12 @@
 #   ::notice::<repository>:<tag>: not measured, no image is published under this tag (the registry answered <CODE>) (Req 6.73)
 # and, given <summary-file>, appends one line to that file,
 #   - `<repository>:<tag>`: not measured, no image is published under this tag (the registry answered <CODE>)
-# then reads the pairs that follow. Exit 2 for usage.
+# then reads the pairs that follow. Any other failed read gave no answer about the image and fails
+# by name: it prints one line on standard error,
+#   ::error::<repository>:<tag>: its manifest could not be read (<crane's standard error, on one line>), so nothing says which images to read (Req 6.73)
+# and crane's text nowhere else, then reads the pairs that follow, so that every pair is read and
+# every failure named in one run. Exit 0 when every pair gave its rows or its notice; 1 when a read
+# failed, named; 2 for usage.
 set -euo pipefail
 
 if [ "$#" -gt 1 ]; then
@@ -42,20 +47,29 @@ trap 'rm -rf -- "$tmp"' EXIT
 # colons around the code keep a tag or a path that merely spells one of them from matching.
 unpublished=': (MANIFEST_UNKNOWN|DENIED): '
 
+rc=0
+
 # The pairs are read on their own descriptor, and the loop's standard input is empty: a tool in the
 # loop that reads its stdin would otherwise take the pairs still to come, and those images would go
 # unread.
 while IFS=$'\t' read -r -u 3 repo tag; do
   crane manifest "$repo:$tag" >"$tmp/served" 2>"$tmp/err" && code=0 || code=$?
-  if [ "$code" -ne 0 ] && [[ $(<"$tmp/err") =~ $unpublished ]]; then
-    said="not measured, no image is published under this tag (the registry answered ${BASH_REMATCH[1]})"
-    echo "::notice::$repo:$tag: $said (Req 6.73)" >&2
-    [ -z "$summary" ] || printf -- '- `%s`: %s\n' "$repo:$tag" "$said" >>"$summary"
+  if [ "$code" -ne 0 ]; then
+    if [[ $(<"$tmp/err") =~ $unpublished ]]; then
+      said="not measured, no image is published under this tag (the registry answered ${BASH_REMATCH[1]})"
+      echo "::notice::$repo:$tag: $said (Req 6.73)" >&2
+      [ -z "$summary" ] || printf -- '- `%s`: %s\n' "$repo:$tag" "$said" >>"$summary"
+    else
+      # No answer about the image: the run is red, but only at the end, since a run that stopped here
+      # would leave the pairs that follow unread and unnamed. crane's lines are joined by a space, an
+      # ::error:: being one line.
+      echo "::error::$repo:$tag: its manifest could not be read ($(paste -sd' ' "$tmp/err")), so nothing says which images to read (Req 6.73)" >&2
+      rc=1
+    fi
     continue
   fi
-  # Any other read: what crane said is passed on, and a failed one ends the run with crane's exit.
+  # What crane said beside a manifest it did serve is passed on.
   cat "$tmp/err" >&2
-  [ "$code" -eq 0 ] || exit "$code"
   jq -r --arg repo "$repo" --arg tag "$tag" '
     .manifests[]
     | select(((.platform.os // "unknown") + "/" + (.platform.architecture // "unknown")) != "unknown/unknown")
@@ -70,3 +84,4 @@ awk -F'\t' -v OFS='\t' '
   { key = $1 FS $3 FS $4; if (key in tags) tags[key] = tags[key] "," $2; else tags[key] = $2 }
   END { for (key in tags) { split(key, k, FS); print k[1], tags[key], k[2], k[3] } }
 ' "$tmp/rows" | LC_ALL=C sort
+exit "$rc"

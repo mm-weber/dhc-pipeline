@@ -20,8 +20,12 @@
 #   ::notice::<repository>:<tag>: not measured, no image is published under this tag (the registry answered <CODE>) (Req 6.73)
 # and, given <summary-file>, appends one line to that file,
 #   - `<repository>:<tag>`: not measured, no image is published under this tag (the registry answered <CODE>)
-# then reads the pairs that follow. Any other failed read, a tag that serves no index, and a
-# platform other than linux/amd64 and linux/arm64 fail by name. Messages go to standard error.
+# then reads the pairs that follow. Any other failed read gave no answer about the image and fails
+# by name: the script prints one line on standard error,
+#   ::error::<repository>:<tag>: its manifest could not be read (<crane's standard error, on one line>), so nothing says which images to read (Req 6.73)
+# and crane's text nowhere else, reads the pairs that follow, and exits 1 at the end. A tag that
+# serves no index, and a platform other than linux/amd64 and linux/arm64, fail by name. Messages go
+# to standard error.
 #
 # crane is a stand-in here: a small script in the case's sandbox, first on PATH, that appends its
 # name and arguments to one log and, for the reference it is asked for, prints what the case has
@@ -255,6 +259,38 @@ elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0: a tag no image is p
 elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows of the published tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the two ::notice:: lines, one per tag not measured" "--- wanted:" "$want_err" "--- stderr:" "$ERR"
 elif ! cmp -s "$SB/summary.want" "$SB/summary"; then fail "$name" "the summary file is not the line it held, then one line per tag not measured" "--- wanted:" "$(cat "$SB/summary.want")" "--- it holds:" "$(cat "$SB/summary")"
+else pass "$name"; fi
+
+# 4: any other failed read of a tag fails by name, after every pair was read (FR-4, Req 6.73).
+# Where crane's read fails and its text holds neither MANIFEST_UNKNOWN nor DENIED, the registry
+# gave no answer about the image, so nothing says which images to read: the run is red, and a run
+# that stopped there would leave the pairs that follow unread and unnamed. Three pairs: the first
+# fails as a registry that cannot be reached does, the second serves the fixture index, the third
+# fails with the registry's answer TOOMANYREQUESTS. Each failed read is one ::error:: line on
+# standard error that names the tag and holds crane's text, in the order the pairs arrived, and
+# crane's text is printed nowhere else. The pair between them gives its two rows, and the exit is 1.
+name="a registry that cannot be reached, a published tag, a tag answered TOOMANYREQUESTS: one ::error:: line per failed read naming the tag with crane's text, the two rows of the published tag, exit 1"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+down="$repo:13-alpine3.23"
+throttled=ghcr.io/acme/dhc/valkey:9.0-alpine3.23
+down_said='Error: fetching manifest ghcr.io/acme/dhc/grafana:13-alpine3.23: Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io: no such host'
+throttled_said='Error: fetching manifest ghcr.io/acme/dhc/valkey:9.0-alpine3.23: GET https://ghcr.io/v2/acme/dhc/valkey/manifests/9.0-alpine3.23: TOOMANYREQUESTS: retry-after: 393.951µs, allowed: 44000/minute'
+refuse "$down" <<<"$down_said"
+serve "$repo:13.1.11-alpine3.23"
+refuse "$throttled" <<<"$throttled_said"
+printf '%s\t%s\n' "$repo" 13-alpine3.23 "$repo" 13.1.11-alpine3.23 ghcr.io/acme/dhc/valkey 9.0-alpine3.23 > "$SB/pairs"
+run < "$SB/pairs"
+want=$(printf '%s\t%s\t%s\t%s\n' \
+  "$repo" 13.1.11-alpine3.23 linux/amd64 "$AMD64" \
+  "$repo" 13.1.11-alpine3.23 linux/arm64 "$ARM64" | LC_ALL=C sort)
+got=$(LC_ALL=C sort <<<"$OUT")
+want_err=$(printf '::error::%s: its manifest could not be read (%s), so nothing says which images to read (Req 6.73)\n' \
+  "$down" "$down_said" "$throttled" "$throttled_said")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFESTS is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1: a read that failed without the registry's answer is red" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the two ::error:: lines, one per failed read, in the order of the pairs" "--- wanted:" "$want_err" "--- stderr:" "$ERR" "--- stdout:" "$OUT" "--- calls:" "$(cat "$CALLS")"
+elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows of the published tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
