@@ -486,6 +486,12 @@ jobs:
       - name: go-candidates unit tests (Req 6.13, finding F21)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/go-candidates_test.sh
+      - name: statement-images unit tests (the images a pull request's added statements name; Req 6.73)
+        run: scripts/statement-images_test.sh
+      - name: image-manifests unit tests (the platform manifests of those images; Req 6.73; stub crane)
+        run: scripts/image-manifests_test.sh
+      - name: go-function-published unit tests (the read of one published platform manifest; Req 6.73)
+        run: scripts/go-function-published_test.sh
 
       - name: install-scanners unit tests (Req 7.5)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}

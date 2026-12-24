@@ -1525,19 +1525,247 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/apply-tags.sh
 
+  # ---- the read of the published images (Req 6.73) ----
+  # A statement that says not_affected with the justification
+  # vulnerable_code_not_in_execute_path is attached to every platform
+  # manifest of its image, while the report it rests on, the step
+  # "govulncheck reachability" above, reads the linux/amd64 build of the
+  # pull request alone. So a pull request that adds such a statement reads
+  # every platform manifest of each published image the statement's
+  # products name, each pulled by its own digest and read on a runner of
+  # its processor: this job names the manifests, the two after it read them.
+  #
+  # scripts/statement-images.sh lists the repository and tag pairs the added
+  # statements name. Added has one definition, the one of
+  # scripts/lint-vex-append.sh, which the script runs against the base of
+  # the pull request as files (scripts/base-tree.sh, as validate's step for
+  # F8, F17 and F23 extracts it, hence the full history at checkout).
+  # scripts/image-manifests.sh asks the registry for the platform manifests
+  # of each pair with crane, which reads public images and is given no
+  # login. A tag nothing is published under is not measured and is named in
+  # the summary. A manifest that cannot be read fails this job by name, and
+  # the gate below with it.
+  # The rows leave as two outputs, one JSON array per processor, because a
+  # job's matrix is read from the output of an earlier job. A pull request
+  # that adds no such statement gives [] twice and the two reads are
+  # skipped. Every other event skips this job: only a pull request adds a
+  # statement. No permissions block: the job publishes nothing and keeps the
+  # workflow's contents: read.
+  published:
+    name: published images of added statements
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      amd64: ${{ steps.manifests.outputs.amd64 }}
+      arm64: ${{ steps.manifests.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # The pinned crane, installed as the release job installs its tools:
+      # an exact version and a sha256 recorded in scripts/install-tool.sh
+      # (Req 7.5).
+      - name: install crane
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/bin"
+          scripts/install-tool.sh crane "${RUNNER_TEMP}/bin"
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+
+      - id: manifests
+        name: platform manifests of the images the added statements name (Req 6.73)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BASE_REF"
+          scripts/base-tree.sh "origin/${BASE_REF}" "${RUNNER_TEMP}/base"
+          scripts/statement-images.sh "${RUNNER_TEMP}/base" . > "${RUNNER_TEMP}/images.tsv"
+          scripts/image-manifests.sh "$GITHUB_STEP_SUMMARY" \
+            < "${RUNNER_TEMP}/images.tsv" > "${RUNNER_TEMP}/manifests.tsv"
+          echo "images the added statements name (repository, tag):"
+          cat "${RUNNER_TEMP}/images.tsv"
+          echo "their platform manifests (repository, tags, platform, digest):"
+          cat "${RUNNER_TEMP}/manifests.tsv"
+          # One array per processor, one object per row. `image` is the
+          # repository's last path segment, for the name of the leg that
+          # reads the row. No row gives [].
+          rows() {
+            jq -R -n -c --arg platform "$1" '
+              [inputs | select(length > 0) | split("\t") | select(.[2] == $platform)
+               | {repository: .[0], tags: .[1], platform: .[2], digest: .[3],
+                  image: (.[0] | split("/") | last)}]' "${RUNNER_TEMP}/manifests.tsv"
+          }
+          amd64=$(rows linux/amd64)
+          arm64=$(rows linux/arm64)
+          echo "amd64=${amd64}" >> "$GITHUB_OUTPUT"
+          echo "arm64=${arm64}" >> "$GITHUB_OUTPUT"
+
+  # The read itself, one job per processor and one leg per platform manifest
+  # (Req 6.73). scripts/go-function-published.sh gives a published manifest
+  # what the step "govulncheck reachability" above gives the pull request's
+  # build: the image pulled by its own digest, its filesystem exported,
+  # scripts/go-function-scan.sh over its Go binaries and
+  # scripts/go-function-report.sh over what the scan wrote, the section on
+  # standard output.
+  # Two jobs, and not one matrix that carries its runner: a stripped binary
+  # is given its symbol back by the runner's own objcopy (ADR 0007), which
+  # reads its own processor's files, so a linux/arm64 manifest is read on an
+  # arm64 runner, and scripts/lint-workflow-policy.sh holds each job's
+  # `runs-on:` equal to a declared runner (Req 7.10), which a line read from
+  # the matrix would not name. The two jobs are the same but for the runner,
+  # the output they read and the platform in their name.
+  # A job's `if:` is evaluated before its matrix, so an output without a row
+  # skips the job, where an empty matrix would fail the run.
+  # Go is set up as rescan.yml sets it up for its Go tool, and not taken
+  # from the runner image as the release job takes it: the arm64 image does
+  # not promise the Go the amd64 one carries, and the script builds
+  # gofunc-address and advisory-functions from triage/rescan.
+  # No continue-on-error, unlike the build's own step: a manifest or a
+  # binary that cannot be read fails its leg, and the gate below with it.
+  # No permissions block: the jobs publish nothing and pull public images
+  # without a login, so they keep the workflow's contents: read.
+  function-read-amd64:
+    name: functions of published ${{ matrix.image }}:${{ matrix.tags }} (linux/amd64)
+    needs: published
+    if: needs.published.outputs.amd64 != '[]' && needs.published.outputs.amd64 != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.published.outputs.amd64) }}
+    env:
+      # The Go that runs here is the triage/rescan/go.mod toolchain line,
+      # exactly (review F30, Req 7.5; lint-pins.sh holds the two equal).
+      GOTOOLCHAIN: go1.27.5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.7'
+          cache: false # stdlib-only tool, no go.sum to key a cache on
+
+      # actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always writes
+      # GOTOOLCHAIN=local to GITHUB_ENV, and a GITHUB_ENV write overrides the
+      # job env for every later step (actions/runner JobExtension.cs:245), so
+      # this step writes the go.mod toolchain line back (review blocker 1, 3.14).
+      - name: GOTOOLCHAIN after setup-go
+        run: echo "GOTOOLCHAIN=go1.27.5" >> "$GITHUB_ENV"
+
+      # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
+      # go line, so the go command fetches the GOTOOLCHAIN version through the
+      # module proxy and the checksum database. This shows the switch happened,
+      # and it is the go command beside triage/rescan/go.mod by which
+      # lint-pins.sh knows whose toolchain line this job is held to: the
+      # script's own go commands are not in this file.
+      - name: go version is the GOTOOLCHAIN version
+        working-directory: triage/rescan
+        run: |
+          set -euo pipefail
+          v=$(go version)
+          echo "$v"
+          case "$v" in
+            *" $GOTOOLCHAIN "*) ;;
+            *) echo "::error::go version does not name $GOTOOLCHAIN: the toolchain switch did not happen"; exit 1 ;;
+          esac
+
+      - name: read the Go functions of the published manifest (Req 6.73)
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+          TAGS: ${{ matrix.tags }}
+          PLATFORM: ${{ matrix.platform }}
+          DIGEST: ${{ matrix.digest }}
+          # The pin of the release job's step "govulncheck reachability",
+          # under the same marker, so Renovate moves the three together.
+          # renovate: datasource=go depName=golang.org/x/vuln
+          GOVULNCHECK_VERSION: v1.6.0
+        run: scripts/go-function-published.sh "$REPOSITORY" "$TAGS" "$PLATFORM" "$DIGEST"
+
+  # The linux/arm64 half of the read: the job above on the arm64 runner,
+  # which catalogue-policy.yaml declares for it under
+  # workflows.build.yml.jobs (Req 6.73, 7.10).
+  function-read-arm64:
+    name: functions of published ${{ matrix.image }}:${{ matrix.tags }} (linux/arm64)
+    needs: published
+    if: needs.published.outputs.arm64 != '[]' && needs.published.outputs.arm64 != ''
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.published.outputs.arm64) }}
+    env:
+      # The Go that runs here is the triage/rescan/go.mod toolchain line,
+      # exactly (review F30, Req 7.5; lint-pins.sh holds the two equal).
+      GOTOOLCHAIN: go1.27.5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.7'
+          cache: false # stdlib-only tool, no go.sum to key a cache on
+
+      # actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always writes
+      # GOTOOLCHAIN=local to GITHUB_ENV, and a GITHUB_ENV write overrides the
+      # job env for every later step (actions/runner JobExtension.cs:245), so
+      # this step writes the go.mod toolchain line back (review blocker 1, 3.14).
+      - name: GOTOOLCHAIN after setup-go
+        run: echo "GOTOOLCHAIN=go1.27.5" >> "$GITHUB_ENV"
+
+      # setup-go only bootstraps (review F30 part 2b): go-version is the go.mod
+      # go line, so the go command fetches the GOTOOLCHAIN version through the
+      # module proxy and the checksum database. This shows the switch happened,
+      # and it is the go command beside triage/rescan/go.mod by which
+      # lint-pins.sh knows whose toolchain line this job is held to: the
+      # script's own go commands are not in this file.
+      - name: go version is the GOTOOLCHAIN version
+        working-directory: triage/rescan
+        run: |
+          set -euo pipefail
+          v=$(go version)
+          echo "$v"
+          case "$v" in
+            *" $GOTOOLCHAIN "*) ;;
+            *) echo "::error::go version does not name $GOTOOLCHAIN: the toolchain switch did not happen"; exit 1 ;;
+          esac
+
+      - name: read the Go functions of the published manifest (Req 6.73)
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+          TAGS: ${{ matrix.tags }}
+          PLATFORM: ${{ matrix.platform }}
+          DIGEST: ${{ matrix.digest }}
+          # The pin of the release job's step "govulncheck reachability",
+          # under the same marker, so Renovate moves the three together.
+          # renovate: datasource=go depName=golang.org/x/vuln
+          GOVULNCHECK_VERSION: v1.6.0
+        run: scripts/go-function-published.sh "$REPOSITORY" "$TAGS" "$PLATFORM" "$DIGEST"
+
   # Static fan-in for branch protection: the matrix legs above are named
   # dynamically (build <image>), so no leg name can be a required check — a PR
   # not touching that image would wait on it forever. Require this job instead.
   # `skipped` passes: that is the "no definitions affected" PR.
+  # The read of the published images comes in here too (Req 6.73), its legs
+  # being named dynamically as well. `published` and the two reads pass as
+  # success or skipped. Skipped is what every event but a pull request gives
+  # all three, and what a pull request that adds no such statement gives the
+  # two reads. Skipped alone is safe for them, where it is not for `release`:
+  # the two reads are skipped behind a failed `published` too, and a failed
+  # `published` is itself red here.
   gate:
     name: build gate
-    needs: [changes, release]
+    needs: [changes, release, published, function-read-amd64, function-read-arm64]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
           RELEASE: ${{ needs.release.result }}
+          PUBLISHED: ${{ needs.published.result }}
+          READ_AMD64: ${{ needs.function-read-amd64.result }}
+          READ_ARM64: ${{ needs.function-read-arm64.result }}
         run: |
           # A failed `changes` skips `release` — skipped alone must not pass
           # then, that run gated nothing.
@@ -1546,3 +1774,17 @@ jobs:
             success|skipped) echo "build: $RELEASE" ;;
             *) echo "::error::build result: $RELEASE"; exit 1 ;;
           esac
+          # The read of the published images (Req 6.73): each of its three
+          # jobs is success or skipped, anything else is named with its
+          # result, every one of them before the step fails.
+          read_result() {
+            case "$2" in
+              success|skipped) echo "$1: $2" ;;
+              *) echo "::error::$1: $2"; return 1 ;;
+            esac
+          }
+          rc=0
+          read_result published "$PUBLISHED" || rc=1
+          read_result function-read-amd64 "$READ_AMD64" || rc=1
+          read_result function-read-arm64 "$READ_ARM64" || rc=1
+          exit "$rc"
