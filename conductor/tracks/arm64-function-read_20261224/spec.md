@@ -96,11 +96,11 @@ WHERE a triage decision records not_affected with justification vulnerable_code_
 
 **Acceptance criteria:**
 
-**What counts as a cited report (set at the start of phase 3, 2026-12-24).** A line, in a section the statement cites, that names the run and holds the report's heading as the read of the published image prints it: `run <id>` and `Go functions: <repository>:<tags> (<platform>, <digest>)`. The lint asks for one such line per product of the statement and per platform that the definitions publishing that product's repository declare. The repository is the product's own, the digest is a sha256 digest, and where the product carries a version the tags hold it. A product without a version is asked per platform alone, since the tags of its definitions move with every release and a recorded statement does not. The rule's day is 2026-12-24: a statement whose timestamp is of that day or later is asked. Whether the report shows what the claim says stays with the reviewer (out of scope below).
+**What counts as a cited report (set at the start of phase 3, 2026-12-24).** A line, in a section the statement cites, that names the run and holds the report's heading as the read of the published image prints it: `run <id>` and `Go functions: <repository>:<tags> (<platform>, <digest>)`. The lint asks for one such line per product of the statement and per platform that the definitions publishing that product's repository declare. The repository is the product's own, the digest is a sha256 digest, and where the product carries a version the tags hold it. A product without a version is asked per platform alone, since the tags of its definitions move with every release and a recorded statement does not. The rule's day is 2026-12-24: a statement whose own timestamp is of that day or later, read in UTC, is asked, and so is one whose own timestamp is absent or cannot be read (the document's never counts). Amended while building (2026-12-24, plan deviation of 3.1): the line also counts anywhere in the log when it names the statement's id or an alias the statement carries, because neither a published statement nor a written entry is edited and a definition may gain a platform later. A product no definition publishes for a platform is refused by name. Whether the report shows what the claim says stays with the reviewer (out of scope below).
 
-- [ ] `scripts/lint-log-anchors.sh` asks a statement of evidence kind `govulncheck`, `function-table` or `callers`, dated from the rule's day, for one cited report per platform its definition declares, in a section it cites; a missing platform is named with the statement; seen failing first
-- [ ] A statement dated before that day is not asked: it is kept as recorded (Req 6.22), and none names a current tag. A structural one is not asked
-- [ ] `docs/CONVENTIONS.md`, the manual and `triage/README.md` say the rule
+- [x] `scripts/lint-log-anchors.sh` asks a statement of evidence kind `govulncheck`, `function-table` or `callers`, dated from the rule's day, for one cited report per platform its definition declares, in a section it cites; a missing platform is named with the statement; seen failing first (cases 10a, 10d, 10e, 10f and 10r; 10g to 10q and 10s pin what already held, each seen failing against an altered copy of the lint)
+- [x] A statement dated before that day is not asked: it is kept as recorded (Req 6.22), and none names a current tag. A structural one is not asked (cases 10b and 10c, each seen failing first; the six statements in the tree are not asked)
+- [x] `docs/CONVENTIONS.md`, the manual and `triage/README.md` say the rule
 
 ### FR-6: Seen live and recorded (Req 7.11)
 
@@ -110,7 +110,7 @@ THE Repository SHALL record this change's first live readings in its ledger and 
 
 - [x] Phase 2's pull request carries one drill commit that adds such a statement and is taken out before the merge: its run reads both platform manifests of grafana and of one cert-manager image, every Go binary read, none refused (run 51615086375 on #591; a second drill commit showed the red path on cert-manager-webhook, run 51621389472)
 - [x] The control, in that run: grafana's arm64 server, which keeps its symbol table, read as shipped and again stripped and given its symbol back; the two function lists are equal (394,385 functions both ways)
-- [ ] Ledger rows 6.73 and 6.74; one LOG entry
+- [x] Ledger rows 6.73 and 6.74; one LOG entry (6.73 exercised with #591; 6.74 says what #593 built and stays unexercised until the first such statement, the rule rehearsed on a copy of the tree; LOG 2026-12-24, task 27.4)
 
 ## Scope
 
