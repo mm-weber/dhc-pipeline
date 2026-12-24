@@ -234,6 +234,31 @@ else
   fail "$t" "exit=$rc" "$out"
 fi
 
+# 6c (Req 7.10): the other side of 6b. A guard: the declared permissions are one
+# word, for plain.yml's own block and for cron.yml's job release, while both
+# workflows keep their maps of scopes. Each line holds the word to the declared
+# side.
+fresh
+python3 - "$SB/catalogue-policy.yaml" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace("  plain.yml:\n    schedule: null\n    permissions:\n      contents: read\n",
+              "  plain.yml:\n    schedule: null\n    permissions: write-all\n")
+s = s.replace("        permissions:\n          contents: read\n          id-token: write\n",
+              "        permissions: read-all\n")
+open(p, "w").write(s)
+PY
+out=$("$LINT" "$SB" 2>&1); rc=$?
+t="a declared permissions block written as one word fails naming the workflow, the place and the word, no traceback"
+if [ "$rc" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
+  && word_error plain.yml "workflow-default" "declared 'write-all'" \
+  && word_error cron.yml "job 'release'" "declared 'read-all'"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
 # 7: a workflow file with no declaration at all fails naming it
 fresh
 printf 'on:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps: [{run: "true"}]\n' > "$SB/.github/workflows/rogue.yml"
