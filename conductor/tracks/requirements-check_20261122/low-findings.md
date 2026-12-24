@@ -258,7 +258,7 @@ Lints that miss a case or report it badly: validate stops at the first red step,
 
 **Decision:** [ ] 1  [x] 2  [ ] 3   Notes:
 
-Decided 2026-12-24 (owner): option 2, code, with Req 7.17 added. Every step of validate's conventions job after the checkout runs although an earlier one failed, provided the checkout succeeded; a new lint, scripts/lint-validate-steps.sh, holds the condition on every step, the ones that install tools included, so that the suites behind them do not fail for a missing tool. Without the checkout's condition a failed checkout would turn every step red. The price: a red run takes as long as a green one. Plan: spec.md, "Plan 2.4, batch 7".
+Decided 2026-12-24 (owner): option 2, code, with Req 7.17 added. Every step of validate's conventions job after the checkout runs although an earlier one failed, provided the checkout succeeded; a new lint, scripts/lint-validate-steps.sh, holds the condition on every step, the ones that install tools included, so that the suites behind them do not fail for a missing tool. Without the checkout's condition a failed checkout would turn every step red. This differs from option 2 as written in three points: the installing steps carry the condition too, it also asks that the checkout did not fail, and the step that runs the npm packages stays skipped when their signature check failed, so that no refused package is executed. The price: a red run takes as long as a green one. Plan: spec.md, "Plan 2.4, batch 7".
 
 ## F40: The lint does not check which build frontend a definition names
 
@@ -371,7 +371,7 @@ Decided 2026-12-18 (owner): option 2, chosen after the owner asked for examples 
 
 ## F44: Only the version part of a tag is checked
 
-**Status 2026-12-24 (main 64aaa4b0): still open, decided.** Its example run again on a copy of main; it still passes or crashes as described.
+**Status 2026-12-24 (main 64aaa4b0): partly fixed as before (by #469), the rest decided.** Run again on a copy of main: reversed tags pass, and so does a single alias.
 
 **Status 2026-12-18 (main b68ecea3; [reading](./readings/lows-2026-12-18/batch7.md)): partly fixed, as on 2026-12-03 and 2026-12-08 (by #469).** The OS part and the variant suffix are checked; the number of tags and their order are not, and build.yml:438-440 still takes the last tag as the full release tag.
 
