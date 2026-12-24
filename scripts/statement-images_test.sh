@@ -18,7 +18,10 @@
 # repository being that image: line (published_repository). A claim at a version names
 # <repository>:<version>, the version being the tag. A claim without a version speaks for every
 # release: it names every tag (published_tags) of each definition of the head that publishes to its
-# repository, a runtime and its variant alike.
+# repository, a runtime and its variant alike. A new claim of another kind names nothing: one with
+# another status (fixed, affected, under_investigation), whatever justification it carries, and one
+# that says not_affected with another justification. Req 6.73 asks the read for the one kind of
+# claim that rests on the function report.
 #
 # Nothing is a stand-in here. The script runs the real scripts/lint-vex-append.sh and reads the
 # definitions through the real scripts/definition-lib.sh, and a case builds the base and the head
@@ -149,6 +152,48 @@ run
 if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
 elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
 elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the six lines, the repository with every tag of the two definitions that publish to it, sorted" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 3: only a new claim that says not_affected with vulnerable_code_not_in_execute_path names an
+# image (FR-2): Req 6.73 asks the read for the one kind of claim that rests on the function report.
+# One definition, grafana, publishes eight exact tags. The base holds one statement about grafana
+# at the first of them, and the head keeps it. The head adds seven statements on CVE-2026-3001 in a
+# file of their own, each about grafana at a tag of its own, so that a line on stdout shows by its
+# tag which kind of claim was named:
+#   three with another status: fixed, affected and under_investigation. Each carries the
+#     justification that counts, as a statement does whose status moved on and whose justification
+#     was left behind, so nothing but its status keeps it off the list;
+#   three that say not_affected with another justification: vulnerable_code_not_present,
+#     component_not_present and inline_mitigations_already_exist;
+#   one of the kind that counts.
+# The lint counts seven new claims, and stdout is exactly one line: the repository and the tag of
+# the seventh.
+name="new claims of seven kinds, each about an image at a tag of its own: stdout is the one line of the claim that says not_affected with vulnerable_code_not_in_execute_path, exit 0"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+qualifier=repository_url=ghcr.io%2Facme%2Fdhc%2Fgrafana
+kept=13.1.0-alpine3.23
+counted=13.1.7-alpine3.23
+# The claims the head adds: the tag, the status and the justification of each.
+kinds="13.1.1-alpine3.23 fixed $JUSTIFICATION
+13.1.2-alpine3.23 affected $JUSTIFICATION
+13.1.3-alpine3.23 under_investigation $JUSTIFICATION
+13.1.4-alpine3.23 $STATUS vulnerable_code_not_present
+13.1.5-alpine3.23 $STATUS component_not_present
+13.1.6-alpine3.23 $STATUS inline_mitigations_already_exist
+$counted $STATUS $JUSTIFICATION"
+mapfile -t tags < <(cut -d' ' -f1 <<<"$kinds")
+for tree in "$BASE" "$HEAD"; do definition "$tree" grafana "$repo" "$kept" "${tags[@]}"; done
+published=$(statement CVE-2026-1001 "$STATUS" "$JUSTIFICATION" 2026-12-01T00:00:00Z "pkg:oci/grafana@$kept?$qualifier")
+for tree in "$BASE" "$HEAD"; do vex "$tree" CVE-2026-1001.openvex.json <<<"$published"; done
+while read -r tag status justification; do
+  statement CVE-2026-3001 "$status" "$justification" 2026-12-20T00:00:00Z "pkg:oci/grafana@$tag?$qualifier"
+done <<<"$kinds" | vex "$HEAD" CVE-2026-3001.openvex.json
+printf '%s\t%s\n' "$repo" "$counted" > "$SB/want"
+run
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $IMAGES is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR"
+elif ! cmp -s "$SB/want" "$SB/.stdout"; then fail "$name" "stdout is not exactly the one line of the claim that counts; a line at another tag names a claim of another kind" "--- the claims added, each with its tag, its status and its justification:" "$kinds" "--- wanted:" "$(cat "$SB/want")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
