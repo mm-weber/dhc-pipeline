@@ -128,6 +128,55 @@ out=$("$LINT" resolve "$SB" "LOG.md#fake-heading" "LOG.md#after-the-fence" 2>&1)
 [ "$rc" -eq 0 ] && [ "$out" = "$(printf 'no\tLOG.md#fake-heading\nok\tLOG.md#after-the-fence')" ] \
   && pass "a line inside a fenced code block is not a heading" || fail "heading inside a fence" "rc=$rc" "$out"
 
+# 7b: backticks open a block only when no further backtick follows on the line, as GitHub renders it:
+#     '```make lint``` prints the rule' is inline code, so the heading below it is still a heading
+fresh
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+```make lint``` prints the rule
+
+## after inline code
+EOF
+out=$("$LINT" resolve "$SB" "LOG.md#after-inline-code" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && [ "$out" = "$(printf 'ok\tLOG.md#after-inline-code')" ] \
+  && pass "three backticks with a further backtick on the line are inline code, not a fence" || fail "inline code taken for a fence" "rc=$rc" "$out"
+
+# 7c: fences that must keep working: a tilde fence opens whatever follows it on the line, a fence may sit
+#     three spaces in, and neither a shorter closer, one of the other character nor one with text closes it
+fresh
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+~~~ with a `backtick`
+## in a tilde fence
+~~~
+
+## after the tilde fence
+
+   ```
+## in an indented fence
+   ```
+
+## after the indented fence
+
+````text
+```
+## past a shorter closer
+~~~~
+## past a closer of the other character
+```` with text
+## past a closer with text
+````
+
+## after the long fence
+EOF
+out=$("$LINT" resolve "$SB" "LOG.md#in-a-tilde-fence" "LOG.md#after-the-tilde-fence" \
+  "LOG.md#in-an-indented-fence" "LOG.md#after-the-indented-fence" "LOG.md#past-a-shorter-closer" \
+  "LOG.md#past-a-closer-of-the-other-character" "LOG.md#past-a-closer-with-text" "LOG.md#after-the-long-fence" 2>&1); rc=$?
+want=$(printf '%s\tLOG.md#%s\n' no in-a-tilde-fence ok after-the-tilde-fence no in-an-indented-fence ok after-the-indented-fence \
+  no past-a-shorter-closer no past-a-closer-of-the-other-character no past-a-closer-with-text ok after-the-long-fence)
+[ "$rc" -eq 0 ] && [ "$out" = "$want" ] \
+  && pass "tilde and indented fences hold, and a false closer does not end a block" || fail "fence shapes" "rc=$rc" "$out"
+
 # 8: no LOG at all is a refusal
 fresh; rm "$SB/triage/LOG.md"
 exception "$SB/triage/accepted-risk/grafana.yaml" "LOG.md#x"
@@ -428,6 +477,14 @@ out=$(run statements); rc=$?
 [ "$rc" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
   && grep '^::error file=triage/vex/CVE-2026-100349.openvex.json::' <<<"$out" | grep -qiF "malformed" \
   && pass "a statement written as a bare string is named as malformed, with no traceback" || fail "statement as a bare string" "rc=$rc" "$out"
+
+# 9v: a '# comment' line inside a fenced block of the cited section does not end that section, so the
+#     'Evidence kind:' line after the block still counts
+nie_log $'```sh\n# comment\n```\n\nEvidence kind: function-table' "" ""
+nie vulnerable_code_not_in_execute_path "$cite349"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" \
+  && pass "a fenced '# comment' line does not end the cited section before its evidence kind" || fail "comment in a fence" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
