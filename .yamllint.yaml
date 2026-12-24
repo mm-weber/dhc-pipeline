@@ -15,8 +15,11 @@ rules:
     min-spaces-from-content: 1
 
 ignore: |
+  # research inputs and measurement records, some kept broken on purpose
   data/
+  # local scratch, ignored by git
   temp/
+  # Go templates, no YAML until rendered; the chart render checks them
   chart/*/templates/
   # upstream's text, carried unedited and held by its checksums (Req 7.14)
   policies/pod-security-vpol/
