@@ -110,7 +110,9 @@
 # case-insensitively) and a base: naming a distroless (or debian, ubuntu,
 # wolfi) image fail by file:line, naming the base. Each names the convention
 # and ADR 0001. The '# syntax=' frontend tag is the build tool's OS, not the
-# image's, and is not read.
+# image's, and is not read. The frontend's repository name is: every
+# '# syntax=' line of a definition names dhi.io/build (ADR 0001), compared
+# whole, so another frontend fails by file:line even under a valid digest.
 #
 # Release tags have the full Naming shape (review F28, docs/CONVENTIONS.md
 # Naming): every entry of a definition's top-level tags:, read from the parsed
@@ -301,11 +303,22 @@ PY
     fi
   fi
 
-  # Frontend pin (ADR 0001): any '# syntax=' line carries a digest
+  # Frontend pin (ADR 0001): any '# syntax=' line carries a digest, and in a
+  # definition it names dhi.io/build
   while IFS=: read -r line_no rest; do
     if ! [[ "$rest" =~ ${DIGEST_RE} ]]; then
       echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): '# syntax=' must pin the frontend by @sha256 digest (64 hex)"
       violations=$((violations + 1))
+    fi
+    if [[ "$file" == "$ROOT"/image/*/image.yaml ]]; then
+      # the repository name: the first word after '=', without digest and tag
+      read -r frontend _ <<<"${rest#*=}"
+      frontend="${frontend%%@*}"
+      [[ "$frontend" =~ ^(.*):[^/]*$ ]] && frontend="${BASH_REMATCH[1]}"
+      if [ "$frontend" != dhi.io/build ]; then
+        echo "::error file=${rel},line=${line_no}::pinning convention (docs/CONVENTIONS.md): '# syntax=' names the frontend '${frontend}', a definition must name dhi.io/build"
+        violations=$((violations + 1))
+      fi
     fi
   done < <(grep -n '^#[[:space:]]*syntax=' "$file" || true)
 
