@@ -6868,3 +6868,39 @@ a commit too, so a green job alone does not show the hand-over.
 
 **Not seen live.** A close or reopen: its short comment, its link and its
 checksum. Ledger row 6.72 and task 26.4 stay open for the first one.
+
+## 2026-12-24: one validate run names six faults, live (low findings batch 7, #590)
+
+*Images: none (validate only). Req 7.17 new; 1.6, 4.5, 5.9, 5.10, 7.2 and 9.18
+as reworded by #588, 5.10 once more by #590.*
+
+**The change.** GitHub stops a job at its first failed step, so one fault hid
+every check behind it. Every step of validate's conventions job after the
+checkout now runs although an earlier one failed, and the job stays red.
+`lint-validate-steps.sh` holds the condition on every step.
+
+**The drill, on #590.** Commit 252129ed made six faults. Validate run
+51606880051 was red. Its first red step was the 4th of the 129 GitHub lists;
+none of the steps after it was skipped, 11 were red in all and 118 green:
+
+| Fault | Red step | Finding |
+|---|---|---|
+| `issue: n/a` in a compat decision | chart pins and compat decisions | F56 |
+| another build frontend on hardened-app's first line | definition lint | F40 |
+| hardened-app's three tags reversed | definition lint | F44 |
+| chart.yml's declared permissions as the word `read-all` | policy file schema, workflow policy lint | F83 |
+| a none proof's reason of two lines | proof lint | F61 |
+| a ledger row citing a heading inside a code block | ledger lint | F89 |
+
+The other five red steps are four lints' own tests and the Renovate fixtures.
+hardened-app's build failed as well; nothing is published from a pull request.
+Commit c9e53213 undid the faults, and validate run 51608981832 on it was
+green.
+
+**The price.** The red run's job took 11 min 18 s, the green one before it 11
+min 42 s: a red run no longer ends early.
+
+**Not seen live.** The exception: with a refused npm package the step that
+would run the packages stays skipped. A one-word permissions block in a
+workflow itself, and an exception or a statement citing a line in a code
+block: the lints' own tests hold them.

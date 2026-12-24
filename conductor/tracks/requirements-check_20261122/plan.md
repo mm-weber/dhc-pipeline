@@ -141,16 +141,16 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
     - [x] Slice 79: F57, the follow-up pull request, once the code is on main (the upgrade test installs main's overlay first, which then has the key): the cert-manager e2e loses its `ExtraArgs`, and chart/cert-manager/README.md says so, a change under chart/cert-manager/ that makes the cert-manager e2e run; the fields `ExtraArgs` and `install.Spec.Extra`, which nothing else used, go too (#578)
   - **Batch 7** (F39, F40, F44, F56, F61, F82, F83, F89; the owner's decisions of 2026-12-24; [spec](./spec.md#plan-24-batch-7-lint-gaps-added-2026-12-24)): Req 1.6, 4.5, 5.9, 5.10, 7.2 and 9.18 reworded, 7.17 added; two pull requests, the documents first, then the code, test-first; F82 by option 3, documents only, F83 and F89 by option 1, the others by option 2
     - [x] The eight findings run again or read against main 64aaa4b0, 2026-12-24
-    - [ ] Documents first: the decisions ticked in low-findings.md, the spec section, the criteria and their amendment note, the ledger rows, F82's reasons in `.yamllint.yaml` and docs/lanes.md
-    - [ ] Slice 80: F40, lint-pins.sh requires the frontend's name
-    - [ ] Slice 81: F44, exactly three tags; slice 81b, their order
-    - [ ] Slice 82: F56, the schema takes an https address for `compat.issue`
-    - [ ] Slice 83: F61, a none proof's reason of more than one line is refused
-    - [ ] Slice 84: F83, a permissions block written as one word is named, in a workflow and in a job
-    - [ ] Slice 85: F89, lint-log-anchors.sh passes over fenced lines; slice 85b, lint-live-evidence.sh the same
-    - [ ] Slice 86: F39, the new lint lint-validate-steps.sh; slice 86b, the condition on every step of validate.yml
-    - [ ] Drill for F39, on the code pull request before it merges: one commit breaks an early check, the later steps still report; the next commit restores it
-    - [ ] Slice 87: the documents of the code, the ledger, a review round
+    - [x] Documents first: the decisions ticked in low-findings.md, the spec section, the criteria and their amendment note, the ledger rows, F82's reasons in `.yamllint.yaml` and docs/lanes.md (#588)
+    - [x] Slice 80: F40, lint-pins.sh requires the frontend's name (#590)
+    - [x] Slice 81: F44, exactly three tags; slice 81b, their order (#590)
+    - [x] Slice 82: F56, the schema takes an https address for `compat.issue` (#590)
+    - [x] Slice 83: F61, a none proof's reason of more than one line is refused; after the review a chart proof's too (#590)
+    - [x] Slice 84: F83, a permissions block written as one word is named, in a workflow and in a job, and in their declarations (#590)
+    - [x] Slice 85: F89, lint-log-anchors.sh passes over fenced lines; slice 85b, lint-live-evidence.sh the same; slice 85c, inline code of three backticks opens no block (#590)
+    - [x] Slice 86: F39, the new lint lint-validate-steps.sh; slice 86b, its guards; slice 86c, a lost checkout id fails safe; slice 86d, the condition on every step of validate.yml (#590)
+    - [x] Drill for F39, on the code pull request before it merges: commit 252129ed made six faults, one for each of the others too, validate run 51606880051 named them all and skipped no step (2026-12-24), commit c9e53213 undid them; recorded in ledger rows 1.6, 4.5, 5.10, 7.4, 7.10, 7.17 and 9.18, LOG 2026-12-24 (#590)
+    - [x] Slice 87: the documents of the code, the ledger, a review round, its findings fixed test first (#590)
 
 ## Phase 3: the fixes (task 20.3)
 
