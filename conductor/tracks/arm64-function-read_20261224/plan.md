@@ -3,7 +3,7 @@
 **Track ID:** arm64-function-read_20261224
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-24
-**Status:** [~] phase 2 in review (#591)
+**Status:** [~] phase 3 in progress
 
 ## Overview
 
@@ -45,7 +45,7 @@ Dependency: phase 1 merged; the owner's answers 1, 3 and 4, or the drafts.
 - [x] **2.5 RED and GREEN:** the job in `build.yml` and its evidence gate; its runner in `catalogue-policy.yaml`; the workflow lint and the pin lint green (ed0b52e0: three jobs, the gate, the policy entry, validate's three suite steps, the Renovate fixture test; 0d7d65da: the pin linter's suite; eb7c51b5: the step condition #590 brought; no gate step, see the deviations)
 - [x] **2.6** Live: one drill commit that adds a statement naming grafana and cert-manager-webhook, taken out before the merge; every Go binary of their four manifests read; the control on grafana's arm64 server (two drill commits, 149b0929 and 16a4ab4e, pushed and run before the rebase as 789001ea and 711a4810, taken out in 0cb7d819; runs 51615086375 and 51621389472; the control 394,385 functions both ways; LOG 2026-12-24)
 - [x] **2.7** The manual, the lane diagram, the design's passage as built; ledger row 6.73; the LOG entry (e5ce76f8: the manual and the lane document; 27214fc3: the design, the ledger, the LOG entry, the task, this track's spec)
-- [~] **2.8** The pull request; the owner merges (checkpoint): #591, open
+- [x] **2.8** The pull request; the owner merges (checkpoint): #591, merged 2026-12-24 as cb8c83bb with no review comment
 
 ### Verification (orchestrator)
 

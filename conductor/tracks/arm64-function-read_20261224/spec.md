@@ -96,6 +96,8 @@ WHERE a triage decision records not_affected with justification vulnerable_code_
 
 **Acceptance criteria:**
 
+**What counts as a cited report (set at the start of phase 3, 2026-12-24).** A line, in a section the statement cites, that names the run and holds the report's heading as the read of the published image prints it: `run <id>` and `Go functions: <repository>:<tags> (<platform>, <digest>)`. The lint asks for one such line per product of the statement and per platform that the definitions publishing that product's repository declare. The repository is the product's own, the digest is a sha256 digest, and where the product carries a version the tags hold it. A product without a version is asked per platform alone, since the tags of its definitions move with every release and a recorded statement does not. The rule's day is 2026-12-24: a statement whose timestamp is of that day or later is asked. Whether the report shows what the claim says stays with the reviewer (out of scope below).
+
 - [ ] `scripts/lint-log-anchors.sh` asks a statement of evidence kind `govulncheck`, `function-table` or `callers`, dated from the rule's day, for one cited report per platform its definition declares, in a section it cites; a missing platform is named with the statement; seen failing first
 - [ ] A statement dated before that day is not asked: it is kept as recorded (Req 6.22), and none names a current tag. A structural one is not asked
 - [ ] `docs/CONVENTIONS.md`, the manual and `triage/README.md` say the rule
