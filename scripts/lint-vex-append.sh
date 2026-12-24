@@ -75,6 +75,14 @@
 # that is not a directory, a DHC_TODAY that is not a plain ISO date, a base
 # file that cannot be read, or a base triage or triage/vex that is there but is
 # no readable directory.
+#
+# LINT_VEX_APPEND_NEW, when it names a file, gets the new claims (A2), one JSON
+# object per line with the keys file (the name below triage/vex), cve (as A2
+# reads it, in its own case), product (the @id as written), type and name (as A2
+# reads the purl), version ("" for none), status and justification (the
+# statement's own, null for none). It is written once, when A1 and A3 have said
+# which claims are new, whatever the verdict then is. The read of the published
+# images (Req 6.73) starts from it, so that new has one definition.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -225,6 +233,7 @@ class Claim:
         self.stamp = st.get("timestamp")  # the document's never counts
         self.instant = instant(self.stamp)
         self.subject = (self.cve.casefold(), same_product(purl))  # what A2 compares claims about
+        self.status, self.justification = st.get("status"), st.get("justification")  # for LINT_VEX_APPEND_NEW
         # keyed by (where, name), so a field never takes the place of a part named here
         self.parts = {("", k): canonical(v) for k, v in st.items() if k != "products"}
         self.parts["", "timestamp"] = self.instant or canonical(self.stamp)
@@ -372,6 +381,17 @@ for name, published in base.items():
         nearest = min(near, key=lambda h: len(claim.changes(h)))
         left.remove(nearest)
         err(path, f"the claim {claim} is changed ({', '.join(map(shown, claim.changes(nearest)))}); {ADVICE}")
+
+# The new claims are known here, so LINT_VEX_APPEND_NEW's file is written here,
+# whatever A2 and A4 say of them below.
+if os.environ.get("LINT_VEX_APPEND_NEW"):
+    with open(os.environ["LINT_VEX_APPEND_NEW"], "w", encoding="utf-8") as fh:
+        for name, added in new.items():
+            for claim in added:
+                kind, image = claim.subject[1]  # a purl's (type, name)
+                print(json.dumps({"file": name, "cve": claim.cve, "product": claim.product, "type": kind, "name": image,
+                                  "version": claim.version, "status": claim.status,
+                                  "justification": claim.justification}), file=fh)
 
 # A2
 latest = {}  # vulnerability and product to the latest base claim about them
