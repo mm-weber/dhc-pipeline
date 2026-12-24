@@ -42,9 +42,10 @@
 # standard error holds one line per such binary
 #   ::error::<repository>@<digest> (<platform>): <the binary's path in the image> (<its Go
 #     release>): not read, <the reason as the scan recorded it> (Req 6.73, 6.16)
-# and the exit is 1. The processor is the manifest's platform. The Go release is the last word of
-# what go version <file> prints for the binary, asked while the exported filesystem is still
-# there: not every reason the scan records names it.
+# and the exit is 1. The processor is the manifest's platform. The Go release is what go version
+# <file> prints for the binary after "<file>: ", whole: a binary built with a Go experiment has
+# more than one word there (go1.21.0 X:boringcrypto). It is asked while the exported filesystem
+# is still there: not every reason the scan records names it.
 # Where GITHUB_STEP_SUMMARY names a file, the section is also appended to it, for the reader of
 # the run: the heading, the empty line and the report, and below the report the legend of the
 # build's step "govulncheck reachability (Req 6.13)", its empty line and its three lines as they
@@ -118,7 +119,8 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # gofunc-address refuses the binary, a space and its reason: the readelf stand-in prints no symbol
 # for such a file, and the gofunc-address stand-in refuses one that has a reason. None unless a
 # case writes one. RELEASES lists the Go release the go stand-in names for a file, one per line as
-# <path below the image's root> <release>: go1.25.9 for a file a case does not list. SUMMARY is
+# <path below the image's root> <release>, the release being the rest of the line, a space in it
+# and all: go1.25.9 for a file a case does not list. SUMMARY is
 # the file run names in GITHUB_STEP_SUMMARY: none unless a case names one before run.
 # EXTRACT_FAILS lists the binaries on which the govulncheck stand-in breaks in extract mode, one
 # per line as <path below the image's root> <exit code> <text>, the text being what it prints on
@@ -697,6 +699,29 @@ elif [ "$RC" -ne 2 ]; then fail "$name" "without GOVULNCHECK_VERSION: exit=$RC, 
 elif [ -n "$OUT" ]; then fail "$name" "without GOVULNCHECK_VERSION: stdout is not empty" "--- stdout:" "$OUT"
 elif [ -n "$calls_var" ]; then fail "$name" "without GOVULNCHECK_VERSION: a tool was called for a call that cannot be a read:" "$calls_var"
 elif [ "$(grep -c . <<<"$ERR")" -ne 1 ] || [[ "$ERR" != *GOVULNCHECK_VERSION* ]] || [[ "$ERR" == ::error::* ]]; then fail "$name" "without GOVULNCHECK_VERSION: stderr is not one line that names the variable and is no ::error:: line" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 13: the Go release in the line of a refused binary is what go prints for it, whole (FR-4,
+# Req 6.73, 6.16). The two binaries of case 6, the refused one built with a Go experiment: for it
+# go version prints <file>: go1.21.0 X:boringcrypto, more than one word after the file. The line
+# names it (go1.21.0 X:boringcrypto): the last word alone, X:boringcrypto, is no Go release. The
+# exit is 1.
+name="a refused binary built with a Go experiment, go version printing go1.21.0 X:boringcrypto for it: its ::error:: line names the release whole, (go1.21.0 X:boringcrypto), and is the only one; exit 1"
+fresh
+elf "$IMAGE/usr/bin/app"
+elf "$IMAGE/usr/local/bin/plugin"
+reason='built by "go1.21.0 X:boringcrypto": this command does not know the module record of that Go release for EM_AARCH64'
+printf '%s %s\n' usr/local/bin/plugin "$reason" > "$STRIPPED"
+printf '%s\n' 'usr/local/bin/plugin go1.21.0 X:boringcrypto' > "$RELEASES"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+want_error="::error::$repo@$digest (linux/arm64): usr/local/bin/plugin (go1.21.0 X:boringcrypto): not read, $reason (Req 6.73, 6.16)"
+errors=$(grep '^::error::' <<<"$OUT"$'\n'"$ERR")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qFx -- "$want_error" <<<"$ERR"; then fail "$name" "no line on stderr:" "$want_error" "--- the ::error:: lines:" "$errors"
+elif [ "$(grep -c . <<<"$errors")" -ne 1 ]; then fail "$name" "not exactly one ::error:: line, the refused binary's" "$errors"
 else pass "$name"; fi
 
 echo

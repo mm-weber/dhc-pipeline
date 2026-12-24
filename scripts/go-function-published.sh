@@ -69,9 +69,10 @@
 #   ::error::<repository>@<digest> (<platform>): <the binary's path in the image> (<its Go
 #     release>): not read, <the reason as the scan recorded it> (Req 6.73, 6.16)
 # and the exit is 1, after the section. The processor is the manifest's platform. The Go release
-# is the last word of what go version <file> prints for the binary, asked before the exported
-# filesystem is removed, and "unknown Go release" where go cannot say it. A binary that was read
-# gets no such line.
+# is what go version <file> prints for the binary after "<file>: ", whole: a binary built with a
+# Go experiment has more than one word there (go1.21.0 X:boringcrypto). It is asked before the
+# exported filesystem is removed, and is "unknown Go release" where go fails or prints nothing. A
+# binary that was read gets no such line.
 # A scan that did not read every Go binary is red by the manifest's name, and nothing of it is
 # reported: a partial report would read as measured (finding F21). scripts/go-function-scan.sh
 # exits 1 when a tool produced nothing for a binary, which its own ::error::go-function-scan: line
@@ -222,9 +223,10 @@ fi
 
 # binaries.tsv gives each Go binary's label and directory, which is what the report is called with.
 # A binary the scan could not read precisely is named with its reason and its Go release (FR-3),
-# and the read is red for it, after the section. The release is go's own word for the file, asked
-# here while the export is still there: not every reason the scan records names it. The processor
-# is the manifest's platform. The list is read on its own descriptor: a tool in the loop that reads
+# and the read is red for it, after the section. The release is what go version prints after the
+# file's name, whole, asked here while the export is still there: not every reason the scan
+# records names it. It is cut by the file's own name as it was passed, not at the first ": ", which
+# a path may hold too. The processor is the manifest's platform. The list is read on its own descriptor: a tool in the loop that reads
 # its stdin would otherwise take the lines still to come.
 refused_n=0
 args=()
@@ -233,8 +235,9 @@ while IFS=$'\t' read -r -u 3 label dir; do
   args+=("${label}=$work/gv/${dir}")
   if [ -f "$work/gv/${dir}/refused" ]; then
     refused_n=$((refused_n + 1))
-    release=$(go version "$work/rootfs/$label") || release=""
-    release=${release##* }
+    bin="$work/rootfs/$label"
+    release=$(go version "$bin") || release=""
+    release=${release#"$bin: "}
     echo "::error::${ref} (${platform}): ${label} (${release:-unknown Go release}): not read, $(head -n1 "$work/gv/${dir}/refused") (Req 6.73, 6.16)" >&2
   fi
 done 3<"$work/gv/binaries.tsv"
