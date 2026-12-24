@@ -6904,3 +6904,63 @@ min 42 s: a red run no longer ends early.
 would run the packages stays skipped. A one-word permissions block in a
 workflow itself, and an exception or a statement citing a line in a code
 block: the lints' own tests hold them.
+
+## 2026-12-24: the published images of an added statement, read on both platforms (task 27.3)
+
+*Images: grafana and cert-manager-webhook, read only; no statement recorded. Req 6.73.*
+
+**Read:** two runs of `build.yml` on #591. Each had one drill statement, taken
+out before the merge: a made-up CVE, `not_affected` with
+`vulnerable_code_not_in_execute_path`.
+
+**Run 51615086375: every manifest read.** The statement named grafana
+`13.1.11-alpine3.23` and cert-manager-webhook `1.21.3-alpine3.23`. The job
+"published images of added statements" listed four platform manifests, and four
+legs read them, the two linux/arm64 ones on `ubuntu-24.04-arm`. All four were
+green and no binary was not measured.
+
+- **grafana**, linux/amd64 `sha256:86773a174c5f2623735b03364630f730353cd7d987595e0d075aed5910812698`
+  and linux/arm64 `sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da`,
+  the same counts on both. The server `usr/share/grafana/bin/grafana`: 6
+  advisories with listed functions present, 3 with no listed package present.
+  The zipkin and the elasticsearch plugin, which Grafana ships stripped: 7
+  each with listed functions present.
+- **cert-manager-webhook**, linux/amd64 `sha256:99c1f819bf14f4dcae086e5f63d6c6aa71f819268b22096bf6ee369ac080c562`
+  and linux/arm64 `sha256:0e42f758f8be8c0db327af47edde5173360e4ba949d3e813715e896cb1b73cc9`,
+  the same counts on both. `usr/local/bin/cert-manager-webhook`, stripped,
+  go1.27.5: 1 advisory with listed functions present, 1 with its package
+  present and no listed function.
+- **The control.** In the same run grafana's arm64 server, which keeps its
+  symbol table, was read as shipped and again after `strip` and the restore
+  step: 394,385 functions both ways, the two lists equal.
+
+**Run 51621389472: the red path.** The statement named cert-manager-webhook
+alone, and the arm64 leg ran with `GOFUNC_ADDRESS_SECONDS` at 0.001, a limit no
+restore can meet.
+
+- **The arm64 leg failed by name:** `ghcr.io/mm-weber/dhc/cert-manager-webhook@sha256:0e42f758f8be8c0db327af47edde5173360e4ba949d3e813715e896cb1b73cc9 (linux/arm64): usr/local/bin/cert-manager-webhook (go1.27.5): not read, gofunc-address reached its time limit of 0.001 s (Req 6.73, 6.16)`.
+  Its notice counted the binary as 1 not measured.
+- **The amd64 leg stayed green,** with the counts of the first run.
+- **The build gate was red** with `function-read-arm64: failure`.
+- **The arm64 runner's tools,** printed by the same leg: Ubuntu 24.04.5 LTS,
+  GNU Binutils 2.42 (`objcopy`, `readelf`, `strip`), Docker 28.0.4, jq 1.7,
+  GNU tar 1.35, and go1.27.5 after the job's own setup.
+
+**Why the second statement named one image.** In the first run grafana's own
+build leg was red at the scan gate: 17 uncovered HIGH findings (CVE-2026-97044,
+-97048, -97049, -97050 and -97053, in the Go standard library and
+`golang.org/x/net`). Any grafana build meets them today and this change does
+not touch them. The build gate stops at a red build before it comes to the
+read, so the red path was shown on an image whose build is green.
+
+**Found on the way.** Validate stopped twice at rules about the workflow files
+themselves, and both are settled in the same pull request: the pin linter's
+suite counts the jobs that set up Go, and since #590 every step of the
+conventions job carries the condition that lets it run after an earlier
+failure.
+
+**Not seen live.** A tag nothing is published under and a product that names
+no image: the suites hold both, with the registry's two answers,
+`MANIFEST_UNKNOWN` and `DENIED`, measured by hand against ghcr.io on this day.
+A manifest that cannot be pulled or exported. A Go release and processor the
+restore step does not know.
