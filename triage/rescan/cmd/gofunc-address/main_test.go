@@ -57,28 +57,33 @@ func TestGofuncAddress_PrintsTheSameAddressForTheStrippedBuild(t *testing.T) {
 	}
 }
 
-// onePerGoMinor is a release of every Go minor the command knows.
-var onePerGoMinor = []string{
-	"go1.20.14",
-	"go1.21.13",
-	"go1.22.12",
-	"go1.23.12",
-	"go1.24.13",
-	"go1.25.14",
-	"go1.26.11",
-	"go1.27.5",
+// builtHere is every pair of Go release and processor the command knows: a release of
+// its Go minor, the GOARCH a program is built with for that processor, and the machine
+// that GOARCH gives.
+var builtHere = []struct {
+	release, goarch string
+	machine         elf.Machine
+}{
+	{"go1.20.14", "amd64", elf.EM_X86_64},
+	{"go1.21.13", "amd64", elf.EM_X86_64},
+	{"go1.22.12", "amd64", elf.EM_X86_64},
+	{"go1.23.12", "amd64", elf.EM_X86_64},
+	{"go1.24.13", "amd64", elf.EM_X86_64},
+	{"go1.25.14", "amd64", elf.EM_X86_64},
+	{"go1.26.11", "amd64", elf.EM_X86_64},
+	{"go1.27.5", "amd64", elf.EM_X86_64},
+	{"go1.27.5", "arm64", elf.EM_AARCH64},
 }
 
 // Req 6.13, 6.16: an entry in gofuncPlaces that no build stands behind is a guess, and
 // its address looks like any other. The builds are skipped under -short; this is not.
-func TestGofuncPlaces_HoldsTheGoMinorsThatAreBuiltHereAndNoOther(t *testing.T) {
+func TestGofuncPlaces_HoldsThePairsThatAreBuiltHereAndNoOther(t *testing.T) {
 	built := map[gofuncKey]bool{}
-	for _, release := range onePerGoMinor {
-		// Every program of this suite that the command reads is built for this processor.
-		key := gofuncKey{version.Lang(release), elf.EM_X86_64}
+	for _, pair := range builtHere {
+		key := gofuncKey{version.Lang(pair.release), pair.machine}
 		built[key] = true
 		if _, known := gofuncPlaces[key]; !known {
-			t.Errorf("onePerGoMinor has %s, but gofuncPlaces has no entry %s for %s", release, key.minor, key.machine)
+			t.Errorf("builtHere has %s for %s, but gofuncPlaces has no entry %s for %s", pair.release, pair.goarch, key.minor, key.machine)
 		}
 	}
 	for key := range gofuncPlaces {
@@ -89,20 +94,23 @@ func TestGofuncPlaces_HoldsTheGoMinorsThatAreBuiltHereAndNoOther(t *testing.T) {
 }
 
 // Req 6.13: the runtime's module record is not the same in every Go release, and
-// an address read from the wrong place in it looks like any other address. So
-// one release of every minor the command knows is built here for real. A Go
-// release that changes the runtime's layout is added here and in the command
-// together.
-func TestGofuncAddress_PrintsTheRightAddressForEveryGoMinorItKnows(t *testing.T) {
+// an address read from the wrong place in it looks like any other address. Nothing
+// says that a release lays the record out alike for every processor either. So a
+// program is built here for real for every pair of Go release and processor the
+// command knows; Go builds one for another processor on this machine. A pair is
+// added to builtHere and to the command together.
+func TestGofuncAddress_PrintsTheRightAddressForEveryPairItKnows(t *testing.T) {
 	if testing.Short() {
-		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for stripped builds of every Go minor release the command knows")
+		t.Skip("-short: needs the network to download Go releases; not proven now: that the address is right for stripped builds of every pair of Go release and processor the command knows")
 	}
-	for _, release := range onePerGoMinor {
-		t.Run(release, func(t *testing.T) {
-			kept := buildProgram(t, release, "")
-			stripped := buildProgram(t, release, "-s -w")
-			requireBuiltBy(t, kept, release)
-			requireBuiltBy(t, stripped, release)
+	for _, pair := range builtHere {
+		t.Run(pair.release+"_"+pair.goarch, func(t *testing.T) {
+			kept := buildSourceWith(t, "GOARCH="+pair.goarch, pair.release, "", tinySource)
+			stripped := buildSourceWith(t, "GOARCH="+pair.goarch, pair.release, "-s -w", tinySource)
+			requireBuiltBy(t, kept, pair.release)
+			requireBuiltBy(t, stripped, pair.release)
+			requireBuiltFor(t, kept, pair.machine)
+			requireBuiltFor(t, stripped, pair.machine)
 			requireNoSymbolTable(t, stripped)
 
 			exit, stdout, stderr := runGofuncAddress(t, stripped)
@@ -622,8 +630,9 @@ func TestGofuncAddress_KeepsARefusalOnOneLineWhateverTheBinarySays(t *testing.T)
 	}
 }
 
-// Req 6.13: only linux/amd64 binaries are measured, and every build in this suite that
-// gets an address is one. For another processor the address may well be right, but
+// Req 6.13: a binary is read only for a pair of Go release and processor that a build
+// in builtHere stands behind, and no build there is for riscv64 or for 386. On riscv64,
+// a 64-bit processor like those that are read, the address may well be right, but
 // nothing here would notice if it were not. The machine is named, or whoever reads the
 // refusal would look for the fault in the module record.
 func TestGofuncAddress_RefusesABinaryForAnotherProcessor(t *testing.T) {
@@ -631,19 +640,12 @@ func TestGofuncAddress_RefusesABinaryForAnotherProcessor(t *testing.T) {
 		goarch  string
 		machine elf.Machine
 	}{
-		{"arm64", elf.EM_AARCH64},
+		{"riscv64", elf.EM_RISCV},
 		{"386", elf.EM_386},
 	} {
 		t.Run(tc.goarch, func(t *testing.T) {
 			bin := buildSourceWith(t, "GOARCH="+tc.goarch, "local", "", tinySource)
-			f, err := elf.Open(bin)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if f.Machine != tc.machine {
-				t.Fatalf("the program is for %s; want %s", f.Machine, tc.machine)
-			}
+			requireBuiltFor(t, bin, tc.machine)
 			inTable := nmAddress(t, bin)
 
 			exit, stdout, stderr := runGofuncAddress(t, bin)
@@ -925,6 +927,20 @@ func requireBuiltBy(t *testing.T, bin, release string) {
 	}
 	if info.GoVersion != release {
 		t.Fatalf("the program was built by %s; want %s", info.GoVersion, release)
+	}
+}
+
+// requireBuiltFor stops the test when the binary is for another processor: the
+// result would then be reported for a processor that was never tried.
+func requireBuiltFor(t *testing.T, bin string, machine elf.Machine) {
+	t.Helper()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if f.Machine != machine {
+		t.Fatalf("the program is for %s; want %s", f.Machine, machine)
 	}
 }
 
