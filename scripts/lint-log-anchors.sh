@@ -66,6 +66,11 @@
 # missing report is one line that names the statement's vulnerability, the
 # repository with the version, and the platform, and the closing line counts
 # such reports apart from the citations that do not resolve.
+# The rule's day is 2026-12-24: a statement whose own timestamp is of an
+# earlier day in UTC is kept as recorded (Req 6.22) and is not asked. The
+# timestamp is parsed as scripts/lint-vex-append.sh parses one (RFC 3339, any
+# offset, brought to UTC), never compared as text. A statement whose own
+# timestamp is absent, or is no RFC 3339 timestamp, is asked.
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
 case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root] | resolve root <citation>..." >&2; exit 2 ;; esac
@@ -76,7 +81,7 @@ LOG="$ROOT/triage/LOG.md"
 LIB="$(cd "$(dirname "$0")" && pwd)/definition-lib.sh"
 
 python3 - "$MODE" "$ROOT" "$LIB" "$@" <<'PY'
-import difflib, glob, json, os, re, subprocess, sys
+import datetime, difflib, glob, json, os, re, subprocess, sys
 from urllib.parse import unquote
 import yaml
 
@@ -135,6 +140,20 @@ def names_cve(ids, cited):
     """F66 (Req 6.15): the claim cites its evidence, so a cited section names the CVE or an alias."""
     pat = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(i) for i in ids) + r")(?!\d)")
     return any(pat.search(section_text(*resolve(c.rstrip("."))[:2])) for c in cited)
+RULE_DAY = datetime.date(2026, 12, 24)  # the rule's day (Req 6.74), in UTC: a statement of an earlier day is kept as recorded (Req 6.22)
+RFC3339 = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})")
+def before_rule_day(stamp):
+    """Whether a statement's timestamp is of a UTC day before the rule's day. It is parsed as scripts/lint-vex-append.sh
+    parses one (instant; the fraction of a second moves no day), never compared as text. A value that is no RFC 3339
+    timestamp is of no such day, so its statement is asked."""
+    m = RFC3339.fullmatch(stamp) if isinstance(stamp, str) else None
+    if m:
+        day, clock, _, zone = m.groups()
+        try:
+            return datetime.datetime.fromisoformat(f"{day}T{clock}{'+00:00' if zone == 'Z' else zone}").astimezone(datetime.timezone.utc).date() < RULE_DAY
+        except (ValueError, OverflowError):
+            pass
+    return False
 def platforms(name):
     """The platforms declared (platforms: in image.yaml) by the definitions that publish the image name, sorted,
     each once. Which definitions those are is scripts/definition-lib.sh's to say (definitions_publishing)."""
@@ -247,8 +266,9 @@ if mode in ("statements", "all"):
             if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not names_cve([vuln] + aliases, found):
                 no_cve += 1
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section names its CVE id {vuln} or an alias; the claim must cite the evidence for this CVE (Req 6.15)")
-            # Req 6.74: asked once the citations resolve and the two checks above pass, because a report is looked for in the sections the statement cites.
-            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and has_kind(vuln, found) and names_cve([vuln] + aliases, found):
+            # Req 6.74: asked once the citations resolve and the two checks above pass, because a report is looked for in the sections the statement cites,
+            # and not asked of a statement whose own timestamp is of a day before the rule's.
+            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and has_kind(vuln, found) and names_cve([vuln] + aliases, found) and not before_rule_day(s.get("timestamp")):
                 for repository, version, platform in uncited_reports(s.get("products"), found):
                     no_report += 1
                     error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository}:{version} for {platform}, a line with 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)' as the read of the published image prints it; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
