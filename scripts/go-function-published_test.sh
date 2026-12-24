@@ -18,10 +18,11 @@
 #     one, and scripts/go-function-report.sh over what the scan wrote;
 #   prints on standard output a section headed
 #       ### Go functions: <repository>:<tags> (<platform>, <digest>)
-#     that holds the report;
+#     that holds the report, or, for a manifest that holds no Go binary, the build step's
+#     sentence that says so;
 #   prints one ::notice:: line per Go binary, which names the manifest and the binary with its
 #     answers counted, as the build's step does.
-# It exits 0 when every Go binary of the manifest was read.
+# It exits 0 when every Go binary of the manifest was read, also when it holds none.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -48,11 +49,14 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # each after one space; a go build adds a line of its own, go: build run in <directory>. CID is
 # the container id docker create prints, made up: 64 hex digits, as docker writes one. VERSION is
 # what run sets GOVULNCHECK_VERSION to, the build's pin unless a case names another before run.
+# NOT_GO lists the ELF files the go stand-in refuses as go refuses a C program, one path below the
+# image's root per line: none unless a case writes one.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
   mkdir -p "$IMAGE" "$ADV" "$FIX" "$SB/bin" "$SB/tmp" "$SB/cwd"
   CALLS="$SB/calls"; : > "$CALLS"
+  NOT_GO="$SB/not-go"; : > "$NOT_GO"
   VERSION=v1.6.0
   CID=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88
   # What govulncheck -mode=extract prints: the header, then the body (the shape of the samples),
@@ -80,8 +84,12 @@ SH
   standin go <<'SH'
 case "${1:-}" in
   version)
-    # go version -m <file>: the build information of a Go binary. go version alone: the release.
+    # go version -m <file>: the build information of a Go binary, or, for a file NOT_GO lists,
+    # the line and the exit 1 go has for a C program. go version alone: the release.
     if [ "${2:-}" = -m ]; then
+      while IFS= read -r not_go; do
+        [[ "$3" != */"$not_go" ]] || { echo "$3: could not read Go build info from $3: not a Go executable" >&2; exit 1; }
+      done < "$SB/not-go"
       printf '%s: go1.25.9\n\tpath\texample.com/app\n\tmod\texample.com/app\t(devel)\t\n' "$3"
     else
       echo "go version go1.25.9 linux/arm64"
@@ -148,7 +156,7 @@ standin() { # name
 }
 
 # elf: a file at $1 that starts with the ELF magic, which is all go-candidates.sh reads. The go
-# stand-in reads every such file as a Go binary.
+# stand-in reads every such file as a Go binary, unless NOT_GO lists it.
 elf() { # path
   mkdir -p "$(dirname "$1")"
   { printf '\177ELF'; head -c 200 /dev/zero; } > "$1"
@@ -235,6 +243,32 @@ elif [[ "$(sed -n 1p <<<"$scans")" == *" -db "* ]]; then fail "$name" "the first
 elif [ -z "$db" ]; then fail "$name" "the second scan carries no -db file://<directory>" "$scans"
 # What the real scripts/go-advisories-db.sh prints when it writes the sandbox's folder there.
 elif ! merged=$("$HERE/go-advisories-db.sh" "$ADV" "$db") || ! grep -qFx -- "$merged" <<<"$OUT"$'\n'"$ERR"; then fail "$name" "neither stdout nor stderr holds the closing line of scripts/go-advisories-db.sh for the folder ADVISORIES names and the directory the scan was given:" "$merged" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 3: a manifest that holds no Go binary is read, says so and is green (Req 6.73). Many images hold
+# none, a C program or a shell image, and nothing to report is a reading. The filesystem holds
+# usr/bin/busybox, an ELF file go version -m refuses as it refuses a C program, and
+# etc/os-release, plain text. Standard output is the heading, an empty line and the build step's
+# sentence, and nothing else. There is no binary to count, so neither stream holds a notice, and
+# scripts/go-function-report.sh, which takes at least one binary, is not called, so its usage
+# error does not end the read.
+name="a manifest with no Go binary, one ELF file go version -m refuses and one text file: stdout is the heading, an empty line and the build step's sentence that no Go binaries were found, no ::notice:: line, exit 0"
+fresh
+elf "$IMAGE/usr/bin/busybox"
+printf '%s\n' usr/bin/busybox > "$NOT_GO"
+mkdir -p "$IMAGE/etc"
+printf 'NAME="Alpine Linux"\n' > "$IMAGE/etc/os-release"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+heading="### Go functions: $repo:1.0,1 (linux/arm64, $digest)"
+sentence='_no Go binaries found in this image (no ELF file that `go version -m` reads)._'
+want="$heading"$'\n\n'"$sentence"
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -qE '^go version -m [^ ]*/usr/bin/busybox$' "$CALLS"; then fail "$name" "go version -m was not asked about usr/bin/busybox, so nothing says it is no Go binary" "--- calls:" "$(cat "$CALLS")"
+elif [ "$OUT" != "$want" ]; then fail "$name" "stdout is not exactly the heading, an empty line and the sentence:" "$want" "--- stdout:" "$OUT"
+elif grep -q '^::notice::' <<<"$ERR"; then fail "$name" "a ::notice:: line on stderr, where there is no binary to count" "$(grep '^::notice::' <<<"$ERR")"
 else pass "$name"; fi
 
 echo

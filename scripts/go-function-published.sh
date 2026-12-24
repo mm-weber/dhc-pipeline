@@ -29,9 +29,14 @@
 #   ### Go functions: <repository>:<tags> (<platform>, <digest>)
 #                                                    the heading, an empty line, then the report
 #                                                    as scripts/go-function-report.sh wrote it
+# A manifest that holds no Go binary is read all the same and says so: the report, which takes at
+# least one binary, is not called, no notice is printed, and below the heading and the empty line
+# stands the build step's sentence
+#   _no Go binaries found in this image (no ELF file that `go version -m` reads)._
 # What go, docker and the scripts it runs print goes to standard error, so that it never lands in
-# the section. Exit 0 when the manifest was read; 2 for usage, or when GOVULNCHECK_VERSION is not
-# set. A command that fails ends the read where it stands, with its exit code.
+# the section. Exit 0 when the manifest was read, also when it holds no Go binary; 2 for usage, or
+# when GOVULNCHECK_VERSION is not set. A command that fails ends the read where it stands, with its
+# exit code.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -113,21 +118,30 @@ while IFS=$'\t' read -r label dir; do
   [ -n "$label" ] || continue
   args+=("${label}=$work/gv/${dir}")
 done <"$work/gv/binaries.tsv"
-# The report is kept outside the scan's directory, where a binary's directory could take its name.
-"$HERE/go-function-report.sh" "${args[@]}" >"$work/report.md"
 
-# One notice per Go binary with its answers counted, so the evidence can be read through the API as
-# annotations as well as in the section. The hand-written entries' rows are named.
-awk -v ref="${ref}" '
-  function flush() { if (label != "") printf "::notice::%s: %s: %d listed functions present, %d package present without a listed function, %d no listed package present, %d not measured%s\n", ref, label, p, k, a, n, own; }
-  /^#### / { flush(); label = $0; sub(/^#### `/, "", label); sub(/`$/, "", label); p = k = a = n = 0; own = ""; next }
-  /^\| listed functions present \|/ { p++ }
-  /^\| package present, no listed function \|/ { k++ }
-  /^\| no listed package present \|/ { a++ }
-  /^\| not measured/ || /^not measured: / { n++ }
-  /^\| [^|]*\| x_/ { split($0, c, "|"); gsub(/^ +| +$/, "", c[2]); gsub(/^ +| +$/, "", c[3]); own = own "; " c[3] ": " c[2] }
-  END { flush() }' "$work/report.md"
+# A manifest that holds no Go binary has nothing to report and nothing to count: the report, which
+# takes at least one binary, is not called, and no notice is printed.
+if [ "${#args[@]}" -gt 0 ]; then
+  # The report is kept outside the scan's directory, where a binary's directory could take its name.
+  "$HERE/go-function-report.sh" "${args[@]}" >"$work/report.md"
+
+  # One notice per Go binary with its answers counted, so the evidence can be read through the API
+  # as annotations as well as in the section. The hand-written entries' rows are named.
+  awk -v ref="${ref}" '
+    function flush() { if (label != "") printf "::notice::%s: %s: %d listed functions present, %d package present without a listed function, %d no listed package present, %d not measured%s\n", ref, label, p, k, a, n, own; }
+    /^#### / { flush(); label = $0; sub(/^#### `/, "", label); sub(/`$/, "", label); p = k = a = n = 0; own = ""; next }
+    /^\| listed functions present \|/ { p++ }
+    /^\| package present, no listed function \|/ { k++ }
+    /^\| no listed package present \|/ { a++ }
+    /^\| not measured/ || /^not measured: / { n++ }
+    /^\| [^|]*\| x_/ { split($0, c, "|"); gsub(/^ +| +$/, "", c[2]); gsub(/^ +| +$/, "", c[3]); own = own "; " c[3] ": " c[2] }
+    END { flush() }' "$work/report.md"
+fi
 
 echo "### Go functions: ${repository}:${tags} (${platform}, ${digest})"
 echo
-cat "$work/report.md"
+if [ "${#args[@]}" -eq 0 ]; then
+  echo "_no Go binaries found in this image (no ELF file that \`go version -m\` reads)._"
+else
+  cat "$work/report.md"
+fi
