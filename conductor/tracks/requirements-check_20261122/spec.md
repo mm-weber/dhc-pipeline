@@ -536,6 +536,30 @@ Files: `.specs/dhc-catalogue-mvp/requirements.md`, docs/live-evidence.md, the sh
 
 **F57, the e2e's extra argument** (slice 79), once the code pull request is on main. It removes `ExtraArgs` from the cert-manager entry (`test/e2e/components_test.go:30-31`) and says in `chart/cert-manager/README.md` that the e2e passes no argument of its own. The README change is needed for the proof: e2e.yml picks cert-manager only for a change under `chart/cert-manager/` or in one of its image definitions (:79-86), and a change under `test/e2e/` alone runs only hardened-app (:89-91). The cert-manager e2e of that pull request then proves the overlay alone, as a consumer installs it. **As built (2026-12-22, #578):** cert-manager was the only user of the `ExtraArgs` field and of `Extra` in `test/install/install.go`, so both fields and the unit case for `Extra` go too.
 
+## Plan 2.4, batch 7: lint gaps (added 2026-12-24)
+
+The owner's decisions of 2026-12-24 on batch 7 of [low-findings.md](./low-findings.md): F39, F40, F44, F56, F61, F82, F83 and F89. Each entry there carries its "Decided 2026-12-24" line. Seven were run again that day on copies of main 64aaa4b0; F39 was read in the workflow. Req 1.6, 4.5, 5.9, 5.10, 7.2 and 9.18 are reworded and 7.17 is added in `requirements.md`, with the amendment note of 2026-12-24.
+
+**Two pull requests**: the documents first, then the code, test-first as in batch 6. At the owner's wish of 2026-12-24, as an experiment, the session's own model writes the criteria and the documents and agents on Claude Sonnet 5.6 write the tests and the code; the orchestrator reviews each diff, runs the suites and commits, as before.
+
+### The documents pull request of batch 7
+
+1. **The sheet**: the eight decisions ticked, and the batch's decided line under its table.
+2. **The criteria** with the amendment note, an example for each.
+3. **The ledger**: row 7.17 new and unexercised; rows 1.6, 4.5, 5.9, 5.10 and 9.18 stay exercised for what was run before and name what waits for the code.
+4. **F82**: `.yamllint.yaml` gives a reason for each of its four skipped paths; docs/lanes.md named three.
+
+### The code pull request of batch 7
+
+1. **F40, the frontend's name** (slice 80). `scripts/lint-pins.sh`, section "Frontend pin": a definition's `# syntax=` line names `dhi.io/build`, compared whole. Example: `ghcr.io/example/lookalike:2-alpine3.23@sha256:...` passes today.
+2. **F44, the tags' number and order** (slices 81 and 81b). The same script, beside the tag shape: exactly three tags, in the order major, major.minor, full. Example: with hardened-app's tags reversed, build.yml would read `0-alpine3.23` as the full release tag; it passes today, and so does a single alias.
+3. **F56, the issue's address** (slice 82). `chart/chart.schema.yaml`: `compat.issue` is an https address. Example: `issue: n/a` passes today.
+4. **F61, a reason of one line** (slice 83). `proof_entries` in `scripts/definition-lib.sh`. Example: of a reason of two lines the first alone is printed today.
+5. **F83, a permissions block of one word** (slice 84). `diff_perms` in `scripts/lint-workflow-policy.sh`, for the workflow's block and a job's. Example: `permissions: write-all` ends in a Python traceback today.
+6. **F89, fenced lines** (slices 85 and 85b). The heading loops of `scripts/lint-log-anchors.sh` and `scripts/lint-live-evidence.sh`. Example: a citation of a fenced `## fake heading` passes today; and a `# comment` in a code block ends its section early, so evidence written below it is not seen.
+7. **F39, every later step runs** (slices 86 and 86b). A new lint, `scripts/lint-validate-steps.sh`, asks the checkout step for `id: checkout` and every step after it for `if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}`, or that text joined to a further condition; then validate.yml's steps get it, the installing ones included. The text says `!= 'failure'`, not `== 'success'`, because GitHub reads an id that does not exist as empty: with `== 'success'` a lost `id: checkout` would skip every step, the lint's own among them, and leave the job green. For the same reason the lint refuses a further condition naming an id no earlier step carries. The step that runs the npm packages also asks that their signature check succeeded, so a refused package is not executed (Req 7.17). Last, because it touches every step. **The drill:** one commit on the pull request breaks an early check; the later steps report and the job is red; the next commit restores it.
+8. **The documents of the code, the ledger and a review round** (slice 87): the naming rule and the frontend in docs/CONVENTIONS.md, docs/lanes.md, the scripts table and the validate chapter of the manual, a LOG entry.
+
 ## Scope
 
 **In scope:** every live criterion; the reader documents' statements of behaviour; the phase-5 findings; the fixes the owner decides.
