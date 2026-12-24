@@ -29,6 +29,14 @@
 #     of it was read (Req 6.73)
 # standard output stays empty, since a section would read as a reading, docker is not called
 # again, and the exit is 1, whatever docker's was.
+# A manifest whose filesystem cannot be exported is red by name too, and nothing of it is
+# reported, since a partial filesystem would read as measured (finding F21). When docker create,
+# docker export or the tar that unpacks it fails, standard error ends, after the tool's own text,
+# with the one line
+#   ::error::<repository>@<digest> (<platform>): the filesystem could not be exported, so
+#     nothing of it was read: a partial filesystem would read as measured (Req 6.73, finding F21)
+# standard output stays empty, no scan is run, a container that was created is still removed, and
+# the exit is 1.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -58,7 +66,9 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # NOT_GO lists the ELF files the go stand-in refuses as go refuses a C program, one path below the
 # image's root per line: none unless a case writes one. DOCKER_FAILS lists the calls the docker
 # stand-in fails, one per line as <call> <exit code> <text>, the call being pull, create, export
-# or rm and the text what docker prints on standard error: none unless a case writes one.
+# or rm and the text what docker prints on standard error: none unless a case writes one. Such a
+# call fails at once and prints nothing else; listed as <call>-late it does its work first and
+# fails then, as an export does that breaks off after it has written.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
@@ -81,9 +91,14 @@ fresh() {
 # pull and rm go well and print nothing; create prints the container's id. export, asked for that
 # container, prints the image filesystem as a tar archive, its names without ./ in front, as
 # docker writes them. A call DOCKER_FAILS lists does none of that: it prints the text listed on
-# standard error and ends with the exit code listed.
+# standard error and ends with the exit code listed. One listed as <call>-late does all of that
+# first, and then prints its text and ends with its code.
+late=""
 while read -r call code text; do
-  [ "$call" != "${1:-}" ] || { printf '%s\n' "$text" >&2; exit "$code"; }
+  case "$call" in
+    "${1:-}") printf '%s\n' "$text" >&2; exit "$code" ;;
+    "${1:-}-late") late="$code $text" ;;
+  esac
 done < "$SB/docker-fails"
 case "${1:-}" in
   pull|rm) ;;
@@ -93,6 +108,9 @@ case "${1:-}" in
     ls -A "$IMAGE" | tar -c -C "$IMAGE" -T - ;;
   *) echo "docker stand-in: '${1:-}' is no call of the contract (pull, create, export, rm)" >&2; exit 1 ;;
 esac
+rc=$?
+[ -z "$late" ] || { printf '%s\n' "${late#* }" >&2; exit "${late%% *}"; }
+exit "$rc"
 SH
   standin go <<'SH'
 case "${1:-}" in
@@ -306,6 +324,35 @@ elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:
 elif [ "$dockers" != "docker pull $repo@$digest" ]; then fail "$name" "the docker calls are not the one pull alone: docker pull $repo@$digest" "--- calls:" "$(cat "$CALLS")"
 elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty, and a section would read as a reading" "--- stdout:" "$OUT"
 elif ! grep -qFx -- 'Error response from daemon: manifest unknown' <<<"$ERR"; then fail "$name" "stderr does not hold docker's text: Error response from daemon: manifest unknown" "--- stderr:" "$ERR"
+elif [ "$(tail -n1 <<<"$ERR")" != "$want" ] || [ "$(grep -c '^::error::' <<<"$ERR")" -ne 1 ]; then fail "$name" "stderr does not end with the one ::error:: line:" "$want" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 5: a manifest whose filesystem cannot be exported is red by name, and nothing of it is reported:
+# a partial filesystem would read as measured (FR-4, Req 6.73, finding F21). The filesystem is the
+# one of case 1. The docker stand-in's export writes its archive and fails then, with a text of
+# docker's and the exit code 125. So the tar that unpacks the stream ends well and usr/bin/app is
+# there to be read: only docker's own exit says the filesystem may be partial, and a script that
+# asks tar alone would scan and report it. Standard error holds docker's text and ends with the
+# one ::error:: line, which names the manifest by its digest and its platform. Standard output is
+# empty. No scan is run: neither go version -m nor govulncheck is called. The container docker
+# create printed is still removed. The exit is 1.
+name="a filesystem that cannot be exported, docker export failing after tar has unpacked what it wrote: stderr holds docker's text and ends with one ::error:: line naming <repository>@<digest> and the platform, nothing on stdout, no scan, the container removed, exit 1 whatever docker's exit code"
+fresh
+elf "$IMAGE/usr/bin/app"
+printf '%s\n' 'export-late 125 unexpected EOF' > "$DOCKER_FAILS"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+want="::error::$repo@$digest (linux/arm64): the filesystem could not be exported, so nothing of it was read: a partial filesystem would read as measured (Req 6.73, finding F21)"
+missing=$(for call in pull create export; do grep -q "^docker $call " "$CALLS" || printf ' %s' "$call"; done)
+scanned=$(grep -E '^(go version -m|govulncheck) ' "$CALLS")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ -n "$missing" ]; then fail "$name" "no docker call:$missing" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -qE "^docker rm (.* )?$CID\$" "$CALLS"; then fail "$name" "the temporary container is not removed: no call docker rm of $CID" "--- calls:" "$(cat "$CALLS")"
+elif [ -n "$scanned" ]; then fail "$name" "a scan is run on a filesystem whose export failed" "$scanned"
+elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty, and a section would read as a reading" "--- stdout:" "$OUT"
+elif ! grep -qFx -- 'unexpected EOF' <<<"$ERR"; then fail "$name" "stderr does not hold docker's text: unexpected EOF" "--- stderr:" "$ERR"
 elif [ "$(tail -n1 <<<"$ERR")" != "$want" ] || [ "$(grep -c '^::error::' <<<"$ERR")" -ne 1 ]; then fail "$name" "stderr does not end with the one ::error:: line:" "$want" "--- stderr:" "$ERR"
 else pass "$name"; fi
 

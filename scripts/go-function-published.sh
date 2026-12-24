@@ -40,10 +40,18 @@
 #     it was read (Req 6.73)
 # standard output stays empty, since a section would read as a reading, and docker is not called
 # again.
+# A manifest whose filesystem cannot be exported is red by name too, and nothing of it is scanned
+# or reported: a partial filesystem would read as measured (finding F21). When docker create,
+# docker export or the tar that unpacks it fails, standard error ends, after the tool's own text,
+# with the one line
+#   ::error::<repository>@<digest> (<platform>): the filesystem could not be exported, so nothing
+#     of it was read: a partial filesystem would read as measured (Req 6.73, finding F21)
+# standard output stays empty, and a container that was created is still removed.
 # What go, docker and the scripts it runs print goes to standard error, so that it never lands in
 # the section. Exit 0 when the manifest was read, also when it holds no Go binary; 1 when it could
-# not be pulled, whatever docker's exit code was; 2 for usage, or when GOVULNCHECK_VERSION is not
-# set. Any other command that fails ends the read where it stands, with its exit code.
+# not be pulled or its filesystem could not be exported, whatever the tool's exit code was; 2 for
+# usage, or when GOVULNCHECK_VERSION is not set. Any other command that fails ends the read where
+# it stands, with its exit code.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -100,14 +108,21 @@ fi
 
 # Export the image filesystem rather than guessing paths: which Go binaries an upstream tarball
 # ships is exactly what we do not know in advance.
+# A failed create, export or unpack is recorded and ends the read below: a partial filesystem
+# would read as measured (finding F21). Either side of the pipe counts (pipefail): an export that
+# breaks off after tar has unpacked what it wrote shows in docker's exit code alone.
 mkdir -p "$work/rootfs"
-cid=$(docker create "$ref")
-docker export "$cid" | tar -x --no-same-owner --no-same-permissions \
-  --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C "$work/rootfs"
-# Removing the temporary container is cleanup, not evidence: a failed rm (for example a daemon
-# hiccup after the export already finished) is a warning and never ends the read, nor turns a
-# complete export into a failed one.
-docker rm -f "$cid" >/dev/null || echo "::warning::the temporary container ${cid} of ${ref} could not be removed; the export itself is not affected" >&2
+if ! cid=$(docker create "$ref"); then
+  export_ok=false
+else
+  export_ok=true
+  docker export "$cid" | tar -x --no-same-owner --no-same-permissions \
+    --exclude 'dev/*' --exclude 'proc/*' --exclude 'sys/*' -C "$work/rootfs" || export_ok=false
+  # Removing the temporary container is cleanup, not evidence: a failed rm (for example a daemon
+  # hiccup after the export already finished) is a warning and never ends the read, nor turns a
+  # complete export into a failed one. It is removed also when the export failed.
+  docker rm -f "$cid" >/dev/null || echo "::warning::the temporary container ${cid} of ${ref} could not be removed; the export itself is not affected" >&2
+fi
 # The unpack keeps the image's modes, so a file the image ships as mode 000 (for example
 # /etc/shadow on a CIS-hardened image) or a mode-000 directory is unreadable to this user:
 # go-candidates would name it as unreadable and the rm -rf below could not delete inside such a
@@ -115,6 +130,12 @@ docker rm -f "$cid" >/dev/null || echo "::warning::the temporary container ${cid
 # and search on directories (write too: rm needs it on a mode-000 or 555 directory to delete what
 # is inside). A chmod that still fails is left to go-candidates, which names what it cannot read.
 chmod -R u+rwX "$work/rootfs" || echo "::warning::some files of ${ref} could not be made readable; go-candidates below names them" >&2
+# Nothing of a filesystem that may be partial is scanned or reported, and nothing is printed on
+# standard output, where a section would read as a reading. The exit is 1 whatever the tool's was.
+if [ "$export_ok" != true ]; then
+  echo "::error::${ref} (${platform}): the filesystem could not be exported, so nothing of it was read: a partial filesystem would read as measured (Req 6.73, finding F21)" >&2
+  exit 1
+fi
 
 # Every Go binary of the manifest (scripts/go-function-scan.sh), asked against govulncheck's own
 # database and then the folder's. The scan's last lines, its counts, go to standard error with the
