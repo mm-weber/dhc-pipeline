@@ -3,7 +3,7 @@
 **Track ID:** close-comment-size_20261223
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-23
-**Status:** [~] phase 0 merged (#584, 62ffdfae); phase 1 in progress
+**Status:** [~] phase 0 merged (#584, 62ffdfae); phase 1 merged (#585, 845857da), its first rescan read; the first close or reopen on main awaited (task 1.8)
 
 ## Overview
 
@@ -26,12 +26,12 @@ Dependency: phase 0 merged, with the owner's answers or the drafts. Task 26.4. W
 - [x] **1.4 RED and GREEN:** the apply step as a script with a stub `gh` (FR-3), first with today's behaviour, then one failure no longer stopping the rest
 - [x] **1.5 RED and GREEN:** the job after the commit, its permission, the lint rule; the run's summary line moves with it
 - [x] **1.6** The documents: the manual, the lane diagram, the design's note; ledger rows 6.52, 6.53, 6.57; the LOG entry
-- [ ] **1.7** The pull request; the owner merges (checkpoint)
-- [ ] **1.8** The first rescan after the merge read, and the first live close: its link and checksum
+- [x] **1.7** The pull request; the owner merges (checkpoint) (#585, merged 2026-12-24)
+- [~] **1.8** The first rescan after the merge read (51543466871, 2026-12-24: the job got the run's commit, nothing was decided to apply); the first live close or reopen still to come: its link and checksum
 
 ### Verification (orchestrator)
 
-- [ ] Every suite green; `scripts/render-verification.sh --check .` and the lints as validate runs them, green
+- [x] Every suite green; `scripts/render-verification.sh --check .` and the lints as validate runs them, green
 
 ## Deviations log
 
