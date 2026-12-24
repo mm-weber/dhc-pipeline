@@ -50,6 +50,16 @@
 # build's step "govulncheck reachability (Req 6.13)", its empty line and its three lines as they
 # stand there, so that the two sections read alike. The ::notice:: lines are for the log and are
 # not appended, what the file held stays, and standard output is the same with it and without.
+# A scan that did not read every Go binary is red by the manifest's name, and nothing of it is
+# reported: a partial report would read as measured (finding F21). scripts/go-function-scan.sh
+# exits 1 when a tool produced nothing for a binary, which its own ::error::go-function-scan:
+# line names, or when the ELF files could not all be listed. After the scan's lines, standard
+# error ends with the one line
+#   ::error::<repository>@<digest> (<platform>): the scan did not read every Go binary (its
+#     lines above name what broke), so nothing of this manifest is reported: a partial report
+#     would read as measured (Req 6.73, finding F21)
+# standard output stays empty, nothing is appended to GITHUB_STEP_SUMMARY, and the exit is 1,
+# whatever the scan's was.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -88,6 +98,9 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # case writes one. RELEASES lists the Go release the go stand-in names for a file, one per line as
 # <path below the image's root> <release>: go1.25.9 for a file a case does not list. SUMMARY is
 # the file run names in GITHUB_STEP_SUMMARY: none unless a case names one before run.
+# EXTRACT_FAILS lists the binaries on which the govulncheck stand-in breaks in extract mode, one
+# per line as <path below the image's root> <exit code> <text>, the text being what it prints on
+# standard error: none unless a case writes one.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
@@ -97,6 +110,7 @@ fresh() {
   DOCKER_FAILS="$SB/docker-fails"; : > "$DOCKER_FAILS"
   STRIPPED="$SB/stripped"; : > "$STRIPPED"
   RELEASES="$SB/releases"; : > "$RELEASES"
+  EXTRACT_FAILS="$SB/extract-fails"; : > "$EXTRACT_FAILS"
   SUMMARY=""
   VERSION=v1.6.0
   CID=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88
@@ -192,9 +206,16 @@ Symbol table '.symtab' contains 4 entries:
 OUT
 SH
   standin govulncheck <<'SH'
+# The extract of a binary and the scan of an extract, from the fixtures. For a binary
+# EXTRACT_FAILS lists, the extract breaks instead: the text listed on standard error, nothing on
+# standard output, and the exit code listed.
 for a in "$@"; do
   case "$a" in
-    -mode=extract) cat "$FIX/extract.json"; exit 0 ;;
+    -mode=extract)
+      while read -r path code text; do
+        [[ "${!#}" != */"$path" ]] || { printf '%s\n' "$text" >&2; exit "$code"; }
+      done < "$SB/extract-fails"
+      cat "$FIX/extract.json"; exit 0 ;;
     -mode=binary) cat "$FIX/scan.json"; exit 0 ;;
   esac
 done
@@ -485,6 +506,37 @@ elif ! grep -qFx -- "$heading" <<<"$OUT"; then fail "$name" "no line on stdout: 
 elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the heading, stdout does not hold the section scripts/go-function-report.sh writes for usr/bin/app:" "$want" "--- stdout:" "$OUT"
 elif [ "$(grep -c . <<<"$notices")" -ne 1 ] || [[ "$notices" != *"$repo@$digest"* ]] || [[ "$notices" != *usr/bin/app* ]]; then fail "$name" "not exactly one ::notice:: line on stdout that names $repo@$digest and usr/bin/app" "--- stdout:" "$OUT"
 elif [ -n "$legend_out" ]; then fail "$name" "stdout holds the legend, which case 1's output does not: standard output is the same with GITHUB_STEP_SUMMARY and without" "$legend_out"
+else pass "$name"; fi
+
+# 8: a scan that did not read every Go binary is red by the manifest's name, and nothing of it is
+# reported: a partial report would read as measured (FR-4, Req 6.73, finding F21). The filesystem
+# is the one of case 1. The govulncheck stand-in breaks on usr/bin/app in extract mode as a Go
+# program does that runs out of memory: its text on standard error, nothing on standard output,
+# exit 2. The scan names the binary and the tool in its own ::error::go-function-scan: line and
+# exits 1. After the scan's lines the read adds the one line that says which manifest of which
+# image they belong to. Standard output is empty, the summary file GITHUB_STEP_SUMMARY names is
+# as it was, and the exit is 1.
+name="a scan that breaks on a Go binary, govulncheck failing in extract mode: stderr holds the scan's own ::error::go-function-scan: line for the binary and ends with one ::error:: line naming <repository>@<digest> and the platform, nothing on stdout, nothing appended to the summary, exit 1"
+fresh
+elf "$IMAGE/usr/bin/app"
+text='fatal error: runtime: out of memory'
+printf '%s\n' "usr/bin/app 2 $text" > "$EXTRACT_FAILS"
+SUMMARY="$SB/summary.md"
+printf '%s\n' '_a line an earlier step left_' > "$SUMMARY"
+cp "$SUMMARY" "$SB/summary.before"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+want_error="::error::$repo@$digest (linux/arm64): the scan did not read every Go binary (its lines above name what broke), so nothing of this manifest is reported: a partial report would read as measured (Req 6.73, finding F21)"
+scan_error=$(grep -E '^::error::go-function-scan: usr/bin/app: ' <<<"$ERR")
+errors=$(grep -E '^::error::' <<<"$ERR")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty: what is reported of a scan that broke would read as measured" "$OUT"
+elif ! cmp -s "$SB/summary.before" "$SUMMARY"; then fail "$name" "the summary file is not as it was (< before, > now):" "$(diff "$SB/summary.before" "$SUMMARY")"
+elif [[ "$scan_error" != *"$text"* ]]; then fail "$name" "stderr does not hold the scan's own ::error::go-function-scan: line for usr/bin/app with govulncheck's text: $text" "--- stderr:" "$ERR"
+elif [ "$(tail -n1 <<<"$ERR")" != "$want_error" ]; then fail "$name" "stderr does not end with the line:" "$want_error" "--- stderr:" "$ERR"
+elif [ "$(grep -c . <<<"$errors")" -ne 2 ]; then fail "$name" "not exactly two ::error:: lines, the scan's and the read's" "$errors"
 else pass "$name"; fi
 
 echo

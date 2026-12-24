@@ -62,11 +62,21 @@
 # is the last word of what go version <file> prints for the binary, asked before the exported
 # filesystem is removed, and "unknown Go release" where go cannot say it. A binary that was read
 # gets no such line.
+# A scan that did not read every Go binary is red by the manifest's name, and nothing of it is
+# reported: a partial report would read as measured (finding F21). scripts/go-function-scan.sh
+# exits 1 when a tool produced nothing for a binary, which its own ::error::go-function-scan: line
+# names, or when the ELF files could not all be listed. After the scan's lines, standard error
+# ends with the one line
+#   ::error::<repository>@<digest> (<platform>): the scan did not read every Go binary (its lines
+#     above name what broke), so nothing of this manifest is reported: a partial report would read
+#     as measured (Req 6.73, finding F21)
+# standard output stays empty, and nothing is appended to GITHUB_STEP_SUMMARY.
 # What go, docker and the scripts it runs print goes to standard error, so that it never lands in
 # the section. Exit 0 when the manifest was read, also when it holds no Go binary; 1 when it could
-# not be pulled or its filesystem could not be exported, whatever the tool's exit code was, or
-# when a Go binary of it could not be read precisely; 2 for usage, or when GOVULNCHECK_VERSION is
-# not set. Any other command that fails ends the read where it stands, with its exit code.
+# not be pulled, its filesystem could not be exported or the scan did not read every Go binary,
+# whatever the tool's exit code was, or when a Go binary of it could not be read precisely; 2 for
+# usage, or when GOVULNCHECK_VERSION is not set. Any other command that fails ends the read where
+# it stands, with its exit code.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -154,8 +164,14 @@ fi
 
 # Every Go binary of the manifest (scripts/go-function-scan.sh), asked against govulncheck's own
 # database and then the folder's. The scan's last lines, its counts, go to standard error with the
-# rest of the log.
-"$HERE/go-function-scan.sh" "$work/rootfs" "$work/gv" default "file://$localdb" >&2
+# rest of the log. A scan that did not read every Go binary names what broke in its own lines; the
+# line below says which manifest they belong to. Nothing of it is reported, on standard output or
+# in the summary: a partial report would read as measured (finding F21). The exit is 1 whatever
+# the scan's was.
+if ! "$HERE/go-function-scan.sh" "$work/rootfs" "$work/gv" default "file://$localdb" >&2; then
+  echo "::error::${ref} (${platform}): the scan did not read every Go binary (its lines above name what broke), so nothing of this manifest is reported: a partial report would read as measured (Req 6.73, finding F21)" >&2
+  exit 1
+fi
 
 # binaries.tsv gives each Go binary's label and directory, which is what the report is called with.
 # A binary the scan could not read precisely is named with its reason and its Go release (FR-3),
