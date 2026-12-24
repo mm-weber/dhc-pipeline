@@ -201,6 +201,39 @@ else
   fail "undeclared job permissions fail naming the job" "exit=$rc" "$out"
 fi
 
+# 6b (Req 7.10): a permissions block written as one word, GitHub's read-all or
+# write-all, is no map of scopes to compare, so it fails naming the workflow,
+# the place and the word, with no traceback. Both places the lint reads are
+# tried in one run: plain.yml's own block and the block of cron.yml's job
+# release. plain.yml's job also moves off the declared runner, a finding the
+# lint reaches only if it goes on past the word.
+fresh
+python3 - "$SB/.github/workflows/plain.yml" "$SB/.github/workflows/cron.yml" <<'PY'
+import sys
+plain, cron = sys.argv[1:]
+s = open(plain).read()
+s = s.replace("permissions:\n  contents: read\n", "permissions: write-all\n")
+s = s.replace("runs-on: ubuntu-latest", "runs-on: ubuntu-22.04")
+open(plain, "w").write(s)
+s = open(cron).read()
+s = s.replace("    permissions:\n      contents: read\n      id-token: write\n", "    permissions: read-all\n")
+open(cron, "w").write(s)
+PY
+out=$("$LINT" "$SB" 2>&1); rc=$?
+word_error() {  # word_error <workflow file> <place> <word>: an ::error line saying that block must be a map of scopes
+  grep -F "::error file=.github/workflows/$1::lint-workflow-policy: $1: " <<<"$out" \
+    | grep -F -- "$2" | grep -F -- "$3" | grep -F "map of scopes" | grep -qF "(Req 7.10)"
+}
+t="a permissions block written as one word fails naming the workflow, the place and the word, no traceback"
+if [ "$rc" -eq 1 ] && ! grep -qF "Traceback" <<<"$out" \
+  && word_error plain.yml "workflow-default" write-all \
+  && word_error cron.yml "job 'release'" read-all \
+  && grep '^::error' <<<"$out" | grep -F "plain.yml" | grep -F "job 'a' runs-on" | grep -qF "ubuntu-22.04"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
+
 # 7: a workflow file with no declaration at all fails naming it
 fresh
 printf 'on:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps: [{run: "true"}]\n' > "$SB/.github/workflows/rogue.yml"
