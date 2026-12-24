@@ -114,6 +114,20 @@ statement "$SB/triage/vex/CVE-2026-21728.openvex.json" fixed "see triage/LOG.md#
 out=$(run all); rc=$?
 [ "$rc" -eq 0 ] && pass "a slug citation in status_notes resolves" || fail "slug in notes" "rc=$rc" "$out"
 
+# 7a: a line inside a fenced code block is not a heading; the heading after the closing fence still is
+fresh
+cat >> "$SB/triage/LOG.md" <<'EOF'
+
+```text
+## fake heading
+```
+
+## after the fence
+EOF
+out=$("$LINT" resolve "$SB" "LOG.md#fake-heading" "LOG.md#after-the-fence" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && [ "$out" = "$(printf 'no\tLOG.md#fake-heading\nok\tLOG.md#after-the-fence')" ] \
+  && pass "a line inside a fenced code block is not a heading" || fail "heading inside a fence" "rc=$rc" "$out"
+
 # 8: no LOG at all is a refusal
 fresh; rm "$SB/triage/LOG.md"
 exception "$SB/triage/accepted-risk/grafana.yaml" "LOG.md#x"
