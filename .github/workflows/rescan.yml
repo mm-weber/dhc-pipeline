@@ -4,8 +4,8 @@ name: rescan
 # namespace (catalogue-policy.yaml verification.registry; Req 2.22, which
 # absorbed the retired Req 6.2).
 # Trivy re-scans each catalogue image for HIGH/CRITICAL honouring our OpenVEX
-# statements in triage/vex/. Findings that are new — not already tracked by an
-# open `cve` issue — are enriched with EPSS (FIRST.org) and CISA KEV status and
+# statements in triage/vex/. Findings that are new — not already tracked by a
+# `cve` issue, open or closed (Req 6.65) — are enriched with EPSS (FIRST.org) and CISA KEV status and
 # filed as one GitHub issue per finding id, listing severity, EPSS, KEV, and affected
 # images (Req 6.3). A CRITICAL also gets a Grype second opinion, mirroring
 # the PR gate (a convention; Req 6.6 retired for the declared consumers,

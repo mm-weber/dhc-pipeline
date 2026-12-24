@@ -27,10 +27,10 @@ THE Repository SHALL hold a review, in this track's folder, that gives for every
 
 **Acceptance criteria:**
 
-- [ ] One reading per requirement group (Requirement 6 in two halves), each by a separate read-only agent, from the files on disk: comments, ticked boxes and design prose are claims, the code is the evidence; a lint's or script's negative path probed against a mutated copy in a scratch directory, never against the tree
-- [ ] Every PARTIAL and NOT HELD verdict, and every document finding, re-checked by a second, independent reader before it enters the review; a verdict that does not survive is dropped with its reason
-- [ ] The findings of the documentation track's phase 5 (the open item in `tasks/todo.md`) each confirmed or refuted in the review, by a run where one can be read
-- [ ] The review states its counts (HELD, PARTIAL, NOT HELD, OWNER-SIDE; document findings) and compares them with the review of 2026-09-09
+- [x] One reading per requirement group (Requirement 6 in two halves), each by a separate read-only agent, from the files on disk: comments, ticked boxes and design prose are claims, the code is the evidence; a lint's or script's negative path probed against a mutated copy in a scratch directory, never against the tree
+- [x] Every PARTIAL and NOT HELD verdict, and every document finding, re-checked by a second, independent reader before it enters the review; a verdict that does not survive is dropped with its reason
+- [x] The findings of the documentation track's phase 5 (the open item in `tasks/todo.md`) each confirmed or refuted in the review, by a run where one can be read
+- [x] The review states its counts (HELD, PARTIAL, NOT HELD, OWNER-SIDE; document findings) and compares them with the review of 2026-09-09
 
 ### FR-2: Each finding a decision of the owner
 
@@ -38,8 +38,8 @@ WHEN the review lists a finding THE Repository SHALL record the owner's disposit
 
 **Acceptance criteria:**
 
-- [ ] Every finding in the review carries its disposition and the date of the owner's call
-- [ ] The dispositions grouped into fix clusters, each cluster one pull request, ordered by what a consumer or a release is exposed to first
+- [x] Every finding in the review carries its disposition and the date of the owner's call
+- [x] The dispositions grouped into fix clusters, each cluster one pull request, ordered by what a consumer or a release is exposed to first
 
 ### FR-3: The fixes
 
@@ -47,9 +47,9 @@ WHEN a disposition is to fix the code THE Repository SHALL fix it test-first, a 
 
 **Acceptance criteria:**
 
-- [ ] Each cluster merged by the owner, its pull request naming the findings it closes (never with a closing keyword before an issue number)
-- [ ] `docs/lanes.md` changed in the pull request that changes a lane (Req 9.21); its "open item" notes removed as their code is fixed
-- [ ] A ledger row whose mechanism changed brought up to date in the same pull request
+- [x] Each cluster merged by the owner, its pull request naming the findings it closes (never with a closing keyword before an issue number)
+- [x] `docs/lanes.md` changed in the pull request that changes a lane (Req 9.21); its "open item" notes removed as their code is fixed
+- [x] A ledger row whose mechanism changed brought up to date in the same pull request
 
 ### FR-4: The evidence (Req 7.11)
 
@@ -57,8 +57,8 @@ THE Repository SHALL record the reading and its outcome in `triage/LOG.md` and t
 
 **Acceptance criteria:**
 
-- [ ] The LOG entry: the counts, the clusters and their pull requests, what was kept and why
-- [ ] `scripts/lint-live-evidence.sh .` green; the track listed under Completed
+- [x] The LOG entry: the counts, the clusters and their pull requests, what was kept and why
+- [x] `scripts/lint-live-evidence.sh .` green; the track listed under Completed
 
 ## Cluster 3.17b: the tag step (added 2026-12-03)
 

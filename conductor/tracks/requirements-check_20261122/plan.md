@@ -3,7 +3,7 @@
 **Track ID:** requirements-check_20261122
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-11-22
-**Status:** [~] in progress
+**Status:** [x] complete: the reading and the review (2026-11-23), the fixes of F1 to F38 (#452 to #471) and of the 56 low findings in seven batches (#474 to #590), closed on 2026-12-24
 
 ## Overview
 
@@ -29,7 +29,7 @@ Four phases. Phase 0 is this pull request: the track and task group 20; the owne
   - Done for F1 to F38 (every high and medium finding), 2026-11-23 to 2026-11-29. The owner stopped there on 2026-11-29 to execute what is decided: F39 to F94 (the 56 low findings) are plan 2.4
 - [x] **2.2 The fix clusters**: the dispositions grouped into pull requests and ordered, consumer and release exposure first; this plan's phase 3 written out from them
 - [x] **2.3 The pull request** with the dispositions, `kept-for-later.md` and this plan, after a read-only review; the owner merges (merged, #451)
-- [ ] **2.4 The 56 low findings (F39 to F94)**: decided by the owner by hand from `low-findings.md`, a sheet with each finding's options written by a separate agent, its suggestions apart in `low-findings-suggestions.md`; the decisions recorded in `review.md`, their fixes clustered after phase 3's
+- [x] **2.4 The 56 low findings (F39 to F94)**: decided by the owner by hand from `low-findings.md`, a sheet with each finding's options written by a separate agent, its suggestions apart in `low-findings-suggestions.md`; the decisions recorded in `review.md`, their fixes clustered after phase 3's
   - **Batch 2** (F58, F69, F70, F71, F72, F76, F80, F81; the owner's decisions of 2026-12-05; [spec](./spec.md#plan-24-batch-2-rescan-status-issue-and-page-added-2026-12-05)): Req 4.10 and 6.63 to 6.67 added and 6.47 reworded, documents first; then three pull requests, code test-first
     - [x] Documents first: the decisions ticked in low-findings.md, the spec section, the criteria and their amendment note, the ledger rows awaiting (merged with pull request A, #476)
     - [x] PR A, slice 1: F70, the unreachable `VEXUnresolved` path and the `--vex-reports` flag removed; the existing unscanned tests stay green
@@ -195,13 +195,13 @@ One cluster per pull request, in this order: consumer exposure first, then what 
     - [x] The review round (2026-12-03): F4 to F7, apply-tags.sh refuses a TAGS line outside IMAGE's repository, no crane copy (RED/GREEN-106); F1, F3, F9, `queue: max` and the lint's tighter refusals (RED/GREEN-107); Req 2.34 reworded by the owner's decision B, a skip only when a newer commit on main changes this definition, read from GitHub's compare through `push_selection` (RED/GREEN-108, test dd86403); the manual, lanes.md, this spec, review.md F10 and live-evidence rows 2.33 to 2.36 brought to it
     - [x] Slice 7: no tag moves back to an older build, the build commit of each tag's digest read from BuildKit's provenance record and ordered by GitHub's compare (RED/GREEN-109, 5a9681d, 72fb598); the manual, lanes.md, this spec, review.md F10 and live-evidence row 2.34 brought to it
     - [x] Slice 8: a later run of the same commit holds the tags, run ids compared as numbers, a missing run id treated as older with a warning, an unreadable build record moves no tag and fails the leg, `GITHUB_RUN_ID` required (RED/GREEN-110, 7e27a77, 105f3a6, the test b80e4b6); the manual, lanes.md, the 2.33 to 2.36 amendment note, this spec, review.md F10 and live-evidence row 2.34 brought to it
-    - [ ] The first release run after #471 merges: live-evidence rows 2.33 to 2.36 read and moved off awaiting
+    - [x] The first release runs after #471 read on 2026-12-24, 35 legs from 2026-12-08 on: live-evidence rows 2.33 and 2.35 exercised; 2.34 and 2.36 stay awaiting, each a release that must hold or stop its tags
 
 ## Phase 4: the evidence (task 20.4)
 
-- [ ] **4.1** The LOG entry, the ledger, task group 20 ticked, this track closed
+- [x] **4.1** The LOG entry, the ledger, task group 20 ticked, this track closed
 
 ## Final verification
 
-- [ ] Every FR's acceptance criteria met
-- [ ] The link check, `render-verification.sh --check`, `lint-live-evidence.sh`, `lint-log-anchors.sh` and every suite green
+- [x] Every FR's acceptance criteria met
+- [x] The link check, `render-verification.sh --check`, `lint-live-evidence.sh`, `lint-log-anchors.sh` and every suite green

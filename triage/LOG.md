@@ -7031,3 +7031,46 @@ without a version:
 **Not seen live.** No statement of a measured kind has been recorded since the
 rule's day, so no pull request has met the rule. Ledger row 6.74 stays
 unexercised until the first one does.
+
+## 2026-12-24: the requirements check closed (track requirements-check_20261122, task 20.4)
+
+*Images: none. Req 7.11; ledger rows 2.32, 2.33 and 2.35 exercised.*
+
+**The reading.** On 2026-11-23 nine readers held the 162 criteria of that day
+against the code at b8f18441: 93 held, 63 partial, 2 not held, 4 on the owner's
+side. Of 131 findings one was refuted by a second reader; the rest merged into
+94, F1 to F94: 4 high, 34 medium, 56 low.
+
+**The fixes.** The owner decided F1 to F38 from 2026-11-23 to 2026-11-29, and
+#452 to #471 built them. The 56 low ones followed in seven batches:
+
+| Batch | Pull requests |
+|---|---|
+| 1 | #474, #478 |
+| 2 | #476, #477, #480, #481, #483, #485 |
+| 3 | #512, #536, #545; F67 by a track of its own, #511 to #538 |
+| 4 | #565 |
+| 5 | #568 |
+| 6 | #575, #577, #578 |
+| 7 | #588, #590 |
+
+**The last look.** 30 low findings still carried a status line "still open" or
+"partly fixed". Four readers read them against main cb8c83bb on 2026-12-24: 28
+were fixed in every part, F76 and F81 lacked one sentence each. The closing pull
+request adds both and corrects the same false statements elsewhere.
+
+**Read late.** Ledger rows 2.33 to 2.36 waited for the first release after #471,
+and there had been 35 release legs since 2026-12-08. Release legs of one
+definition waited for each other (2.33). Every leg's tag step was green and none
+held its tags, so each tag read back the signed digest (2.35). Row 2.32's daily
+check was green in the 30 rescans read since 2026-12-03.
+Run ids are in the rows; the steps' conclusions, the jobs' times and their
+annotations were read, not the logs.
+
+**Not seen live.** A release that must hold its tags for a newer commit or
+build (2.34), and a tag that reads back another digest (2.36).
+
+**Kept for later,** in the track's kept-for-later.md: one component list for the
+e2e harness (R1), listing the whole registry namespace daily (I1), and the
+grafana chart pin, deprecated upstream (I3). Three claims that no second reader
+confirmed stay listed in review.md, "Held out, unconfirmed".

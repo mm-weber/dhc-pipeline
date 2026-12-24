@@ -563,16 +563,16 @@
   - [x] 19.7 Evidence: ledger rows 9.20 and 9.21, the LOG entry
     - _Requirements: Req 7.11, Req 9.20, Req 9.21_
 
-- [ ] 20. The requirements checked against the code (the owner's call of 2026-11-21: the requirements kept as written and checked in a track of their own; the method of the review of 2026-09-09). Executes before task 12; one pull request per task, phase 3 one per fix cluster; conductor track requirements-check_20261122
-  - [ ] 20.1 The reading: every live criterion held against the code at one commit, nine readings and a re-check, the documentation track's phase-5 findings confirmed or refuted; `review.md` in the track's folder
+- [x] 20. The requirements checked against the code (the owner's call of 2026-11-21: the requirements kept as written and checked in a track of their own; the method of the review of 2026-09-09). Executes before task 12; one pull request per task, phase 3 one per fix cluster; conductor track requirements-check_20261122
+  - [x] 20.1 The reading: every live criterion held against the code at one commit, nine readings and a re-check, the documentation track's phase-5 findings confirmed or refuted; `review.md` in the track's folder
     - _Requirements: Req 7.11_
-  - [ ] 20.2 The dispositions: each finding the owner's decision, the fix clusters ordered
-  - [ ] 20.3 The fixes, one pull request per cluster, code test-first
+  - [x] 20.2 The dispositions: each finding the owner's decision, the fix clusters ordered
+  - [x] 20.3 The fixes, one pull request per cluster, code test-first
     - Cluster 3.8 (finding F8) adds 2.31 and 2.32: the removed list, the comparison with the base of a pull request or of a push to main, the daily listing of removed repositories, the served_by mark for a fork
     - Cluster 3.8 (finding F23) rewords 6.20 and 6.22 and holds them in validate: a published VEX claim stays exactly as it is, a version bump appends a claim for the new published tag
     - The pull request after it (finding F23, the owner's decisions of 2026-12-01) amends 6.39 and 6.20: a wrong claim is corrected by a later under_investigation at the identical product and subcomponents, which the compiler and the status read as taking the claim back, first seen kept; a new claim at a floating tag is refused
     - _Requirements: Req 2.31, Req 2.32, Req 6.20, Req 6.22, Req 6.39_
-  - [ ] 20.4 Evidence: the LOG entry, the ledger rows whose mechanism changed
+  - [x] 20.4 Evidence: the LOG entry, the ledger rows whose mechanism changed
     - _Requirements: Req 7.11_
 
 - [ ] 21. The declared home finished, in small steps (RFC 0003, proposed in pull request #473; the owner's go of 2026-12-07: the small steps land in this repository). One conductor track per step, its spec amendment first, then one pull request built test-first

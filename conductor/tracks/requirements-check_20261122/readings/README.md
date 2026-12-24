@@ -70,3 +70,7 @@ The re-checkers saw only each finding's title and verified it from the code them
 ## The review of batch 7's code pull request, 2026-12-24
 
 [batch7-code-review-2026-12-24/](./batch7-code-review-2026-12-24/SHA256SUMS) holds the read-only review of commit `2f02c011` (batch 7's code), saved as the agent wrote it, unedited. Its findings and what was done with each are in the pull request's description.
+
+## The low findings read a last time, 2026-12-24
+
+[lows-2026-12-24/](./lows-2026-12-24/SHA256SUMS) holds the reading of the 30 low findings in [../low-findings.md](../low-findings.md) whose status line did not say fixed, before the track closed. One read-only reader agent per file, against main `cb8c83bb` on 2026-12-24, saved as the agent wrote it, unedited. `SHA256SUMS` in that folder holds each file's checksum.
