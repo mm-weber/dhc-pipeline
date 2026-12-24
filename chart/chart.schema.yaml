@@ -30,6 +30,8 @@ compat: include('compat', required=False)
 # v (Jetstack's cert-manager chart carries it), no build metadata and never
 # a range Helm would resolve to a newer chart. upstream.sha256 is the sha256
 # of the upstream chart archive, 64 lower-case hex without a prefix.
+# compat.issue is the upstream issue's https web address, without whitespace,
+# so the ask can be followed up.
 upstream:
   name: str()
   repository: str()
@@ -38,6 +40,6 @@ upstream:
 compat:
   variant: str()
   reason: str()
-  issue: str()
+  issue: regex('https://[^\s/]+(/\S*)?\Z')
   decided_at: day()
   review_by: day()
