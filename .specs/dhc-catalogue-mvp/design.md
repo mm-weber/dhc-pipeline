@@ -2286,6 +2286,30 @@ no help for the plugins Grafana strips); a reader of this repository's own on
 govulncheck's table code gave the same answers and is not drafted, because it
 carries third-party code with one file changed.
 
+**Function presence on every published platform (Req 6.73, 6.74; specified
+2026-12-24, task group 27, conductor track arm64-function-read_20261224).** The
+step above reads a pull request's build, linux/amd64 alone, while a compiled
+statement names every platform manifest of its image (6.29). Which functions a
+binary holds can differ by processor, so an absence shown on amd64 is no reading
+of arm64. Drafted, the track's open questions 1 to 4: the pull request that adds
+a statement with justification `vulnerable_code_not_in_execute_path` also reads
+the published images that statement's products name, a product's version being a
+tag of its repository and a product without a version naming every release tag
+of each definition that publishes there. Each tag is resolved to its platform
+manifests as the daily enumeration does, each manifest is pulled by its own
+digest, and the same two scripts read it, in a job on a runner of that
+manifest's processor, so `objcopy` is the runner's own and nothing is installed.
+The restore step's table gains the processor: a pair of Go release and processor
+is read only where the suite builds a program for it and finds the address its
+symbol table names, and every other pair is refused by name. A binary that
+cannot be read fails that pull request, never main. A tag nothing is published
+under yet is reported not measured and fails nothing, and an absence or
+call-site claim is not recorded for it. `scripts/lint-log-anchors.sh` asks such
+a claim for one cited report per platform (task 27.4). Not taken: a read at
+every release, whose report has no row for an advisory published later, and the
+daily rescan, which would export every platform image every day (the owner's
+choice of 2026-12-24).
+
 **Statement identity (Req 6.17–6.22).** A VEX statement that matches nothing is
 indistinguishable from one that worked, so `scripts/lint-vex-product.sh` checks
 the identifiers Trivy compares: the product is a `pkg:oci/` purl naming a real
@@ -2764,6 +2788,8 @@ ports:
 | An active definition has no product record, a record names a definition outside the active set, a kind or a proof the code does not know, a source address that does not fit the record's kind, or a stated proof other than the record's (from task 21.6) | validate.yml fails naming the definition and the word, the address or both proofs | 7.16 |
 | A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |
 | An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
+| A pull request adds an execute-path statement and a Go binary in a published platform manifest it names cannot be read precisely, or that manifest cannot be pulled or exported (from task 27.3) | the binary or the manifest is reported not measured by name, a binary with its Go release and processor; that job's evidence gate fails the pull request naming it | 6.73, 6.16 |
+| Such a statement names a tag nothing is published under (from task 27.3) | the tag is reported not measured by name and nothing fails; an absence or call-site claim for it has no report to cite and is refused by the anchor lint (from task 27.4) | 6.73, 6.74 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A start of an image does not print its definition's smoke text within 60 seconds | the build fails at the start naming the definition and the platform, the start's first and last lines under it, each behind a mark so none opens a workflow command; on main nothing is scanned, signed or tagged and the pushed digest stays untagged | 5.11, 5.12 |
