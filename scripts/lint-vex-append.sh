@@ -79,10 +79,11 @@
 # LINT_VEX_APPEND_NEW, when it names a file, gets the new claims (A2), one JSON
 # object per line with the keys file (the name below triage/vex), cve (as A2
 # reads it, in its own case), product (the @id as written), type and name (as A2
-# reads the purl), version ("" for none), status and justification (the
-# statement's own, null for none). It is written once, when A1 and A3 have said
-# which claims are new, whatever the verdict then is. The read of the published
-# images (Req 6.73) starts from it, so that new has one definition.
+# reads the purl, "" each for an @id that is no purl), version ("" for none),
+# status and justification (the statement's own, null for none). It is written
+# once, when A1 and A3 have said which claims are new, whatever the verdict then
+# is. The read of the published images (Req 6.73) starts from it, so that new
+# has one definition.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -388,7 +389,8 @@ if os.environ.get("LINT_VEX_APPEND_NEW"):
     with open(os.environ["LINT_VEX_APPEND_NEW"], "w", encoding="utf-8") as fh:
         for name, added in new.items():
             for claim in added:
-                kind, image = claim.subject[1]  # a purl's (type, name)
+                # a purl's (type, name); same_product's plain text, for an @id that is no purl, is neither
+                kind, image = claim.subject[1] if isinstance(claim.subject[1], tuple) else ("", "")
                 print(json.dumps({"file": name, "cve": claim.cve, "product": claim.product, "type": kind, "name": image,
                                   "version": claim.version, "status": claim.status,
                                   "justification": claim.justification}), file=fh)
