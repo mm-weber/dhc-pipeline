@@ -453,6 +453,12 @@ workflows:
           packages: write
           id-token: write
           attestations: write # GitHub's provenance statement for a release (Req 2.27, 2.30)
+      function-read-arm64:
+        # Req 6.73, 7.10: the read of a published linux/arm64 manifest. An
+        # arm64 binary is given its symbol back by the runner's own objcopy,
+        # which reads its own processor's files. Held equal to build.yml's
+        # line by scripts/lint-workflow-policy.sh.
+        runs-on: ubuntu-24.04-arm
   rescan.yml:
     schedule: "17 6 * * *"
     inputs:

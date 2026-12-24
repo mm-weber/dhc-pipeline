@@ -756,7 +756,22 @@ check(
       JSON.stringify(build),
     );
   }
-  check("workflow pins: build.yml yields exactly one dep", build.length === 1, `${build.length}`);
+  // Three steps of build.yml install govulncheck: the release job's step
+  // "govulncheck reachability" and the read of a published manifest in the
+  // jobs function-read-amd64 and function-read-arm64 (Req 6.73). GitHub reads
+  // a step's env as written, so each carries the pin under its own marker.
+  // One dependency name in one file: Renovate moves the three in one pull
+  // request, and a hand edit that moves one of them alone fails here.
+  check(
+    "workflow pins: build.yml yields exactly three deps, each go golang.org/x/vuln",
+    build.length === 3 && build.every((d) => d.datasource === "go" && d.depName === "golang.org/x/vuln"),
+    JSON.stringify(build),
+  );
+  check(
+    "workflow pins: the govulncheck pins of build.yml carry one and the same version",
+    new Set(build.map((d) => d.currentValue)).size === 1,
+    JSON.stringify(build.map((d) => d.currentValue)),
+  );
   check("workflow pins: no cosign-release key remains for this manager to miss (D4)", !/^\s+cosign-release:/m.test(read(".github/workflows/build.yml")) && !/^\s+cosign-release:/m.test(read(".github/workflows/rescan.yml")));
 
   // renovate and json5 are pinned once, in test/renovate/package.json, which
@@ -1398,7 +1413,9 @@ check(
   }
   const tcGroup = toolchains[0].group;
   check("pin rules go: both go.mod toolchain updates are in one group", !!tcGroup && toolchains.every((t) => t.group === tcGroup), JSON.stringify(toolchains.map((t) => t.group)));
-  for (const wf of ["validate.yml", "e2e.yml", "rescan.yml"]) {
+  // build.yml too since Req 6.73: its two jobs that read a published manifest
+  // set up Go as rescan.yml does, for the tools built from triage/rescan.
+  for (const wf of ["validate.yml", "e2e.yml", "rescan.yml", "build.yml"]) {
     const f = `.github/workflows/${wf}`;
     const text = read(f);
     const values = [...text.matchAll(/^\s*GOTOOLCHAIN:\s*go(\S+)\s*$/gm)].map((m) => m[1]);

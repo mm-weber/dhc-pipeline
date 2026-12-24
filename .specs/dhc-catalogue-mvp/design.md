@@ -2291,14 +2291,24 @@ carries third-party code with one file changed.
 step above reads a pull request's build, linux/amd64 alone, while a compiled
 statement names every platform manifest of its image (6.29). Which functions a
 binary holds can differ by processor, so an absence shown on amd64 is no reading
-of arm64. Drafted, the track's open questions 1 to 4: the pull request that adds
-a statement with justification `vulnerable_code_not_in_execute_path` also reads
-the published images that statement's products name, a product's version being a
-tag of its repository and a product without a version naming every release tag
-of each definition that publishes there. Each tag is resolved to its platform
-manifests as the daily enumeration does, each manifest is pulled by its own
-digest, and the same two scripts read it, in a job on a runner of that
-manifest's processor, so `objcopy` is the runner's own and nothing is installed.
+of arm64. Built 2026-12-24 (task 27.3), the track's four drafted answers
+standing since the owner merged them without a comment: the pull request that
+adds a statement with justification `vulnerable_code_not_in_execute_path` also
+reads the published images that statement's products name, a product's version
+being a tag of its repository and a product without a version naming every
+release tag of each definition that publishes there
+(`scripts/statement-images.sh`, added as `scripts/lint-vex-append.sh` counts
+it). Each tag is resolved to its platform manifests as the daily enumeration
+does (`scripts/image-manifests.sh`), each manifest is pulled by its own digest,
+and the same two scripts read it (`scripts/go-function-published.sh`), in a job
+on a runner of that manifest's processor, so `objcopy` is the runner's own.
+`build.yml` carries it in three jobs, one that lists the manifests and one read
+job per processor, because `scripts/lint-workflow-policy.sh` holds each job's
+runner to a declared value. The read jobs set up Go as the rescan does and
+install govulncheck at the build step's pin; the listing job installs `crane` as
+the release does. The read's step is not `continue-on-error`, so it needs no
+gate step behind it: each failure ends it with a line that names the manifest,
+and the build gate takes the three jobs as success or skipped.
 The restore step's table gains the processor: a pair of Go release and processor
 is read only where the suite builds a program for it and finds the address its
 symbol table names, and every other pair is refused by name. A binary that
@@ -2788,7 +2798,7 @@ ports:
 | An active definition has no product record, a record names a definition outside the active set, a kind or a proof the code does not know, a source address that does not fit the record's kind, or a stated proof other than the record's (from task 21.6) | validate.yml fails naming the definition and the word, the address or both proofs | 7.16 |
 | A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |
 | An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
-| A pull request adds an execute-path statement and a Go binary in a published platform manifest it names cannot be read precisely, or that manifest cannot be pulled or exported (from task 27.3) | the binary or the manifest is reported not measured by name, a binary with its Go release and processor; that job's evidence gate fails the pull request naming it | 6.73, 6.16 |
+| A pull request adds an execute-path statement and a Go binary in a published platform manifest it names cannot be read precisely, or that manifest cannot be pulled or exported (from task 27.3) | the binary or the manifest is reported not measured by name, a binary with its Go release and processor; the read's own leg fails naming it, and the build gate with it | 6.73, 6.16 |
 | Such a statement names a tag nothing is published under (from task 27.3) | the tag is reported not measured by name and nothing fails; an absence or call-site claim for it has no report to cite and is refused by the anchor lint (from task 27.4) | 6.73, 6.74 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, a reason of more than one line, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |

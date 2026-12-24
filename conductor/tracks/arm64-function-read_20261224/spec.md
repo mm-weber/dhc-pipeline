@@ -65,10 +65,10 @@ WHEN a pull request adds a VEX source statement recording not_affected with just
 
 **Acceptance criteria:**
 
-- [ ] A script with a suite lists each `repository:tag` a pull request's added statements name: a version is that tag; no version is every release tag of each definition publishing to that repository; a statement with another justification or status names none; each case seen failing first
-- [ ] Each tag is resolved to its platform manifests, and each manifest is pulled by its own digest, never by a tag with a platform flag
-- [ ] The report is the one `scripts/go-function-report.sh` writes, under a heading that names the tag, the platform and the manifest's digest, in the run's summary and as one notice per binary
-- [ ] The pull request's own build is read as today (Req 6.13 unchanged)
+- [x] A script with a suite lists each `repository:tag` a pull request's added statements name: a version is that tag; no version is every release tag of each definition publishing to that repository; a statement with another justification or status names none; each case seen failing first (`scripts/statement-images.sh`, six cases; added is what `scripts/lint-vex-append.sh` counts as new, which it now also writes to a file; the case of another status or justification passed at once and was seen failing against two altered copies)
+- [x] Each tag is resolved to its platform manifests, and each manifest is pulled by its own digest, never by a tag with a platform flag (`scripts/image-manifests.sh`, eight cases; `scripts/go-function-published.sh` pulls `<repository>@<digest>`)
+- [x] The report is the one `scripts/go-function-report.sh` writes, under a heading that names the tag, the platform and the manifest's digest, in the run's summary and as one notice per binary (the heading names every tag that serves the manifest, joined by commas)
+- [x] The pull request's own build is read as today (Req 6.13 unchanged) (the build's step is untouched and does not call the new script, see the plan's deviations)
 
 ### FR-3: Each manifest read on a runner of its processor (Req 6.73, 7.5, 7.10; open question 1)
 
@@ -76,9 +76,9 @@ THE Scan Pipeline SHALL read each such manifest in a job on a runner of that man
 
 **Acceptance criteria:**
 
-- [ ] The job runs on `ubuntu-latest` for linux/amd64 and on `ubuntu-24.04-arm` for linux/arm64, the second declared under `workflows` in `catalogue-policy.yaml` and held by `scripts/lint-workflow-policy.sh`
-- [ ] `scripts/go-function-scan.sh` calls `objcopy` as today: no cross tool, no edit of a file's header
-- [ ] The job holds read permissions only: it publishes nothing and writes to no branch
+- [x] The job runs on `ubuntu-latest` for linux/amd64 and on `ubuntu-24.04-arm` for linux/arm64, the second declared under `workflows` in `catalogue-policy.yaml` and held by `scripts/lint-workflow-policy.sh` (two jobs, one per processor, since the lint holds a job's runner to a declared value; run 51615086375 ran the arm64 legs on `ubuntu-24.04-arm`)
+- [x] `scripts/go-function-scan.sh` calls `objcopy` as today: no cross tool, no edit of a file's header (the script is unchanged; GNU Binutils 2.42 on the arm64 runner)
+- [x] The job holds read permissions only: it publishes nothing and writes to no branch (the workflow's `contents: read`, no block of the jobs' own; the images are pulled without a login)
 
 ### FR-4: What cannot be read is named, and a binary that cannot be read is red (Req 6.73, 6.16)
 
@@ -86,9 +86,9 @@ IF a Go binary in such a manifest, or such a manifest itself, cannot be read as 
 
 **Acceptance criteria:**
 
-- [ ] The job's evidence gate reads what the build's gate reads (installed, built, exported, listed, broken, refused, reported), each failing by name
-- [ ] A manifest that cannot be pulled or exported is red by name: a partial filesystem would read as measured (finding F21)
-- [ ] A tag the registry does not hold is one notice and one line of the summary, and the job is green
+- [x] The job's evidence gate reads what the build's gate reads (installed, built, exported, listed, broken, refused, reported), each failing by name (built without a gate step, see the plan's deviations: the read's step is not `continue-on-error`, so each of these ends the script with its own line naming the manifest; fourteen cases in `scripts/go-function-published_test.sh`)
+- [x] A manifest that cannot be pulled or exported is red by name: a partial filesystem would read as measured (finding F21)
+- [x] A tag the registry does not hold is one notice and one line of the summary, and the job is green (the registry's two answers, `MANIFEST_UNKNOWN` and `DENIED`; not seen live)
 
 ### FR-5: The claim cites a report per platform manifest (Req 6.74, 6.15)
 
@@ -106,8 +106,8 @@ THE Repository SHALL record this change's first live readings in its ledger and 
 
 **Acceptance criteria:**
 
-- [ ] Phase 2's pull request carries one drill commit that adds such a statement and is taken out before the merge: its run reads both platform manifests of grafana and of one cert-manager image, every Go binary read, none refused
-- [ ] The control, in that run: grafana's arm64 server, which keeps its symbol table, read as shipped and again stripped and given its symbol back; the two function lists are equal
+- [x] Phase 2's pull request carries one drill commit that adds such a statement and is taken out before the merge: its run reads both platform manifests of grafana and of one cert-manager image, every Go binary read, none refused (run 51615086375 on #591; a second drill commit showed the red path on cert-manager-webhook, run 51621389472)
+- [x] The control, in that run: grafana's arm64 server, which keeps its symbol table, read as shipped and again stripped and given its symbol back; the two function lists are equal (394,385 functions both ways)
 - [ ] Ledger rows 6.73 and 6.74; one LOG entry
 
 ## Scope

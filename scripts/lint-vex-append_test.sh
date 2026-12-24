@@ -22,6 +22,8 @@
 #      components) floats, and a new claim at it is refused (19).
 # A vulnerability name or @id, a product @id or a subcomponent @id of the head
 # holds no control character (17).
+# LINT_VEX_APPEND_NEW names a file the lint writes its new claims (A2) to, one
+# JSON object per line (20), also for a product @id that is no purl (21).
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -1046,6 +1048,83 @@ fresh; tags app 'tags:' '  - 2.0'; tags app-compat 'tags:' '  - 2.0.1'; at 2.0; 
 fresh; tags app 'tags:' '  - 1.0' '  - 1.0.5'; at 1.0; passes "19 (d) the published 1.0 followed, though it floats"
 fresh; tags app 'tags:' '  - 1.0' '  - 1.0.5'; at 1.0 "$NAME = 'CVE-2026-3001'"
 floating "19 (d) another CVE at the floating 1.0" CVE-2026-3001 "pkg:oci/app@1.0?$QUAL" 1.0 1.0.5
+
+# 20: LINT_VEX_APPEND_NEW names a file, and the lint writes its new claims
+#    there: the claims its last line counts, those of the head that no claim of
+#    the base takes. The read of the published images (Req 6.73) starts from
+#    that file, so that new has one definition. Each claim is one line, a JSON
+#    object with exactly these keys:
+#      file           the name of the claim's file below triage/vex
+#      cve            the vulnerability as the lint names it (the name, trimmed)
+#      product        the product's @id as written
+#      type, name     the purl's type in lower case and its last path segment,
+#                     as A2 reads the product
+#      version        the purl's version, "" for none
+#      status, justification  the statement's own, null for no justification
+#    A claim the base holds gets no line. The base here is one claim, the fixed
+#    one on CVE-2026-1002 about app@1.0 (2026-11-02T00:00:00Z). The head keeps
+#    it and adds four, each later and none in the future: two in the same file,
+#    from one not_affected statement about two products at a published tag, and
+#    two in a new file, one without a version (its name with spaces around it,
+#    its type in upper case, a namespace before its name) and one fixed. The
+#    lines are compared as a set, each read by itself, so neither their order
+#    nor that of their keys matters.
+WEB=repository_url=ghcr.io%2Facme%2Fimgs%2Fweb
+MORE=CVE-2026-3001.openvex.json
+fresh; rm "$SB/base/$VEX/$TWO" "$SB/head/$VEX/$TWO"; both 'del s[0]'
+change head "$ONE" "s.append({'vulnerability': {'name': 'CVE-2026-1002'}, 'status': 'not_affected', 'justification': 'vulnerable_code_not_in_execute_path',
+  'timestamp': '2026-11-03T00:00:00Z', 'products': [{'@id': 'pkg:oci/app@1.1?$QUAL'}, {'@id': 'pkg:oci/web@1.1?$WEB'}]})"
+cat > "$SB/head/$VEX/$MORE" <<JSON
+{
+  "@context": "https://openvex.dev/ns/v0.2.0", "@id": "https://openvex.dev/docs/more",
+  "author": "triage", "version": 1, "timestamp": "2026-11-04T00:00:00Z",
+  "statements": [
+    {"vulnerability": {"name": " CVE-2026-3001 "}, "status": "not_affected",
+     "justification": "vulnerable_code_not_present", "timestamp": "2026-11-04T00:00:00Z",
+     "products": [{"@id": "pkg:OCI/acme/web?$WEB"}]},
+    {"vulnerability": {"name": "CVE-2026-3001"}, "status": "fixed", "timestamp": "2026-11-05T00:00:00Z",
+     "products": [{"@id": "pkg:oci/app@1.0?$QUAL"}]}
+  ]
+}
+JSON
+WANT=$(jq -cS . <<JSON | sort
+{"file": "$ONE", "cve": "CVE-2026-1002", "product": "pkg:oci/app@1.1?$QUAL", "type": "oci", "name": "app", "version": "1.1", "status": "not_affected", "justification": "vulnerable_code_not_in_execute_path"}
+{"file": "$ONE", "cve": "CVE-2026-1002", "product": "pkg:oci/web@1.1?$WEB", "type": "oci", "name": "web", "version": "1.1", "status": "not_affected", "justification": "vulnerable_code_not_in_execute_path"}
+{"file": "$MORE", "cve": "CVE-2026-3001", "product": "pkg:OCI/acme/web?$WEB", "type": "oci", "name": "web", "version": "", "status": "not_affected", "justification": "vulnerable_code_not_present"}
+{"file": "$MORE", "cve": "CVE-2026-3001", "product": "pkg:oci/app@1.0?$QUAL", "type": "oci", "name": "app", "version": "1.0", "status": "fixed", "justification": null}
+JSON
+)
+NEW="$SB/new"; LINT_VEX_APPEND_NEW="$NEW" run
+GOT="no such file"; [ ! -f "$NEW" ] || GOT=$(jq -cSR fromjson "$NEW" 2>&1 | sort)
+[ "$RC" -eq 0 ] && [ "$GOT" = "$WANT" ] && pass "20 the new claims in the file LINT_VEX_APPEND_NEW names, a line each and none for the published claim" \
+  || fail "20 the new claims in the file LINT_VEX_APPEND_NEW names, a line each and none for the published claim" "want: exit 0 and in that file these lines, in any order:" "$WANT" "exit=$RC" "the file: $GOT" "got: $OUT"
+
+# 21: LINT_VEX_APPEND_NEW, a new claim whose product @id is no purl has its line
+#    too: the product as written, type and name "", and the version as the lint
+#    reads it, which is none. A2 reads such an @id as one text, not as a type
+#    and a name, and the write took that text for the pair. So a plain word
+#    ended the lint in a Python traceback with the file cut short, and an @id
+#    whose text is two characters long, as the number 42 is (the string "42"
+#    is four to the lint, with its quotes), was written as the type 4 and the
+#    name 2. The verdict is the one without the variable, exit code and lines:
+#    here exit 0 and the summary line, because no rule of this lint asks a
+#    product to be a purl. The head adds one statement about three products: a
+#    purl at a published tag, the number 42 and the word not-a-purl. The file
+#    is compared as in 20.
+fresh
+change head "$ONE" "s.append({'vulnerability': {'name': 'CVE-2026-3001'}, 'status': 'not_affected', 'justification': 'vulnerable_code_not_in_execute_path',
+  'timestamp': '2026-11-03T00:00:00Z', 'products': [{'@id': 'pkg:oci/app@1.1?$QUAL'}, {'@id': 42}, {'@id': 'not-a-purl'}]})"
+WANT=$(jq -cS . <<JSON | sort
+{"file": "$ONE", "cve": "CVE-2026-3001", "product": "pkg:oci/app@1.1?$QUAL", "type": "oci", "name": "app", "version": "1.1", "status": "not_affected", "justification": "vulnerable_code_not_in_execute_path"}
+{"file": "$ONE", "cve": "CVE-2026-3001", "product": 42, "type": "", "name": "", "version": "", "status": "not_affected", "justification": "vulnerable_code_not_in_execute_path"}
+{"file": "$ONE", "cve": "CVE-2026-3001", "product": "not-a-purl", "type": "", "name": "", "version": "", "status": "not_affected", "justification": "vulnerable_code_not_in_execute_path"}
+JSON
+)
+run; PLAIN="exit=$RC $OUT" # the verdict without the variable
+NEW="$SB/new"; LINT_VEX_APPEND_NEW="$NEW" run
+GOT="no such file"; [ ! -f "$NEW" ] || GOT=$(jq -cSR fromjson "$NEW" 2>&1 | sort)
+[ "exit=$RC $OUT" = "$PLAIN" ] && ! grep -q Traceback <<<"$OUT" && [ "$GOT" = "$WANT" ] && pass "21 a new claim whose product @id is no purl has its line, type and name empty, and the verdict is the one without the variable" \
+  || fail "21 a new claim whose product @id is no purl has its line, type and name empty, and the verdict is the one without the variable" "want: the exit code and the lines as without the variable, no Traceback, and in that file these lines, in any order:" "$WANT" "without the variable: $PLAIN" "with it: exit=$RC $OUT" "the file: $GOT"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-vex-append tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
