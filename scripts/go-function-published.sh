@@ -6,24 +6,41 @@
 # given to a manifest that is already in the registry. <tags> is the tag, or the comma-joined tags,
 # that serve the manifest, and <platform> is os/architecture, as scripts/image-manifests.sh prints
 # them; both are labels only. <digest> is the manifest's own sha256 digest and alone decides what
-# is read: the image is pulled as <repository>@<digest>, never by a tag and never with a platform
-# flag. Its filesystem is exported (docker create, docker export into tar, docker rm) into a work
-# directory of the script's own, made with mktemp and removed when the script ends; the exported
-# filesystem is removed as soon as the scan is done. scripts/go-function-scan.sh reads its Go
-# binaries against govulncheck's own database, and scripts/go-function-report.sh writes the report
-# from what the scan wrote. On standard output, in this order:
+# is read.
+# Before it pulls anything, the script prepares the tools of the read, as the build's step does at
+# its start, in a work directory of its own, made with mktemp and removed when the script ends:
+#   govulncheck          go install golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION, the
+#                        version the job pins, which has to be set; the bin of go env GOPATH
+#                        first on PATH
+#   gofunc-address, advisory-functions
+#                        go build in triage/rescan of the repository this script lies in,
+#                        wherever it is called from, into <work directory>/bin, first on PATH
+#   <work directory>/go-advisories-db
+#                        the folder ADVISORIES names (default triage/go-advisories of that
+#                        repository), written as a database of its own by
+#                        scripts/go-advisories-db.sh
+# The image is then pulled as <repository>@<digest>, never by a tag and never with a platform
+# flag. Its filesystem is exported (docker create, docker export into tar, docker rm) into the
+# work directory and removed as soon as the scan is done. scripts/go-function-scan.sh reads its Go
+# binaries against govulncheck's own database and then that one, and scripts/go-function-report.sh
+# writes the report from what the scan wrote. On standard output, in this order:
 #   ::notice::<repository>@<digest>: <binary>: ...   one line per Go binary, its answers counted,
 #                                                    as the build's step prints it
 #   ### Go functions: <repository>:<tags> (<platform>, <digest>)
 #                                                    the heading, an empty line, then the report
 #                                                    as scripts/go-function-report.sh wrote it
-# What docker and the scan print goes to standard error, so that it never lands in the section.
-# Exit 0 when the manifest was read; 2 for usage. A command that fails ends the read where it
-# stands, with its exit code.
+# What go, docker and the scripts it runs print goes to standard error, so that it never lands in
+# the section. Exit 0 when the manifest was read; 2 for usage, or when GOVULNCHECK_VERSION is not
+# set. A command that fails ends the read where it stands, with its exit code.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
   echo "usage: go-function-published.sh <repository> <tags> <platform> <digest>" >&2
+  exit 2
+fi
+# The version of govulncheck is the job's pin (Req 7.5): one written here would be a second pin.
+if [ -z "${GOVULNCHECK_VERSION:-}" ]; then
+  echo "go-function-published.sh: GOVULNCHECK_VERSION is not set; it names the version of govulncheck to install" >&2
   exit 2
 fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,11 +51,34 @@ digest=$4
 # The manifest is named by its digest wherever the build's step names its ref.
 ref="$repository@$digest"
 
-# The export, what the scan writes and the report live here, and go when the script ends.
+# The tools built here, the export, what the scan writes and the report live here, and go when
+# the script ends.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# docker's own output goes to standard error: standard output is the notices and the section.
+# The tools of the read, before anything is pulled. What they print goes to standard error:
+# standard output is the notices and the section.
+go version >&2
+# govulncheck at the exact version the job pins, compiled from source via the module proxy; the Go
+# sumdb gives every module version go.sum-style checksum verification.
+go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" >&2
+PATH="$(go env GOPATH)/bin:$PATH"; export PATH
+
+# The measurement of FR-2 to FR-5: our own two commands, built from triage/rescan of the
+# repository this script lies in, not of the caller's directory, the go command checking every
+# module against the checksum database as it does for govulncheck. gofunc-address gives a stripped
+# binary its one symbol back (ADR 0007, decision 1); advisory-functions checks a hand-written
+# entry's names at the module version the binary carries (Req 6.69).
+(cd "$(dirname "$HERE")/triage/rescan" && go build -o "$work/bin/" ./cmd/gofunc-address ./cmd/advisory-functions) >&2
+PATH="$work/bin:$PATH"; export PATH
+# The folder's hand-written advisories as a database of their own, the second lookup beside
+# govulncheck's own database, whose address this repository never writes (the owner's option A of
+# 2026-12-15, ADR 0007, third amendment; Req 7.13). An empty folder gives an empty database.
+ADVISORIES=${ADVISORIES:-$(dirname "$HERE")/triage/go-advisories}
+localdb="$work/go-advisories-db"
+"$HERE/go-advisories-db.sh" "$ADVISORIES" "$localdb" >&2
+
+# docker's own output goes to standard error too.
 docker pull "$ref" >&2
 
 # Export the image filesystem rather than guessing paths: which Go binaries an upstream tarball
@@ -60,8 +100,9 @@ docker rm -f "$cid" >/dev/null || echo "::warning::the temporary container ${cid
 chmod -R u+rwX "$work/rootfs" || echo "::warning::some files of ${ref} could not be made readable; go-candidates below names them" >&2
 
 # Every Go binary of the manifest (scripts/go-function-scan.sh), asked against govulncheck's own
-# database. The scan's last lines, its counts, go to standard error with the rest of the log.
-"$HERE/go-function-scan.sh" "$work/rootfs" "$work/gv" default >&2
+# database and then the folder's. The scan's last lines, its counts, go to standard error with the
+# rest of the log.
+"$HERE/go-function-scan.sh" "$work/rootfs" "$work/gv" default "file://$localdb" >&2
 # Drop the export as soon as the scan is done: a repackaged image is about 1.1 GB, and the report
 # reads only what the scan wrote.
 rm -rf "$work/rootfs"

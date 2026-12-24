@@ -6,11 +6,16 @@
 # .github/workflows/build.yml, step "govulncheck reachability (Req 6.13)". <tags> is the tag, or
 # the comma-joined tags, that serve the manifest, and is a label only; <platform> is
 # os/architecture; <digest> is the manifest's own sha256 digest. The script
+#   prepares the tools of the read before it pulls anything, as the build's step does:
+#     govulncheck installed at the version GOVULNCHECK_VERSION names, gofunc-address and
+#     advisory-functions built from triage/rescan of this repository, and the folder ADVISORIES
+#     names, triage/go-advisories by default, written as a database of its own by
+#     scripts/go-advisories-db.sh;
 #   pulls the image as <repository>@<digest>, never by a tag and never with a platform flag;
 #   exports its filesystem (docker create, docker export into tar, docker rm) into a work
 #     directory of its own;
-#   runs scripts/go-function-scan.sh over it, and scripts/go-function-report.sh over what the
-#     scan wrote;
+#   runs scripts/go-function-scan.sh over it, against govulncheck's own database and then that
+#     one, and scripts/go-function-report.sh over what the scan wrote;
 #   prints on standard output a section headed
 #       ### Go functions: <repository>:<tags> (<platform>, <digest>)
 #     that holds the report;
@@ -21,10 +26,11 @@
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
 # tar archive of a filesystem the case built in its sandbox. The scripts the one tested runs,
-# scripts/go-function-scan.sh with scripts/go-candidates.sh and scripts/go-function-report.sh, are
-# the real ones, and so are jq and tar. So a case reads what was called, with what, and what was
-# printed, without a registry, Docker, Go, govulncheck or a real binary. ADVISORIES points at a
-# folder in the sandbox, so no case reads triage/go-advisories.
+# scripts/go-advisories-db.sh, scripts/go-function-scan.sh with scripts/go-candidates.sh and
+# scripts/go-function-report.sh, are the real ones, and so are jq and tar. So a case reads what
+# was called, with what, and what was printed, without a registry, Docker, Go, govulncheck or a
+# real binary. ADVISORIES points at a folder in the sandbox, so no case reads
+# triage/go-advisories.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PUBLISHED="$HERE/go-function-published.sh"
@@ -36,15 +42,18 @@ pass() { TOTAL=$((TOTAL+1)); echo "ok   $1"; }
 fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 
 # fresh: a sandbox with an empty image filesystem, IMAGE, which the case fills and the docker
-# stand-in exports; an empty folder of advisories; a folder for temporary files; the fixtures the
-# govulncheck stand-in prints; and the stand-ins themselves. CALLS is the log they share: one line
-# per call, the tool's name, then its arguments, each after one space. CID is the container id
-# docker create prints, made up: 64 hex digits, as docker writes one.
+# stand-in exports; an empty folder of advisories; a folder for temporary files and an empty one
+# the script is started in; the fixtures the govulncheck stand-in prints; and the stand-ins
+# themselves. CALLS is the log they share: one line per call, the tool's name, then its arguments,
+# each after one space; a go build adds a line of its own, go: build run in <directory>. CID is
+# the container id docker create prints, made up: 64 hex digits, as docker writes one. VERSION is
+# what run sets GOVULNCHECK_VERSION to, the build's pin unless a case names another before run.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
-  mkdir -p "$IMAGE" "$ADV" "$FIX" "$SB/bin" "$SB/tmp"
+  mkdir -p "$IMAGE" "$ADV" "$FIX" "$SB/bin" "$SB/tmp" "$SB/cwd"
   CALLS="$SB/calls"; : > "$CALLS"
+  VERSION=v1.6.0
   CID=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88
   # What govulncheck -mode=extract prints: the header, then the body (the shape of the samples),
   # here of a linux/arm64 binary.
@@ -79,8 +88,10 @@ case "${1:-}" in
     fi ;;
   # What the script asks of go when it prepares its tools: an install and a build that go well
   # and write nothing, so that govulncheck, gofunc-address and advisory-functions stay the
-  # stand-ins, and a GOPATH inside the sandbox, whose bin holds no tool.
-  install|build) ;;
+  # stand-ins, and a GOPATH inside the sandbox, whose bin holds no tool. A build also logs the
+  # directory it is run in, which is where go looks for the packages it is given.
+  install) ;;
+  build) printf 'go: build run in %s\n' "$(pwd -P)" >> "$CALLS" ;;
   env) [ "${2:-}" = GOPATH ] || exit 2; printf '%s\n' "$SB/gopath" ;;
   *) exit 2 ;;
 esac
@@ -144,10 +155,12 @@ elf() { # path
 }
 
 # run: the script on the arguments given, the stand-ins first on PATH and GOVULNCHECK_VERSION set
-# as the job sets it; stdout in OUT, stderr in ERR, the exit code in RC. TMPDIR is a folder of the
-# sandbox, so a work directory the script makes with mktemp is removed with the sandbox.
+# to VERSION, as the job sets it; stdout in OUT, stderr in ERR, the exit code in RC. The script is
+# started in an empty folder of the sandbox, so nothing it does hangs on where it is called from.
+# TMPDIR is a folder of the sandbox, so a work directory the script makes with mktemp is removed
+# with the sandbox.
 run() { # repository, tags, platform, digest
-  OUT=$(PATH="$SB/bin:$PATH" GOVULNCHECK_VERSION=v1.6.0 ADVISORIES="$ADV" TMPDIR="$SB/tmp" \
+  OUT=$(cd "$SB/cwd" && PATH="$SB/bin:$PATH" GOVULNCHECK_VERSION="$VERSION" ADVISORIES="$ADV" TMPDIR="$SB/tmp" \
     "$PUBLISHED" "$@" 2>"$SB/.stderr"); RC=$?
   ERR=$(cat "$SB/.stderr")
 }
@@ -182,6 +195,46 @@ elif ! grep -qFx -- "$heading" <<<"$OUT"; then fail "$name" "no line on stdout: 
 elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the heading, stdout does not hold the section scripts/go-function-report.sh writes for usr/bin/app:" "$want" "--- stdout:" "$OUT"
 elif [ "$(grep -c . <<<"$notices")" -ne 1 ]; then fail "$name" "not exactly one ::notice:: line on stdout" "--- stdout:" "$OUT"
 elif [[ "$notices" != *"$repo@$digest"* ]] || [[ "$notices" != *usr/bin/app* ]]; then fail "$name" "the notice does not name $repo@$digest and usr/bin/app" "$notices"
+else pass "$name"; fi
+
+# 2: the script prepares the tools of the read itself, before it pulls anything, as the build's
+# step does at its start (Req 6.69, 6.73). The manifest of case 1, with GOVULNCHECK_VERSION naming
+# v1.5.1, which is not the build's pin, so a version written into the script would show.
+# govulncheck is installed at that version. gofunc-address and advisory-functions are built in
+# triage/rescan of this repository, wherever the script is called from: run starts it in the
+# sandbox. The real scripts/go-advisories-db.sh writes the folder ADVISORIES names into a
+# directory as a database of its own, and its closing line names that directory and, the folder
+# being empty, no entry. The scan is asked against govulncheck's own database and then that
+# directory, so the one binary is scanned twice: without -db, then with -db file://<directory>.
+name="the tools of the read, prepared before the pull: go install govulncheck@<GOVULNCHECK_VERSION>, go build of gofunc-address and advisory-functions in triage/rescan, the folder ADVISORIES names written as a database by scripts/go-advisories-db.sh, the scan without -db and then with -db file://<that database>, exit 0"
+fresh
+elf "$IMAGE/usr/bin/app"
+VERSION=v1.5.1
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+install="go install golang.org/x/vuln/cmd/govulncheck@v1.5.1"
+build='go build -o <directory>/ ./cmd/gofunc-address ./cmd/advisory-functions'
+rescan=$(cd "$(dirname "$HERE")/triage/rescan" && pwd -P)
+at_install=$(grep -nFx -- "$install" "$CALLS" | head -n1 | cut -d: -f1)
+at_build=$(grep -nE '^go build -o [^ ]+/ \./cmd/gofunc-address \./cmd/advisory-functions$' "$CALLS" | head -n1 | cut -d: -f1)
+at_pull=$(grep -nFx -- "docker pull $repo@$digest" "$CALLS" | head -n1 | cut -d: -f1)
+built_in=$(sed -n 's/^go: build run in //p' "$CALLS")
+scans=$(grep -E '^govulncheck -mode=binary ' "$CALLS")
+n_scans=$(grep -c . <<<"$scans")
+# The directory of the second database, as the second scan names it.
+db=$(sed -n '2s|^govulncheck -mode=binary -db file://\([^ ]*\) .*|\1|p' <<<"$scans")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ -z "$at_install" ]; then fail "$name" "no call: $install" "--- calls:" "$(cat "$CALLS")"
+elif [ -z "$at_build" ]; then fail "$name" "no call: $build" "--- calls:" "$(cat "$CALLS")"
+elif [ "$built_in" != "$rescan" ]; then fail "$name" "the build is not run in $rescan" "--- calls:" "$(cat "$CALLS")"
+elif [ -z "$at_pull" ] || [ "$at_install" -ge "$at_pull" ] || [ "$at_build" -ge "$at_pull" ]; then fail "$name" "go install and go build do not both come before docker pull" "--- calls:" "$(cat "$CALLS")"
+elif [ "$n_scans" -ne 2 ]; then fail "$name" "$n_scans govulncheck -mode=binary calls, wanted 2: one binary against two databases" "--- calls:" "$(cat "$CALLS")"
+elif [[ "$(sed -n 1p <<<"$scans")" == *" -db "* ]]; then fail "$name" "the first scan carries -db, where govulncheck's own database is asked without" "$scans"
+elif [ -z "$db" ]; then fail "$name" "the second scan carries no -db file://<directory>" "$scans"
+# What the real scripts/go-advisories-db.sh prints when it writes the sandbox's folder there.
+elif ! merged=$("$HERE/go-advisories-db.sh" "$ADV" "$db") || ! grep -qFx -- "$merged" <<<"$OUT"$'\n'"$ERR"; then fail "$name" "neither stdout nor stderr holds the closing line of scripts/go-advisories-db.sh for the folder ADVISORIES names and the directory the scan was given:" "$merged" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
