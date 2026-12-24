@@ -47,11 +47,21 @@
 #   ::error::<repository>@<digest> (<platform>): the filesystem could not be exported, so nothing
 #     of it was read: a partial filesystem would read as measured (Req 6.73, finding F21)
 # standard output stays empty, and a container that was created is still removed.
+# A Go binary the scan could not read precisely fails the read by name: what was not read proves
+# nothing (Req 6.16). The scan records such a binary with its reason and ends well, and the section
+# is printed whole, the report showing the binary as not measured with that reason, which is the
+# evidence. For each such binary standard error holds one line
+#   ::error::<repository>@<digest> (<platform>): <the binary's path in the image> (<its Go
+#     release>): not read, <the reason as the scan recorded it> (Req 6.73, 6.16)
+# and the exit is 1, after the section. The processor is the manifest's platform. The Go release
+# is the last word of what go version <file> prints for the binary, asked before the exported
+# filesystem is removed, and "unknown Go release" where go cannot say it. A binary that was read
+# gets no such line.
 # What go, docker and the scripts it runs print goes to standard error, so that it never lands in
 # the section. Exit 0 when the manifest was read, also when it holds no Go binary; 1 when it could
-# not be pulled or its filesystem could not be exported, whatever the tool's exit code was; 2 for
-# usage, or when GOVULNCHECK_VERSION is not set. Any other command that fails ends the read where
-# it stands, with its exit code.
+# not be pulled or its filesystem could not be exported, whatever the tool's exit code was, or
+# when a Go binary of it could not be read precisely; 2 for usage, or when GOVULNCHECK_VERSION is
+# not set. Any other command that fails ends the read where it stands, with its exit code.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -141,16 +151,28 @@ fi
 # database and then the folder's. The scan's last lines, its counts, go to standard error with the
 # rest of the log.
 "$HERE/go-function-scan.sh" "$work/rootfs" "$work/gv" default "file://$localdb" >&2
-# Drop the export as soon as the scan is done: a repackaged image is about 1.1 GB, and the report
-# reads only what the scan wrote.
-rm -rf "$work/rootfs"
 
 # binaries.tsv gives each Go binary's label and directory, which is what the report is called with.
+# A binary the scan could not read precisely is named with its reason and its Go release (FR-3),
+# and the read is red for it, after the section. The release is go's own word for the file, asked
+# here while the export is still there: not every reason the scan records names it. The processor
+# is the manifest's platform. The list is read on its own descriptor: a tool in the loop that reads
+# its stdin would otherwise take the lines still to come.
+refused_n=0
 args=()
-while IFS=$'\t' read -r label dir; do
+while IFS=$'\t' read -r -u 3 label dir; do
   [ -n "$label" ] || continue
   args+=("${label}=$work/gv/${dir}")
-done <"$work/gv/binaries.tsv"
+  if [ -f "$work/gv/${dir}/refused" ]; then
+    refused_n=$((refused_n + 1))
+    release=$(go version "$work/rootfs/$label") || release=""
+    release=${release##* }
+    echo "::error::${ref} (${platform}): ${label} (${release:-unknown Go release}): not read, $(head -n1 "$work/gv/${dir}/refused") (Req 6.73, 6.16)" >&2
+  fi
+done 3<"$work/gv/binaries.tsv"
+# Drop the export as soon as the scan is done and its refusals are named: a repackaged image is
+# about 1.1 GB, and the report reads only what the scan wrote.
+rm -rf "$work/rootfs"
 
 # A manifest that holds no Go binary has nothing to report and nothing to count: the report, which
 # takes at least one binary, is not called, and no notice is printed.
@@ -178,3 +200,5 @@ if [ "${#args[@]}" -eq 0 ]; then
 else
   cat "$work/report.md"
 fi
+# The section is printed whole, the binary that was not read among it; the read is red for it.
+[ "$refused_n" = 0 ] || exit 1

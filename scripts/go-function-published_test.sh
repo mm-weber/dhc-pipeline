@@ -37,6 +37,14 @@
 #     nothing of it was read: a partial filesystem would read as measured (Req 6.73, finding F21)
 # standard output stays empty, no scan is run, a container that was created is still removed, and
 # the exit is 1.
+# A Go binary the scan could not read precisely fails the read by name. The section is printed
+# whole, the report showing that binary as not measured with its reason, which is the evidence;
+# standard error holds one line per such binary
+#   ::error::<repository>@<digest> (<platform>): <the binary's path in the image> (<its Go
+#     release>): not read, <the reason as the scan recorded it> (Req 6.73, 6.16)
+# and the exit is 1. The processor is the manifest's platform. The Go release is the last word of
+# what go version <file> prints for the binary, asked while the exported filesystem is still
+# there: not every reason the scan records names it.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -68,7 +76,12 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # stand-in fails, one per line as <call> <exit code> <text>, the call being pull, create, export
 # or rm and the text what docker prints on standard error: none unless a case writes one. Such a
 # call fails at once and prints nothing else; listed as <call>-late it does its work first and
-# fails then, as an export does that breaks off after it has written.
+# fails then, as an export does that breaks off after it has written. STRIPPED lists the Go
+# binaries built without a symbol table, one per line as <path below the image's root> and, where
+# gofunc-address refuses the binary, a space and its reason: the readelf stand-in prints no symbol
+# for such a file, and the gofunc-address stand-in refuses one that has a reason. None unless a
+# case writes one. RELEASES lists the Go release the go stand-in names for a file, one per line as
+# <path below the image's root> <release>: go1.25.9 for a file a case does not list.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
@@ -76,6 +89,8 @@ fresh() {
   CALLS="$SB/calls"; : > "$CALLS"
   NOT_GO="$SB/not-go"; : > "$NOT_GO"
   DOCKER_FAILS="$SB/docker-fails"; : > "$DOCKER_FAILS"
+  STRIPPED="$SB/stripped"; : > "$STRIPPED"
+  RELEASES="$SB/releases"; : > "$RELEASES"
   VERSION=v1.6.0
   CID=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88
   # What govulncheck -mode=extract prints: the header, then the body (the shape of the samples),
@@ -115,15 +130,25 @@ SH
   standin go <<'SH'
 case "${1:-}" in
   version)
-    # go version -m <file>: the build information of a Go binary, or, for a file NOT_GO lists,
-    # the line and the exit 1 go has for a C program. go version alone: the release.
-    if [ "${2:-}" = -m ]; then
+    # go version alone: the release of go itself.
+    [ -n "${2:-}" ] || { echo "go version go1.25.9 linux/arm64"; exit 0; }
+    # go version <file>: the file and the Go release that built it, the one RELEASES lists for it
+    # or else go1.25.9. go version -m <file>: that line and the build information of a Go binary,
+    # or, for a file NOT_GO lists, the line and the exit 1 go has for a C program. A file that is
+    # not there gets the line and the exit 1 go has for it.
+    file=${!#}
+    [ -e "$file" ] || { echo "stat $file: no such file or directory" >&2; exit 1; }
+    release=go1.25.9
+    while read -r path listed; do
+      [[ "$file" != */"$path" ]] || release=$listed
+    done < "$SB/releases"
+    if [ "$2" = -m ]; then
       while IFS= read -r not_go; do
-        [[ "$3" != */"$not_go" ]] || { echo "$3: could not read Go build info from $3: not a Go executable" >&2; exit 1; }
+        [[ "$file" != */"$not_go" ]] || { echo "$file: could not read Go build info from $file: not a Go executable" >&2; exit 1; }
       done < "$SB/not-go"
-      printf '%s: go1.25.9\n\tpath\texample.com/app\n\tmod\texample.com/app\t(devel)\t\n' "$3"
+      printf '%s: %s\n\tpath\texample.com/app\n\tmod\texample.com/app\t(devel)\t\n' "$file" "$release"
     else
-      echo "go version go1.25.9 linux/arm64"
+      printf '%s: %s\n' "$file" "$release"
     fi ;;
   # What the script asks of go when it prepares its tools: an install and a build that go well
   # and write nothing, so that govulncheck, gofunc-address and advisory-functions stay the
@@ -137,7 +162,11 @@ esac
 SH
   standin readelf <<'SH'
 # The section headers and the symbol table of a binary that keeps its symbol table, go:func.*
-# among its symbols: printed whatever readelf is asked.
+# among its symbols: printed whatever readelf is asked. For a file STRIPPED lists, nothing: a
+# binary built with -s has no symbol table to print.
+while read -r path reason; do
+  [[ "${!#}" != */"$path" ]] || exit 0
+done < "$SB/stripped"
 cat <<'OUT'
 There are 4 section headers, starting at offset 0x2000:
 
@@ -165,6 +194,11 @@ done
 exit 2
 SH
   standin gofunc-address <<'SH'
+# The address of go:func.*, or, for a file STRIPPED lists with a reason, gofunc-address's refusal:
+# its one line on standard error, which names the file and then the reason, and exit 1.
+while read -r path reason; do
+  [[ "$1" != */"$path" ]] || [ -z "$reason" ] || { printf 'gofunc-address: %s: %s\n' "$1" "$reason" >&2; exit 1; }
+done < "$SB/stripped"
 echo 0x4a2000
 SH
   standin objcopy <<'SH'
@@ -354,6 +388,47 @@ elif [ -n "$scanned" ]; then fail "$name" "a scan is run on a filesystem whose e
 elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty, and a section would read as a reading" "--- stdout:" "$OUT"
 elif ! grep -qFx -- 'unexpected EOF' <<<"$ERR"; then fail "$name" "stderr does not hold docker's text: unexpected EOF" "--- stderr:" "$ERR"
 elif [ "$(tail -n1 <<<"$ERR")" != "$want" ] || [ "$(grep -c '^::error::' <<<"$ERR")" -ne 1 ]; then fail "$name" "stderr does not end with the one ::error:: line:" "$want" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 6: a Go binary the scan could not read precisely fails the read by name (FR-4, Req 6.73, 6.16).
+# Two Go binaries: usr/bin/app, read as in case 1, and usr/local/bin/plugin, stripped, which the
+# gofunc-address stand-in refuses in the restore step's own words for a pair of Go release and
+# processor it does not know, here go1.28.0 on arm64. The scan writes that reason as the binary's
+# refusal, counts it and ends well, so only this script can turn the read red. Standard output
+# still holds the whole section, as scripts/go-function-report.sh writes it for the two: the
+# refused binary stands in it as not measured with its reason, which is the evidence. Standard
+# error holds one ::error:: line, which names the manifest by its digest, its platform, which is
+# the processor, the binary, its Go release and the reason as recorded. The release is go's own
+# word: the script asks go version for the binary while the exported filesystem is still there,
+# and takes it neither from the reason, which happens to name it here and for other refusals does
+# not, nor from another binary: go1.28.0 for the plugin, go1.25.9 for the binary that was read.
+# There is no ::error:: line for that one, on either stream. The exit is 1.
+name="one Go binary read and one stripped that gofunc-address refuses: the whole section on stdout, the refused binary not measured with its reason; one ::error:: line on stderr naming <repository>@<digest>, the platform, the binary, the Go release go version prints for it and the recorded reason; none for the binary read; exit 1"
+fresh
+elf "$IMAGE/usr/bin/app"
+elf "$IMAGE/usr/local/bin/plugin"
+reason='built by "go1.28.0": this command does not know the module record of that Go release for EM_AARCH64'
+printf '%s %s\n' usr/local/bin/plugin "$reason" > "$STRIPPED"
+printf '%s\n' 'usr/local/bin/plugin go1.28.0' > "$RELEASES"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+heading="### Go functions: $repo:1.0,1 (linux/arm64, $digest)"
+# The section as the report writes it for the two binaries, in the scan's order: app from the two
+# files the govulncheck stand-in prints, plugin from a directory that holds the refusal alone.
+mkdir -p "$SB/plugin"
+printf '%s\n' "$reason" > "$SB/plugin/refused"
+want=$("$HERE/go-function-report.sh" "usr/bin/app=$FIX" "usr/local/bin/plugin=$SB/plugin")
+below=$(awk -v h="$heading" 'f { print } $0 == h { f = 1 }' <<<"$OUT")
+want_error="::error::$repo@$digest (linux/arm64): usr/local/bin/plugin (go1.28.0): not read, $reason (Req 6.73, 6.16)"
+errors=$(grep '^::error::' <<<"$OUT"$'\n'"$ERR")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR"
+elif ! grep -qFx -- "$heading" <<<"$OUT"; then fail "$name" "no line on stdout: $heading" "--- stdout:" "$OUT"
+elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the heading, stdout does not hold the section scripts/go-function-report.sh writes for the two binaries, the refused one not measured with its reason:" "$want" "--- stdout:" "$OUT"
+elif ! grep -qE '^go version [^ ]*/usr/local/bin/plugin$' "$CALLS"; then fail "$name" "go version <file> was not asked for usr/local/bin/plugin, so its Go release is not go's own word" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -qFx -- "$want_error" <<<"$ERR"; then fail "$name" "no line on stderr:" "$want_error" "--- stderr:" "$ERR"
+elif [ "$(grep -c . <<<"$errors")" -ne 1 ]; then fail "$name" "not exactly one ::error:: line, the refused binary's" "$errors"
 else pass "$name"; fi
 
 echo
