@@ -28,7 +28,8 @@
 #   LOG.md <YYYY-MM-DD> a day heading (`## <date> ...`) of that date
 # A line inside a fenced code block is no heading: a fence is three or more
 # backticks or tildes, at most three spaces in, closed by the same character,
-# at least as many, alone on its line.
+# at least as many, alone on its line. Backticks open one only when no further
+# backtick follows on the line (else it is inline code); tildes have no limit.
 # A `triage/` prefix is accepted on both. A citation that resolves to nothing
 # is named with the nearest heading; a decision with no citation at all is
 # named too, because that is the rot F13 called out. Exit 1 on any failure,
@@ -77,7 +78,7 @@ for i, line in enumerate(lines):
         if f and f.group(1).startswith(fence) and not f.group(2).strip():
             fence = None
         continue
-    if f:
+    if f and not (f.group(1)[0] == "`" and "`" in f.group(2)):  # inline code, as GitHub renders it
         fence = f.group(1)
         continue
     m = re.match(r"^(#{1,6})\s+(.*\S)\s*$", line)
