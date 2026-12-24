@@ -22,6 +22,11 @@
 # 'steps.<id>' in a further condition, for an id no earlier step of the job
 # carries, is refused naming the step and the id.
 #
+# The further condition cannot undo the rule: its opening parenthesis closes at
+# its end, it holds no status function and no job.status, and it names an id as
+# steps.<id>, never steps['<id>']. Nor can continue-on-error with a value other
+# than a literal false, on the job, the checkout step or a later step.
+#
 # Reads the workflow as YAML (PyYAML, the validate job's dependency); a
 # missing or unparseable file, no job 'conventions', no checkout step or a
 # checkout without 'id: checkout' is a refusal, not a vacuous pass. Exit 1 on
@@ -54,9 +59,19 @@ if steps[checkout].get("id") != "checkout":
     violations += 1
 PLAIN = "${{ !cancelled() && steps.checkout.outcome != 'failure' }}"
 FURTHER = PLAIN[: -len(" }}")] + " && ("  # then the further condition, then ') }}'
+def step_name(s):
+    return s.get("name") or s.get("uses") or "<unnamed>"
+# continue-on-error hides a failure: on the checkout GitHub goes on with outcome
+# 'failure', so every later step is skipped and the job is green.
+judged = [("job 'conventions'", job)] + [(f"step '{step_name(s)}'", s) for s in steps[checkout:]]
+for what, node in judged:
+    coe = node.get("continue-on-error", False)
+    if coe is not False:
+        print(f"::error file={path}::lint-validate-steps: {what} has continue-on-error: '{coe}', so a failure does not turn the job red; only a literal false is allowed")
+        violations += 1
 later = steps[checkout + 1:]
 for i, s in enumerate(later, checkout + 1):
-    name = s.get("name") or s.get("uses") or "<unnamed>"
+    name = step_name(s)
     cond = str(s.get("if") or "").strip()
     if cond != PLAIN and not (cond.startswith(FURTHER) and cond.endswith(") }}")):
         what = "declares no if:" if not cond else f"has if: '{cond}'"
@@ -64,8 +79,26 @@ for i, s in enumerate(later, checkout + 1):
         violations += 1
         continue
     further = cond[len(FURTHER):-len(") }}")] if cond != PLAIN else ""
+    # A parenthesis or a word in a string does not count. A quote inside a
+    # string is doubled, so it reads here as two strings side by side.
+    bare = re.sub(r"'[^']*'", "", further)
+    depth = lowest = 0
+    for c in bare:
+        depth += {"(": 1, ")": -1}.get(c, 0)
+        lowest = min(lowest, depth)
+    why = None
+    if lowest < 0 or depth != 0:
+        why = "its opening parenthesis does not close at its end, so one side of it could run the step alone"
+    elif re.search(r"\b(success|failure|always|cancelled)\s*\(|(?<![\w.-])job\.status\b", bare, re.I):
+        why = "it holds a status function or job.status, which replaces or narrows the condition before it"
+    elif re.search(r"(?<![\w.-])steps\s*\[", bare, re.I):
+        why = "it names an id as steps['<id>'], a form this lint does not read; write steps.<id>"
+    if why:
+        print(f"::error file={path}::lint-validate-steps: step '{name}' has if: '{cond}'; in its further condition {why}")
+        violations += 1
+        continue
     earlier = {str(e.get("id")) for e in steps[:i]}
-    for ref in dict.fromkeys(re.findall(r"(?<![\w.-])steps\.([\w-]+)", further)):
+    for ref in dict.fromkeys(re.findall(r"(?<![\w.-])(?i:steps)\.([\w-]+)", further)):
         if ref not in earlier:
             print(f"::error file={path}::lint-validate-steps: step '{name}' names steps.{ref} in its further condition, but no earlier step of job 'conventions' has id: {ref}; GitHub reads it as empty")
             violations += 1
