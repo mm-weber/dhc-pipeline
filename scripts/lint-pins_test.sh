@@ -589,6 +589,25 @@ if [ "$FAILURES" -eq "$before" ]; then
   fi
 fi
 
+# 246: the build tool reads the first word of the line only, so the digest
+#      stands at the end of that word. In a second word it pins nothing and the
+#      frontend floats (Req 1.6).
+for word in "@${DIGEST}" "x@${DIGEST}"; do
+  fresh
+  printf '# syntax=dhi.io/build:2-alpine3.23 %s\nbase: ghcr.io/mm-weber/dhc/base@%s\n' \
+    "$word" "$DIGEST" > "$SB/image/app/image.yaml"
+  run_case "a frontend digest in a second word (${word%%:*}) fails" 1 "$AT'# syntax=' must pin the frontend by @sha256 digest"
+done
+
+# 247: the name is compared whole (case 242): dhi.io/build as the end or the
+#      start of a longer name, or another name on dhi.io, is refused
+for other in ghcr.io/x/dhi.io/build dhi.io/other dhi.io/build-other dhi.io/build/x; do
+  fresh
+  printf '# syntax=%s:2-alpine3.23@%s\nbase: ghcr.io/mm-weber/dhc/base@%s\n' \
+    "$other" "$DIGEST" "$DIGEST" > "$SB/image/app/image.yaml"
+  run_case "the frontend $other under a valid digest fails" 1 "$AT'# syntax=' names the frontend '$other'"
+done
+
 # --- authenticity (Req 1.10 to 1.12; task 11.2) -----------------------------
 
 auth_def() { # source-url-line [marker-line] -> a definition around one source
@@ -2279,6 +2298,13 @@ fresh; tag_def 0.1.1 runtime 3.23 0-alpine3.23 0.1-alpine3.23 0.1.1-alpine3.23 >
 run_case "release tags: major, major.minor, full in order pass" 0
 fresh; tag_def 9.2.2 compat 3.23 9-alpine3.23-compat 9.2-alpine3.23-compat 9.2.2-alpine3.23-compat > "$SB/image/app/image.yaml"
 run_case "release tags: the same order with a -compat suffix passes" 0
+
+# 248: a tags: left empty, or holding one string and no list, is not three tags
+fresh; tag_def 1.0.0 runtime 3.23 > "$SB/image/app/image.yaml"
+tags_refused "release tags: an empty tags: fails" "tags" "$(found 0)"
+fresh; tag_def 1.0.0 runtime 3.23 | sed 's/^tags:$/tags: 1.0.0-alpine3.23/' > "$SB/image/app/image.yaml"
+grep -q '^tags: 1.0.0-alpine3.23$' "$SB/image/app/image.yaml" || { echo "FAIL case 248 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+tags_refused "release tags: tags: holding one string and no list fails" "tags" "$(found 0)"
 
 # --- ldflags version stamp and dotted annotation keys (review F28) ------------
 # docs/CONVENTIONS.md, Upstream tracking: a bump PR leaves the definition
