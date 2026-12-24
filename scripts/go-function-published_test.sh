@@ -45,6 +45,11 @@
 # and the exit is 1. The processor is the manifest's platform. The Go release is the last word of
 # what go version <file> prints for the binary, asked while the exported filesystem is still
 # there: not every reason the scan records names it.
+# Where GITHUB_STEP_SUMMARY names a file, the section is also appended to it, for the reader of
+# the run: the heading, the empty line and the report, and below the report the legend of the
+# build's step "govulncheck reachability (Req 6.13)", its empty line and its three lines as they
+# stand there, so that the two sections read alike. The ::notice:: lines are for the log and are
+# not appended, what the file held stays, and standard output is the same with it and without.
 #
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
@@ -81,7 +86,8 @@ fail() { TOTAL=$((TOTAL+1)); echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n
 # gofunc-address refuses the binary, a space and its reason: the readelf stand-in prints no symbol
 # for such a file, and the gofunc-address stand-in refuses one that has a reason. None unless a
 # case writes one. RELEASES lists the Go release the go stand-in names for a file, one per line as
-# <path below the image's root> <release>: go1.25.9 for a file a case does not list.
+# <path below the image's root> <release>: go1.25.9 for a file a case does not list. SUMMARY is
+# the file run names in GITHUB_STEP_SUMMARY: none unless a case names one before run.
 fresh() {
   SB=$(mktemp -d); SANDBOXES+=("$SB")
   IMAGE="$SB/image"; ADV="$SB/advisories"; FIX="$SB/fixtures"
@@ -91,6 +97,7 @@ fresh() {
   DOCKER_FAILS="$SB/docker-fails"; : > "$DOCKER_FAILS"
   STRIPPED="$SB/stripped"; : > "$STRIPPED"
   RELEASES="$SB/releases"; : > "$RELEASES"
+  SUMMARY=""
   VERSION=v1.6.0
   CID=c0ffee11c0ffee22c0ffee33c0ffee44c0ffee55c0ffee66c0ffee77c0ffee88
   # What govulncheck -mode=extract prints: the header, then the body (the shape of the samples),
@@ -231,11 +238,24 @@ elf() { # path
 # to VERSION, as the job sets it; stdout in OUT, stderr in ERR, the exit code in RC. The script is
 # started in an empty folder of the sandbox, so nothing it does hangs on where it is called from.
 # TMPDIR is a folder of the sandbox, so a work directory the script makes with mktemp is removed
-# with the sandbox.
+# with the sandbox. GITHUB_STEP_SUMMARY names SUMMARY where a case set one. Otherwise it is
+# unset, also where the suite itself runs in a workflow: no case writes to that run's summary.
 run() { # repository, tags, platform, digest
-  OUT=$(cd "$SB/cwd" && PATH="$SB/bin:$PATH" GOVULNCHECK_VERSION="$VERSION" ADVISORIES="$ADV" TMPDIR="$SB/tmp" \
-    "$PUBLISHED" "$@" 2>"$SB/.stderr"); RC=$?
+  OUT=$(cd "$SB/cwd" || exit
+    unset GITHUB_STEP_SUMMARY
+    [ -z "$SUMMARY" ] || export GITHUB_STEP_SUMMARY="$SUMMARY"
+    PATH="$SB/bin:$PATH" GOVULNCHECK_VERSION="$VERSION" ADVISORIES="$ADV" TMPDIR="$SB/tmp" \
+      "$PUBLISHED" "$@" 2>"$SB/.stderr"); RC=$?
   ERR=$(cat "$SB/.stderr")
+}
+
+# legend: what the build's step "govulncheck reachability (Req 6.13)" puts below its report: an
+# empty line and three lines, as they stand in .github/workflows/build.yml.
+legend() {
+  printf '%s\n' "" \
+    '> **listed functions present**: the binary holds code the advisory names, as a copy of its own or inlined. Presence is not a call: before a `not_affected` / `vulnerable_code_not_in_execute_path` statement, the log shows every call into it in code the entrypoint never runs (Req 6.14).' \
+    '> **package present, no listed function** and **no listed package present**: the code the advisory names is not in this binary (Req 6.15).' \
+    '> **not measured**: no answer, with its reason; never cited as evidence (Req 6.16).'
 }
 
 # called: true when CALLS holds exactly the line given.
@@ -429,6 +449,42 @@ elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the
 elif ! grep -qE '^go version [^ ]*/usr/local/bin/plugin$' "$CALLS"; then fail "$name" "go version <file> was not asked for usr/local/bin/plugin, so its Go release is not go's own word" "--- calls:" "$(cat "$CALLS")"
 elif ! grep -qFx -- "$want_error" <<<"$ERR"; then fail "$name" "no line on stderr:" "$want_error" "--- stderr:" "$ERR"
 elif [ "$(grep -c . <<<"$errors")" -ne 1 ]; then fail "$name" "not exactly one ::error:: line, the refused binary's" "$errors"
+else pass "$name"; fi
+
+# 7: the section is also what a reader of the run sees (FR-2). GITHUB_STEP_SUMMARY names a file
+# that already holds one line, as an earlier step leaves it. The filesystem is the one of case 1.
+# The file keeps its line and gains, below it, the heading, an empty line, the report as
+# scripts/go-function-report.sh writes it and the legend of the build's step, so that the two
+# sections read alike. The notices are for the log: none is in the file. Standard output is as
+# in case 1, and the legend is not on it: it is the same with the summary and without.
+name="GITHUB_STEP_SUMMARY names a file that holds a line: the line stays, and below it the heading, an empty line, the report and the build step's legend are appended, no ::notice:: line among them; stdout as in case 1, without the legend; exit 0"
+fresh
+elf "$IMAGE/usr/bin/app"
+SUMMARY="$SB/summary.md"
+earlier='_a line an earlier step left_'
+printf '%s\n' "$earlier" > "$SUMMARY"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+heading="### Go functions: $repo:1.0,1 (linux/arm64, $digest)"
+# What the file has to hold, to the byte: the report is the one of case 1.
+{ printf '%s\n' "$earlier" "$heading" ""
+  "$HERE/go-function-report.sh" "usr/bin/app=$FIX"
+  legend
+} > "$SB/summary.want"
+want=$("$HERE/go-function-report.sh" "usr/bin/app=$FIX")
+below=$(awk -v h="$heading" 'f { print } $0 == h { f = 1 }' <<<"$OUT")
+notices=$(grep -E '^::notice::' <<<"$OUT")
+legend_out=$(grep -Fx -f <(legend | grep .) <<<"$OUT")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "$(head -n1 "$SUMMARY")" != "$earlier" ]; then fail "$name" "the line the file held is not its first line any more" "--- the file:" "$(cat "$SUMMARY" 2>&1)"
+elif grep -q '^::notice::' "$SUMMARY"; then fail "$name" "the file holds a ::notice:: line, which is for the log" "$(grep '^::notice::' "$SUMMARY")"
+elif ! cmp -s "$SB/summary.want" "$SUMMARY"; then fail "$name" "the file is not its line, then the heading, an empty line, the report and the legend (< wanted, > found):" "$(diff "$SB/summary.want" "$SUMMARY")"
+elif ! grep -qFx -- "$heading" <<<"$OUT"; then fail "$name" "no line on stdout: $heading" "--- stdout:" "$OUT"
+elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the heading, stdout does not hold the section scripts/go-function-report.sh writes for usr/bin/app:" "$want" "--- stdout:" "$OUT"
+elif [ "$(grep -c . <<<"$notices")" -ne 1 ] || [[ "$notices" != *"$repo@$digest"* ]] || [[ "$notices" != *usr/bin/app* ]]; then fail "$name" "not exactly one ::notice:: line on stdout that names $repo@$digest and usr/bin/app" "--- stdout:" "$OUT"
+elif [ -n "$legend_out" ]; then fail "$name" "stdout holds the legend, which case 1's output does not: standard output is the same with GITHUB_STEP_SUMMARY and without" "$legend_out"
 else pass "$name"; fi
 
 echo

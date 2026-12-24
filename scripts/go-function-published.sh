@@ -33,6 +33,11 @@
 # least one binary, is not called, no notice is printed, and below the heading and the empty line
 # stands the build step's sentence
 #   _no Go binaries found in this image (no ELF file that `go version -m` reads)._
+# Where GITHUB_STEP_SUMMARY names a file, the section is also appended to it, for the reader of the
+# run: the heading, the empty line and the report or that sentence, and below a report the legend
+# of the build's step, an empty line and its three lines as they stand there, so that the two
+# sections read alike. The notices are for the log and are not appended, the legend is not printed
+# on standard output, and what the file held stays.
 # A manifest that cannot be pulled is red by name. The pull is tried once: a red job is rerun by
 # hand, and the line says what to rerun. After docker's own text, standard error ends with the one
 # line
@@ -193,12 +198,27 @@ if [ "${#args[@]}" -gt 0 ]; then
     END { flush() }' "$work/report.md"
 fi
 
-echo "### Go functions: ${repository}:${tags} (${platform}, ${digest})"
-echo
-if [ "${#args[@]}" -eq 0 ]; then
-  echo "_no Go binaries found in this image (no ELF file that \`go version -m\` reads)._"
-else
-  cat "$work/report.md"
+# The section goes to standard output and, where GITHUB_STEP_SUMMARY names a file, is appended to
+# it as well, as the build's step does. Without the variable there is nothing to append to.
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+{
+  echo "### Go functions: ${repository}:${tags} (${platform}, ${digest})"
+  echo
+  if [ "${#args[@]}" -eq 0 ]; then
+    echo "_no Go binaries found in this image (no ELF file that \`go version -m\` reads)._"
+  else
+    cat "$work/report.md"
+  fi
+} | tee -a "$summary"
+# Below a report the summary gets the legend of the build's step, as it stands there, so that the
+# two sections read alike. It is for the reader of the run, not for standard output.
+if [ "${#args[@]}" -gt 0 ]; then
+  {
+    echo
+    echo "> **listed functions present**: the binary holds code the advisory names, as a copy of its own or inlined. Presence is not a call: before a \`not_affected\` / \`vulnerable_code_not_in_execute_path\` statement, the log shows every call into it in code the entrypoint never runs (Req 6.14)."
+    echo "> **package present, no listed function** and **no listed package present**: the code the advisory names is not in this binary (Req 6.15)."
+    echo "> **not measured**: no answer, with its reason; never cited as evidence (Req 6.16)."
+  } >>"$summary"
 fi
 # The section is printed whole, the binary that was not read among it; the read is red for it.
 [ "$refused_n" = 0 ] || exit 1
