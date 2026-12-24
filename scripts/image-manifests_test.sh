@@ -24,8 +24,11 @@
 # by name: the script prints one line on standard error,
 #   ::error::<repository>:<tag>: its manifest could not be read (<crane's standard error, on one line>), so nothing says which images to read (Req 6.73)
 # and crane's text nowhere else, reads the pairs that follow, and exits 1 at the end. A tag that
-# serves no index, and a platform other than linux/amd64 and linux/arm64, fail by name. Messages go
-# to standard error.
+# serves something other than an image index, a single image manifest or bytes that are no JSON,
+# names no platform, so nothing says which runner reads it. It fails by name in the same way, with
+# no row, none of jq's own text and the line
+#   ::error::<repository>:<tag>: what this tag serves is not an image index, so its platform manifests cannot be read (Req 6.73)
+# A platform other than linux/amd64 and linux/arm64 fails by name. Messages go to standard error.
 #
 # crane is a stand-in here: a small script in the case's sandbox, first on PATH, that appends its
 # name and arguments to one log and, for the reference it is asked for, prints what the case has
@@ -290,6 +293,68 @@ want_err=$(printf '::error::%s: its manifest could not be read (%s), so nothing 
 if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFESTS is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1: a read that failed without the registry's answer is red" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
 elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the two ::error:: lines, one per failed read, in the order of the pairs" "--- wanted:" "$want_err" "--- stderr:" "$ERR" "--- stdout:" "$OUT" "--- calls:" "$(cat "$CALLS")"
+elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows of the published tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 5: a tag that serves something other than an image index fails by name (FR-4, Req 6.73). Every
+# catalogue image is published for two platforms, so its tag serves an index. A tag that serves a
+# single image manifest, or bytes that are no JSON, names no platform, so the script cannot say
+# which runner reads it. Three pairs: the first serves a single image manifest in the shape of a
+# real one (a config and two layers, no list of manifests), the second the fixture index, the
+# third an HTML error page. Each of the two is one ::error:: line on standard error that names the
+# tag, in the order the pairs arrived, with none of jq's own text, and no row. The pair between
+# them gives its two rows, and the exit is 1.
+name="a tag that serves a single image manifest, a published tag, a tag that serves an HTML page: one ::error:: line per tag that serves no index, none of jq's text, the two rows of the published tag, exit 1"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+single=ghcr.io/acme/dhc/valkey:8.1-alpine3.22
+page=ghcr.io/acme/dhc/cert-manager-webhook:1.19-alpine3.23
+cat > "$FIX/single.json" <<'JSON'
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "config": {
+    "mediaType": "application/vnd.oci.image.config.v1+json",
+    "digest": "sha256:2828282828282828282828282828282828282828282828282828282828282828",
+    "size": 2314
+  },
+  "layers": [
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:3939393939393939393939393939393939393939393939393939393939393939",
+      "size": 3641715
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a",
+      "size": 10485760
+    }
+  ]
+}
+JSON
+cat > "$FIX/page.html" <<'HTML'
+<html>
+<head><title>502 Bad Gateway</title></head>
+<body>
+<center><h1>502 Bad Gateway</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+HTML
+serve "$single" "$FIX/single.json"
+serve "$repo:13.1.11-alpine3.23"
+serve "$page" "$FIX/page.html"
+printf '%s\t%s\n' ghcr.io/acme/dhc/valkey 8.1-alpine3.22 "$repo" 13.1.11-alpine3.23 ghcr.io/acme/dhc/cert-manager-webhook 1.19-alpine3.23 > "$SB/pairs"
+run < "$SB/pairs"
+want=$(printf '%s\t%s\t%s\t%s\n' \
+  "$repo" 13.1.11-alpine3.23 linux/amd64 "$AMD64" \
+  "$repo" 13.1.11-alpine3.23 linux/arm64 "$ARM64" | LC_ALL=C sort)
+got=$(LC_ALL=C sort <<<"$OUT")
+want_err=$(printf '::error::%s: what this tag serves is not an image index, so its platform manifests cannot be read (Req 6.73)\n' \
+  "$single" "$page")
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFESTS is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1: a tag that serves no index is red, by name, after every pair was read" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the two ::error:: lines, one per tag that serves no index, in the order of the pairs" "--- wanted:" "$want_err" "--- stderr:" "$ERR" "--- stdout:" "$OUT" "--- calls:" "$(cat "$CALLS")"
 elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows of the published tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 

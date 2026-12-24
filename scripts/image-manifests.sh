@@ -26,8 +26,12 @@
 # by name: it prints one line on standard error,
 #   ::error::<repository>:<tag>: its manifest could not be read (<crane's standard error, on one line>), so nothing says which images to read (Req 6.73)
 # and crane's text nowhere else, then reads the pairs that follow, so that every pair is read and
-# every failure named in one run. Exit 0 when every pair gave its rows or its notice; 1 when a read
-# failed, named; 2 for usage.
+# every failure named in one run. A tag that serves something other than an image index, a single
+# image manifest or bytes that are no JSON, names no platform, so nothing says which runner reads
+# it. It fails by name in the same way, with no row, none of jq's own text and the line
+#   ::error::<repository>:<tag>: what this tag serves is not an image index, so its platform manifests cannot be read (Req 6.73)
+# Exit 0 when every pair gave its rows or its notice; 1 when a read failed or a tag serves no
+# index, each named; 2 for usage.
 set -euo pipefail
 
 if [ "$#" -gt 1 ]; then
@@ -70,6 +74,14 @@ while IFS=$'\t' read -r -u 3 repo tag; do
   fi
   # What crane said beside a manifest it did serve is passed on.
   cat "$tmp/err" >&2
+  # An index is what holds a list of manifests, the test scripts/enumerate-catalogue.sh makes of
+  # one. Anything else names no platform; jq's own words about it would name no tag, so they are
+  # not passed on.
+  if ! jq -e '.manifests | type == "array"' "$tmp/served" >/dev/null 2>&1; then
+    echo "::error::$repo:$tag: what this tag serves is not an image index, so its platform manifests cannot be read (Req 6.73)" >&2
+    rc=1
+    continue
+  fi
   jq -r --arg repo "$repo" --arg tag "$tag" '
     .manifests[]
     | select(((.platform.os // "unknown") + "/" + (.platform.architecture // "unknown")) != "unknown/unknown")
