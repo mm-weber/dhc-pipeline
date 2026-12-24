@@ -499,12 +499,18 @@ out=$(run statements); rc=$?
 #     product carries a version, the tags hold it. A product without a version is asked for each
 #     platform alone, whatever the tags. A missing report is one ::error line on the statement's
 #     file, which names the vulnerability, the repository (with its version when the product has
-#     one), the platform and Req 6.74. The rule's day is 2026-12-24: a statement whose timestamp
-#     is of an earlier day in UTC is kept as recorded and is not asked. Nor is a statement whose
-#     only evidence kind is structural, which measures no binary. A product no definition
-#     publishes has no platform to ask for and is refused by name, since the decision is not
-#     recorded for a product no image is published for. The rule comes after the checks of
-#     group 9 and replaces none of them.
+#     one), the platform and Req 6.74. A product no definition publishes has no platform to ask
+#     for and is refused by name, since the decision is not recorded for a product no image is
+#     published for. The rule comes after the checks of group 9 and replaces none of them.
+#     Who is asked: a statement that names a measured evidence kind, which is govulncheck,
+#     function-table or callers. One whose only kind is structural measures no binary and is not
+#     asked, though one that names structural beside a measured kind is.
+#     The rule's day is 2026-12-24: a statement whose own timestamp is of an earlier day in UTC
+#     is kept as recorded and is not asked. One without a timestamp of its own, or with one that
+#     cannot be read, is asked: the document's timestamp never counts. The day is read from the
+#     parsed timestamp, never from its text.
+#     The closing line counts the failures of this rule apart from the citations that do not
+#     resolve.
 #
 # definition: a definition of the current sandbox, image/$1/image.yaml, which publishes the
 # repository $2 for the platforms given. scripts/definition-lib.sh needs no more than that file and
@@ -521,13 +527,15 @@ definition() { # name repository platform... (written into the current sandbox)
 # nie_on: CVE-2026-100349's document with one statement of that justification, which carries its
 # own timestamp $1 and one product for each @id after it, and cites the section nie_log writes.
 # The document's timestamp stays the day nie gives it, 2026-10-21, as it does in a file that a
-# later statement is appended to.
+# later statement is appended to. JUSTIFICATION, set for one call, names another justification.
+# Given an empty $1, the statement has no timestamp of its own.
 nie_on() { # the statement's own timestamp, product @id... (written into the current sandbox)
-  local stamp="$1" products="" id; shift
+  local stamp="$1" own="" products="" id; shift
+  [ -z "$stamp" ] || own="\"timestamp\":\"$stamp\","
   for id in "$@"; do products="${products:+$products,}{\"@id\":\"$id\"}"; done
   cat > "$SB/triage/vex/CVE-2026-100349.openvex.json" <<EOF
 {"@context":"https://openvex.dev/ns/v0.2.0","@id":"x","author":"t","timestamp":"2026-10-21T00:00:00Z","version":1,
- "statements":[{"vulnerability":{"name":"CVE-2026-100349"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","timestamp":"$stamp","products":[$products],"status_notes":"the read of the published image; see triage/LOG.md#$S349."}]}
+ "statements":[{"vulnerability":{"name":"CVE-2026-100349"},"status":"not_affected","justification":"${JUSTIFICATION:-vulnerable_code_not_in_execute_path}",$own"products":[$products],"status_notes":"the read of the published image; see triage/LOG.md#$S349."}]}
 EOF
 }
 GRAFANA=ghcr.io/mm-weber/dhc/grafana
@@ -655,6 +663,152 @@ if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
 else
   fail "a product no definition publishes" "rc=$rc errors=$n" "$out"
 fi
+
+# missing_arm64: what the cases from here on ask of a refusal: exit 1 and exactly one ::error line,
+# on the statement's file, which names linux/arm64 and Req 6.74 and does not name linux/amd64.
+missing_arm64() { # label out rc
+  local label="$1" out="$2" rc="$3" errs n
+  errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+  if [ "$rc" -eq 1 ] && [ "$n" -eq 1 ] \
+     && grep -qF "::error file=triage/vex/CVE-2026-100349.openvex.json::" <<<"$errs" \
+     && grep -qF "linux/arm64" <<<"$errs" && grep -qF "Req 6.74" <<<"$errs" && ! grep -qF "linux/amd64" <<<"$errs"; then
+    pass "$label"
+  else
+    fail "$label" "rc=$rc errors=$n" "$out"
+  fi
+}
+
+# 10g: every measured kind is asked, not govulncheck alone. 10a's sandbox and statement, a report
+#      for linux/amd64 alone, with 'Evidence kind: function-table' and again with 'Evidence kind:
+#      callers': each is refused for linux/arm64.
+nie_log "Evidence kind: function-table"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a statement of the rule's day whose evidence kind is function-table is asked: refused for linux/arm64" "$out" "$rc"
+nie_log "Evidence kind: callers"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a statement of the rule's day whose evidence kind is callers is asked: refused for linux/arm64" "$out" "$rc"
+
+# 10h: structural beside a measured kind is asked. The cited section names 'Evidence kind:
+#      structural', and a later section names 'Evidence kind (CVE-2026-100349): callers', the form
+#      that counts anywhere in the log: refused for linux/arm64.
+nie_log "Evidence kind: structural"$'\n\n'"$REPORT_AMD64" "" "Evidence kind (CVE-2026-100349): callers"
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a statement that names structural beside a measured kind is asked: refused for linux/arm64" "$out" "$rc"
+
+# 10i: a statement of another justification is not asked. 10a's sandbox and statement, with the
+#      justification component_not_present and no report at all in the cited section: exit 0, no
+#      ::error line.
+nie_log "Evidence kind: govulncheck" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+JUSTIFICATION=component_not_present nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -q "1 statement citation(s)" <<<"$out" \
+  && pass "a statement of another justification is not asked for a report" || fail "another justification" "rc=$rc" "$out"
+
+# 10j: for a product with a version, a report of another tag does not count, and the version among
+#      several tags joined by commas does. The linux/arm64 line cited at 13.1.10-alpine3.23 is
+#      refused for linux/arm64; cited at 13.1.10-alpine3.23,13.1.11-alpine3.23,latest it passes.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64"$'\n'"${REPORT_ARM64/13.1.11/13.1.10}" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a report of another tag does not count for a product with a version: refused for linux/arm64" "$out" "$rc"
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64"$'\n'"${REPORT_ARM64/13.1.11-alpine3.23/13.1.10-alpine3.23,13.1.11-alpine3.23,latest}" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" \
+  && pass "a report whose tags, joined by commas, hold the product's version counts" || fail "the version among several tags" "rc=$rc" "$out"
+
+# 10k: a report of another repository does not count. The linux/arm64 line cited for
+#      ghcr.io/mm-weber/dhc/grafana-mirror at the same tag is refused for linux/arm64.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64"$'\n'"${REPORT_ARM64/grafana:/grafana-mirror:}" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a report of another repository does not count: refused for linux/arm64" "$out" "$rc"
+
+# 10l: a report line in a section the statement does not cite does not count. The linux/arm64 line
+#      stands in the later section of the same level, which the statement does not cite: refused
+#      for linux/arm64.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" "$REPORT_ARM64"
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a report line outside every cited section does not count: refused for linux/arm64" "$out" "$rc"
+
+# 10m: each product is asked. Two products, grafana at 13.1.11-alpine3.23 and cert-manager-webhook
+#      at v1.20.3, each with a definition of its own for both platforms. The cited section holds
+#      grafana's two lines and the webhook's linux/amd64 line alone: exactly one ::error line,
+#      which names cert-manager-webhook and linux/arm64, and none that names grafana's repository.
+WEBHOOK=ghcr.io/mm-weber/dhc/cert-manager-webhook
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64"$'\n'"$REPORT_ARM64"$'\n'"${REPORT_AMD64/grafana:13.1.11-alpine3.23/cert-manager-webhook:v1.20.3}" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+definition cert-manager-webhook "$WEBHOOK" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT" "pkg:oci/cert-manager-webhook@v1.20.3?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fcert-manager-webhook"
+out=$(run statements); rc=$?
+errs=$(grep '^::error' <<<"$out"); n=$(grep -c '^::error' <<<"$out")
+[ "$rc" -eq 1 ] && [ "$n" -eq 1 ] && grep -qF "$WEBHOOK" <<<"$errs" && grep -qF "linux/arm64" <<<"$errs" \
+  && grep -qF "Req 6.74" <<<"$errs" && ! grep -qF "linux/amd64" <<<"$errs" && ! grep -qF "$GRAFANA" <<<"$errs" \
+  && pass "each product is asked: the second product's missing report is named, and none of the first's" || fail "two products" "rc=$rc errors=$n" "$out"
+
+# 10n: the platforms are the definition's own. A definition that declares linux/amd64 alone asks
+#      for one report, so the linux/amd64 line alone passes.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" \
+  && pass "a definition that declares one platform asks for one report" || fail "a definition of one platform" "rc=$rc" "$out"
+
+# 10o: a timestamp that cannot be read does not exempt a statement, and the document's timestamp
+#      never counts, as in scripts/lint-vex-append.sh and scripts/lint-vex-product.sh. A statement
+#      whose own timestamp is 2026-12-23, a day and no RFC 3339 timestamp, and one with no
+#      timestamp of its own in a document of 2026-10-21 are each asked: refused for linux/arm64.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-23 "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a statement whose own timestamp is a day, no RFC 3339 timestamp, is asked: refused for linux/arm64" "$out" "$rc"
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on "" "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a statement with no timestamp of its own, in a document of an earlier day, is asked: refused for linux/arm64" "$out" "$rc"
+
+# 10p: the day is read in UTC from the parsed timestamp, never from its text.
+#      2026-12-24T00:30:00+01:00 is 23:30 UTC on the 23rd and is not asked;
+#      2026-12-23T23:30:00-01:00 is 00:30 UTC on the 24th and is asked, so refused for linux/arm64.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:30:00+01:00 "$PRODUCT"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" \
+  && pass "a timestamp whose text says the 24th and whose UTC day is the 23rd is not asked" || fail "an offset east of UTC" "rc=$rc" "$out"
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-23T23:30:00-01:00 "$PRODUCT"
+out=$(run statements); rc=$?
+missing_arm64 "a timestamp whose text says the 23rd and whose UTC day is the 24th is asked: refused for linux/arm64" "$out" "$rc"
+
+# 10q: the closing line counts the failures of this rule apart from the citations that do not
+#      resolve. One exception whose ref names no heading beside 10a's statement, one report
+#      missing, both halves run: exit 1, and the closing line holds '1 citation(s) do not
+#      resolve', '1 report(s)' and Req 6.74.
+nie_log "Evidence kind: govulncheck"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+exception "$SB/triage/accepted-risk/grafana.yaml" "LOG.md#no-such-heading"
+out=$(run all); rc=$?
+last=$(tail -n 1 <<<"$out")
+[ "$rc" -eq 1 ] && grep -qF "1 citation(s) do not resolve" <<<"$last" && grep -qF "1 report(s)" <<<"$last" && grep -qF "Req 6.74" <<<"$last" \
+  && pass "the closing line counts a missing report apart from a citation that does not resolve" || fail "closing line words for Req 6.74" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
