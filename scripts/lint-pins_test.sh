@@ -1871,10 +1871,12 @@ fresh; gomod triage/rescan go1.25.14
 run_case "go toolchain after setup-go: go -C triage/rescan with another toolchain written fails, naming the value" 1 "GOTOOLCHAIN=go1.25.14"
 
 # 170: the real workflows: every setup-go step (validate.yml's two Go jobs,
-#      e2e.yml, rescan.yml) is followed by the step 'GOTOOLCHAIN after
-#      setup-go', commented with the setup-go source line, then by the kept
-#      'go version is the GOTOOLCHAIN version' check; they pass without their
-#      job env GOTOOLCHAIN and fail with a later step env GOTOOLCHAIN: local
+#      e2e.yml, rescan.yml and build.yml's two reads of a published manifest,
+#      the jobs function-read-amd64 and function-read-arm64, Req 6.73) is
+#      followed by the step 'GOTOOLCHAIN after setup-go', commented with the
+#      setup-go source line, then by the kept 'go version is the GOTOOLCHAIN
+#      version' check; they pass without their job env GOTOOLCHAIN and fail
+#      with a later step env GOTOOLCHAIN: local
 real_out=$(python3 - "$HERE/.." <<'PY'
 import glob, os, re, sys
 import yaml
@@ -1914,10 +1916,10 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.yml"))):
                 comment.append(lines[n]); n -= 1
             if not any("src/main.ts" in l for l in comment):
                 print(f"FAIL {rel} job {jk.value}: 'GOTOOLCHAIN after setup-go' carries no comment citing the setup-go source line (src/main.ts)")
-want = ["e2e.yml", "rescan.yml", "validate.yml", "validate.yml"]
+want = ["build.yml", "build.yml", "e2e.yml", "rescan.yml", "validate.yml", "validate.yml"]
 got = sorted(os.path.basename(s.split(":")[0]) for s in seen)
 if got != want:
-    print(f"FAIL real workflows: setup-go jobs {seen}, expected validate.yml's two, e2e.yml and rescan.yml")
+    print(f"FAIL real workflows: setup-go jobs {seen}, expected validate.yml's two, e2e.yml, rescan.yml and build.yml's two reads of a published manifest")
 PY
 )
 if [ -n "$real_out" ]; then
@@ -1928,7 +1930,7 @@ fi
 fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
 cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/" 2>/dev/null
 cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
-sed -i '/^ *GOTOOLCHAIN: go1\./d' "$SB"/.github/workflows/{validate,e2e,rescan}.yml
+sed -i '/^ *GOTOOLCHAIN: go1\./d' "$SB"/.github/workflows/{validate,e2e,rescan,build}.yml
 grep -q '^ *GOTOOLCHAIN: go1\.' "$SB"/.github/workflows/*.yml && { echo "FAIL case 170 fixture: a GOTOOLCHAIN env key is left"; FAILURES=$((FAILURES+1)); }
 run_case "go toolchain after setup-go: the real workflows without their GOTOOLCHAIN env keys pass" 0
 grep -q -- '- name: release switches (Req 7.7)' "$SB/.github/workflows/rescan.yml" || { echo "FAIL case 170 fixture: rescan.yml has no 'release switches' step to put a step before"; FAILURES=$((FAILURES+1)); }
