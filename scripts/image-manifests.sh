@@ -3,7 +3,8 @@
 #
 # The platform manifests of the published images a pull request's added statements name (Req 6.73;
 # FR-2 to FR-4). It reads on standard input lines <repository><TAB><tag>, what
-# scripts/statement-images.sh prints, asks the registry for each with
+# scripts/statement-images.sh prints, a last line that does not end in a newline too, asks the
+# registry for each with
 #   crane manifest <repository>:<tag>
 # and prints on standard output, for a tag that serves an image index, one row per platform
 # manifest, tab-separated, the rows sorted:
@@ -68,8 +69,9 @@ rc=0
 
 # The pairs are read on their own descriptor, and the loop's standard input is empty: a tool in the
 # loop that reads its stdin would otherwise take the pairs still to come, and those images would go
-# unread.
-while IFS=$'\t' read -r -u 3 repo tag; do
+# unread. read answers false for a last line without a newline, though it holds a pair: the second
+# test keeps that pair from being passed over without a word.
+while IFS=$'\t' read -r -u 3 repo tag || [ -n "$repo" ]; do
   crane manifest "$repo:$tag" >"$tmp/served" 2>"$tmp/err" && code=0 || code=$?
   if [ "$code" -ne 0 ]; then
     if [[ $(<"$tmp/err") =~ $unpublished ]]; then

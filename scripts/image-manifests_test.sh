@@ -3,7 +3,8 @@
 # statements name to their platform manifests in the registry (Req 6.73; FR-2 to FR-4, task 27.3).
 # Contract: image-manifests.sh [<summary-file>] reads on standard input lines
 # <repository><TAB><tag>, what scripts/statement-images.sh prints: the published images a pull
-# request's added statements name. It asks the registry for each with
+# request's added statements name. Every pair is read, a last line that does not end in a newline
+# too. It asks the registry for each with
 #   crane manifest <repository>:<tag>
 # and prints on standard output, for a tag that serves an image index, one row per platform
 # manifest, tab-separated:
@@ -511,6 +512,43 @@ elif [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIF
 elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1: a tag whose index names no image is red, by name" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 elif [ "$ERR" != "$want_err" ]; then fail "$name" "stderr is not exactly the two ::error:: lines, one per tag whose index names no image, in the order of the pairs" "--- wanted:" "$want_err" "--- stderr:" "$ERR" "--- stdout:" "$OUT" "--- calls:" "$(cat "$CALLS")"
 elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the two rows of the published tag" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+else pass "$name"; fi
+
+# 8: every pair on standard input is read, whether or not the last line ends in a newline (FR-2,
+# Req 6.73). read answers false for a last line without one, so a loop that goes by that answer
+# alone passes the pair over without a word, and its image would go unread on a green run. Two
+# pairs of two repositories, each tag serving an index with digests of its own, written so that
+# the second line has no newline at its end. crane is asked for both references, stdout is exactly
+# the four rows, and the exit is 0.
+name="two pairs of two repositories, the second line without a newline at its end: crane asked for both references, the four rows, exit 0"
+fresh
+repo=ghcr.io/acme/dhc/grafana
+other=ghcr.io/acme/dhc/valkey
+other_amd64=sha256:e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4
+other_arm64=sha256:f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5
+sed -e "s/$AMD64/$other_amd64/" -e "s/$ARM64/$other_arm64/" \
+  -e "s/$AMD64_ATTESTATION/sha256:0606060606060606060606060606060606060606060606060606060606060606/" \
+  -e "s/$ARM64_ATTESTATION/sha256:1717171717171717171717171717171717171717171717171717171717171717/" \
+  "$FIX/index.json" > "$FIX/other-index.json"
+serve "$repo:13.1.11-alpine3.23"
+serve "$other:9.0-alpine3.23" "$FIX/other-index.json"
+printf '%s\t%s\n%s\t%s' "$repo" 13.1.11-alpine3.23 "$other" 9.0-alpine3.23 > "$SB/pairs"
+run < "$SB/pairs"
+want=$(printf '%s\t%s\t%s\t%s\n' \
+  "$repo" 13.1.11-alpine3.23 linux/amd64 "$AMD64" \
+  "$repo" 13.1.11-alpine3.23 linux/arm64 "$ARM64" \
+  "$other" 9.0-alpine3.23 linux/amd64 "$other_amd64" \
+  "$other" 9.0-alpine3.23 linux/arm64 "$other_arm64" | LC_ALL=C sort)
+got=$(LC_ALL=C sort <<<"$OUT")
+missing=()
+for ref in "$repo:13.1.11-alpine3.23" "$other:9.0-alpine3.23"; do
+  called "crane manifest $ref" || missing+=("no call: crane manifest $ref")
+done
+if [ "$(wc -l < "$SB/pairs")" -ne 1 ] || [ -z "$(tail -c 1 "$SB/pairs")" ]; then fail "$name" "the case's own pairs are not two lines, the second without a newline at its end" "$(od -c "$SB/pairs" | tail -n 3)"
+elif [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $MANIFESTS is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "${#missing[@]}" -gt 0 ]; then fail "$name" "${missing[@]}" "--- calls:" "$(cat "$CALLS")" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
+elif [ "$got" != "$want" ]; then fail "$name" "stdout is not exactly the four rows, two for each pair" "--- wanted:" "$want" "--- stdout:" "$OUT" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo
