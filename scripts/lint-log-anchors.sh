@@ -26,6 +26,9 @@
 #                       heading written "FIX, then a dash, then stdlib" ends
 #                       up "fix--stdlib", double dash, as GitHub renders it
 #   LOG.md <YYYY-MM-DD> a day heading (`## <date> ...`) of that date
+# A line inside a fenced code block is no heading: a fence is three or more
+# backticks or tildes, at most three spaces in, closed by the same character,
+# at least as many, alone on its line.
 # A `triage/` prefix is accepted on both. A citation that resolves to nothing
 # is named with the nearest heading; a decision with no citation at all is
 # named too, because that is the rot F13 called out. Exit 1 on any failure,
@@ -67,7 +70,16 @@ def gh_slug(text):
 headings, days = [], set()
 lines = open(log, encoding="utf-8").read().splitlines()
 marks = []  # (line index, level, slug, day or None) per heading
+fence = None  # the backticks or tildes that opened the code block we are in
 for i, line in enumerate(lines):
+    f = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+    if fence:
+        if f and f.group(1).startswith(fence) and not f.group(2).strip():
+            fence = None
+        continue
+    if f:
+        fence = f.group(1)
+        continue
     m = re.match(r"^(#{1,6})\s+(.*\S)\s*$", line)
     if not m:
         continue
