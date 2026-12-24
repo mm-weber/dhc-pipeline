@@ -499,7 +499,8 @@ out=$(run statements); rc=$?
 #     product carries a version, the tags hold it. A missing report is one ::error line on the
 #     statement's file, which names the vulnerability, the repository with its version, the
 #     platform and Req 6.74. The rule's day is 2026-12-24: a statement whose timestamp is of an
-#     earlier day in UTC is kept as recorded and is not asked. The rule comes after the checks of
+#     earlier day in UTC is kept as recorded and is not asked. Nor is a statement whose only
+#     evidence kind is structural, which measures no binary. The rule comes after the checks of
 #     group 9 and replaces none of them.
 #
 # definition: a definition of the current sandbox, image/$1/image.yaml, which publishes the
@@ -572,6 +573,17 @@ out=$(run statements); rc=$?
 last=$(tail -n 1 <<<"$out")
 [ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" && grep -qF "1 statement citation(s)" <<<"$last" \
   && pass "a statement whose own timestamp is one second before the rule's day is kept as recorded and is not asked" || fail "a statement dated before the rule's day" "rc=$rc" "$out"
+
+# 10c: a statement whose only evidence kind is structural is not asked, since a structural
+#      argument measures no binary and so has no report to cite. 10a's sandbox, a report for
+#      linux/amd64 alone and the statement of the rule's day, with the cited section naming
+#      'Evidence kind: structural' in place of govulncheck: exit 0, no ::error line.
+nie_log "Evidence kind: structural"$'\n\n'"$REPORT_AMD64" "" ""
+definition grafana "$GRAFANA" linux/amd64 linux/arm64
+nie_on 2026-12-24T00:00:00Z "$PRODUCT"
+out=$(run statements); rc=$?
+[ "$rc" -eq 0 ] && ! grep -q '^::error' <<<"$out" \
+  && pass "a statement of the rule's day whose only evidence kind is structural is not asked for a report" || fail "structural as the only evidence kind" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-log-anchors tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -71,6 +71,9 @@
 # timestamp is parsed as scripts/lint-vex-append.sh parses one (RFC 3339, any
 # offset, brought to UTC), never compared as text. A statement whose own
 # timestamp is absent, or is no RFC 3339 timestamp, is asked.
+# A statement whose only evidence kind is structural measures no binary and is
+# not asked either: it is asked when a kind it names, read as F22 reads them,
+# is govulncheck, callers or function-table, with structural beside it or not.
 set -uo pipefail
 MODE="${1:-all}"; ROOT="${2:-.}"
 case "$MODE" in refs|statements|all|resolve) ;; *) echo "::error::lint-log-anchors: usage: lint-log-anchors.sh [refs|statements|all] [root] | resolve root <citation>..." >&2; exit 2 ;; esac
@@ -118,6 +121,7 @@ for i, line in enumerate(lines):
     marks.append((i, len(m.group(1)), gh_slug(text), day))
 
 KINDS = {"govulncheck", "callers", "function-table", "structural"}
+MEASURED = KINDS - {"structural"}  # the kinds that rest on a read of the binary, so on a report (Req 6.74); a structural argument measures none
 def section_text(kind, key):
     """The cited heading's lines up to the next heading of the same or a higher level."""
     out = []
@@ -127,15 +131,14 @@ def section_text(kind, key):
             end = next((j for j, l2, _, _ in marks[n + 1:] if l2 <= lvl), len(lines))
             out.extend(lines[i:end])
     return "\n".join(out)
-def has_kind(vuln, cited):
+def kinds_named(vuln, cited):
+    """F22 (Req 6.14): the evidence kinds a statement names, in a section it cites or on a line of the log that names its CVE."""
+    named = set()
     for c in cited:
         kind, key, _ = resolve(c.rstrip("."))
-        if any(k in KINDS for k in re.findall(r"Evidence kind:\s*`?([\w-]+)", section_text(kind, key))):
-            return True
-    for cve, k in re.findall(r"Evidence kind \((CVE-[\d-]+)\):\s*`?([\w-]+)", "\n".join(lines)):
-        if cve == vuln and k in KINDS:
-            return True
-    return False
+        named.update(re.findall(r"Evidence kind:\s*`?([\w-]+)", section_text(kind, key)))
+    named.update(k for cve, k in re.findall(r"Evidence kind \((CVE-[\d-]+)\):\s*`?([\w-]+)", "\n".join(lines)) if cve == vuln)
+    return named & KINDS
 def names_cve(ids, cited):
     """F66 (Req 6.15): the claim cites its evidence, so a cited section names the CVE or an alias."""
     pat = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(i) for i in ids) + r")(?!\d)")
@@ -256,7 +259,7 @@ if mode in ("statements", "all"):
             if not found:
                 error(rel, f"statement {vuln} ({status}) cites no triage/LOG.md heading; every decision has one")
                 continue
-            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not has_kind(vuln, found):
+            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and not kinds_named(vuln, found):
                 no_kind += 1
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and neither that section nor any 'Evidence kind ({vuln}): <kind>' line names an evidence kind (govulncheck, callers, function-table, structural) (Req 6.14, 6.15)")
             # Only a list holds aliases (a string read letter by letter would make each letter one), and only an
@@ -267,8 +270,8 @@ if mode in ("statements", "all"):
                 no_cve += 1
                 error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section names its CVE id {vuln} or an alias; the claim must cite the evidence for this CVE (Req 6.15)")
             # Req 6.74: asked once the citations resolve and the two checks above pass, because a report is looked for in the sections the statement cites,
-            # and not asked of a statement whose own timestamp is of a day before the rule's.
-            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and has_kind(vuln, found) and names_cve([vuln] + aliases, found) and not before_rule_day(s.get("timestamp")):
+            # and not asked of a statement whose own timestamp is of a day before the rule's, nor of one that names no measured kind.
+            if s.get("justification") == "vulnerable_code_not_in_execute_path" and all(resolve(c.rstrip("."))[2] for c in found) and kinds_named(vuln, found) & MEASURED and names_cve([vuln] + aliases, found) and not before_rule_day(s.get("timestamp")):
                 for repository, version, platform in uncited_reports(s.get("products"), found):
                     no_report += 1
                     error(rel, f"statement {vuln} ({status}, vulnerable_code_not_in_execute_path) cites {', '.join(repr(c.rstrip('.')) for c in found)}, and no cited section holds a report of {repository}:{version} for {platform}, a line with 'Go functions: {repository}:<tags> ({platform}, sha256:<digest>)' as the read of the published image prints it; the statement is attached to every platform manifest of its image, so it cites one report for each (Req 6.74)")
