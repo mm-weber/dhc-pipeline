@@ -336,7 +336,7 @@
     - Nothing is deleted: every pre-epoch digest, attestation, issue and LOG entry stays resolvable in the archived repository and its registry; consumers' digest pins never break; no issue reset, no wipe, no transition revocation record (review findings 2.2, 2.3, 2.5 and 2.8 dissolve with the mechanism)
     - Req 2.24's must-reject control is minted in the successor's registry: one unsigned manifest pushed by digest, untagged so it is frozen under Req 2.11, recorded in the successor's LOG (review 2.1; this repository's control, the 13.0.4 amd64 child, stays valid here through implementation)
     - The successor's epoch date is its first release; its README, `docs/user-manual.md` and `SECURITY.md` (cluster D) state it, and the archived repository's README names the successor
-    - Depends on the final requirements cleanup: owner, repository and registry names parameterized as declared values; Req 1.1's four-component list restated as a reference set, so an adopter carries only the definitions it wants
+    - Depends on the final requirements cleanup: owner, repository and registry names parameterized as declared values (a copy renamed by one command: task group 29, Req 7.18 to 7.20); Req 1.1's four-component list restated as a reference set, so an adopter carries only the definitions it wants
     - The successor's seed renumbers the rulebook contiguously once, with a recorded old-to-new mapping in its first commit, retiring this repository's stable-ID gaps (primitives pass, 2026-08-26)
     - SLSA Build L2 from the first release (design Decision 15, owner's call of 2026-10-28): the successor's policy file declares the provenance mode `required` from its seed, so the rendered policy demands it (Req 2.28) and the first daily proof applies it; its SECURITY.md claims Build L2 measured against SLSA v1.2 for every digest from its epoch (Req 9.19); ledger row 2.28 is exercised by that first proof. Depends on task group 18
     - Before the cut, `scripts/lint-live-evidence.sh --cut` passes: it fails every ledger row still `awaiting:` an event, so each such row is exercised and recorded in the ledger and `triage/LOG.md`, names the harm to consumers that keeps it unexercised (`harms consumers: <why>`), or is carried by the owner's decision with the LOG entry that records it (`carried to the successor: <event>`; the two reasons Req 7.11 admits since 2026-12-25, the second built by task 28.2). The seed enters each carried row in the successor's ledger as `awaiting:` its event. Requirements check finding F31, the owner's option 1 of 2026-11-28; the second reason, the owner's word of 2026-12-25 (task group 28)
@@ -575,7 +575,7 @@
   - [x] 20.4 Evidence: the LOG entry, the ledger rows whose mechanism changed
     - _Requirements: Req 7.11_
 
-- [x] 21. The declared home finished, in small steps (RFC 0003, proposed in pull request #473; the owner's go of 2026-12-07: the small steps land in this repository; closed 2026-12-25 with steps 1 to 4 of its proposal in, its steps 5 to 8 are in no task yet). One conductor track per step, its spec amendment first, then one pull request built test-first
+- [x] 21. The declared home finished, in small steps (RFC 0003, proposed in pull request #473; the owner's go of 2026-12-07: the small steps land in this repository; closed 2026-12-25 with steps 1 to 4 of its proposal in, its step 5 is task group 29 since 2026-12-25 and its steps 6 to 8 are in no task yet). One conductor track per step, its spec amendment first, then one pull request built test-first
   - [x] 21.1 Spec amendment: a schema for the policy file [conductor track policy-schema_20261207]
     - requirements.md: 7.12 added; design.md: the policy-file paragraph and one error-handling row; this group; the ledger row for 7.12, awaiting the drill commit of 21.2
     - 2026-12-07 done (#492): the criterion, the design paragraph and its row, this group, the ledger row and the track's spec and plan
@@ -703,6 +703,14 @@
     - 2026-12-25 seen live (#599, a drill pull request closed without a merge): hardened-app's `image:` line given another repository, validate run 51810544831 red at one step of 132 naming the pair; green with its entry in the removed list (run 51812726405); an entry for a published pair and a dropped entry both refused by name (run 51814292763); green with the policy file as main has it (run 51815865312); ledger row 2.31 exercised, recorded with #601
     - _Requirements: Req 2.31, Req 7.11_
 
+- [ ] 29. A copy under its own name (step 5 of RFC 0003's proposal, "the adopter's name in one pass"; the owner's go of 2026-12-25, after asking what is still open before copies of this repository can be made). `catalogue-policy.yaml` declares the catalogue's two names, its source repository and its registry namespace; 54 other files that a tool or a consumer reads repeat one of them, and task 12.1 depends on both being set in one place. The spec amendment first, then one pull request per task, built test-first; conductor track catalogue-name_20261225. Steps 6 and 7 of that proposal, the seed file with the product's defaults and the preflight, follow as tracks of their own and are in no task yet
+  - [ ] 29.1 The track: its spec and its plan; Req 7.18, 7.19 and 7.20 added with their note; design.md's policy-file paragraph and two error-handling rows; this group; ledger rows 7.18 to 7.20, awaiting the pull requests below; three open questions put to the owner, each drafted to its recommendation (a rename command with a check, or one value every place is rendered from; what the command leaves as written; how the command is shown live)
+    - _Requirements: Req 7.18, Req 7.19, Req 7.20_
+  - [ ] 29.2 The places nothing held, test-first: one lint holds the policy file's signer identities and provenance expectations to its source repository, its control to its registry namespace, and each definition's home address, bug-report address and source annotation to that repository, each failure by file and line; two validate steps; shown live on a drill pull request that is never merged
+    - _Requirements: Req 7.18, Req 7.11_
+  - [ ] 29.3 The rename command, test-first: it reads both names from the policy file, writes the new ones to that file and to every tracked file that repeats them, the namespace in its four spellings, and fails naming each line that still holds a former name; one committed list of the records and fixtures it leaves, each entry with its reason; the address of a past event and the names of people left as written; a renamed copy of the tree run through every check that needs no network; the rename shown on a drill pull request that is never merged; the manual's section for a copy; register rows M21 and M22
+    - _Requirements: Req 7.19, Req 7.20, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -713,7 +721,7 @@
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.7, 27.1 to 27.4 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.6, 27.3, 27.4, 28.1, 28.2, 28.3 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.6, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -738,6 +746,8 @@ Task group 23 (which vulnerable functions each Go binary contains) rewords 6.13 
 Task group 24 (held rows) adds no criterion and amends 6.63 and 6.64 with its first step: a finding the status holds at its last published clocks, its repository not looked at completely that day, is shown held since the day its clocks were last computed, with the reason; which findings are held, and their clocks, stay as they were.
 
 Task group 27 (the function read on every platform a statement speaks for) adds 6.73 and 6.74 with its first step and rewords no criterion: 6.13 to 6.16 keep the pull request's own build as their subject, 6.73 adds the published images a new statement names, each platform manifest read from its own image, and 6.74 asks an absence or call-site claim for a report on each (the owner's choice of 2026-12-24).
+
+Task group 29 (a copy under its own name) adds 7.18, 7.19 and 7.20 with its first step and rewords no criterion: 7.7 already has the registry namespace and the provenance expectations declared in the policy file, so no key is added, 7.18 holds the identity lines and source annotations that 7.15, 7.9 and 6.17 do not reach, and 7.19 and 7.20 ask for the rename of a copy and its refusal of a name left behind.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
