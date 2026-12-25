@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] issue-body-size_20261225: A cve issue's body within GitHub's limit, and a refused issue that stops nothing
+
+**Description:** The row "Affected images" of a new cve issue names every platform manifest in full (#547: five images as ten manifests, that cell 1,118 of the body's 1,896 characters) and passes the 65,536 characters GitHub documents for a body at about 285 images under one finding; and the filing step stops at the first issue that fails, so the later ones of that day are not filed, and again the next day. The lifecycle reads the row back for the repository names alone, so the row names each repository once, sorted, without tag or digest (1,000 images: 46,596 characters, the same grade); the whole body is held to 60,000 bytes, the names that do not fit counted in a second row (measured on a scratch prototype: 1,290 of 1,500 names in 59,974 bytes); a cut list that closes on absence is graded `resolved:absent` with its reason; `scripts/file-cve-issues.sh`, with a suite and a stub `gh`, files the set, each body by file, a refused issue named by its finding's id and the others still filed (task 26.6; the owner's choice of 2026-12-25, option B; Req 6.3 and 6.56 reworded, 6.75 and 6.76 added). Specified; nothing is built yet
+**Priority:** medium (no clock: seven definitions today, the first wall at about 285 images under one finding)
+**Folder:** [./tracks/issue-body-size_20261225/](./tracks/issue-body-size_20261225/)
+
+---
+
 ### [x] cut-reasons_20261225: A second reason at the cut, a row carried to the successor
 
 **Description:** The cut check (`scripts/lint-live-evidence.sh --cut`, task 12.1) fails every ledger row that still waits for its event, twelve on 2026-12-25, and Req 7.11 admitted one reason that passes it, harm to consumers. A second is admitted: the owner's decision, recorded in the log, to carry a row to the successor unexercised (`carried to the successor: <event>`, citing that entry). The twelve rows are split by the owner's word of 2026-12-25: carried, marked as harm, shown live on a drill pull request, or left waiting (Req 7.11 amended; task group 28)

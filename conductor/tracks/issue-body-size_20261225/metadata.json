@@ -1,0 +1,10 @@
+{
+  "id": "issue-body-size_20261225",
+  "type": "bug",
+  "status": "in_progress",
+  "created_at": "2026-12-25T15:45:00Z",
+  "updated_at": "2026-12-25T15:45:00Z",
+  "description": "The row Affected images of a new cve issue names every platform manifest in full and passes the 65,536 characters GitHub documents for a body at about 285 images under one finding; the filing step stops at the first issue that fails, so the later ones of that day are not filed. The lifecycle reads the row back for the repository names alone, so the row names each repository once, sorted, without tag or digest; the whole body is held to 60,000 bytes, the names that do not fit counted in a second row; a cut list that closes on absence is graded resolved:absent with its reason; a script with a suite files the set, each body by file, a refused issue named and the others still filed (the owner's choice of 2026-12-25, option B; Req 6.3 and 6.56 reworded, 6.75 and 6.76 added; task 26.6)",
+  "spec_path": "conductor/tracks/issue-body-size_20261225/spec.md",
+  "plan_path": "conductor/tracks/issue-body-size_20261225/plan.md"
+}
