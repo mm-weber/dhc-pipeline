@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] catalogue-name_20261225: A copy under its own name, renamed by one command
+
+**Description:** `catalogue-policy.yaml` declares the catalogue's two names, its source repository (`mm-weber/dhc-pipeline`) and its registry namespace (`ghcr.io/mm-weber/dhc`), and 54 other files that a tool or a consumer reads repeat one of them, the namespace in four spellings. One command renames a copy in one run and fails by file and line where a former name is left; records of past events, tests' own fixtures, addresses of past events and the names of people stay as written. One lint holds the places nothing held: the policy file's signer identities, provenance expectations and control, and each definition's home address, bug-report address and source annotation (Req 7.18 to 7.20 added; task group 29; step 5 of RFC 0003's proposal)
+**Priority:** medium (no clock; task 12.1, the successor's cut, depends on it)
+**Folder:** [./tracks/catalogue-name_20261225/](./tracks/catalogue-name_20261225/)
+
+---
+
 ### [~] issue-body-size_20261225: A cve issue's body within GitHub's limit, and a refused issue that stops nothing
 
 **Description:** The row "Affected images" of a new cve issue names every platform manifest in full (#547: five images as ten manifests, that cell 1,118 of the body's 1,896 characters) and passes the 65,536 characters GitHub documents for a body at about 285 images under one finding; and the filing step stops at the first issue that fails, so the later ones of that day are not filed, and again the next day. The lifecycle reads the row back for the repository names alone, so the row names each repository once, sorted, without tag or digest (1,000 images: 46,596 characters, the same grade); the whole body is held to 60,000 bytes, the names that do not fit counted in a second row (measured on a scratch prototype: 1,290 of 1,500 names in 59,974 bytes); a cut list that closes on absence is graded `resolved:absent` with its reason; `scripts/file-cve-issues.sh`, with a suite and a stub `gh`, files the set, each body by file, a refused issue named by its finding's id and the others still filed (task 26.6; the owner's choice of 2026-12-25, option B; Req 6.3 and 6.56 reworded, 6.75 and 6.76 added). Specified; nothing is built yet

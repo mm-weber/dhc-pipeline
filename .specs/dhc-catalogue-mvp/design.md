@@ -357,6 +357,28 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      (five scripts read the comment and two update scripts write it); and no record with
      a test that some Renovate rule matches every definition (it catches the address but
      leaves the kind a guess).
+     The catalogue's own name follows with task group 29 (7.18 to 7.20, specified
+     2026-12-25; step 5 of RFC 0003's proposal). The file declares two names, its source
+     repository and its registry namespace, and 54 other files that a tool or a consumer
+     reads repeat one of them, the namespace in four spellings: plain, without its host,
+     inside a regular expression and percent-encoded. A copy is renamed by one command.
+     It reads both names from the file, writes the new ones to the file and to every
+     tracked file that repeats them, and fails naming each line that still holds a former
+     name. It leaves three things as written: a record of past events and a test's own
+     fixture, each named in one committed list with its reason; the address of a past
+     event wherever it stands (a run, a pull request, an issue, a commit, an advisory);
+     and the names of people (a code owner, a risk owner, a statement's author). One lint
+     holds the places nothing held on a pull request: the file's own signer identities and
+     provenance expectations to its source repository, its control to its namespace, and
+     each definition's home address, bug-report address and source annotation to that
+     repository. No key is added: both names are declared already. Drafted; the owner's
+     calls are the three open questions of the track's spec. Not taken: one value from
+     which every place is rendered (GitHub, Renovate, Helm, the build tool and Go each
+     read a file of their own, so each of the 54 files would need a template and a drift
+     check, where two files are rendered in full today and one block in each of three
+     others); and a check that takes the repository's
+     name from the runner (a contributor's fork that validates its own pushes would fail
+     for being a fork).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -2871,6 +2893,8 @@ ports:
 | A policy file carried from a third party under `policies/` differs from its recorded checksum, or has none (from task 22.5) | validate.yml fails naming the file | 7.14 |
 | A definition's `image:` names a repository outside the declared registry namespace, or the definition has no such line (from task 21.4) | validate.yml fails naming the definition, its image and the namespace; a build job refuses the same, through the same script, before anything is built | 7.15, 2.2 |
 | An active definition has no product record, a record names a definition outside the active set, a kind or a proof the code does not know, a source address that does not fit the record's kind, or a stated proof other than the record's (from task 21.6) | validate.yml fails naming the definition and the word, the address or both proofs | 7.16 |
+| A signer identity or a provenance expectation of the policy file names another repository than its source repository, its control lies outside its registry namespace, or a definition's home address, bug-report address or source annotation names another repository (from task 29.2) | validate.yml fails naming the file and the line | 7.18 |
+| A tracked file outside the list of records and fixtures still names the former repository or the former registry namespace when the rename command ends, other than in the address of a past event (from task 29.3) | the command exits non-zero naming the file and the line; what it wrote stays in the work tree, for the maintainer to finish or to discard | 7.20, 7.19 |
 | A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |
 | An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
 | A pull request adds an execute-path statement and a Go binary in a published platform manifest it names cannot be read precisely, or that manifest cannot be pulled or exported (from task 27.3) | the binary or the manifest is reported not measured by name, a binary with its Go release and processor; the read's own leg fails naming it, and the build gate with it | 6.73, 6.16 |
