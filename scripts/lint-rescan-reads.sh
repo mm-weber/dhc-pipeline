@@ -379,8 +379,16 @@
 #      echo "page=$(scripts/release-policy.sh . page)" >> "$GITHUB_OUTPUT"
 #      that exit code is lost, also under 'set -euo pipefail': the echo exits
 #      0, the output page is empty and the step stays green.
+#   R12 (Req 6.76) the new cve issues are filed by the tested
+#      scripts/file-cve-issues.sh, never by a shell loop over gh, which no
+#      test runs and which one refused issue ended with the rest unfiled. In
+#      the run block of step file_issues a command calls
+#      scripts/file-cve-issues.sh "$OUT/issues.json" and ends '|| rc=$?', the
+#      block holds no other "||", its last command is exit "$rc", so a refused
+#      issue makes the job red after the counts are handed on, and it holds no
+#      'gh issue create' and no 'gh label create' of its own.
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2, R5, R6, R7, R8, R9, R10 and R11 is the whole command and a "||" counts wherever it sits
+# R2, R5, R6, R7, R8, R9, R10, R11 and R12 is the whole command and a "||" counts wherever it sits
 # in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
@@ -504,6 +512,10 @@
 #   'scripts/release-policy.sh . <switch>', a read of a switch in another
 #   step, and a swapped switch, one read into the other's variable
 #   ('page=$(scripts/release-policy.sh . provenance)'), are not found.
+#   For R12 also: the script's second argument, the lines rc=0 and 'set -e...',
+#   the counts handed to GITHUB_OUTPUT, an exit or a second write of rc before
+#   the last command, an issue or label created another way (gh api) or in
+#   another step, are not found.
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
@@ -682,6 +694,10 @@ NOT_EVALUATED = "compat review-by dates: not evaluated"
 SWITCHES = "switches"                                  # step id reading the release switches, held only when it is there (R11)
 SWITCH_CALL = re.compile(r'scripts/release-policy\.sh \. ([a-z-]+)')  # one read, its switch captured (R11)
 SWITCH_READ = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=\$\(' + SWITCH_CALL.pattern + r'\)')  # the whole command (R11)
+FILING = "file_issues"                                 # step id filing the new cve issues (R12)
+FILING_CALL = 'scripts/file-cve-issues.sh "$OUT/issues.json"'  # the tested script, handed the reporter's list (R12)
+FILING_KEPT = '|| rc=$?'                               # how that command ends, the step's one "||" (R12)
+FILING_OWN = re.compile(r'(?<![\w-])gh\s+(issue|label)\s+create(?![\w-])')  # a create of the step's own (R12)
 # 'if ! ', then any env assignments, then the script path (R8)
 COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
@@ -828,7 +844,7 @@ def err(msg):
     global violations
     print(f"::error file={path}::lint-rescan-reads: {msg}")
     violations += 1
-for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS, PUBLISH, AUTH, SUMMARY, LIFECYCLE, LIFECYCLE_EVIDENCE]:
+for sid in list(READS) + list(CONSUMERS) + [SCAN, ENRICH, STATUS_READ, STATUS, PUBLISH, AUTH, SUMMARY, LIFECYCLE, LIFECYCLE_EVIDENCE, FILING]:
     if sid not in by_id:
         err(f"no step with `id: {sid}` in any job; the rules are measured on it")
 if violations:
@@ -1321,8 +1337,22 @@ for l in run_lines(by_id.get(SWITCHES) or {}):
         continue
     for switch in SWITCH_CALL.findall(l):
         err(f"step '{SWITCHES}' reads the switch '{switch}' in the command '{l.strip()}', not as a plain assignment; there the exit code of scripts/release-policy.sh can be lost, so a malformed switch leaves the step green with an empty output; write '{switch.replace('-', '_')}=$(scripts/release-policy.sh . {switch})' on a line of its own, then echo the variable (F47, Req 7.7, R11)")
+# the new cve issues are filed by the tested script, whose exit code the step
+# keeps and ends with (R12, Req 6.76)
+filing_lines = [l.strip() for l in run_lines(by_id[FILING]) if l.strip()]
+if not any(FILING_CALL in l and l.endswith(FILING_KEPT) for l in filing_lines):
+    err(f"step '{FILING}' has no command that calls '{FILING_CALL}' and ends '{FILING_KEPT}'; the new cve issues are filed by the tested script, and its exit code is kept until the counts are handed on (Req 6.76, R12)")
+for l in filing_lines:
+    rest = l[:-len(FILING_KEPT)] if FILING_CALL in l and l.endswith(FILING_KEPT) else l
+    if "||" in rest:
+        err(f"step '{FILING}' has a fallback ('||') in the command '{l}'; the one '||' of the step is the '{FILING_KEPT}' that ends the script's call, any other lets a failure pass for success (Req 6.76, R12)")
+    for noun in FILING_OWN.findall(l):
+        err(f"step '{FILING}' runs gh {noun} create itself in the command '{l}'; the labels and the issues are created by scripts/file-cve-issues.sh, which its suite runs and where one refused issue stops none of the others (Req 6.76, R12)")
+last_line = filing_lines[-1] if filing_lines else ""
+if last_line != APPLY_EXIT:
+    err(f"step '{FILING}' ends with '{last_line}', without '{APPLY_EXIT}' as its last command; only that command makes the job red when an issue was not filed (Req 6.76, R12)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, the decided closes and reopens, their evidence written with {EVIDENCE_ARG}, are applied by the job '{APPLY_JOB}' alone, through {APPLY_SCRIPT} with the commit '{DATA_JOB}' made, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, the decided closes and reopens, their evidence written with {EVIDENCE_ARG}, are applied by the job '{APPLY_JOB}' alone, through {APPLY_SCRIPT} with the commit '{DATA_JOB}' made, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment, and step '{FILING}' files the new cve issues through {FILING_CALL}, its exit code kept and ending the step, with no gh create of its own")
 PY

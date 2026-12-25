@@ -615,6 +615,9 @@ jobs:
       - name: issue lifecycle apply unit tests (Req 6.52, 6.53, 6.56, 6.57, 6.72; stub gh)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lifecycle-apply_test.sh
+      - name: file-cve-issues unit tests (Req 6.76; stub gh)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/file-cve-issues_test.sh
       - name: compare-scan-reports unit tests (Req 6.42; task 26.2)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/compare-scan-reports_test.sh
