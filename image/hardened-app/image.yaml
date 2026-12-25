@@ -1,7 +1,7 @@
 # syntax=dhi.io/build:2-alpine3.23@sha256:e77958ff2034fcce71cfc4716e0300a0264a1ad87a0e0381fbb15ba565812905
 
 name: Hardened App 0.1.x
-image: ghcr.io/mm-weber/dhc/hardened-app
+image: ghcr.io/mm-weber/dhc/hardened-app-drill
 variant: runtime
 tags:
   - 0-alpine3.23
