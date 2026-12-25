@@ -15,7 +15,10 @@
 # triage/LOG.md heading, 'LOG <date>' as the ledger writes it or the anchor
 # forms lint-log-anchors.sh reads ('LOG.md <date>', 'LOG.md#<slug>', with or
 # without 'triage/'), and every citation resolves, by that script's resolver
-# (F31, owner 2026-11-28); drill and unexercised rows need none.
+# (F31, owner 2026-11-28). A row carried to the successor cites the LOG
+# heading of its decision, and that citation resolves, as an exercised or
+# defect row's does (task 28.2); a drill row, a 'harms consumers:' row and an
+# 'awaiting:' row are asked for none.
 #
 # Row shape, the ledger's own: a Markdown table row whose first cell is the
 # criterion number:
@@ -355,6 +358,25 @@ out2=$("$LINT" --cut "$SB" 2>&1); rc2=$?
 [ "$rc" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out" \
   && [ "$rc2" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out2" \
   && pass "a carried row passes, at the cut too" || fail "carried to the successor" "rc=$rc" "$out" "rc2=$rc2" "$out2"
+
+# 30: a carried row that cites no LOG heading for its decision fails by row id, with or without --cut: the
+#     decision that carries a mechanism to the successor is an entry in triage/LOG.md, and the row names it;
+#     a harms-consumers row and an awaiting row are asked for none (cases 14 and 1)
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | carried to the successor: a day a review-by date has passed | pull request |'
+out=$(run); rc=$?
+out2=$("$LINT" --cut "$SB" 2>&1); rc2=$?
+[ "$rc" -eq 1 ] && grep -qxF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 carried to the successor cites no LOG <date> heading for its decision (Req 7.11)" <<<"$out" \
+  && [ "$rc2" -eq 1 ] && grep -qxF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 carried to the successor cites no LOG <date> heading for its decision (Req 7.11)" <<<"$out2" \
+  && pass "a carried row without a LOG citation is refused, at the cut too" || fail "carried row without LOG citation" "rc=$rc" "$out" "rc2=$rc2" "$out2"
+
+# 31: a carried row's citation is resolved as an exercised row's is (case 19): one that resolves to no heading
+#     fails by row id, naming it, and is not reported as a missing citation; the sandbox LOG has no heading
+#     of 2026-09-30
+fresh; ledger "$R11" "$R12" "$R21" "| 2.3 | the refusal | unexercised | | carried to the successor: a day a review-by date has passed. The owner's decision, LOG 2026-09-30. | pull request |"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qxF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 cites 'LOG 2026-09-30', which resolves to no heading in triage/LOG.md" <<<"$out" \
+  && ! grep -qF "cites no LOG <date> heading" <<<"$out" \
+  && pass "a carried row's unresolved LOG citation is named by row" || fail "carried row with an unresolved LOG citation" "rc=$rc" "$out"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-live-evidence tests passed"; else echo "$FAILURES lint-live-evidence test(s) FAILED"; exit 1; fi
