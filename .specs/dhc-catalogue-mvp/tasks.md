@@ -397,7 +397,7 @@
     - As built (2026-09-09): concepts.md "The builder contract per archetype" (input, the two outputs, the per-archetype source stanza, downstream reads outputs only), linked from both backend rows of the trust-boundary table; CONVENTIONS' Req 8.2 parenthetical and Req 1.5 citations re-anchored (Req 8 retired, Req 7.2 absorbed 1.5) and the second-opinion sentence states 6.6's retirement under Req 9.11 to 9.13; the manual's retired citations (8.1, 8.2, 2.6, 1.5, 6.6, 6.2) likewise; CONVENTIONS section "Active set, reference set, deactivation", the manual's "Deactivate a definition", glossary entries and a forking note; register rows M21 (renovate.json5 namespace literals) and M22 (the Kyverno fixture); the 14.2 present tense in the policy-file and schema comments; README's positioning sentence deferred to 12.1
     - _Requirements: Req 1.17, Req 4.1_
 
-- [ ] 15. Review dispositions (`docs/archive/reviews/2026-09-09-requirements-vs-implementation-review.md`; each row of its "Proposed dispositions" table joins here as the owner picks it, one pull request each)
+- [x] 15. Review dispositions (`docs/archive/reviews/2026-09-09-requirements-vs-implementation-review.md`; each row of its "Proposed dispositions" table joins here as the owner picks it, one pull request each)
   - [x] 15.1 D1: the rescan's assertions run regardless of earlier steps
     - Every step after the scan in `rescan.yml` declares `if: always()` with the outcome of its producer and refuses by name when its input file is missing; the four assertions inside `invariants` run independently; the header comment says what the file does; `scripts/lint-rescan-steps.sh` holds the rule in validate (a step after the scan without `always()` fails naming it)
     - As built (2026-09-09): findings 2.9, 3.1, 3.5, 3.9 and 9.1 of the review; design Decision 6's as-built correction of the same date records the three assertion steps and the rule
@@ -435,7 +435,7 @@
     - As built (2026-09-09): `triage/rescan/decision.go`; the issue's open table trades its always-empty Fixed column for Decision, its fixed table gains Last decision; a finding absent today carries yesterday's attested record forward; rendered from grafana's live attested document (fourteen rows, every link resolving to a real page); the statements directory is passed as an absolute path since the tool runs from its module directory
     - _Requirements: Req 6.47, Req 6.61_
 
-- [ ] 16. Live drills: every mechanism exercised once on the real catalogue, evidence recorded (Req 7.11; design Decision 13; owner's call of 2026-10-01 after the 2026-09-27 audit). One drill per pull request, in this order unless a natural event supplies one first; each drill ends with its LOG entry and its ledger row, and nothing a drill does is hidden from consumers
+- [x] 16. Live drills: every mechanism exercised once on the real catalogue, evidence recorded (Req 7.11; design Decision 13; owner's call of 2026-10-01 after the 2026-09-27 audit). One drill per pull request, in this order unless a natural event supplies one first; each drill ends with its LOG entry and its ledger row, and nothing a drill does is hidden from consumers
   - [x] 16.1 The live-evidence ledger, `docs/live-evidence.md`
     - One row per mechanism the criteria name: criterion, mechanism in one line, first live exercise (date), evidence (run id, issue, pull request or registry state), how it was induced (nature, drill definition, switch, drill input)
     - Seeded from the 2026-09-27 audit: the per-step tallies over 1,028 workflow runs, the issue and pull request history, the offline verification of the supported set; every row without evidence is a drill below, and a row no drill reaches without harming consumers names its reason (2.4's disabled branch: exercised in the private era of July and August, not to be repeated on a public catalogue)
@@ -575,7 +575,7 @@
   - [x] 20.4 Evidence: the LOG entry, the ledger rows whose mechanism changed
     - _Requirements: Req 7.11_
 
-- [ ] 21. The declared home finished, in small steps (RFC 0003, proposed in pull request #473; the owner's go of 2026-12-07: the small steps land in this repository). One conductor track per step, its spec amendment first, then one pull request built test-first
+- [x] 21. The declared home finished, in small steps (RFC 0003, proposed in pull request #473; the owner's go of 2026-12-07: the small steps land in this repository; closed 2026-12-25 with steps 1 to 4 of its proposal in, its steps 5 to 8 are in no task yet). One conductor track per step, its spec amendment first, then one pull request built test-first
   - [x] 21.1 Spec amendment: a schema for the policy file [conductor track policy-schema_20261207]
     - requirements.md: 7.12 added; design.md: the policy-file paragraph and one error-handling row; this group; the ledger row for 7.12, awaiting the drill commit of 21.2
     - 2026-12-07 done (#492): the criterion, the design paragraph and its row, this group, the ledger row and the track's spec and plan
