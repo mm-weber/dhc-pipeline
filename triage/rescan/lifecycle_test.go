@@ -1873,3 +1873,66 @@ func TestLifecycle_ACutListWithNoNameReadsNoSBOM(t *testing.T) {
 		t.Errorf("#84: SBOM evidence = %+v, want two manifests read", sbom)
 	}
 }
+
+// The reporter writes the two image rows, the lifecycle reads them: what one
+// leaves out the other counts (FR-2, FR-4).
+func TestBuildIssues_ACutBodyIsReadBackByTheLifecycle(t *testing.T) {
+	L := len(onlyIssue(t, threeImages()).Body)
+	repos := []string{"ghcr.io/mm-weber/dhc/alpha", "ghcr.io/mm-weber/dhc/bravo", "ghcr.io/mm-weber/dhc/charlie"}
+
+	for _, tc := range []struct {
+		name                      string
+		reports                   []TrivyReport
+		budget                    int // 0: the default
+		images, leftOut, affected int
+	}{
+		{"one name over", threeImages(), L - 1, 2, 1, 3},
+		{"no room for a name", threeImages(), 100, 0, 3, 3},
+		{"within the budget", threeImages(), 0, 3, 0, 0},
+		{"1500 images", everyImage(1500), 0, 1290, 210, 1500},
+	} {
+		is, ok := ParseCVEIssue(1, "OPEN", nil, onlyIssueWithin(t, tc.reports, tc.budget).Body)
+		if !ok {
+			t.Fatalf("%s: the issue is ours", tc.name)
+		}
+		if is.LeftOut != tc.leftOut || is.Affected != tc.affected {
+			t.Errorf("%s: LeftOut, Affected = %d, %d, want %d, %d", tc.name, is.LeftOut, is.Affected, tc.leftOut, tc.affected)
+		}
+		if len(is.Images) != tc.images {
+			t.Errorf("%s: %d images, want %d", tc.name, len(is.Images), tc.images)
+		} else if 0 < tc.images && tc.images <= len(repos) && !slices.Equal(is.Images, repos[:tc.images]) {
+			t.Errorf("%s: Images = %v, want %v", tc.name, is.Images, repos[:tc.images])
+		}
+	}
+}
+
+// An evidence file copies the issue's list into filed_against, so for a cut
+// list it says how many are missing from it (FR-4). #83's list is whole and
+// its file gains no key.
+func TestLifecycle_ACutListsEvidenceCarriesTheCount(t *testing.T) {
+	in := baseLifecycle()
+	in.Issues = []CVEIssue{
+		{Number: 80, ID: "CVE-2026-00080", State: "open", Images: []string{grafanaRepo}, LeftOut: 1, Affected: 2, Packages: std},
+		{Number: 83, ID: "CVE-2026-00083", State: "open", Images: []string{grafanaRepo}, Packages: std},
+	}
+	a := Lifecycle(in)
+
+	evidenceOf := func(number int) string {
+		data, err := json.Marshal(closeFor(t, a, number).Evidence)
+		if err != nil {
+			t.Fatalf("#%d: marshal: %v", number, err)
+		}
+		return string(data)
+	}
+
+	const want = `"filed_against":["ghcr.io/mm-weber/dhc/grafana"],"filed_against_left_out":1,"filed_against_total":2`
+	if got := evidenceOf(80); !strings.Contains(got, want) {
+		t.Errorf("#80: evidence lacks %s:\n%s", want, got)
+	}
+	whole := evidenceOf(83)
+	for _, key := range []string{"filed_against_left_out", "filed_against_total"} {
+		if strings.Contains(whole, key) {
+			t.Errorf("#83: evidence has %s:\n%s", key, whole)
+		}
+	}
+}
