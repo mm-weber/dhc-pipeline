@@ -24,7 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
-| cut-reasons_20261225 | in progress | medium | [spec](./tracks/cut-reasons_20261225/spec.md) | [plan](./tracks/cut-reasons_20261225/plan.md) |
+| cut-reasons_20261225 | completed | medium | [spec](./tracks/cut-reasons_20261225/spec.md) | [plan](./tracks/cut-reasons_20261225/plan.md) |
 | arm64-function-read_20261224 | completed | medium | [spec](./tracks/arm64-function-read_20261224/spec.md) | [plan](./tracks/arm64-function-read_20261224/plan.md) |
 | close-comment-size_20261223 | in progress | low | [spec](./tracks/close-comment-size_20261223/spec.md) | [plan](./tracks/close-comment-size_20261223/plan.md) |
 | status-data-writer_20261223 | completed | medium | [spec](./tracks/status-data-writer_20261223/spec.md) | [plan](./tracks/status-data-writer_20261223/plan.md) |
@@ -142,3 +142,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-24 | requirements-check_20261122 | Track completed: 94 findings, F1 to F38 fixed by #452 to #471, 51 of the 56 low ones in seven batches by #474 to #590, five by other pull requests; the last 30 status lines read again, ledger rows 2.32, 2.33 and 2.35 exercised |
 | 2026-12-24 | arm64-function-read_20261224 | The rule of #593 seen live on #595, a drill pull request closed without a merge: validate red naming a missing report for linux/amd64 and for linux/arm64 and a product no definition publishes, green once the entry cited both reports; ledger row 6.74 exercised |
 | 2026-12-25 | cut-reasons_20261225 | Track created at the owner's word of 2026-12-25 on the twelve ledger rows the cut check fails: a second reason admitted at the cut, the owner's logged decision to carry a row to the successor; Req 7.11 amended, task group 28 |
+| 2026-12-25 | cut-reasons_20261225 | Track completed: the ledger check reads `carried to the successor:` as a third kind of reason and asks it for a LOG heading that resolves (#601, cases 29 to 31); nine rows carried, 2.36 marked as harm, 2.31 seen live on drill #599 (red naming the pair, green with its entry); the cut check fails on row 6.72 alone, twelve before |

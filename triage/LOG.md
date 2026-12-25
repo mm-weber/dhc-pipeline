@@ -7126,3 +7126,90 @@ alone the lint named linux/arm64 and counted 1 report.
 predate the rule's day. A product without a version, and a report cited from a
 later entry beside the statement's id: the suite holds both
 (`scripts/lint-log-anchors_test.sh`, cases 10e and 10r).
+
+## 2026-12-25: twelve ledger rows before the cut, the owner's decisions (task 28.2)
+
+*Images: none; the ledger alone. Req 7.11.*
+
+**Read:** `scripts/lint-live-evidence.sh --cut` on main b2bdbeee. Twelve rows
+still said `awaiting:`, so the check task 12.1 asks for before the cut failed
+twelve times. Req 7.11 admitted one reason that passes the cut, harm to
+consumers, and no row used it.
+
+**The owner's word, 2026-12-25:** 4.9 "not a blocker, a new repo might not even
+track valkey"; 3.15 "ignore, remove"; 2.28 "remove"; the others "make it happen
+or scratch it". Asked whether to build a third kind of reason or to strike the
+cut check from task 12.1, the owner took the third kind. #598 specified it with
+three questions, each drafted to its recommendation, and was merged without a
+comment, so the drafts stand: a carried row cites this entry, it starts in the
+successor's ledger as `awaiting:` its event, and the rows the owner did not name
+are split as below.
+
+**Decided, row by row.**
+
+| Row | Waits for | Decision | Why |
+| --- | --- | --- | --- |
+| 2.26 | a release-time scan that leaves a platform manifest without a report | carried | Inducing it needs a failure switch in the release path of `build.yml`, which design Decision 13 does not allow |
+| 2.28 | the successor's first daily proof under `release.provenance: required` | carried | The event lies behind the cut, by task 12.1's own text |
+| 2.31 | a pull request or a push to main that takes a published pair out of the tree | shown live | Drill #599, the entry below |
+| 2.34 | a release leg that must hold its tags | carried | Inducing it takes two merges to one definition within one release run, each a real rebuild published |
+| 2.36 | a tag that reads back another digest than the signed one | harm to consumers | Inducing it moves a published tag to a digest the catalogue did not sign, for every pull by tag in that moment |
+| 3.13 | a daily re-verification that cannot read an origin after its retries | carried | An upstream's outage; a switch for it would be a code path production does not take |
+| 3.15 | the owner dismissing a real vulnerability alert with a reason | carried | An owner action on a real alert, which the owner leaves |
+| 4.9 | a daily rescan on a day a compat review-by date has passed, the next valkey's 2027-03-20 | carried | A date in 2027 |
+| 4.10 | a day a compat decision cannot be read | carried | Inducing it needs a `chart.yaml` on main that does not parse, or a switch |
+| 6.64 | a day a digest's scan fails | carried | A failure of the scanner or the registry on the daily run; no switch induces one |
+| 6.65 | a day a reopen is held for missing evidence while a finding with a closed issue is reported | carried | Two rare events on one day |
+| 6.72 | the first close or reopen on main after task 26.4 merges | still waiting | Task 26.4 is open here and closes with that event; task 12.1 runs after it |
+
+**The check.** `scripts/lint-live-evidence.sh` reads a third kind of reason,
+`carried to the successor: <event>`. It passes with `--cut` and without it, and
+it is asked for a LOG heading that resolves, as an exercised row is. Built test
+first: cases 29 to 31 of its suite, and cases 15, 16 and 21 reworded for three
+kinds. `awaiting:` is as it was: allowed until the cut, failed by `--cut`.
+
+**After it.** The ledger holds 191 criteria: 179 exercised, 1 defect and 11
+unexercised, of them nine carried, one marked as harm and one waiting.
+`scripts/lint-live-evidence.sh --cut` fails on row 6.72 alone.
+
+**Not done by this.** No criterion is retired, and a carried row counts as
+unexercised. The five rows that would need a failure switch first (2.26, 3.13,
+4.10, 6.64 and 6.65) got none.
+
+## 2026-12-25: a published pair leaves the tree, seen red and green on a drill pull request (task 28.3)
+
+*Images: hardened-app, the `image:` line of its definition, on a branch only;
+nothing released, nothing published. Req 2.31.*
+
+**Read:** the four pushes of #599, a drill pull request closed without a merge.
+Its branch `removed-pair-drill` stays, as `violations-drill` (#323) and
+`arm64-function-read-drill` (#595) did. Req 2.31 is held by
+`scripts/lint-removed.sh` in validate since 2026-12-01 and had not fired live.
+
+| Push | What it changed | Validate | What it showed |
+| --- | --- | --- | --- |
+| 44bc7b30 | `image/hardened-app/image.yaml` names `ghcr.io/mm-weber/dhc/hardened-app-drill` | run 51810544831, red at one step of 132 | Rule V1: "image/hardened-app/ published ghcr.io/mm-weber/dhc/hardened-app in the base and no longer does; add an entry with that definition and repository to the removed list" |
+| d803634f | that pair entered in the `removed` list of `catalogue-policy.yaml` | run 51812726405, 132 steps green | With its entry the pair may leave |
+| f29054ad | the `image:` line back with the entry kept; the entry of `drill-app` dropped | run 51814292763, red at one step of 132 | Rule V3: "the removed list has an entry for image/hardened-app/ and ghcr.io/mm-weber/dhc/hardened-app, a pair the tree publishes; drop the entry". Rule V2: "the base's entry for image/drill-app/ and ghcr.io/mm-weber/dhc/drill-app is gone from the removed list; an entry leaves only when the pair is published again" |
+| 40c5baf0 | the policy file back as main has it | run 51815865312, 132 steps green | No difference to main left |
+
+**The step.** Both red runs failed at "published pairs leave recorded, published
+VEX claims stay, compat review dates move with a decision (F8, F17, F23)" and at
+no other step. Every other check was green on all four pushes, the build and the
+end-to-end test of hardened-app on the first two included. A pull request
+publishes nothing: every release step of `build.yml` runs on `refs/heads/main`
+alone.
+
+**Why the `image:` line and not a deleted directory.** Rule V1 counts both. On a
+copy of the tree a deleted directory also failed `scripts/lint-compat.sh` in
+the same step ("deploys: names cert-manager-cainjector, but
+image/cert-manager-cainjector/image.yaml does not exist"), so the step would
+have stayed red with the entry in. The changed line trips rule V1 alone.
+
+**How it was read.** Step results and failure annotations through GitHub's API;
+run logs cannot be opened from the devcontainer.
+
+**Not seen live.** The comparison on a push to main with a pair leaving: every
+push to main since 2026-12-01 ran it with none leaving. A base that cannot be
+read, and a main that was rewritten: `scripts/base-tree_test.sh` and the step's
+own lines hold those.

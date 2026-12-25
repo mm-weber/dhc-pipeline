@@ -8,10 +8,11 @@
 
 ## Active tracks
 
-### [~] cut-reasons_20261225: A second reason at the cut, a row carried to the successor
+### [x] cut-reasons_20261225: A second reason at the cut, a row carried to the successor
 
 **Description:** The cut check (`scripts/lint-live-evidence.sh --cut`, task 12.1) fails every ledger row that still waits for its event, twelve on 2026-12-25, and Req 7.11 admitted one reason that passes it, harm to consumers. A second is admitted: the owner's decision, recorded in the log, to carry a row to the successor unexercised (`carried to the successor: <event>`, citing that entry). The twelve rows are split by the owner's word of 2026-12-25: carried, marked as harm, shown live on a drill pull request, or left waiting (Req 7.11 amended; task group 28)
 **Priority:** medium (no clock; task 12.1, the successor's cut, waits for the check)
+**Completed:** 2026-12-25 (#598 the track and Req 7.11; #601 the check, the rows and the record of drill #599, which was closed without a merge)
 **Folder:** [./tracks/cut-reasons_20261225/](./tracks/cut-reasons_20261225/)
 
 ---

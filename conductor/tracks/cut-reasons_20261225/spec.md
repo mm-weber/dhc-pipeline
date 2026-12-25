@@ -52,10 +52,10 @@ WHEN that ledger check reads an unexercised row whose reason starts with `carrie
 
 **Acceptance criteria:**
 
-- [ ] One case in `scripts/lint-live-evidence_test.sh`: a carried row passes without `--cut` and with it, seen failing first
-- [ ] One case: `carried to the successor:` with nothing after it fails by row id, as the other two kinds do
-- [ ] One case: the kind behind other words is no kind (`see carried to the successor: x`), as case 21 holds for the other two
-- [ ] Case 17 stays as it is: an `awaiting:` row fails at the cut by id, naming its event
+- [x] One case in `scripts/lint-live-evidence_test.sh`: a carried row passes without `--cut` and with it, seen failing first
+- [x] One case: `carried to the successor:` with nothing after it fails by row id, as the other two kinds do
+- [x] One case: the kind behind other words is no kind (`see carried to the successor: x`), as case 21 holds for the other two
+- [x] Case 17 stays as it is: an `awaiting:` row fails at the cut by id, naming its event
 
 ### FR-2: The refusal names all three reasons (Req 7.11)
 
@@ -63,8 +63,8 @@ IF an unexercised row's reason starts with none of its three kinds THEN THE CI P
 
 **Acceptance criteria:**
 
-- [ ] Cases 15 and 21 expect the new line, seen failing first
-- [ ] The manual's row for that line quotes it as the check prints it
+- [x] Cases 15 and 21 expect the new line, seen failing first
+- [x] The manual's row for that line quotes it as the check prints it
 
 ### FR-3: A carried row cites its decision (Req 7.11; open question 1)
 
@@ -72,9 +72,9 @@ IF a carried row cites no heading of triage/LOG.md, or cites one that resolves t
 
 **Acceptance criteria:**
 
-- [ ] One case: a carried row without a citation fails by row id, seen failing first
-- [ ] One case: a carried row whose citation resolves to no heading fails by row id, naming it
-- [ ] A `harms consumers:` row and an `awaiting:` row are asked for no citation, as today (cases 14 and 1)
+- [x] One case: a carried row without a citation fails by row id, seen failing first
+- [x] One case: a carried row whose citation resolves to no heading fails by row id, naming it
+- [x] A `harms consumers:` row and an `awaiting:` row are asked for no citation, as today (cases 14 and 1)
 
 ### FR-4: The twelve rows, by the owner's word (Req 7.11)
 
@@ -97,10 +97,10 @@ THE Repository SHALL record in triage/LOG.md, for every ledger row it carries to
 
 **Acceptance criteria:**
 
-- [ ] One LOG entry dated 2026-12-25 with a line per row: the event, the decision, the reason
-- [ ] Each carried row keeps its text; its opening changes and that entry is cited
-- [ ] Row 2.36 says `harms consumers:` with the harm named
-- [ ] `scripts/lint-live-evidence.sh --cut` fails on row 6.72 alone
+- [x] One LOG entry dated 2026-12-25 with a line per row: the event, the decision, the reason
+- [x] Each carried row keeps its text; its opening changes and that entry is cited
+- [x] Row 2.36 says `harms consumers:` with the harm named
+- [x] `scripts/lint-live-evidence.sh --cut` fails on row 6.72 alone
 
 ### FR-5: Row 2.31 seen on a drill pull request (Req 2.31, 7.11)
 
@@ -108,10 +108,10 @@ THE Repository SHALL record one live exercise of criterion 2.31 from a drill pul
 
 **Acceptance criteria:**
 
-- [ ] A draft pull request takes one published pair out of its tree with no entry in the policy file's `removed` list: validate red, naming that pair
-- [ ] The same pull request with that entry added: the step green
-- [ ] The pull request closed without a merge, with a comment; its branch kept, as #323 and #595 were
-- [ ] Ledger row 2.31 `exercised` with the run ids; what stays unseen named there (the comparison on a push to main)
+- [x] A draft pull request takes one published pair out of its tree with no entry in the policy file's `removed` list: validate red, naming that pair
+- [x] The same pull request with that entry added: the step green
+- [x] The pull request closed without a merge, with a comment; its branch kept, as #323 and #595 were
+- [x] Ledger row 2.31 `exercised` with the run ids; what stays unseen named there (the comparison on a push to main)
 
 ### FR-6: Seen live and recorded (Req 7.11)
 
