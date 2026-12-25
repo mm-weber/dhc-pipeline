@@ -91,16 +91,29 @@ func everyImage(n int) []TrivyReport {
 	return out
 }
 
+// threeImages is one finding under three repositories.
+func threeImages() []TrivyReport {
+	v := vuln("CVE-2024-4444", "p", "1", "2", "CRITICAL", "t", "https://x/4444")
+	return []TrivyReport{rep(alphaRef, v), rep(bravoRef, v), rep(charlieRef, v)}
+}
+
 // onlyIssue builds the reports' one issue, with no enrichment and no issue on
 // file.
 func onlyIssue(t *testing.T, reports []TrivyReport) Issue {
 	t.Helper()
+	return onlyIssueWithin(t, reports, 0)
+}
+
+// onlyIssueWithin is onlyIssue with a body budget; zero means the default.
+func onlyIssueWithin(t *testing.T, reports []TrivyReport, budget int) Issue {
+	t.Helper()
 	got := BuildIssues(Inputs{
-		Aperture: defaultAperture,
-		Reports:  reports,
-		EPSS:     map[string]EPSSScore{},
-		KEV:      map[string]bool{},
-		Existing: map[string]bool{},
+		Aperture:   defaultAperture,
+		Reports:    reports,
+		EPSS:       map[string]EPSSScore{},
+		KEV:        map[string]bool{},
+		Existing:   map[string]bool{},
+		BodyBudget: budget,
 	})
 	if len(got) != 1 {
 		t.Fatalf("want 1 issue, got %d: %v", len(got), issueCVEs(got))
@@ -570,6 +583,74 @@ func TestBuildIssues_NamesThatDoNotFitAreLeftOutAndCounted(t *testing.T) {
 		if next, _, _ := strings.Cut(rest, "\n"); next != tc.secondRow {
 			t.Errorf("%d images: line after the row = %q, want %q", tc.images, next, tc.secondRow)
 		}
+	}
+}
+
+// A later run rewrites cells of a filed body, so the budget leaves GitHub's
+// limit at least that much room (FR-2). A listing on CISA KEV is such a
+// rewrite, and it leaves the two image rows alone.
+func TestRefreshIssueBody_GrowsLessThanTheBudgetLeavesFree(t *testing.T) {
+	const id = "CVE-2026-97047"
+	body := onlyIssue(t, everyImage(1500)).Body
+
+	newBody, changed := RefreshIssueBody(body, id, Inputs{
+		KEV:       map[string]bool{id: true},
+		KEVListed: map[string]string{id: "2026-12-25"},
+	})
+
+	if !changed {
+		t.Fatalf("a new KEV listing must report a change")
+	}
+	grown := len(newBody) - len(body)
+	if grown != 21 {
+		t.Errorf("body grew by %d bytes, want 21", grown)
+	}
+	if free := 65536 - IssueBodyBudget; grown > free {
+		t.Errorf("body grew by %d bytes, the budget leaves %d free", grown, free)
+	}
+	for _, start := range []string{"| Affected images | ", "| Images left out | "} {
+		if bodyLine(t, newBody, start) != bodyLine(t, body, start) {
+			t.Errorf("the row starting %q changed", start)
+		}
+	}
+}
+
+// A body of exactly the budget is whole; one byte less drops the last name and
+// counts it, and one byte less than that drops another (FR-2). A dropped name
+// saves 30 bytes and the second row costs 29.
+func TestBuildIssues_ABodyAtTheBudgetIsWholeAndOneByteOverIsCut(t *testing.T) {
+	whole := onlyIssue(t, threeImages()).Body
+	L := len(whole)
+
+	at := onlyIssueWithin(t, threeImages(), L).Body
+	if at != whole {
+		t.Errorf("budget L=%d: body differs from the whole one\n---body---\n%s", L, at)
+	}
+	if strings.Contains(at, "Images left out") {
+		t.Errorf("budget L=%d: body has an Images left out row, want none", L)
+	}
+
+	one := onlyIssueWithin(t, threeImages(), L-1).Body
+	want := "| Affected images | ghcr.io/mm-weber/dhc/alpha, ghcr.io/mm-weber/dhc/bravo |\n| Images left out | 1 of 3 |\n\n### Package(s)"
+	if !strings.Contains(one, want) {
+		t.Errorf("budget L-1: body lacks %q\n---body---\n%s", want, one)
+	}
+	if len(one) != L-1 {
+		t.Errorf("budget L-1: body is %d bytes, want %d", len(one), L-1)
+	}
+
+	two := onlyIssueWithin(t, threeImages(), L-2).Body
+	for start, want := range map[string]string{
+		"| Affected images | ": "| Affected images | ghcr.io/mm-weber/dhc/alpha |",
+		"| Images left out | ": "| Images left out | 2 of 3 |",
+	} {
+		// Not bodyLine: a missing row is reported beside the length below.
+		if !strings.Contains(two, "\n"+want+"\n") {
+			t.Errorf("budget L-2: the row starting %q is not %q\n---body---\n%s", start, want, two)
+		}
+	}
+	if len(two) != L-29 {
+		t.Errorf("budget L-2: body is %d bytes, want %d", len(two), L-29)
 	}
 }
 

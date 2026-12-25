@@ -120,6 +120,8 @@ type Inputs struct {
 	// KEVListed is cve id to the catalogue entry's dateAdded (ParseKEVDates).
 	KEVListed map[string]string
 	Existing  map[string]bool
+	// BodyBudget is the most bytes a body takes; zero means IssueBodyBudget.
+	BodyBudget int
 }
 
 // Aggregate collapses all HIGH/CRITICAL vulns across reports into one Finding
@@ -255,16 +257,21 @@ func BuildIssues(in Inputs) []Issue {
 		return items[i].f.CVE < items[j].f.CVE // then CVE id ascending
 	})
 
+	budget := in.BodyBudget
+	if budget == 0 {
+		budget = IssueBodyBudget
+	}
+
 	issues := make([]Issue, 0, len(items))
 	for _, it := range items {
-		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, in.EPSSFailedOn, it.kev, it.kevDate))
+		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, in.EPSSFailedOn, it.kev, it.kevDate, budget))
 	}
 	return issues
 }
 
 // IssueBodyBudget is the most bytes an issue body takes (Req 6.75; task 26.6.2).
-// GitHub refuses a body over 65,536 characters: the 5,536 left free are room for
-// the cells RefreshIssueBody rewrites later. Bytes, since a body never holds
+// GitHub documents 65,536 characters for a body: the 5,536 left free are room
+// for the cells RefreshIssueBody rewrites later. Bytes, since a body never holds
 // more characters than bytes.
 const IssueBodyBudget = 60000
 
@@ -277,8 +284,8 @@ const IssueBodyBudget = 60000
 // catalogue entry's dateAdded, or plain "yes" where the entry carries none (F19).
 // The affected images row names each repository of f.Images once, sorted, with
 // no tag or digest (Req 6.75); the issue's Images keep the full references. The
-// row gets the bytes the rest of the body leaves of IssueBodyBudget.
-func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string) Issue {
+// row gets the bytes the rest of the body leaves of budget.
+func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string, budget int) Issue {
 	names := shortNames(f.Images)
 	repos := make([]string, len(f.Images))
 	for i, image := range f.Images {
@@ -341,7 +348,7 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 		Severity: f.Severity,
 		Images:   f.Images,
 		Title:    fmt.Sprintf("%s: %s in %s", f.CVE, f.Severity, titleNames(names)),
-		Body:     head + imageRows(repos, IssueBodyBudget-len(head)-len(tail)) + tail,
+		Body:     head + imageRows(repos, budget-len(head)-len(tail)) + tail,
 		Labels:   []string{"security", "cve", "severity:" + strings.ToLower(f.Severity)},
 	}
 }
