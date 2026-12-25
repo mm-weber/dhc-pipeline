@@ -339,7 +339,7 @@
     - Depends on the final requirements cleanup: owner, repository and registry names parameterized as declared values; Req 1.1's four-component list restated as a reference set, so an adopter carries only the definitions it wants
     - The successor's seed renumbers the rulebook contiguously once, with a recorded old-to-new mapping in its first commit, retiring this repository's stable-ID gaps (primitives pass, 2026-08-26)
     - SLSA Build L2 from the first release (design Decision 15, owner's call of 2026-10-28): the successor's policy file declares the provenance mode `required` from its seed, so the rendered policy demands it (Req 2.28) and the first daily proof applies it; its SECURITY.md claims Build L2 measured against SLSA v1.2 for every digest from its epoch (Req 9.19); ledger row 2.28 is exercised by that first proof. Depends on task group 18
-    - Before the cut, `scripts/lint-live-evidence.sh --cut` passes: it fails every ledger row still `awaiting:` an event, so each such row is exercised and recorded in the ledger and `triage/LOG.md`, or names the harm to consumers that keeps it unexercised (`harms consumers: <why>`, the one reason Req 7.11 admits). Requirements check finding F31, the owner's option 1 of 2026-11-28
+    - Before the cut, `scripts/lint-live-evidence.sh --cut` passes: it fails every ledger row still `awaiting:` an event, so each such row is exercised and recorded in the ledger and `triage/LOG.md`, names the harm to consumers that keeps it unexercised (`harms consumers: <why>`), or is carried by the owner's decision with the LOG entry that records it (`carried to the successor: <event>`; the two reasons Req 7.11 admits since 2026-12-25, the second built by task 28.2). The seed enters each carried row in the successor's ledger as `awaiting:` its event. Requirements check finding F31, the owner's option 1 of 2026-11-28; the second reason, the owner's word of 2026-12-25 (task group 28)
     - _Requirements: Req 2.11, Req 2.24, Req 2.28, Req 7.11, Req 9.19_
 
 - [x] 13. Production readiness, cluster D: catalogue posture (review F1, F11, F12, F7, F13 register; spec amendment landed before any of these)
@@ -684,17 +684,25 @@
     - 2026-12-24 seen live (#595, a drill pull request closed without a merge): one made-up statement of the kind `function-table`; validate run 51674403733 red at the anchor lint with three reports named, cert-manager-webhook `1.21.3-alpine3.23` for linux/amd64 and for linux/arm64 and a product no definition publishes; the reads of build run 51674403794 green on both platforms; validate run 51676349877 green once the entry cited both reports and that product was out. Ledger row 6.74 exercised (LOG 2026-12-24)
     - _Requirements: Req 6.74, Req 6.15, Req 7.11_
 
+- [ ] 28. A second reason at the cut: a row carried to the successor (the owner's word of 2026-12-25 on the twelve ledger rows `scripts/lint-live-evidence.sh --cut` fails: 4.9 "not a blocker, a new repo might not even track valkey", 3.15 and 2.28 to stop blocking, the others "make it happen or scratch it"). Req 7.11 admitted one reason for a row never seen live at the cut, harm to consumers, so a row that waits for a date in 2027 or for the successor's own first proof could only fail the cut or claim a harm that is none. A second reason is admitted: the owner's decision, recorded in the log, to carry the row to the successor. Code test-first; conductor track cut-reasons_20261225
+  - [ ] 28.1 The track: its spec and its plan; Req 7.11 amended with its note, design Decision 13 amended, task 12.1's line on the cut; three open questions put to the owner, each drafted to its recommendation (whether a carried row cites the log entry of its decision, what a carried row becomes in the successor, the split of the rows the owner did not name)
+    - _Requirements: Req 7.11_
+  - [ ] 28.2 The check admits the third kind of reason, test-first: `carried to the successor: <event>` passes with and without `--cut` and cites a heading of `triage/LOG.md` that resolves (drafted); the refusal names all three kinds; the ledger's legend and the manual; the rows carried or marked as harm by the owner's decisions, with their log entry
+    - _Requirements: Req 7.11_
+  - [ ] 28.3 Row 2.31 on a drill pull request that is never merged: a published pair taken out of the tree, validation red naming it, green with its entry in the removed list; recorded in the ledger and the log
+    - _Requirements: Req 2.31, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
 |-------------|------------------|
 | Req 1: Image Definition Catalogue | 2.1, 2.2, 3.1, 3.2, 5.1, 5.2, 1.2, 8.1, 8.4, 9.7, 11.2, 14.1, 14.2, 14.4 |
-| Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3, 22.1, 22.2, 22.6, 25.1, 25.2 |
+| Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3, 22.1, 22.2, 22.6, 25.1, 25.2, 28.3 |
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.6, 27.1 to 27.4 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.5, 27.3, 27.4 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.5, 27.3, 27.4, 28.1, 28.2, 28.3 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance

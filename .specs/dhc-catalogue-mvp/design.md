@@ -1319,6 +1319,15 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
       list rather than a memory, and the rows no drill reaches are named with their reason.
       Option C was rejected because a fork proves the fork; option A because the owner's
       successor cut (task 12.1) waits on nobody's bad day.
+    - **Amended 2026-12-25 (task group 28, track cut-reasons_20261225; Req 7.11)**: a row
+      may go to the successor unexercised by the owner's decision. Its reason starts
+      `carried to the successor:`, keeps the event it waits for and cites the LOG entry of
+      that decision; `scripts/lint-live-evidence.sh --cut` lets it pass and still fails a
+      row that is only `awaiting:`. Before this, harm to consumers was the one reason that
+      passed the cut, so a row waiting for a date in 2027 (4.9) or for the successor's own
+      first proof (2.28) could only fail the cut or claim a harm that is none. No criterion
+      is retired, and a carried row counts as unexercised. Specified here, built by task
+      28.2.
 
 14. **Proof kinds per definition: the functional proof is declared, the chart probe stays the default, a `none` with a reason is admitted, image-level smoke proofs are the next kind (Req 5.8 to 5.10, 7.7; onboarding research of 2026-10-15; decided 2026-10-15, the date dropped 2026-10-16; the smoke proof amended 2026-12-15 into a start of every image, Req 5.11 to 5.14)**
     - **Context**: the drill definition of task 16.2 was the first definition to join the
@@ -2858,7 +2867,7 @@ ports:
 - kyverno CLI over every chart's rendered manifests (digest, registry, the restricted Pod Security Standard on the pod and every container) on each PR, `ct lint` on owned charts only: install-level verification lives in the kind e2e suite, not `ct install`; trivy gate with compiled VEX; full bump-flow rehearsal via one deliberately stale pin per component.
 
 ### Live drills (Req 7.11, Decision 13)
-- `docs/live-evidence.md`: one row per mechanism the criteria name, its first live exercise and the evidence (run, issue, pull request, registry state). Task group 16 fills the empty rows through the drill definition and one-run switch flips; a row no drill reaches without harming consumers names its reason instead.
+- `docs/live-evidence.md`: one row per mechanism the criteria name, its first live exercise and the evidence (run, issue, pull request, registry state). Task group 16 fills the empty rows through the drill definition and one-run switch flips; a row no drill reaches without harming consumers names its reason instead, and a row the owner carries to the successor names that decision (Decision 13 as amended 2026-12-25; built by task 28.2).
 - Drill inputs (task 16.8, track kev-drill-input_20261023): a `drill` choice on `rescan.yml`'s `workflow_dispatch` substitutes a declared value for one run, the KEV feed address first (`kev-outage`, an address under the reserved `.invalid` domain; `kev-synthetic`, a feed of this repository naming the drill definition's HIGH for task 16.3). The input's allowed values are declared in `catalogue-policy.yaml` (`workflows.<wf>.inputs`, held by `lint-workflow-policy.sh`, Req 7.10) and the substitutes in its `triage.drills` map (read by `triage-policy.sh drill-feed`); the run prints the drill in its summary. A drill run attests scan reports as any dispatch does; what else it publishes depends on the drill. With `kev-outage` the fetch fails, the run is red by name and publishes no issue set, status or page. With `kev-synthetic` the feed is read, and the issue set, the status and the page publish with the KEV column from that feed; the run is red only when an exception breaches the 14-day KEV tier, by name. The next scheduled run reads the declared feed and publishes (docs/user-manual.md, "Crons and cadence"). The gate's half is a drill branch, never merged, whose policy file names the outage address.
 
 ## Security Considerations
