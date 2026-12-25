@@ -654,6 +654,29 @@ func TestBuildIssues_ABodyAtTheBudgetIsWholeAndOneByteOverIsCut(t *testing.T) {
 	}
 }
 
+// With no room for a single name the row is empty, every name is counted and
+// the rest of the body is still there, over the budget (FR-2).
+func TestBuildIssues_ABodyOverTheBudgetWithNoNameIsStillBuilt(t *testing.T) {
+	body := onlyIssueWithin(t, threeImages(), 100).Body
+
+	for start, want := range map[string]string{
+		"| Affected images | ": "| Affected images |  |",
+		"| Images left out | ": "| Images left out | 3 of 3 |",
+	} {
+		if row := bodyLine(t, body, start); row != want {
+			t.Errorf("row\n got: %s\nwant: %s", row, want)
+		}
+	}
+	for _, kept := range []string{"<!-- rescan-cve: CVE-2024-4444 -->", "\n- `p` 1 → fixed in 2\n"} {
+		if !strings.Contains(body, kept) {
+			t.Errorf("body lacks %q\n---body---\n%s", kept, body)
+		}
+	}
+	if len(body) <= 100 {
+		t.Errorf("body is %d bytes, want more than the budget of 100", len(body))
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Parse* helpers
 // -----------------------------------------------------------------------------

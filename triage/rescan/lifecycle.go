@@ -28,18 +28,23 @@ type CVEIssue struct {
 	Images   []string  // what the issue named when filed
 	Packages []Package // name, installed version and fixed versions when filed
 	Filed    string    // when the issue was filed, RFC 3339 (gh's createdAt)
+	// LeftOut is how many repositories the images row left out when filed,
+	// Affected of how many (Req 6.75); both 0 for a body without that row.
+	LeftOut  int
+	Affected int
 }
 
 var (
 	markerRe  = regexp.MustCompile(`<!--\s*rescan-cve:\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*-->`)
 	imagesRe  = regexp.MustCompile(`(?m)^\|\s*Affected images\s*\|\s*(.*?)\s*\|\s*$`)
+	leftOutRe = regexp.MustCompile(`(?m)^\|\s*Images left out\s*\|\s*(\d+) of (\d+)\s*\|\s*$`)
 	packageRe = regexp.MustCompile("(?m)^- `([^`]+)` (\\S*) → (?:fixed in (.+?)|no fix available)\\s*$")
 )
 
 // ParseCVEIssue reads an issue the reporter filed: the marker is the finding
-// identity, the images row and the package lines are what it recorded at
-// filing time (the versions a bump is measured against). An issue without
-// the marker is not ours.
+// identity, the images row, the row counting the images left out of it and the
+// package lines are what it recorded at filing time (the versions a bump is
+// measured against). An issue without the marker is not ours.
 func ParseCVEIssue(number int, state string, labels []string, body string) (CVEIssue, bool) {
 	m := markerRe.FindStringSubmatch(body)
 	if m == nil {
@@ -52,6 +57,12 @@ func ParseCVEIssue(number int, state string, labels []string, body string) (CVEI
 				is.Images = append(is.Images, ref)
 			}
 		}
+	}
+	if lm := leftOutRe.FindStringSubmatch(body); lm != nil {
+		// Digits only, so Atoi fails on overflow alone, and then gives the
+		// largest int: the list still reads as cut.
+		is.LeftOut, _ = strconv.Atoi(lm[1])
+		is.Affected, _ = strconv.Atoi(lm[2])
 	}
 	for _, pm := range packageRe.FindAllStringSubmatch(body, -1) {
 		is.Packages = append(is.Packages, Package{Name: pm[1], Installed: pm[2], Fixed: strings.TrimSpace(pm[3])})

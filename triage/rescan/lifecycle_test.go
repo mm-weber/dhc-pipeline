@@ -31,6 +31,12 @@ func issueBody(id string, images []string, pkgs ...string) string {
 	return b.String()
 }
 
+// cutBody is issueBody with the second row of a cut list, left being its cell.
+func cutBody(id string, images []string, left string, pkgs ...string) string {
+	return strings.Replace(issueBody(id, images, pkgs...), " |\n\n### Package(s)",
+		" |\n| Images left out | "+left+" |\n\n### Package(s)", 1)
+}
+
 // report builds one platform manifest's report: reported (uncovered) findings,
 // and suppressed ones as (id, status, source, statement) quadruples.
 func manifestReport(repo, manifest string, reported []TrivyVuln, suppressed ...[4]string) TrivyReport {
@@ -99,6 +105,41 @@ func TestParseCVEIssue(t *testing.T) {
 	}
 	if _, ok := ParseCVEIssue(1, "OPEN", nil, "no marker here"); ok {
 		t.Errorf("an issue without the marker is not ours")
+	}
+}
+
+// The second row says how many repositories the first one left out when the
+// issue was filed, and of how many (FR-4). No second row, or one that is not
+// our two numbers, is a whole list.
+func TestParseCVEIssue_ReadsHowManyImagesWereLeftOut(t *testing.T) {
+	const id = "CVE-2026-00080"
+	const pkg = "`stdlib` v1.26.3 → fixed in 1.26.4"
+
+	for _, tc := range []struct {
+		name              string
+		body              string
+		leftOut, affected int
+		images            []string
+	}{
+		{"one of two left out", cutBody(id, []string{grafanaRepo}, "1 of 2", pkg), 1, 2, []string{grafanaRepo}},
+		{"all left out", cutBody(id, nil, "3 of 3", pkg), 3, 3, nil},
+		{"no second row", issueBody(id, []string{grafanaRepo}), 0, 0, []string{grafanaRepo}},
+		{"not two numbers", cutBody(id, []string{grafanaRepo}, "some of them", pkg), 0, 0, []string{grafanaRepo}},
+	} {
+		is, ok := ParseCVEIssue(80, "OPEN", nil, tc.body)
+		if !ok {
+			t.Fatalf("%s: the issue is ours", tc.name)
+		}
+		if is.LeftOut != tc.leftOut || is.Affected != tc.affected {
+			t.Errorf("%s: LeftOut, Affected = %d, %d, want %d, %d", tc.name, is.LeftOut, is.Affected, tc.leftOut, tc.affected)
+		}
+		if !slices.Equal(is.Images, tc.images) {
+			t.Errorf("%s: Images = %v, want %v", tc.name, is.Images, tc.images)
+		}
+		// The body with no second row carries no package line.
+		if tc.name != "no second row" && len(is.Packages) != 1 {
+			t.Errorf("%s: %d packages, want 1: %+v", tc.name, len(is.Packages), is.Packages)
+		}
 	}
 }
 
