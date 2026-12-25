@@ -23,11 +23,14 @@
 # that exists, every row's status is one of exercised, defect, drill 16.N
 # (one or more group-16 tasks, `drill 16.4, 16.5`) or unexercised, and every
 # row names its mechanism and carries its evidence or its reason. An
-# unexercised row's reason names its kind: 'harms consumers: <why>', the one
-# reason Req 7.11 admits, or 'awaiting: <event>', allowed until the track's
-# cut; any other reason, or a kind with no text after it, fails by row id.
-# With --cut (run by task 12.1, which cuts the successor) every awaiting row
-# fails too, naming its event.
+# unexercised row's reason names one of three kinds: 'harms consumers: <why>'
+# or 'carried to the successor: <event>', the two reasons Req 7.11 admits at
+# the cut (a live exercise harms consumers, or a maintainer's decision
+# recorded in triage/LOG.md carries the mechanism to the successor), or
+# 'awaiting: <event>', allowed until the track's cut; any other reason, or a
+# kind with no text after it, fails by row id. With --cut (run by task 12.1,
+# which cuts the successor) every awaiting row fails too, naming its event;
+# a row of the other two kinds passes with --cut as without it.
 #
 # Every exercised or defect row cites, in its evidence cell, at least one
 # triage/LOG.md heading (F31, owner 2026-11-28): 'LOG <date>' as the ledger
@@ -42,7 +45,10 @@
 # id too. A line inside a fenced code block is no heading here either, by
 # lint-log-anchors.sh's fence rule. A resolver that exits non-zero or answers
 # fewer lines than it was asked fails the lint, exit 2, naming the resolver.
-# Drill and unexercised rows need none. A third input is read for this:
+# A row carried to the successor cites the LOG heading of its decision, and
+# that citation is resolved too; a carried row with none fails by row id.
+# Drill, 'harms consumers:' and 'awaiting:' rows need none. A third input is
+# read for this:
 #   triage/LOG.md the headings the citations resolve against
 #
 # Every failure is reported, not just the first. Exit 1 on any failure, exit
@@ -69,7 +75,7 @@ root, anchors = sys.argv[4], sys.argv[5]
 CITE = re.compile(r"(?<![\w/])(?:triage/)?(?:LOG\.md#[A-Za-z0-9._-]+|LOG(?:\.md)?\s+\d{4}-\d{2}-\d{2})")
 REL = "docs/live-evidence.md"
 CELLS = 6  # criterion, mechanism, status, first live exercise, evidence, induced by
-KINDS = ("harms consumers:", "awaiting:")  # the two kinds of an unexercised reason
+KINDS = ("harms consumers:", "carried to the successor:", "awaiting:")  # the three kinds of an unexercised reason
 STATUS = re.compile(r"^(?:exercised|defect|unexercised|drill 16\.\d{1,2}(?:, 16\.\d{1,2})*)$")
 
 # the criteria: N.M for every `M. ...` line inside a `### Requirement N:` section
@@ -94,7 +100,7 @@ def error(msg):
 # the rows, in file order: every table row whose first cell is a criterion number
 rows = {}  # criterion number -> how many rows carry it
 counts = {"exercised": 0, "defect": 0, "drill": 0, "unexercised": 0}
-cited = []  # (row, the citation as written) for every exercised or defect row's LOG citation
+cited = []  # (row, the citation as written) for every exercised, defect or carried row's LOG citation
 for line in open(ledger, encoding="utf-8"):
     m = re.match(r"^\| (\d+\.\d+) \|", line)
     if not m:
@@ -127,11 +133,16 @@ for line in open(ledger, encoding="utf-8"):
         kind = next((k for k in KINDS if evidence.startswith(k)), None)
         text = evidence[len(kind):].strip() if kind else ""
         if kind is None:
-            error(f"row {name} unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'")
+            error(f"row {name} unexercised reason names none of 'harms consumers: <why>', 'carried to the successor: <event>' or 'awaiting: <event>'")
         elif not text:
             error(f"row {name} reason '{kind}' gives no text after its kind")
         elif cut and kind == "awaiting:":
             error(f"{name} is still awaiting: {text} at the cut (Req 7.11)")
+        elif kind == "carried to the successor:":  # its decision is a LOG entry, cited and resolved as an exercised row's is
+            found = list(dict.fromkeys(c.rstrip(".") for c in CITE.findall(evidence)))
+            if not found:
+                error(f"row {name} carried to the successor cites no LOG <date> heading for its decision (Req 7.11)")
+            cited.extend((name, c) for c in found)
 
 # the slugs of the headings inside a dated entry: a '## <date> ...' heading and every heading
 # below it up to the next heading of level one or two; the slug as lint-log-anchors.sh's gh_slug makes it,
@@ -180,7 +191,7 @@ for name in sorted(criteria, key=lambda c: tuple(int(x) for x in c.split("."))):
         error(f"criterion {name} has {n} ledger rows")
 
 if failures:
-    print(f"lint-live-evidence: {failures} failure(s); every criterion has one ledger row, every row a known status and its evidence or reason, every unexercised reason harms consumers or awaits an event, every exercised or defect row a LOG heading that resolves (Req 7.11)")
+    print(f"lint-live-evidence: {failures} failure(s); every criterion has one ledger row, every row a known status and its evidence or reason, every unexercised reason harms consumers, is carried to the successor or awaits an event, every exercised or defect row a LOG heading that resolves (Req 7.11)")
     sys.exit(1)
 print(f"lint-live-evidence: {len(criteria)} criteria, one ledger row each ({counts['exercised']} exercised, {counts['defect']} defect, {counts['drill']} drill, {counts['unexercised']} unexercised)")
 PY
