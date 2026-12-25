@@ -7,7 +7,9 @@
 # exists (a retired number never gets a row back), every row carries one of
 # the four statuses (exercised, defect, drill 16.N, unexercised) and every row
 # says what its evidence or its reason is. An unexercised row's reason names
-# its kind: 'harms consumers: <why>', the one reason Req 7.11 admits, or
+# one of three kinds: 'harms consumers: <why>', the first reason Req 7.11
+# admits; 'carried to the successor: <event>', the second, by a maintainer's
+# decision, which passes with or without --cut as the first does; or
 # 'awaiting: <event>', allowed until the track's cut; with --cut (task 12.1)
 # an awaiting row fails. Every exercised or defect row cites at least one
 # triage/LOG.md heading, 'LOG <date>' as the ledger writes it or the anchor
@@ -160,20 +162,23 @@ out2=$("$LINT" --cut "$SB" 2>&1); rc2=$?
 [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out2" \
   && pass "a harms-consumers reason passes, at the cut too" || fail "harms consumers" "rc=$rc" "$out" "rc2=$rc2" "$out2"
 
-# 15: an unexercised reason of neither kind fails by row id, naming both kinds
+# 15: an unexercised reason of none of the three kinds fails by row id, naming all three kinds
 fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | no pull request has carried the violation; a 16.15 commit can add it | pull request |'
 out=$(run); rc=$?
-[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'" <<<"$out" \
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names none of 'harms consumers: <why>', 'carried to the successor: <event>' or 'awaiting: <event>'" <<<"$out" \
   && pass "a reason of no kind is refused" || fail "reason of no kind" "rc=$rc" "$out"
 
-# 16: a kind with nothing after it fails, for both kinds
+# 16: a kind with nothing after it fails, for all three kinds
 fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | harms consumers: | pull request |'
 out=$(run); rc=$?
 fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | awaiting:   | pull request |'
 out2=$(run); rc2=$?
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | carried to the successor: | pull request |'
+out3=$(run); rc3=$?
 [ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 reason 'harms consumers:' gives no text after its kind" <<<"$out" \
   && [ "$rc2" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 reason 'awaiting:' gives no text after its kind" <<<"$out2" \
-  && pass "a kind without its text is refused" || fail "kind without text" "rc=$rc" "$out" "rc2=$rc2" "$out2"
+  && [ "$rc3" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 reason 'carried to the successor:' gives no text after its kind" <<<"$out3" \
+  && pass "a kind without its text is refused" || fail "kind without text" "rc=$rc" "$out" "rc2=$rc2" "$out2" "rc3=$rc3" "$out3"
 
 # 17: at the cut every awaiting row fails by id, naming its event; without --cut it passes (case 1)
 fresh; ledger "$R11" "$R12" "$R21" "$R23"
@@ -214,9 +219,12 @@ fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | see aw
 out=$(run); rc=$?
 fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | note; harms consumers: y | pull request |'
 out2=$(run); rc2=$?
-[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'" <<<"$out" \
-  && [ "$rc2" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names neither 'harms consumers: <why>' nor 'awaiting: <event>'" <<<"$out2" \
-  && pass "a kind behind other words is no kind" || fail "kind not at the start" "rc=$rc" "$out" "rc2=$rc2" "$out2"
+fresh; ledger "$R11" "$R12" "$R21" '| 2.3 | the refusal | unexercised | | see carried to the successor: x | pull request |'
+out3=$(run); rc3=$?
+[ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names none of 'harms consumers: <why>', 'carried to the successor: <event>' or 'awaiting: <event>'" <<<"$out" \
+  && [ "$rc2" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names none of 'harms consumers: <why>', 'carried to the successor: <event>' or 'awaiting: <event>'" <<<"$out2" \
+  && [ "$rc3" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): row 2.3 unexercised reason names none of 'harms consumers: <why>', 'carried to the successor: <event>' or 'awaiting: <event>'" <<<"$out3" \
+  && pass "a kind behind other words is no kind" || fail "kind not at the start" "rc=$rc" "$out" "rc2=$rc2" "$out2" "rc3=$rc3" "$out3"
 
 # 22: LOG inside a longer word is no citation: 'CHANGELOG 2026-08-04' cites nothing
 fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076, CHANGELOG 2026-08-04 | nature |' "$R12" "$R21" "$R23"
@@ -337,6 +345,16 @@ ledger '| 1.1 | the first thing | exercised | 2026-07-21 | run 1, LOG.md#after-t
 out=$(run); rc=$?
 [ "$rc" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out" \
   && pass "tilde and indented fences hold, and a false closer does not end a block" || fail "fence shapes" "rc=$rc" "$out"
+
+# 29: an unexercised row carried to the successor passes, with or without --cut, and the summary still counts
+#     it as unexercised; its reason cites the LOG entry of the owner's decision, a dated heading the sandbox holds
+C23="| 2.3 | the refusal | unexercised | | carried to the successor: a day a review-by date has passed. The owner's decision, LOG 2026-08-04. | pull request |"
+fresh; ledger "$R11" "$R12" "$R21" "$C23"
+out=$(run); rc=$?
+out2=$("$LINT" --cut "$SB" 2>&1); rc2=$?
+[ "$rc" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out" \
+  && [ "$rc2" -eq 0 ] && grep -q "(1 exercised, 1 defect, 1 drill, 1 unexercised)" <<<"$out2" \
+  && pass "a carried row passes, at the cut too" || fail "carried to the successor" "rc=$rc" "$out" "rc2=$rc2" "$out2"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all lint-live-evidence tests passed"; else echo "$FAILURES lint-live-evidence test(s) FAILED"; exit 1; fi
