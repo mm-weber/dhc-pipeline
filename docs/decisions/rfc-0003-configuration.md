@@ -648,7 +648,10 @@ after itself.
 3. **One file or five**: keep one file, or one small file per question of
    the table above?
 4. **The adopter's name**: a rewriting helper with a lint (step 5), or one
-   value from which the rest is derived?
+   value from which the rest is derived? Drafted on 2026-12-25 to the helper
+   with a lint (conductor track catalogue-name_20261225, Req 7.18 to 7.20,
+   that track's open question 1); the owner answers by the review of that
+   track's first pull request.
 5. **Lanes**: which lanes may an adopter leave out? The status page has a
    switch (`release.page`). The chart and deploy-proof lanes were not
    examined here.

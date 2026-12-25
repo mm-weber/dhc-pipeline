@@ -1,0 +1,10 @@
+{
+  "id": "catalogue-name_20261225",
+  "type": "feature",
+  "status": "in_progress",
+  "created_at": "2026-12-25T22:30:00Z",
+  "updated_at": "2026-12-25T22:30:00Z",
+  "description": "catalogue-policy.yaml declares the catalogue's two names, its source repository (mm-weber/dhc-pipeline) and its registry namespace (ghcr.io/mm-weber/dhc), and 54 other files that a tool or a consumer reads repeat one of them, the namespace in four spellings. One command renames a copy in one run and fails by file and line where a former name is left; records of past events, tests' own fixtures, addresses of past events and the names of people stay as written. One lint holds the places nothing held: the policy file's signer identities, provenance expectations and control, and each definition's home address, bug-report address and source annotation (Req 7.18 to 7.20 added; task group 29; step 5 of RFC 0003's proposal)",
+  "spec_path": "conductor/tracks/catalogue-name_20261225/spec.md",
+  "plan_path": "conductor/tracks/catalogue-name_20261225/plan.md"
+}
