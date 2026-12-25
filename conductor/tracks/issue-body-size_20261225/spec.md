@@ -83,7 +83,7 @@ The 48 cve issues in the session's saved copy of the issue list (#22 to #554) ho
 **How the code makes three points read.** None contradicts the decision; each is said here so the plan is exact.
 
 - *"ParseCVEIssue unchanged"* holds for the first row and the package lines. Reading the count back needs `ParseCVEIssue` to read the second row too, because `ParseIssuesJSON` drops the body after it.
-- *The cut check comes before everything else in `closeAbsent`.* A cut row with no name has an empty list, and `issueManifests` reads every supported digest's SBOM for an empty list. That is the path #325 took. So the grade is decided before any SBOM is read, and `issueManifests` takes that path only for an empty list with nothing left out. The evidence file of a cut list then shows the SBOMs of the images it names, and none when it names none.
+- *The cut check comes before everything else in `closeAbsent`.* A cut row with no name has an empty list, and `issueManifests` reads every supported digest's SBOM for an empty list. That is the path #325 took. So the grade is decided whatever the SBOMs say, and `issueManifests` takes that path only for an empty list with nothing left out. The evidence file of a cut list then shows the SBOMs of the images it names, and none when it names none.
 - *"Handed in as an input"*: `Inputs.BodyBudget`, where zero means the constant. So the command `rescan-report` does not change, and none of the tests that build `Inputs` without it gets an unbounded or an empty row.
 
 ### Considered and not built

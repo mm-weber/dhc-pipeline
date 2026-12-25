@@ -3,7 +3,7 @@
 **Track ID:** issue-body-size_20261225
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-25
-**Status:** [~] phase 0 written, not yet in a pull request
+**Status:** [~] phases 0 and 1 written, not yet in a pull request
 
 ## Overview
 
@@ -15,7 +15,7 @@ Every expected value below was measured by the agent on a scratch prototype outs
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`
 - [x] **0.2** Req 6.3 and 6.56 reworded, 6.75 and 6.76 added, with their amendment note; the design's passage and four error-handling rows; ledger rows 6.75 and 6.76; task 26.6 with its subtasks, task 26.7 and the coverage rows
-- [ ] **0.3** The pull request; the owner merges (checkpoint)
+- [x] **0.3** The pull request; the owner merges (checkpoint) (#600)
 
 ## Phase 1: built (task 26.6.2 to 26.6.5, one pull request)
 
@@ -55,27 +55,27 @@ In `lifecycle_test.go` (lane B):
 
 Production file for every slice: `triage/rescan/report.go`.
 
-- [ ] **A1 RED and GREEN: a thousand images, each named once** (FR-1)
+- [x] **A1 RED and GREEN: a thousand images, each named once** (FR-1) (3eec1306)
   - Test: `report_test.go`, `TestBuildIssues_AThousandImagesAreNamedOnceWithinTheBudget`
   - Input: `Reports: everyImage(1000)`
   - Assert: `len(body) <= 60000` (the prototype gives 46,600 bytes); the row's cell split on `", "` has exactly 1,000 entries and entry `i` equals `fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", i)`; the body does not contain `@sha256:`; the body does not contain `Images left out`
   - Red today: 236,600 bytes and 2,000 entries (measured on the untouched code)
   - Change: `renderIssue` writes the row from the repositories, each once and sorted: `imageRepo` (in `lifecycle.go`, same package) of each entry of `f.Images`. `f.Images` itself is not changed
   - Existing test whose expectation changes, in this slice: `TestBuildIssues_BodyHasMarkerAndRequiredSections`. Its `mustContain` entries `grafanaRef` and `valkeyRef` (lines 264 and 265; the failure is reported at line 280) become the one entry `"| Affected images | ghcr.io/mm-weber/dhc/grafana, ghcr.io/mm-weber/dhc/valkey |"`. With the prototype over the whole Go module it is the only existing test that fails; `cmd/rescan-report`, `cmd/rescan-lifecycle` and the four other packages pass unchanged
-- [ ] **A2 RED and GREEN, or guard: sorted by name, a tag dropped like a digest** (FR-1)
+- [x] **A2 RED and GREEN, or guard: sorted by name, a tag dropped like a digest** (FR-1) (6b397058)
   - Test: `report_test.go`, `TestBuildIssues_TheRowIsSortedByRepositoryName`
   - Input: four reports of `vuln("CVE-2024-5555", "p", "1", "2", "HIGH", "t", "https://x/5555")` for `"ghcr.io/mm-weber/dhc/app-b@sha256:" + strings.Repeat("1", 64)`, `"ghcr.io/mm-weber/dhc/app@sha256:" + strings.Repeat("2", 64)`, `"ghcr.io/mm-weber/dhc/app@sha256:" + strings.Repeat("3", 64)` and `"ghcr.io/mm-weber/dhc/app:1.0.0"`
   - Assert: the row is exactly `| Affected images | ghcr.io/mm-weber/dhc/app, ghcr.io/mm-weber/dhc/app-b |`; the body contains neither `@sha256:` nor `:1.0.0`
   - Why this input: the references sort `app-b@...` before `app:...` and `app@...`, because `-` sorts before `:` and `@`. The names sort `app` before `app-b`
   - Red after A1 only if the names kept the order of the references. Otherwise a guard; mutation: sort the references and then cut them, without sorting the names
-- [ ] **A3 RED and GREEN: names that do not fit are left out and counted** (FR-2)
+- [x] **A3 RED and GREEN: names that do not fit are left out and counted** (FR-2) (6b397058)
   - Test: `report_test.go`, `TestBuildIssues_NamesThatDoNotFitAreLeftOutAndCounted`
   - Input 1: `everyImage(1500)`, no budget given. Assert: `IssueBodyBudget == 60000`; `len(body) <= IssueBodyBudget` (prototype: 59,974); the row has 1,290 names, the first `...-0000`, the last `...-1289`; the line after the row is exactly `| Images left out | 210 of 1500 |`
   - Input 2: `everyImage(1292)`. Assert: 1,290 names and the second row `| Images left out | 2 of 1292 |` (prototype: 59,972 bytes). Making room for the second row costs one more name than the count over the limit
   - Input 3: `everyImage(1291)`. Assert: 1,291 names and no second row (prototype: 59,986 bytes)
   - Red after A2: the constant does not exist; once it does, 69,596 characters and no second row
   - Change: `const IssueBodyBudget = 60000` with a comment saying why 60,000 and why bytes; `renderIssue` builds the body's other parts first and gives the two rows what is left: the largest number of names, from the start of the sorted list, with which the whole body is within the budget; the second row, `fmt.Sprintf("| Images left out | %d of %d |\n", leftOut, all)`, written directly under the row and only when a name is left out. The numbers carry no separator
-- [ ] **A4 RED and GREEN: a body at the budget is whole, one byte over is cut** (FR-2)
+- [x] **A4 RED and GREEN: a body at the budget is whole, one byte over is cut** (FR-2) (cf0e330e)
   - Test: `report_test.go`, `TestBuildIssues_ABodyAtTheBudgetIsWholeAndOneByteOverIsCut`
   - Input: `threeImages()`. First with no budget: `whole`, and `L := len(whole)` (prototype: 686)
   - Assert with `BodyBudget: L`: the body equals `whole` and has no second row
@@ -83,17 +83,17 @@ Production file for every slice: `triage/rescan/report.go`.
   - Assert with `BodyBudget: L - 2`: the row is `| Affected images | ghcr.io/mm-weber/dhc/alpha |`, the second row `| Images left out | 2 of 3 |`, and `len(body) == L-29`
   - Red after A3: `Inputs` has no field `BodyBudget`
   - Change: `Inputs.BodyBudget int`, documented: the most bytes a body takes; zero means `IssueBodyBudget`. `BuildIssues` hands it to `renderIssue`. `cmd/rescan-report/main.go` does not change
-- [ ] **A5 RED and GREEN, or guard: over the budget with no name, the body is still built** (FR-2)
+- [x] **A5 RED and GREEN, or guard: over the budget with no name, the body is still built** (FR-2) (f75d6086)
   - Test: `report_test.go`, `TestBuildIssues_ABodyOverTheBudgetWithNoNameIsStillBuilt`
   - Input: `threeImages()`, `BodyBudget: 100`
   - Assert: the row is exactly `| Affected images |  |` (two spaces); the second row is `| Images left out | 3 of 3 |`; the body contains `<!-- rescan-cve: CVE-2024-4444 -->` and the package line for `p`; `len(body) > 100` (prototype: 631)
   - Red after A4 only if the search for the number of names stops at one. Otherwise a guard; mutation: never go below one name
-- [ ] **A6 guard: the issue set keeps every platform manifest** (FR-3)
+- [x] **A6 guard: the issue set keeps every platform manifest** (FR-3) (6b397058)
   - Test: `report_test.go`, `TestBuildIssues_ImagesKeepEveryPlatformManifest`
   - Input: `vuln("CVE-2024-6666", "p", "1", "2", "CRITICAL", "t", "https://x/6666")` reported for `alpha@sha256:` + 64 `a`, `alpha@sha256:` + 64 `b`, `bravo@sha256:` + 64 `c`, `bravo@sha256:` + 64 `d` (each under `ghcr.io/mm-weber/dhc/`), handed in the order d, a, c, b
   - Assert: `Issue.Images` equals the four references in the order a, b, c, d; the row is `| Affected images | ghcr.io/mm-weber/dhc/alpha, ghcr.io/mm-weber/dhc/bravo |`
   - Mutation: give `Issue.Images` the repository list. Why it matters: the step "Grype second opinion on CRITICAL" runs `grype` on each entry of `.images[]`
-- [ ] **A7 guard: the budget leaves room for the cells a later run rewrites** (FR-2)
+- [x] **A7 guard: the budget leaves room for the cells a later run rewrites** (FR-2) (cf0e330e)
   - Test: `report_test.go`, `TestRefreshIssueBody_GrowsLessThanTheBudgetLeavesFree`
   - Input: the body of `everyImage(1500)`; then `RefreshIssueBody(body, "CVE-2026-97047", Inputs{KEV: map[string]bool{"CVE-2026-97047": true}, KEVListed: map[string]string{"CVE-2026-97047": "2026-12-25"}})`
   - Assert: it reports a change; the body grew by exactly 21 bytes (prototype: 59,995 bytes after); `21 <= 65536-IssueBodyBudget`; the row and the second row are unchanged
@@ -103,7 +103,7 @@ Production file for every slice: `triage/rescan/report.go`.
 
 Production files: `triage/rescan/lifecycle.go` and `triage/rescan/evidence.go`. Test file for every slice: `triage/rescan/lifecycle_test.go`. No existing test of this file changes its expectation (the prototype passes them all).
 
-- [ ] **B1 RED and GREEN: the count is read back** (FR-4)
+- [x] **B1 RED and GREEN: the count is read back** (FR-4) (f75d6086)
   - Test: `TestParseCVEIssue_ReadsHowManyImagesWereLeftOut`
   - Input and assert 1: ``ParseCVEIssue(80, "OPEN", nil, cutBody("CVE-2026-00080", []string{grafanaRepo}, "1 of 2", "`stdlib` v1.26.3 → fixed in 1.26.4"))`` gives `LeftOut == 1`, `Affected == 2`, `Images == []string{grafanaRepo}` and one package
   - Input and assert 2: the same with `nil` images and `"3 of 3"` gives `LeftOut == 3`, `Affected == 3` and no image
@@ -111,7 +111,7 @@ Production files: `triage/rescan/lifecycle.go` and `triage/rescan/evidence.go`. 
   - Input and assert 4: a second row `some of them` gives 0 and 0
   - Red today: `CVEIssue` has neither field
   - Change: `CVEIssue.LeftOut int` (how many repositories the row left out when filed) and `CVEIssue.Affected int` (of how many); a pattern beside `imagesRe`, `(?m)^\|\s*Images left out\s*\|\s*(\d+) of (\d+)\s*\|\s*$`; `ParseCVEIssue` fills both. `imagesRe` and `packageRe` are not touched
-- [ ] **B2 RED and GREEN: a cut list is graded absent, with its reason** (FR-4)
+- [x] **B2 RED and GREEN: a cut list is graded absent, with its reason** (FR-4) (a86dcbfc)
   - Test: `TestLifecycle_ACutListIsGradedAbsentWithItsReason`
   - Input: four open issues, each with `Images: []string{grafanaRepo}`: #80 `LeftOut: 1, Affected: 2, Packages: std`; #82 `LeftOut: 1, Affected: 2, Packages: gone`; #83 `Packages: std`; #85 `Packages: gone`
   - Assert for #80 and #82: `Label == "resolved:absent"`; the comment contains the line `- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, 1 of 2 left out, and the SBOMs of the images left out are not read` (192 characters, under the 400 a line may have); the comment contains neither `every occurrence bumped` nor `in no supported manifest's SBOM now`
@@ -119,25 +119,25 @@ Production files: `triage/rescan/lifecycle.go` and `triage/rescan/evidence.go`. 
   - Assert for #80: `Evidence.SBOM.Read` equals `[]string{grafanaAmd}`: the SBOMs of the images it names are still shown
   - Red after B1: #80 is `resolved:fixed` and #82 `resolved:removed`
   - Change: `closeAbsent` decides a cut list first, before `sbomGrade` is called: `is.LeftOut > 0` gives the grade `absent` and that one line
-- [ ] **B3 RED and GREEN, or guard: a cut list with no name reads no SBOM** (FR-4)
+- [x] **B3 RED and GREEN, or guard: a cut list with no name reads no SBOM** (FR-4) (e8f3327d)
   - Test: `TestLifecycle_ACutListWithNoNameReadsNoSBOM`
   - Input: #81 `LeftOut: 3, Affected: 3, Packages: std`, no image; #84 `Packages: std`, no image
   - Assert for #81: `resolved:absent`; the comment contains `3 of 3 left out`; `Evidence.SBOM` is not nil and its `Read` and `Missing` are empty
   - Assert for the control #84: `resolved:fixed`, and `Evidence.SBOM.Read` has two entries, as today
   - Red after B2 in the evidence: `Read` lists both manifests, because `issueManifests` reads every SBOM for an empty list. Red in the grade too if B2 put its check behind that path
   - Change: `issueManifests` takes the path "every examined manifest" only for `len(is.Images) == 0 && is.LeftOut == 0`
-- [ ] **B4 RED and GREEN: the evidence file carries the count** (FR-4)
+- [x] **B4 RED and GREEN: the evidence file carries the count** (FR-4) (3b6f19d2)
   - Test: `TestLifecycle_ACutListsEvidenceCarriesTheCount`
   - Input: #80 and #83 as in B2
   - Assert: `json.Marshal` of #80's evidence contains `"filed_against":["ghcr.io/mm-weber/dhc/grafana"],"filed_against_left_out":1,"filed_against_total":2`; that of #83 contains neither `filed_against_left_out` nor `filed_against_total`
   - Red after B3: neither key is written
   - Change: in `evidence.go`, `Evidence.FiledAgainstLeftOut int` with `json:"filed_against_left_out,omitempty"` and `Evidence.FiledAgainstTotal int` with `json:"filed_against_total,omitempty"`, directly under `FiledAgainst`; `baseEvidence` sets both from the issue. `SchemaVersion` stays 1: every file without a cut list is byte for byte as before
-- [ ] **B5 guard: a close on coverage is unchanged** (FR-5)
+- [x] **B5 guard: a close on coverage is unchanged** (FR-5) (e8f3327d)
   - Test: `TestLifecycle_ACoveredCloseOfACutListIsUnchanged`
   - Input, twice: `in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, exception("CVE-2026-39822"))}` and the issue #26 `ID: "CVE-2026-39822", Images: []string{grafanaRepo}, Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}`, once with `LeftOut: 1, Affected: 2` and once without
   - Assert: both are `resolved:accepted`, and the two comments are equal
   - Mutation: grade a cut list absent in `closeCovered` too
-- [ ] **B6 guard: an issue filed before is graded as before** (FR-5)
+- [x] **B6 guard: an issue filed before is graded as before** (FR-5) (a86dcbfc)
   - Test: `TestLifecycle_AnIssueFiledBeforeIsGradedAsBefore`
   - Input, twice: ``issueBody("CVE-2026-27145", images, "`stdlib` v1.26.3 → fixed in 1.26.4")`` parsed by `ParseCVEIssue(22, "OPEN", nil, ...)`, with `images` once `{grafanaRepo + ":13-alpine3.23"}` (a tag, the shape of 65 entries in the filed issues) and once `{grafanaRepo + "@" + grafanaAmd, grafanaRepo + "@" + valkeyAmd}` (digests, the shape of 144)
   - Assert: `LeftOut == 0`, `Affected == 0`, `Images` equals the input; `Lifecycle` with that issue closes it `resolved:fixed`
@@ -145,7 +145,7 @@ Production files: `triage/rescan/lifecycle.go` and `triage/rescan/evidence.go`. 
 
 ### Lane J: the join (after A and B)
 
-- [ ] **J1 guard: a body the reporter cut is read back by the lifecycle** (FR-2, FR-4)
+- [x] **J1 guard: a body the reporter cut is read back by the lifecycle** (FR-2, FR-4) (3b6f19d2)
   - Test: `lifecycle_test.go`, `TestBuildIssues_ACutBodyIsReadBackByTheLifecycle`
   - Input and assert, each body built by `BuildIssues` and read by `ParseCVEIssue(1, "OPEN", nil, body)`: `threeImages()` with `BodyBudget: L-1` gives `Images == {"ghcr.io/mm-weber/dhc/alpha", "ghcr.io/mm-weber/dhc/bravo"}`, `LeftOut == 1`, `Affected == 3`; with `BodyBudget: 100` no image, 3 and 3; with no budget three images, 0 and 0; `everyImage(1500)` gives 1,290 images, 210 and 1,500
   - Mutation: write the second row as `210 of 1,500`, with a separator, and see the last case read 0 and 0
@@ -160,36 +160,36 @@ The stub `gh` of the suite, on `PATH` in a fresh sandbox per case: it appends ea
 
 The set of three, used by cases 1, 2 and 7: entries `N` = 1, 2, 3 with `cve` `CVE-2026-000N`, `title` `CVE-2026-000N: HIGH in app`, `body` `"body N\n"`, `labels` `["cve","security","severity:high"]`.
 
-- [ ] **C1 RED and GREEN: three issues, the second refused** (FR-6)
+- [x] **C1 RED and GREEN: three issues, the second refused** (FR-6) (2d01c91a)
   - Case 1 of the suite, intent "a refused issue is named and the others are still filed"
   - Input: the set of three; aperture `CRITICAL,HIGH`; `$STUB_FAILS` holds `CVE-2026-0002: HIGH in app`
   - Assert: exit 1; stdout is exactly the two lines `filed=2` and `failed=1`; stderr holds exactly one line starting `::error::file-cve-issues: CVE-2026-0002: `, and it contains `HTTP 422` and `(Req 6.76)`; the stub saw three `issue create` calls, titles 1, 2, 3 in that order, each with `--label cve,security,severity:high`; before the first of them it saw, in order, `label create cve --color B60205 --description "CVE tracked by the rescan cron"`, `label create security --color D93F0B --description "Security finding"`, `label create severity:critical --color B60205 --description "CRITICAL severity"`, `label create severity:high --color FBCA04 --description "HIGH severity"`
   - Red today: the script does not exist
   - Change: the script, its smallest form: the labels as the workflow step creates them today (a severity other than CRITICAL or HIGH gets the color `0E8A16`), then one `gh issue create` per entry, a failure counted and named, the loop going on, `exit 1` at the end if any failed
   - Case 2, a guard in the same slice, intent "a label that exists already is no error": `$STUB_FAILS` holds `label create`; exit 0, `filed=3`, `failed=0`, no `::error::` line. Mutation: drop the `|| true` behind a label call
-- [ ] **C2 RED and GREEN, or guard: a body over 131,072 bytes goes by file** (FR-6)
+- [x] **C2 RED and GREEN, or guard: a body over 131,072 bytes goes by file** (FR-6) (bded8584)
   - Case 3, intent "the body travels as a file, whatever its size"
   - Input: two entries, the first with the body `"small body\n"` (11 bytes), the second with 139,999 `x` and a newline (140,000 bytes). Build the set with `jq --rawfile`: an `--arg` of that size is itself refused by the system (measured)
   - Assert: exit 0; `filed=2`, `failed=0`; `$STUB_BODIES/1.md` has 11 bytes and `$STUB_BODIES/2.md` 140,000, each equal by `cmp` to `jq -j '.[i].body'` of the set; no line of `$STUB_ARGV` is longer than 1,000 characters
   - Red after C1 if C1 handed the body as `--body "$body"`: the call is refused with "argument list too long" and the entry counts as failed. Otherwise a guard; mutation: `--body "$(cat "$body_file")"`
   - Change: the body written with `jq -j` to a file in a `mktemp -d` folder removed by a trap, and handed over with `--body-file`
-- [ ] **C3 RED and GREEN: an empty list files nothing and asks nothing** (FR-7)
+- [x] **C3 RED and GREEN: an empty list files nothing and asks nothing** (FR-7) (bded8584)
   - Case 4, intent "an empty list is nothing to file, and gh is not called"
   - Input: `[]`
   - Assert: exit 0; stdout `filed=0` and `failed=0`; `$STUB_ARGV` is empty, the label calls included; no `::error::` line
   - Red after C2: the labels are created before the list is looked at
-- [ ] **C4 RED and GREEN: a set that cannot be read is refused** (FR-7; open question 2, drafted exit 2)
+- [x] **C4 RED and GREEN: a set that cannot be read is refused** (FR-7; open question 2, drafted exit 2) (537d3b1e)
   - Case 5, four inputs, intent "a set that cannot be read is refused by name, never read as empty": (a) a path that does not exist; (b) a file of zero bytes; (c) `{"a":1}`; (d) the set of three with the `title` of its second entry removed
   - Assert for each: exit 2; stdout empty; stderr holds one line starting `::error::file-cve-issues: the issue set <path> cannot be read`, with the path given; `$STUB_ARGV` is empty
   - Red after C3: measured on the prototype with jq 1.6, input (b) ends with `filed=0`, `failed=0` and exit 0 when the check is a plain `jq -e '<filter>' <file>`: jq prints nothing for an empty input and exits 0. The check therefore slurps: `jq -e -s 'length == 1 and (.[0] | type == "array" and all(.[]; <each field's type>))'`
   - Case 6, in the same slice, intent "a wrong call is a usage error": no argument, one, three, and an empty aperture each give exit 2, the line `::error::file-cve-issues: usage: file-cve-issues.sh <issues.json> <aperture>`, and no call of `gh`
-- [ ] **C5 guard: every issue refused** (FR-6)
+- [x] **C5 guard: every issue refused** (FR-6) (bded8584)
   - Case 7, intent "every issue is tried even when each one fails": the set of three, `$STUB_FAILS` holds `issue create`; exit 1; `filed=0`, `failed=3`; three `::error::` lines, one per id, in order
   - Mutation: `break` after the first failure
 
 ### Lane D: the workflow (task 26.6.4; after C)
 
-- [ ] **D1 RED and GREEN: the step calls the script, and a lint holds it** (FR-6; open question 3, drafted yes)
+- [x] **D1 RED and GREEN: the step calls the script, and a lint holds it** (FR-6; open question 3, drafted yes) (facfdf69)
   - Test: `scripts/lint-rescan-reads_test.sh`, new cases after case 102, one per sentence of the rule
   - The rule, new in `scripts/lint-rescan-reads.sh`: the step with id `file_issues` (a) calls `scripts/file-cve-issues.sh "$OUT/issues.json"` on a line that ends `|| rc=$?`, with no other `||` in the step; (b) ends its run block with `exit "$rc"`; (c) holds no `gh issue create` and no `gh label create` of its own. A workflow without that step id is refused, not passed
   - Cases: the good step passes; a step that still loops over `gh issue create` is named; a call followed by `|| true` is named; a block without `exit "$rc"` is named; a job without the step id is named
@@ -197,23 +197,23 @@ The set of three, used by cases 1, 2 and 7: entries `N` = 1, 2, 3 with `cve` `CV
   - Change in `.github/workflows/rescan.yml`, step "file new-CVE issues (Req 6.3)": its name, id, `if:` and `env:` stay. Its run block becomes: `set -euo pipefail`; `aperture=$(scripts/triage-policy.sh . aperture)` as a plain assignment; `rc=0`; `scripts/file-cve-issues.sh "$OUT/issues.json" "$aperture" > "${RUNNER_TEMP}/file-cve-issues.txt" || rc=$?`; `cat "${RUNNER_TEMP}/file-cve-issues.txt" >> "$GITHUB_OUTPUT"`; `exit "$rc"`
   - Change in the summary step: the line becomes `echo "- new CVE issues filed: ${{ steps.file_issues.outputs.filed || 0 }} of ${{ steps.report.outputs.count || 0 }} built"`. Rule R6 runs that block with every expression replaced by 0; the line survives it as "0 of 0 built"
   - Also green after it: `scripts/lint-rescan-steps.sh` (the step keeps `always()`), yamllint
-- [ ] **D2** The suite's step in `.github/workflows/validate.yml`, beside the one for `scripts/lifecycle-apply_test.sh`: name `file-cve-issues unit tests (Req 6.76; stub gh)`, `if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}` (held by `scripts/lint-validate-steps.sh`), `run: scripts/file-cve-issues_test.sh`
+- [x] **D2** The suite's step in `.github/workflows/validate.yml`, beside the one for `scripts/lifecycle-apply_test.sh`: name `file-cve-issues unit tests (Req 6.76; stub gh)`, `if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}` (held by `scripts/lint-validate-steps.sh`), `run: scripts/file-cve-issues_test.sh` (facfdf69)
 
 ### Lane E: the texts (task 26.6.5)
 
-- [ ] **E1** `docs/user-manual.md`: the rescan's workflow table, the section on cve issues (the row names repositories, the second row, what a cut list means for a close, where the digests are), the summary line "new CVE issues filed", the script reference table, and a troubleshooting row for a red filing step
-- [ ] **E2** `docs/lanes.md`: the node "File one issue per new finding" and the table row for the step "file new-CVE issues (Req 6.3)"
-- [ ] **E3** `triage/README.md`, where it describes what a cve issue holds
-- [ ] **E4** `.specs/dhc-catalogue-mvp/design.md`: the passage "Specified 2026-12-25" reworded to "As built", with what differs; the four error-handling rows checked against the code
-- [ ] **E5** One entry in `triage/LOG.md`: what changed, the measured numbers, what is not seen live
-- [ ] **E6** `.specs/dhc-catalogue-mvp/tasks.md`: 26.6.2 to 26.6.5 ticked with a done-note each; ledger rows 6.75 and 6.76 reworded to "built", still unexercised
+- [x] **E1** `docs/user-manual.md`: the rescan's workflow table, the section on cve issues (the row names repositories, the second row, what a cut list means for a close, where the digests are), the summary line "new CVE issues filed", the script reference table, and a troubleshooting row for a red filing step
+- [x] **E2** `docs/lanes.md`: the node "File one issue per new finding" and the table row for the step "file new-CVE issues (Req 6.3)"
+- [x] **E3** `triage/README.md`, where it describes what a cve issue holds
+- [x] **E4** `.specs/dhc-catalogue-mvp/design.md`: the passage "Specified 2026-12-25" reworded to "As built", with what differs; the four error-handling rows checked against the code
+- [x] **E5** One entry in `triage/LOG.md`: what changed, the measured numbers, what is not seen live
+- [x] **E6** `.specs/dhc-catalogue-mvp/tasks.md`: 26.6.2 to 26.6.5 ticked with a done-note each; ledger rows 6.75 and 6.76 reworded to "built", still unexercised
 - [ ] **E7** The pull request; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] In `triage/rescan`: `go test ./...`, `go vet ./...`, `gofmt -l .` empty
-- [ ] `scripts/file-cve-issues_test.sh`; `scripts/lint-rescan-reads_test.sh` and `scripts/lint-rescan-reads.sh`; `scripts/lint-rescan-steps.sh`; `scripts/lint-validate-steps.sh`; yamllint
-- [ ] `node .claude/skills/ears-notation/scripts/ears-validator.js .specs/dhc-catalogue-mvp/requirements.md` (it exits 1 today on 24 older criteria; none of 6.3, 6.56, 6.75, 6.76 among them); `scripts/lint-live-evidence.sh`; `scripts/lint-conventions.sh`; `scripts/render-tracking.sh --check`; `scripts/lint-trust-table.sh`
+- [x] In `triage/rescan`: `go test ./...`, `go vet ./...`, `gofmt -l .` empty
+- [x] `scripts/file-cve-issues_test.sh`; `scripts/lint-rescan-reads_test.sh` and `scripts/lint-rescan-reads.sh`; `scripts/lint-rescan-steps.sh`; `scripts/lint-validate-steps.sh`; yamllint
+- [x] `node .claude/skills/ears-notation/scripts/ears-validator.js .specs/dhc-catalogue-mvp/requirements.md` (it exits 1 today on 24 older criteria; none of 6.3, 6.56, 6.75, 6.76 among them); `scripts/lint-live-evidence.sh`; `scripts/lint-conventions.sh`; `scripts/render-tracking.sh --check`; `scripts/lint-trust-table.sh`
 
 ## Phase 2: seen live (task 26.6.6)
 

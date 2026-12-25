@@ -355,10 +355,15 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    (Req 6.65, finding F76: a closed issue's finding is reopened by the
    lifecycle on an attested day, never filed again), are enriched
    with **EPSS** (FIRST.org) and **CISA KEV** status and filed one **issue per
-   finding id**, a CVE or a GHSA advisory (Req 6.3; `cmd/rescan-report`),
+   finding id**, a CVE or a GHSA advisory (Req 6.3; `cmd/rescan-report`,
+   filed by `scripts/file-cve-issues.sh`, where an issue that is not opened
+   stops none of the others, Req 6.76),
    carrying a `<!-- rescan-cve: <id> -->` marker, the durable identity the
    lifecycle reads back. The issue's table holds the severity, the EPSS cell,
-   the CISA KEV cell and the affected images. The EPSS cell is the score with
+   the CISA KEV cell and the affected images: each repository once, sorted,
+   without tag or digest, as many as fit a body of 60,000 bytes, the rest
+   counted in a second row, `Images left out` (Req 6.75). An issue with such a
+   row closes on absence as `resolved:absent` only. The EPSS cell is the score with
    its percentile, `n/a` when FIRST.org has none for the CVE,
    `n/a (no CVE id; EPSS scores CVEs only)` for a GHSA id, or
    `unavailable (lookup failed on <date>)` when the lookup failed that day.
