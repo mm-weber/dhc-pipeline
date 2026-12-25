@@ -697,6 +697,56 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      does not fit, which is two shapes to test and read, the short one first seen on the day
      it is needed. The tests: `triage/rescan/lifecycle_test.go`,
      `scripts/lifecycle-apply_test.sh`, and rule R6 of `lint-rescan-reads.sh`, parts (k) to (q).
+   - **Specified 2026-12-25, not built yet (task 26.6, track issue-body-size_20261225; Req 6.3,
+     6.56, 6.75, 6.76)**: the body of a new cve issue stays within GitHub's limit, and one
+     refused issue no longer stops the others. Today `renderIssue` writes every platform manifest
+     into the row "Affected images", a repository and a digest of 64 characters each, so one
+     finding in every image passes the 65,536 characters GitHub documents at about 285 images.
+     And the step "file new-CVE issues" hands each body to `gh` as one argument, in a loop under
+     `set -e`: the first issue that fails ends the step, the later ones are not filed, and the
+     next day is the same. What is specified, in five points. (1) The row names each affected
+     repository once, sorted, without tag or digest. The lifecycle reads nothing else from it:
+     `imageRepo` drops the tag or digest of each entry at once. `Issue.Images` in the reporter's
+     JSON keeps the platform manifests, because the Grype step scans them. (2) The whole body is
+     held to `IssueBodyBudget`, 60,000 bytes, a constant in `report.go`. `Inputs.BodyBudget`
+     lowers it for a test, and zero means the constant, so no caller builds an unbounded body by
+     leaving it out. It is no policy key: it follows GitHub's limit and is no choice of a
+     catalogue. Bytes, since a body never holds more characters than bytes; the 5,536 below
+     GitHub's number are room for `RefreshIssueBody`, which adds 21 bytes at most (the KEV cell
+     from `no` to `yes (listed <date>)`). Names that do not fit are left out from the end, and a
+     second row, `| Images left out | <left out> of <all> |`, follows the first, only then. If
+     the body is over the budget with no name at all, the first row is empty, the second reads
+     `<all> of <all>`, and the body is handed on; point 4 covers a refusal. (3) `ParseCVEIssue`
+     reads the second row into the issue; its reading of the first row and of the package lines
+     does not change. An issue with a cut list that closes on absence is graded `resolved:absent`
+     before any SBOM is read. That comes first on purpose: a cut row with no name would otherwise
+     be graded on every image's SBOM, the defect of #325. Its first evidence line says why, with
+     the count, and its evidence file carries `filed_against_left_out` and `filed_against_total`,
+     two keys absent from every other file, so the schema version stays 1. A close on coverage
+     does not read the list and is unchanged. A body filed before this change has no second row
+     and is graded as before. (4) `scripts/file-cve-issues.sh <issues.json> <aperture>`, with a
+     suite and a stub `gh`, files the set: the labels as today, each body by `--body-file`, an
+     issue that fails named by its finding's id in an `::error::` line, the others still filed,
+     `filed=N` and `failed=N` on stdout, exit 1 if any failed, exit 2 for a set it cannot read.
+     The step keeps that exit code until its counts are handed on to the summary step. A
+     finding not filed has no marker on GitHub, so the dedup of 6.65 counts it as new the next
+     day, and nothing is filed twice. (5) The digests are not lost: every platform manifest's
+     attested scan report names its digest, and the status data lists the supported digests an
+     open finding is on, committed daily since 2026-12-22. Measured on a scratch prototype of
+     these points, not on code in this tree: one finding in 1,000 images, two manifests each and
+     names of 23 characters, gives a body of 46,596 characters (46,600 bytes) where today's is 236,596;
+     1,291 such names fit in 59,986 bytes; at 1,500 the row names 1,290, the second row reads
+     `210 of 1500` and the body is 59,974 bytes; one existing test changes its expectation
+     (`TestBuildIssues_BodyHasMarkerAndRequiredSections`). In reserve and not built: the body
+     carries only its run's number, and the grader reads the repositories from that run's commit
+     on the status branch, whose message names the run (`status: <time>, run <id>`); its trigger
+     is a catalogue nearing 1,400 images, where names alone pass GitHub's number under one
+     finding. Not taken, each with its reason: grading every close over every image's SBOM, which
+     is the defect of #325 (a package bumped elsewhere proves nothing about the images an issue
+     was filed against); reading superseded digests, since a rebuild reuses its tags, the old
+     digest loses its tag and is no longer enumerated; and shortening the digests, since a hash
+     does not compress and a cut one names nothing. The tests are named, slice by slice, in the
+     track's plan.
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
@@ -2824,6 +2874,10 @@ ports:
 | Such a statement names a tag nothing is published under (from task 27.3) | the tag is reported not measured by name and nothing fails; an absence or call-site claim for it has no report to cite and is refused by the anchor lint (from task 27.4) | 6.73, 6.74 |
 | An absence or call-site statement recorded from 2026-12-24 on cites no report for a platform of a published image it names, or names a product no definition publishes for a platform (from task 27.4) | validate.yml fails naming the statement, the image and the platform | 6.74 |
 | A definition gains a platform after such a statement was recorded (from task 27.4) | validate.yml fails naming each such statement and the new platform until a later log entry carries that report on a line that names the statement's id; the statement and its entry stay as recorded | 6.74, 6.22 |
+| The repository names of a new cve issue do not all fit its body's 60,000 bytes (from task 26.6) | the row holds as many names as fit, in order, and a second row states how many are left out of how many; a later close of that issue on absence is graded `resolved:absent` and its comment and evidence file say why, with the count | 6.75, 6.56 |
+| The body of a new cve issue is over 60,000 bytes with no repository named (from task 26.6) | the row names none, the second row states the count, and the issue is still handed to the filing step; a refusal there is the next row | 6.75 |
+| GitHub refuses one new cve issue, or the call that files it fails (from task 26.6) | the filing step names that finding's id in an `::error::` line, files every other issue of the day and is red; the finding has no marker on GitHub, so the next rescan files it and none is filed twice | 6.76 |
+| The issue set handed to the filing step is missing, empty as a file, or no list of issues (from task 26.6) | the script refuses by name with exit 2 before `gh` is called, never as "nothing to file"; nothing is filed and the step is red | 6.76 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, a reason of more than one line, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A start of an image does not print its definition's smoke text within 60 seconds | the build fails at the start naming the definition and the platform, the start's first and last lines under it, each behind a mark so none opens a workflow command; on main nothing is scanned, signed or tagged and the pushed digest stays untagged | 5.11, 5.12 |
