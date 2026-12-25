@@ -189,7 +189,7 @@ out=$("$LINT" --cut "$SB" 2>&1); rc=$?
 [ "$rc" -eq 1 ] && grep -qF "::error file=docs/live-evidence.md::live evidence (Req 7.11): 2.3 is still awaiting: a 16.15 commit adding the violation at the cut (Req 7.11)" <<<"$out" \
   && pass "an awaiting row fails at the cut" || fail "awaiting at the cut" "rc=$rc" "$out"
 
-# 18: an exercised or a defect row that cites no LOG heading fails by row id; drill and unexercised rows need none (case 1)
+# 18: an exercised or a defect row that cites no LOG heading fails by row id; drill and awaiting rows need none (case 1)
 fresh; ledger '| 1.1 | the first thing | exercised | 2026-07-21 | build run 29817266076 | nature |' \
   '| 1.2 | the second thing | defect | 2026-09-01 | the field is empty, measured 2026-09-27 | nature |' "$R21" "$R23"
 out=$(run); rc=$?

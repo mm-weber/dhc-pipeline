@@ -45,7 +45,10 @@
 # id too. A line inside a fenced code block is no heading here either, by
 # lint-log-anchors.sh's fence rule. A resolver that exits non-zero or answers
 # fewer lines than it was asked fails the lint, exit 2, naming the resolver.
-# Drill and unexercised rows need none. A third input is read for this:
+# A row carried to the successor cites the LOG heading of its decision, and
+# that citation is resolved too; a carried row with none fails by row id.
+# Drill, 'harms consumers:' and 'awaiting:' rows need none. A third input is
+# read for this:
 #   triage/LOG.md the headings the citations resolve against
 #
 # Every failure is reported, not just the first. Exit 1 on any failure, exit
@@ -97,7 +100,7 @@ def error(msg):
 # the rows, in file order: every table row whose first cell is a criterion number
 rows = {}  # criterion number -> how many rows carry it
 counts = {"exercised": 0, "defect": 0, "drill": 0, "unexercised": 0}
-cited = []  # (row, the citation as written) for every exercised or defect row's LOG citation
+cited = []  # (row, the citation as written) for every exercised, defect or carried row's LOG citation
 for line in open(ledger, encoding="utf-8"):
     m = re.match(r"^\| (\d+\.\d+) \|", line)
     if not m:
@@ -135,6 +138,11 @@ for line in open(ledger, encoding="utf-8"):
             error(f"row {name} reason '{kind}' gives no text after its kind")
         elif cut and kind == "awaiting:":
             error(f"{name} is still awaiting: {text} at the cut (Req 7.11)")
+        elif kind == "carried to the successor:":  # its decision is a LOG entry, cited and resolved as an exercised row's is
+            found = list(dict.fromkeys(c.rstrip(".") for c in CITE.findall(evidence)))
+            if not found:
+                error(f"row {name} carried to the successor cites no LOG <date> heading for its decision (Req 7.11)")
+            cited.extend((name, c) for c in found)
 
 # the slugs of the headings inside a dated entry: a '## <date> ...' heading and every heading
 # below it up to the next heading of level one or two; the slug as lint-log-anchors.sh's gh_slug makes it,
