@@ -1820,3 +1820,56 @@ func TestLifecycle_ACutListIsGradedAbsentWithItsReason(t *testing.T) {
 		t.Errorf("#80: SBOM read = %v, want %v", sbom.Read, []string{grafanaAmd})
 	}
 }
+
+// A close on coverage rests on the reports that list the finding, not on the
+// issue's images, so a cut list changes nothing about it (FR-5).
+func TestLifecycle_ACoveredCloseOfACutListIsUnchanged(t *testing.T) {
+	closeOf := func(leftOut, affected int) CloseAction {
+		in := baseLifecycle()
+		in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, exception("CVE-2026-39822"))}
+		in.Issues = []CVEIssue{{Number: 26, ID: "CVE-2026-39822", State: "open", Images: []string{grafanaRepo}, LeftOut: leftOut, Affected: affected,
+			Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
+		return closeFor(t, Lifecycle(in), 26)
+	}
+	cut, whole := closeOf(1, 2), closeOf(0, 0)
+
+	if cut.Label != "resolved:accepted" || whole.Label != "resolved:accepted" {
+		t.Errorf("labels = %s (cut), %s (whole), want resolved:accepted twice", cut.Label, whole.Label)
+	}
+	if cut.Comment != whole.Comment {
+		t.Errorf("the comments differ\n---cut---\n%s\n---whole---\n%s", cut.Comment, whole.Comment)
+	}
+}
+
+// A cut list with no name left is not an issue that names no image: that one is
+// read over every supported SBOM, the cut one over none (FR-4). #84 is the
+// former.
+func TestLifecycle_ACutListWithNoNameReadsNoSBOM(t *testing.T) {
+	in := baseLifecycle()
+	in.Issues = []CVEIssue{
+		{Number: 81, ID: "CVE-2026-00081", State: "open", LeftOut: 3, Affected: 3, Packages: std},
+		{Number: 84, ID: "CVE-2026-00084", State: "open", Packages: std},
+	}
+	a := Lifecycle(in)
+
+	cut := closeFor(t, a, 81)
+	if cut.Label != "resolved:absent" {
+		t.Errorf("#81: label = %s, want resolved:absent:\n%s", cut.Label, cut.Comment)
+	}
+	if !strings.Contains(cut.Comment, "3 of 3 left out") {
+		t.Errorf("#81: comment lacks %q:\n%s", "3 of 3 left out", cut.Comment)
+	}
+	if sbom := cut.Evidence.SBOM; sbom == nil {
+		t.Errorf("#81: a close on absence carries its SBOM evidence")
+	} else if len(sbom.Read) != 0 || len(sbom.Missing) != 0 {
+		t.Errorf("#81: SBOM read = %v, missing = %v, want both empty", sbom.Read, sbom.Missing)
+	}
+
+	control := closeFor(t, a, 84)
+	if control.Label != "resolved:fixed" {
+		t.Errorf("#84: label = %s, want resolved:fixed:\n%s", control.Label, control.Comment)
+	}
+	if sbom := control.Evidence.SBOM; sbom == nil || len(sbom.Read) != 2 {
+		t.Errorf("#84: SBOM evidence = %+v, want two manifests read", sbom)
+	}
+}

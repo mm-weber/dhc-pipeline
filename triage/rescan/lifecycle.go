@@ -726,11 +726,14 @@ func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanne
 
 // issueManifests picks the manifests whose SBOMs grade the issue: those of
 // the examined digests in the repositories the issue's images name, or every
-// examined manifest when the issue names no image (Req 6.56). The SBOM map
-// is cut to the same manifests, so a bump in another image's SBOM is never
-// read. named lists the repositories the issue names, in order.
+// examined manifest when the issue names no image and left none out (Req 6.56,
+// 6.75). The SBOM map is cut to the same manifests, so a bump in another image's
+// SBOM is never read. named lists the repositories the issue names, in order.
+// A cut list with no name gives no manifest: reading every SBOM for it would
+// take evidence from images it was perhaps never filed against, the defect of
+// #325.
 func issueManifests(is CVEIssue, examined []digestRef, all map[string][]SBOMComponent) (manifests []string, sboms map[string][]SBOMComponent, named []string) {
-	if len(is.Images) == 0 {
+	if len(is.Images) == 0 && is.LeftOut == 0 {
 		for _, d := range examined {
 			manifests = append(manifests, d.manifests...)
 		}
