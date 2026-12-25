@@ -484,6 +484,95 @@ func TestBuildIssues_AThousandImagesAreNamedOnceWithinTheBudget(t *testing.T) {
 	}
 }
 
+// The row is ordered by repository name, and a tag is dropped like a digest
+// (FR-1). The references sort app-b first, the names sort app first.
+func TestBuildIssues_TheRowIsSortedByRepositoryName(t *testing.T) {
+	v := vuln("CVE-2024-5555", "p", "1", "2", "HIGH", "t", "https://x/5555")
+	body := onlyIssue(t, []TrivyReport{
+		rep("ghcr.io/mm-weber/dhc/app-b@sha256:"+strings.Repeat("1", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app@sha256:"+strings.Repeat("2", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app@sha256:"+strings.Repeat("3", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app:1.0.0", v),
+	}).Body
+
+	want := "| Affected images | ghcr.io/mm-weber/dhc/app, ghcr.io/mm-weber/dhc/app-b |"
+	if row := bodyLine(t, body, "| Affected images | "); row != want {
+		t.Errorf("row\n got: %s\nwant: %s", row, want)
+	}
+	for _, dropped := range []string{"@sha256:", ":1.0.0"} {
+		if strings.Contains(body, dropped) {
+			t.Errorf("body contains %q\n---body---\n%s", dropped, body)
+		}
+	}
+}
+
+// The row names repositories, the issue's own list keeps every platform
+// manifest, since each entry of it is scanned on its own (FR-3).
+func TestBuildIssues_ImagesKeepEveryPlatformManifest(t *testing.T) {
+	v := vuln("CVE-2024-6666", "p", "1", "2", "CRITICAL", "t", "https://x/6666")
+	alphaA := "ghcr.io/mm-weber/dhc/alpha@sha256:" + strings.Repeat("a", 64)
+	alphaB := "ghcr.io/mm-weber/dhc/alpha@sha256:" + strings.Repeat("b", 64)
+	bravoC := "ghcr.io/mm-weber/dhc/bravo@sha256:" + strings.Repeat("c", 64)
+	bravoD := "ghcr.io/mm-weber/dhc/bravo@sha256:" + strings.Repeat("d", 64)
+
+	iss := onlyIssue(t, []TrivyReport{rep(bravoD, v), rep(alphaA, v), rep(bravoC, v), rep(alphaB, v)})
+
+	if want := []string{alphaA, alphaB, bravoC, bravoD}; !reflect.DeepEqual(iss.Images, want) {
+		t.Errorf("Images\n got: %v\nwant: %v", iss.Images, want)
+	}
+	want := "| Affected images | ghcr.io/mm-weber/dhc/alpha, ghcr.io/mm-weber/dhc/bravo |"
+	if row := bodyLine(t, iss.Body, "| Affected images | "); row != want {
+		t.Errorf("row\n got: %s\nwant: %s", row, want)
+	}
+}
+
+// Past the budget the row holds the first names that fit and a second row
+// counts the rest (FR-2). At 1292 images, making room for the second row costs
+// one more name than the count over the limit.
+func TestBuildIssues_NamesThatDoNotFitAreLeftOutAndCounted(t *testing.T) {
+	if IssueBodyBudget != 60000 {
+		t.Errorf("IssueBodyBudget = %d, want 60000", IssueBodyBudget)
+	}
+
+	for _, tc := range []struct {
+		images, named int
+		secondRow     string // empty: no name is left out
+	}{
+		{1500, 1290, "| Images left out | 210 of 1500 |"},
+		{1292, 1290, "| Images left out | 2 of 1292 |"},
+		{1291, 1291, ""},
+	} {
+		body := onlyIssue(t, everyImage(tc.images)).Body
+
+		if len(body) > IssueBodyBudget {
+			t.Errorf("%d images: body is %d bytes, want at most %d", tc.images, len(body), IssueBodyBudget)
+		}
+
+		row := bodyLine(t, body, "| Affected images | ")
+		cell := strings.TrimSuffix(strings.TrimPrefix(row, "| Affected images | "), " |")
+		names := strings.Split(cell, ", ")
+		if len(names) != tc.named {
+			t.Errorf("%d images: row has %d names, want %d", tc.images, len(names), tc.named)
+		}
+		first := "ghcr.io/mm-weber/dhc/image-name-of-23ch-0000"
+		last := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", tc.named-1)
+		if names[0] != first || names[len(names)-1] != last {
+			t.Errorf("%d images: row runs from %q to %q, want %q to %q", tc.images, names[0], names[len(names)-1], first, last)
+		}
+
+		if tc.secondRow == "" {
+			if strings.Contains(body, "Images left out") {
+				t.Errorf("%d images: body has an Images left out row, want none", tc.images)
+			}
+			continue
+		}
+		_, rest, _ := strings.Cut(body, row+"\n")
+		if next, _, _ := strings.Cut(rest, "\n"); next != tc.secondRow {
+			t.Errorf("%d images: line after the row = %q, want %q", tc.images, next, tc.secondRow)
+		}
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Parse* helpers
 // -----------------------------------------------------------------------------

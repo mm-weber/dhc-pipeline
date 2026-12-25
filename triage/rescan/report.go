@@ -262,6 +262,12 @@ func BuildIssues(in Inputs) []Issue {
 	return issues
 }
 
+// IssueBodyBudget is the most bytes an issue body takes (Req 6.75; task 26.6.2).
+// GitHub refuses a body over 65,536 characters: the 5,536 left free are room for
+// the cells RefreshIssueBody rewrites later. Bytes, since a body never holds
+// more characters than bytes.
+const IssueBodyBudget = 60000
+
 // renderIssue turns an enriched Finding into the templated GitHub Issue. EPSS
 // scores CVE ids only, so the EPSS cell of any other id (a GHSA advisory, for
 // example) says so; a CVE id without a score reads "n/a", unless the lookup
@@ -270,7 +276,8 @@ func BuildIssues(in Inputs) []Issue {
 // KEV cell of a listed id reads "yes (listed <kevListed>)", kevListed being the
 // catalogue entry's dateAdded, or plain "yes" where the entry carries none (F19).
 // The affected images row names each repository of f.Images once, sorted, with
-// no tag or digest (Req 6.75); the issue's Images keep the full references.
+// no tag or digest (Req 6.75); the issue's Images keep the full references. The
+// row gets the bytes the rest of the body leaves of IssueBodyBudget.
 func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string) Issue {
 	names := shortNames(f.Images)
 	repos := make([]string, len(f.Images))
@@ -299,9 +306,10 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	fmt.Fprintf(&b, "| Severity | %s |\n", f.Severity)
 	fmt.Fprintf(&b, "%s%s%s\n", epssRowStart, epssCell, rowEnd)
 	fmt.Fprintf(&b, "%s%s%s\n", kevRowStart, kevCell, rowEnd)
-	fmt.Fprintf(&b, "| Affected images | %s |\n\n", strings.Join(repos, ", "))
+	head := b.String()
+	b.Reset() // from here on b holds what follows the image rows
 
-	b.WriteString("### Package(s)\n\n")
+	b.WriteString("\n### Package(s)\n\n")
 	for _, p := range f.Packages {
 		if p.Fixed == "" {
 			fmt.Fprintf(&b, "- `%s` %s → no fix available\n", p.Name, p.Installed)
@@ -326,14 +334,34 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	// before the rescan's evidence does (Req 6.5, 6.52 to 6.54).
 	b.WriteString("- [ ] If a fix is warranted, open a version-bump or rebuild pull request that names this issue's number in its description or in a comment, with no closing keyword (Req 6.5).\n")
 
+	tail := b.String()
+
 	return Issue{
 		CVE:      f.CVE,
 		Severity: f.Severity,
 		Images:   f.Images,
 		Title:    fmt.Sprintf("%s: %s in %s", f.CVE, f.Severity, titleNames(names)),
-		Body:     b.String(),
+		Body:     head + imageRows(repos, IssueBodyBudget-len(head)-len(tail)) + tail,
 		Labels:   []string{"security", "cve", "severity:" + strings.ToLower(f.Severity)},
 	}
+}
+
+// imageRows is the table's affected images row, holding as many of repos from
+// the start as fit in room bytes. A second row, written only when a name is left
+// out, counts those and takes its bytes from the same room. With no room for any
+// name the first row is empty.
+func imageRows(repos []string, room int) string {
+	const start, end = "| Affected images | ", rowEnd + "\n"
+	named, cell, leftOut := len(repos), len(strings.Join(repos, ", ")), ""
+	for named > 0 && len(start)+cell+len(end)+len(leftOut) > room {
+		named--
+		cell -= len(repos[named])
+		if named > 0 {
+			cell -= len(", ")
+		}
+		leftOut = fmt.Sprintf("| Images left out | %d of %d |\n", len(repos)-named, len(repos))
+	}
+	return start + strings.Join(repos[:named], ", ") + end + leftOut
 }
 
 // The EPSS and CISA KEV rows of the issue table, and the cell wordings that
