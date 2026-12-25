@@ -7172,6 +7172,11 @@ kinds. `awaiting:` is as it was: allowed until the cut, failed by `--cut`.
 unexercised, of them nine carried, one marked as harm and one waiting.
 `scripts/lint-live-evidence.sh --cut` fails on row 6.72 alone.
 
+**Seen live.** Validate run 51826192556 on #601 (commit dfc073df): all 132
+steps green, among them "live-evidence ledger covers every criterion (Req
+7.11)" and the suite's step. It is the first live run of the check over
+carried rows.
+
 **Not done by this.** No criterion is retired, and a carried row counts as
 unexercised. The five rows that would need a failure switch first (2.26, 3.13,
 4.10, 6.64 and 6.65) got none.

@@ -31,7 +31,7 @@ Dependency: phase 0 merged. Written for the drafted answers.
 
 - [x] `scripts/lint-live-evidence_test.sh` green; `scripts/lint-live-evidence.sh` green on the tree; `scripts/lint-live-evidence.sh --cut` fails on row 6.72 alone (31 of 31 cases; 191 criteria, 179 exercised, 1 defect, 0 drill, 11 unexercised; one failure with `--cut`, row 6.72)
 - [x] `scripts/lint-log-anchors.sh all .`, `scripts/lint-conventions.sh`, `scripts/lint-time.sh` and `scripts/render-verification.sh --check` green
-- [ ] Validate green on the pull request; its ledger step is the first live run over a carried row
+- [x] Validate green on the pull request; its ledger step is the first live run over a carried row (run 51826192556 on commit dfc073df, 132 steps green; recorded in the commit after it)
 
 ## Deviations log
 

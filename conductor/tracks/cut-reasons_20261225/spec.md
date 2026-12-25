@@ -119,8 +119,8 @@ THE Repository SHALL record that check's first live run over a carried row in it
 
 **Acceptance criteria:**
 
-- [ ] Validate green on the pull request that carries the rows; its step "live-evidence ledger covers every criterion (Req 7.11)" is that first run
-- [ ] Ledger row 7.11 names the third kind and that run; the ledger's legend, the manual's rows for the check and the check's own header say three kinds
+- [x] Validate green on the pull request that carries the rows; its step "live-evidence ledger covers every criterion (Req 7.11)" is that first run (run 51826192556 on #601, commit dfc073df, 132 steps green)
+- [x] Ledger row 7.11 names the third kind and that run; the ledger's legend, the manual's rows for the check and the check's own header say three kinds
 
 ## Scope
 
