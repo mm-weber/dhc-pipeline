@@ -75,6 +75,54 @@ func issueCVEs(is []Issue) []string {
 	return out
 }
 
+// ---- fixtures of the body size tests (task 26.6.2) ----
+
+// everyImage is one finding under n repositories, each with two platform
+// manifests of its own.
+func everyImage(n int) []TrivyReport {
+	out := make([]TrivyReport, 0, 2*n)
+	for i := 0; i < n; i++ {
+		repo := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", i)
+		for p := 0; p < 2; p++ {
+			out = append(out, rep(fmt.Sprintf("%s@sha256:%064x", repo, 2*i+p),
+				vuln("CVE-2026-97047", "stdlib", "v1.27.4", "1.26.12, 1.27.5", "HIGH", "", "")))
+		}
+	}
+	return out
+}
+
+// onlyIssue builds the reports' one issue, with no enrichment and no issue on
+// file.
+func onlyIssue(t *testing.T, reports []TrivyReport) Issue {
+	t.Helper()
+	got := BuildIssues(Inputs{
+		Aperture: defaultAperture,
+		Reports:  reports,
+		EPSS:     map[string]EPSSScore{},
+		KEV:      map[string]bool{},
+		Existing: map[string]bool{},
+	})
+	if len(got) != 1 {
+		t.Fatalf("want 1 issue, got %d: %v", len(got), issueCVEs(got))
+	}
+	return got[0]
+}
+
+// bodyLine is the body's one line that starts with start.
+func bodyLine(t *testing.T, body, start string) string {
+	t.Helper()
+	var found []string
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, start) {
+			found = append(found, line)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("want one line starting %q, got %d", start, len(found))
+	}
+	return found[0]
+}
+
 // -----------------------------------------------------------------------------
 // Aggregate
 // -----------------------------------------------------------------------------
@@ -261,19 +309,18 @@ func TestBuildIssues_BodyHasMarkerAndRequiredSections(t *testing.T) {
 		"## CVE-2024-0001 — CRITICAL",        // header
 		"<!-- rescan-cve: CVE-2024-0001 -->", // marker
 		"CRITICAL",                           // severity
-		grafanaRef,                           // full image refs
-		valkeyRef,                            //
-		"`libcrypto3`",                       // fixed package rendered with backticks
-		"→ fixed in 3.1.4-r6",                // fixed package line
-		"`libxml2`",                          // unfixed package
-		"no fix available",                   // unfixed package line
-		"openssl: buffer overflow",           // Details: Title
+		"| Affected images | ghcr.io/mm-weber/dhc/grafana, ghcr.io/mm-weber/dhc/valkey |", // each repository once
+		"`libcrypto3`",                              // fixed package rendered with backticks
+		"→ fixed in 3.1.4-r6",                       // fixed package line
+		"`libxml2`",                                 // unfixed package
+		"no fix available",                          // unfixed package line
+		"openssl: buffer overflow",                  // Details: Title
 		"https://avd.aquasec.com/nvd/cve-2024-0001", // Details: URL
-		"### Triage",     // triage section
-		"exploitability", // checklist item 1
-		"triage/vex/",    // checklist item 2 (OpenVEX)
-		"triage/LOG.md",  // checklist item 2 (LOG)
-		"version-bump",   // checklist item 3
+		"### Triage",                                // triage section
+		"exploitability",                            // checklist item 1
+		"triage/vex/",                               // checklist item 2 (OpenVEX)
+		"triage/LOG.md",                             // checklist item 2 (LOG)
+		"version-bump",                              // checklist item 3
 	}
 	for _, want := range mustContain {
 		if !strings.Contains(body, want) {
@@ -403,6 +450,37 @@ func TestBuildIssues_OrderByCritThenEPSSThenID(t *testing.T) {
 	}
 	if !reflect.DeepEqual(issueCVEs(got), want) {
 		t.Errorf("issue order = %v, want %v", issueCVEs(got), want)
+	}
+}
+
+// The row names each repository once, not each platform manifest, so a finding
+// under a thousand images stays within GitHub's limit (FR-1). The body is not
+// printed on a failure: it is too long to read.
+func TestBuildIssues_AThousandImagesAreNamedOnceWithinTheBudget(t *testing.T) {
+	body := onlyIssue(t, everyImage(1000)).Body
+
+	if len(body) > 60000 {
+		t.Errorf("body is %d bytes, want at most 60000", len(body))
+	}
+
+	row := bodyLine(t, body, "| Affected images | ")
+	cell := strings.TrimSuffix(strings.TrimPrefix(row, "| Affected images | "), " |")
+	names := strings.Split(cell, ", ")
+	if len(names) != 1000 {
+		t.Errorf("row has %d entries, want 1000", len(names))
+	}
+	for i := 0; i < len(names) && i < 1000; i++ {
+		if want := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", i); names[i] != want {
+			t.Errorf("entry %d = %q, want %q", i, names[i], want)
+			break
+		}
+	}
+
+	if n := strings.Count(body, "@sha256:"); n != 0 {
+		t.Errorf("body holds %d digests, want none", n)
+	}
+	if strings.Contains(body, "Images left out") {
+		t.Errorf("body has an Images left out row, want none")
 	}
 }
 

@@ -7,6 +7,7 @@ package rescan
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -268,8 +269,16 @@ func BuildIssues(in Inputs) []Issue {
 // the failure and its day, since a failed lookup is not "no score" (F18). The
 // KEV cell of a listed id reads "yes (listed <kevListed>)", kevListed being the
 // catalogue entry's dateAdded, or plain "yes" where the entry carries none (F19).
+// The affected images row names each repository of f.Images once, sorted, with
+// no tag or digest (Req 6.75); the issue's Images keep the full references.
 func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string) Issue {
 	names := shortNames(f.Images)
+	repos := make([]string, len(f.Images))
+	for i, image := range f.Images {
+		repos[i] = imageRepo(image)
+	}
+	slices.Sort(repos)
+	repos = slices.Compact(repos)
 
 	epssCell := epssNoScoreCell
 	if hasEPSS {
@@ -290,7 +299,7 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	fmt.Fprintf(&b, "| Severity | %s |\n", f.Severity)
 	fmt.Fprintf(&b, "%s%s%s\n", epssRowStart, epssCell, rowEnd)
 	fmt.Fprintf(&b, "%s%s%s\n", kevRowStart, kevCell, rowEnd)
-	fmt.Fprintf(&b, "| Affected images | %s |\n\n", strings.Join(f.Images, ", "))
+	fmt.Fprintf(&b, "| Affected images | %s |\n\n", strings.Join(repos, ", "))
 
 	b.WriteString("### Package(s)\n\n")
 	for _, p := range f.Packages {
