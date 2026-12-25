@@ -125,6 +125,10 @@ removed:
     repository: ghcr.io/mm-weber/dhc/drill-app
     date: 2026-11-08
     reason: the live-drill fixture, retired with pull request 378 (task 16.16)
+  - definition: hardened-app
+    repository: ghcr.io/mm-weber/dhc/hardened-app
+    date: 2026-12-25
+    reason: DRILL of Req 2.31 on a pull request that is never merged
 
 # Req 5.8 to 5.10 (task 17.2; design Decision 14): how each active definition
 # is proved functional. No entry means chart: a chart under chart/ names the
