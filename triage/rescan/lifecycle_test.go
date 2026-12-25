@@ -37,6 +37,13 @@ func cutBody(id string, images []string, left string, pkgs ...string) string {
 		" |\n| Images left out | "+left+" |\n\n### Package(s)", 1)
 }
 
+// The packages of the cut list issues: stdlib is bumped in every SBOM that
+// carries it, the other package is in none.
+var (
+	std  = []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}
+	gone = []Package{{Name: "github.com/gone/pkg", Installed: "v1.0.0"}}
+)
+
 // report builds one platform manifest's report: reported (uncovered) findings,
 // and suppressed ones as (id, status, source, statement) quadruples.
 func manifestReport(repo, manifest string, reported []TrivyVuln, suppressed ...[4]string) TrivyReport {
@@ -1740,5 +1747,76 @@ func TestLifecycle_AnEvidenceLineSaysItsVerdictOnOneLine(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// An issue filed before the row changed names tags or digests and has no
+// second row: it reads as a whole list and is graded as before (FR-5).
+func TestLifecycle_AnIssueFiledBeforeIsGradedAsBefore(t *testing.T) {
+	for _, images := range [][]string{
+		{grafanaRepo + ":13-alpine3.23"},
+		{grafanaRepo + "@" + grafanaAmd, grafanaRepo + "@" + valkeyAmd},
+	} {
+		is, ok := ParseCVEIssue(22, "OPEN", nil, issueBody("CVE-2026-27145", images, "`stdlib` v1.26.3 → fixed in 1.26.4"))
+		if !ok {
+			t.Fatalf("%v: the issue is ours", images)
+		}
+		if is.LeftOut != 0 || is.Affected != 0 {
+			t.Errorf("%v: LeftOut, Affected = %d, %d, want 0, 0", images, is.LeftOut, is.Affected)
+		}
+		if !slices.Equal(is.Images, images) {
+			t.Errorf("Images = %v, want %v", is.Images, images)
+		}
+
+		in := baseLifecycle()
+		in.Issues = []CVEIssue{is}
+		if c := closeFor(t, Lifecycle(in), 22); c.Label != "resolved:fixed" {
+			t.Errorf("%v: label = %s, want resolved:fixed:\n%s", images, c.Label, c.Comment)
+		}
+	}
+}
+
+// The SBOMs of the images a cut list left out are not read, so no bump and no
+// removal is claimed for it (FR-4). #83 and #85 are the same two issues with a
+// whole list.
+func TestLifecycle_ACutListIsGradedAbsentWithItsReason(t *testing.T) {
+	in := baseLifecycle()
+	in.Issues = []CVEIssue{
+		{Number: 80, ID: "CVE-2026-00080", State: "open", Images: []string{grafanaRepo}, LeftOut: 1, Affected: 2, Packages: std},
+		{Number: 82, ID: "CVE-2026-00082", State: "open", Images: []string{grafanaRepo}, LeftOut: 1, Affected: 2, Packages: gone},
+		{Number: 83, ID: "CVE-2026-00083", State: "open", Images: []string{grafanaRepo}, Packages: std},
+		{Number: 85, ID: "CVE-2026-00085", State: "open", Images: []string{grafanaRepo}, Packages: gone},
+	}
+	a := Lifecycle(in)
+
+	const line = "- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, 1 of 2 left out, and the SBOMs of the images left out are not read"
+	for _, number := range []int{80, 82} {
+		c := closeFor(t, a, number)
+		if c.Label != "resolved:absent" {
+			t.Errorf("#%d: label = %s, want resolved:absent", number, c.Label)
+		}
+		if !slices.Contains(strings.Split(c.Comment, "\n"), line) {
+			t.Errorf("#%d: comment lacks the line %q:\n%s", number, line, c.Comment)
+		}
+		for _, claim := range []string{"every occurrence bumped", "in no supported manifest's SBOM now"} {
+			if strings.Contains(c.Comment, claim) {
+				t.Errorf("#%d: comment claims %q:\n%s", number, claim, c.Comment)
+			}
+		}
+	}
+
+	for number, want := range map[int]string{83: "resolved:fixed", 85: "resolved:removed"} {
+		if c := closeFor(t, a, number); c.Label != want {
+			t.Errorf("#%d: label = %s, want %s:\n%s", number, c.Label, want, c.Comment)
+		}
+	}
+
+	// The SBOMs of the images the cut list does name are still shown.
+	sbom := closeFor(t, a, 80).Evidence.SBOM
+	if sbom == nil {
+		t.Fatalf("#80: a close on absence carries its SBOM evidence")
+	}
+	if !slices.Equal(sbom.Read, []string{grafanaAmd}) {
+		t.Errorf("#80: SBOM read = %v, want %v", sbom.Read, []string{grafanaAmd})
 	}
 }

@@ -702,15 +702,21 @@ func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scann
 // version, `removed` when the packages left every SBOM, `absent` otherwise,
 // and never a claim without every examined manifest's SBOM in hand. The
 // SBOMs read are those of the images the issue names; an issue naming none
-// is read over every supported digest's (Req 6.56).
+// is read over every supported digest's (Req 6.56). An issue whose images row
+// was cut when it was filed (Req 6.75) is `absent` whatever the SBOMs say: the
+// repositories left out are not named, so their SBOMs are not read.
 func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string) {
 	manifests, sboms, named := issueManifests(is, examined, in.SBOMs)
 	var grade string
 	var lines []string
-	if len(is.Images) > 0 && len(manifests) == 0 {
+	switch {
+	case is.LeftOut > 0:
+		grade = "absent"
+		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, %d of %d left out, and the SBOMs of the images left out are not read", is.LeftOut, is.Affected)}
+	case len(is.Images) > 0 && len(manifests) == 0:
 		grade = "absent"
 		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (%s)", strings.Join(named, ", "))}
-	} else {
+	default:
 		grade, lines = sbomGrade(is, manifests, sboms)
 	}
 	e := absentEvidence(is, in.labelFor(grade), examined, sightings, scanner, in)
