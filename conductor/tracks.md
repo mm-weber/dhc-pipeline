@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] cut-reasons_20261225: A second reason at the cut, a row carried to the successor
+
+**Description:** The cut check (`scripts/lint-live-evidence.sh --cut`, task 12.1) fails every ledger row that still waits for its event, twelve on 2026-12-25, and Req 7.11 admitted one reason that passes it, harm to consumers. A second is admitted: the owner's decision, recorded in the log, to carry a row to the successor unexercised (`carried to the successor: <event>`, citing that entry). The twelve rows are split by the owner's word of 2026-12-25: carried, marked as harm, shown live on a drill pull request, or left waiting (Req 7.11 amended; task group 28)
+**Priority:** medium (no clock; task 12.1, the successor's cut, waits for the check)
+**Folder:** [./tracks/cut-reasons_20261225/](./tracks/cut-reasons_20261225/)
+
+---
+
 ### [x] arm64-function-read_20261224: The function read on every platform a statement speaks for
 
 **Description:** A statement saying "not affected, the vulnerable code is never run" is attached to every platform manifest of its image (Req 6.29), and the report it rests on (Req 6.13) reads a pull request's linux/amd64 build alone; the restore step refuses a stripped arm64 binary, and no step is handed one. The pull request that adds such a statement reads the published images it names, every platform manifest from its own image, the restore step's table keyed by Go release and processor with one built program per pair; an absence or call-site claim cites one report per platform manifest (the council of 2026-12-23; the owner's choice of 2026-12-24, option B; Req 6.73 and 6.74 added; task group 27)
