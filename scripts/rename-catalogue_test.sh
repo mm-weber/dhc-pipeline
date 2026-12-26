@@ -185,7 +185,32 @@
 #         under the root or not; or it is not YAML; or it holds no leave
 #         list; or an entry of it has no path or no reason. The line names
 #         the file in single quotes and says YAML, leave, path or reason,
-#         and of an entry without a reason it gives the entry's path.
+#         and of an entry without a reason it gives the entry's path;
+#       the call does not give the two new names. The line says how the
+#         command is called, with <owner>/<repository> in it;
+#       the new repository is no <owner>/<repository>: two parts around one
+#         slash, each of letters, digits, hyphens, underscores and dots, and
+#         no .git behind them. So globex, globex/images/extra, an address
+#         (https://github.com/globex/images), globex/images.git, globex/,
+#         /images, and a part with a space or a question mark are refused,
+#         and Globex/images.v2, a capital letter and a dot, is written;
+#       the new namespace is none the command can write. It has a scheme, a
+#         closing slash, a tag or a digest. Or its host is not the former
+#         one's: the command writes paths and never a host, and the line
+#         names both hosts. Or its path has one part, which could not be
+#         told from the owner's word alone, or it has no path. Or its path
+#         holds a capital letter, where a registry path is lower case, or a
+#         dot, where the path stands inside regular expressions and a dot
+#         fits any character there. A path of three parts is written;
+#       the former names, as the policy file declares them, cannot be told
+#         apart: its verification.registry has a path of one part, or the
+#         former repository is the same text as the former namespace's
+#         path while the two new ones differ, so that one text would have to
+#         become two. Where the two new ones are one text too, the root is
+#         renamed.
+#     Where a text is refused, the line holds it in single quotes, with a
+#     word for the reason: <owner>/<repository>, scheme, slash, tag, digest,
+#     path, lower case, dot, or the key verification.registry.
 #
 # Every case builds its sandbox from nothing: a root that is a git repository
 # of its own and holds a fork's files, the policy file declaring
@@ -200,7 +225,11 @@
 # each root tracks it unless its case gives another list or takes it away.
 # The command writes files, and without a root it takes the repository the
 # script sits in, which is this one. So the suite gives a root on every call,
-# a sandbox's, and ends before a call it has no sandbox for.
+# a sandbox's, and ends before a call it has no sandbox for. The one kind of
+# call it makes without a root, to ask what the command says to too few
+# words, is of a copy of the command that lies in a sandbox's root: that copy
+# takes the sandbox. And every call is made from the sandbox's own directory,
+# which is no repository, so no call stands in this repository's tree.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RENAME="$HERE/rename-catalogue.sh"
@@ -751,13 +780,31 @@ commit() {
 # (kept). Standard output goes to a file, for its last line. seen is standard output with standard error behind it, each of its lines
 # marked, and is what a failure shows: a script that is not there says so on standard error alone
 run() {
+  called "$RENAME" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root"
+}
+# rename_to: the command on the sandbox's root with two new names of the case's own, as run calls it with the usual two
+rename_to() { # the new repository, the new namespace
+  called "$RENAME" "$1" "$2" "$SB/root"
+}
+# called: one call, the command and its words as they are given, with all that run's comment says. It is made from the sandbox's own
+# directory, which is no repository. The sandbox's root is the call's last word, or the command called is a copy that lies under that
+# root and so takes it when no root is given: the suite ends before any other call
+called() { # the command and its arguments
   local out
   { [ -n "${SB:-}" ] && [ -d "$SB/root/.git" ] && git -C "$SB/root" rev-parse -q --verify HEAD >/dev/null 2>&1; } ||
     stop "no call of the command without a sandbox's root: '${SB:-}/root' is no git repository with a commit"
+  [ "${!#}" = "$SB/root" ] || [[ "$1" == "$SB/root/"* ]] ||
+    stop "no call of the command without a sandbox's root: the root is not the call's last word, and the command called does not lie under it"
   rm -rf "$SB/before" && cp -R "$SB/root" "$SB/before" || stop "the sandbox's root could not be copied before the call"
-  "$RENAME" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root" >"$SB/stdout" 2>"$SB/stderr"; rc=$?
+  (cd "$SB" && "$@") >"$SB/stdout" 2>"$SB/stderr"; rc=$?
   out=$(<"$SB/stdout")
   seen=$(printf '%s' "${out:+$out$'\n'}"; sed 's/^/stderr: /' "$SB/stderr")
+}
+# command_copy: a copy of the command in the root, scripts/rename-catalogue.sh, where a repository holds it. Called from there with no
+# root, the command takes the repository it lies in, and that is the sandbox's root
+command_copy() {
+  mkdir -p "$SB/root/scripts" && cp "$RENAME" "$SB/root/scripts/rename-catalogue.sh" && chmod +x "$SB/root/scripts/rename-catalogue.sh" ||
+    stop "the command could not be copied into the sandbox's root"
 }
 # The checks on the sandbox's files after a run. Each is true or false and prints nothing; one that is false leaves in WHY what it
 # found, for the case's FAIL line.
@@ -847,11 +894,12 @@ left_behind() { # name, the number of lines named, the number of files the run w
 # address in quotes ends with that text and does not begin with it, so it is no line that names the repository
 # ended_written says whether the run has that shape, true or false as the checks on the files do, and wrote is a case's last word on
 # it: ok where it has, FAIL with what was found where it has not
-ended_written() { # the number of files the run changed
+ended_written() { # the number of files the run changed; then, where they are not the usual four, the four names the closing line holds
   local start="rename-catalogue: wrote $1 file(s)" last n
+  shift; [ $# -gt 0 ] || set -- "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE" "$NEW_NAMESPACE"
   last=$(tail -n 1 "$SB/stdout")
   [[ "$last" == "$start"* ]] || { WHY="standard output does not end with a line that starts with '$start'"; return 1; }
-  for n in "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE" "$NEW_NAMESPACE"; do
+  for n in "$@"; do
     [[ "$last" == *"'$n'"* ]] || { WHY="the last line of standard output does not hold '$n' in single quotes"; return 1; }
   done
   [[ "$last" == *"Req 7.19"* ]] || { WHY="the last line of standard output does not cite 'Req 7.19'"; return 1; }
@@ -1304,6 +1352,87 @@ EOF
   run; { reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" && left_as_written 0 && ended_written 2; } || return 1
 }
 if refusals; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
+
+# 12: names the command cannot write safely are refused before anything is written (Req 7.19).
+# the command writes the two new names into every file, and it takes them as they are given. A new repository that is an address, or
+# a new namespace with a tag behind it, would be written in the place of a name all the same, and every file would hold a text that
+# names nothing. So the command asks first whether each is a name it can write, and whether the two former names, as the policy file
+# declares them, can be told from each other and from the owner's word. Where one cannot, the run is refused as case 11's roots are:
+# exit 2, nothing on standard output, one line on standard error, the root with its git status as before the run. The line holds the
+# refused text in single quotes and a word for the reason.
+# probes 1a and 1b call a copy of the command that lies in the sandbox's root, with no root given, so that the root it takes is the
+# sandbox's. Probes 2 to 14 call the command on one root: a refusal leaves it as it was, which every probe asks, so the next probe
+# finds it whole. That root holds renovate.json5, where the namespace's path stands inside regular expressions: what probe 14 is about.
+# Probes 15 and 16 have a root each, for the reason lies in its policy file.
+# probes 17 to 19 are controls and end with 0, the tree renamed: what is refused is refused for its reason, and not because any dot,
+# any capital letter, any equal text or any longer path is. The first probe that does not hold is the one a failure names, with its
+# exit code first
+name="names the command cannot write safely are refused before anything is written: exit 2, standard output empty, standard error one line that starts with ::error::rename-catalogue: and holds the refused text in single quotes and a word for the reason, no file other than before and git status as before, for a call with no name or one name alone, for a new repository that is no <owner>/<repository> (one part, three parts, an address, .git behind it, an empty part, a space, a question mark), for a new namespace with a scheme, a closing slash, a tag or a digest, on another host than the former one, with a path of one part or none, with a capital letter or a dot in its path, and for a policy file whose registry has a path of one part or whose two former names are one text where the new ones differ; exit 0 and the tree renamed for a new repository with a capital letter and a dot, for former and new names that are one text each, and for a new namespace with a path of three parts"
+no_repository() { # the probe, the text given as the new repository
+  PROBE="$1"
+  rename_to "$2" "$NEW_NAMESPACE"; refused "'$2'" "<owner>/<repository>"
+}
+no_namespace() { # the probe, the text given as the new namespace, the words for the reason
+  PROBE="$1"; local text="$2"; shift 2
+  rename_to "$NEW_REPOSITORY" "$text"; refused "'$text'" "$@"
+}
+refused_names() { # the probes in their order: false at the first that does not hold, PROBE saying which it is and WHY what was found
+  PROBE="1a, a call with no argument"
+  fresh; policy; definition alpha; command_copy; commit
+  called "$SB/root/scripts/rename-catalogue.sh"; refused "<owner>/<repository>" || return 1
+  PROBE="1b, a call with one argument alone"
+  called "$SB/root/scripts/rename-catalogue.sh" "$NEW_REPOSITORY"; refused "<owner>/<repository>" || return 1
+
+  fresh; policy; definition alpha; renovate; commit
+  no_repository "2, a new repository of one part" "globex" || return 1
+  no_repository "3, a new repository of three parts" "globex/images/extra" || return 1
+  no_repository "4, an address as the new repository" "https://github.com/globex/images" || return 1
+  no_repository "5, a new repository with .git behind it" "globex/images.git" || return 1
+  no_repository "6a, a new repository with no name behind the slash" "globex/" || return 1
+  no_repository "6b, a new repository with no owner before the slash" "/images" || return 1
+  no_repository "7a, a new repository with a space in a part" "globex/ima ges" || return 1
+  no_repository "7b, a new repository with a question mark in a part" "globex/images?x" || return 1
+  no_namespace "8, a new namespace with a scheme" "https://ghcr.io/globex/hardened" "scheme" || return 1
+  no_namespace "9, a new namespace with a closing slash" "ghcr.io/globex/hardened/" "slash" || return 1
+  no_namespace "10a, a new namespace with a tag" "ghcr.io/globex/hardened:1.0" "tag" || return 1
+  no_namespace "10b, a new namespace with a digest" "ghcr.io/globex/hardened@$DIGEST" "digest" || return 1
+  no_namespace "11, a new namespace on another host than the former one" "docker.io/globex/hardened" "$NAMESPACE_HOST" || return 1
+  no_namespace "12a, a new namespace with a path of one part" "ghcr.io/globex" "path" || return 1
+  no_namespace "12b, a new namespace with no path" "ghcr.io" "path" || return 1
+  no_namespace "13, a new namespace with a capital letter in its path" "ghcr.io/Globex/hardened" "lower case" || return 1
+  no_namespace "14, a new namespace with a dot in its path" "ghcr.io/globex/hard.ened" "dot" || return 1
+
+  PROBE="15, a policy file whose registry has a path of one part"
+  fresh; policy; reline catalogue-policy.yaml 7 "  registry: $NAMESPACE_HOST/acme"; definition alpha; commit
+  run; refused "'catalogue-policy.yaml'" "verification.registry" "'$NAMESPACE_HOST/acme'" || return 1
+
+  PROBE="16, a policy file whose former repository is the text of its namespace's path, called with new names that differ"
+  fresh; policy; reline catalogue-policy.yaml 22 "      source_repository: https://github.com/$NAMESPACE_PATH"; definition alpha; commit
+  run; refused "'$NAMESPACE_PATH'" "$NEW_REPOSITORY" "$NEW_NAMESPACE_PATH" || return 1
+
+  PROBE="17, the control of 2 to 7: a new repository with a capital letter and a dot"
+  fresh; policy; definition alpha; commit
+  rename_to "Globex/images.v2" "$NEW_NAMESPACE"
+  { reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: https://github.com/Globex/images.v2" &&
+    reads catalogue-policy.yaml 22 "      source_repository: https://github.com/Globex/images.v2" &&
+    ended_written 2 "$REPOSITORY" "Globex/images.v2" "$NAMESPACE" "$NEW_NAMESPACE"; } || return 1
+
+  PROBE="18, the control of 16: the same root, called with new names that are one text too"
+  fresh; policy; reline catalogue-policy.yaml 22 "      source_repository: https://github.com/$NAMESPACE_PATH"; definition alpha; commit
+  rename_to "globex/dhc" "$NAMESPACE_HOST/globex/dhc"
+  { reads catalogue-policy.yaml 7 "  registry: $NAMESPACE_HOST/globex/dhc" &&
+    reads catalogue-policy.yaml 22 "      source_repository: https://github.com/globex/dhc" &&
+    reads image/alpha/image.yaml 3 "image: $NAMESPACE_HOST/globex/dhc/alpha" &&
+    ended_written 2 "$NAMESPACE_PATH" "globex/dhc" "$NAMESPACE" "$NAMESPACE_HOST/globex/dhc"; } || return 1
+
+  PROBE="19, the control of 12 to 14: a new namespace with a path of three parts"
+  fresh; policy; definition alpha; commit
+  rename_to "$NEW_REPOSITORY" "$NAMESPACE_HOST/globex/team/hardened"
+  { reads catalogue-policy.yaml 7 "  registry: $NAMESPACE_HOST/globex/team/hardened" &&
+    reads image/alpha/image.yaml 3 "image: $NAMESPACE_HOST/globex/team/hardened/alpha" &&
+    ended_written 2 "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE" "$NAMESPACE_HOST/globex/team/hardened"; } || return 1
+}
+if refused_names; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
