@@ -113,6 +113,25 @@
 # workflow, a file, and /commit/ with fewer than seven hex digits behind it.
 # Where one line holds an event's address and another address, the first is
 # left and the second is written.
+# A name left behind (Req 7.20): the command writes a former name in the
+# spellings stated above and in no other. A place that still names a former
+# name at the run's end, in a file the command read, is a name left behind.
+# It is the parts of the name in their order, the owner and the repository,
+# or the parts of the namespace's path, whole by the boundaries stated above,
+# with a joiner between them. A joiner is a run of percent escapes, or of
+# characters that are no letter, no digit and no white space, and a letter is
+# the same letter in either case. So these are left behind:
+#   the slash escaped with a small f, where the command writes %2F alone;
+#   the slash escaped twice, acme%252Fdhc;
+#   the slash behind a backslash, as a JSON string may hold it,
+#     https:\/\/github.com\/acme\/catalogue;
+#   capitals, Acme/Catalogue: GitHub reads a name without regard to case.
+# An escape before the name, as a package URL has one behind the host, is no
+# letter of a longer name: ghcr.io%252Facme%252Fdhc holds a name left behind.
+# Not left behind: the address of a past event, whatever a file the list
+# names holds, a longer name, the owner alone (@acme), another repository of
+# the owner, and the parts with white space or a word between them (owner:
+# acme, repository: catalogue).
 #   Exit 0: the new names are written. Standard output ends with one line
 #     that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number
 #     of files the run changed, which is not the number git tracks, holds the
@@ -129,6 +148,22 @@
 #     repository in single quotes. <P> is the number of such addresses left
 #     in the files the command read, each place counted: an address that
 #     stands in two places is two.
+#   Exit 1: a name is left behind. Every place in a spelling the command
+#     writes is written all the same, in the file that holds the name left
+#     behind and in the others, the policy file's declaring lines too, and
+#     what was written stays. Standard error holds one line for each line
+#     that holds a name left behind, a line with two such places once. It
+#     starts with '::error file=<path>,line=<n>::rename-catalogue: ', the
+#     path as git gives it, holds in single quotes the former name the place
+#     belongs to, the repository or the namespace as the policy file declared
+#     it, and cites Req 7.20. No other line is named. The last line of
+#     standard error starts with
+#     '::error::rename-catalogue: <L> line(s) still', <L> the number of lines
+#     named, holds '<N> file(s)', <N> the number of files the run wrote, and
+#     cites Req 7.20. Standard output holds no line that starts with
+#     'rename-catalogue: wrote': the names are not all written, and no line
+#     says they are. Its lines about the list and about past events stand as
+#     in a run that ends with 0.
 #
 # Every case builds its sandbox from nothing: a root that is a git repository
 # of its own and holds a fork's files, the policy file declaring
@@ -163,6 +198,7 @@ PAGES=https://$PAGES_HOST/${REPOSITORY#*/}/ # the address of those pages, the re
 NEW_PAGES=https://${NEW_REPOSITORY%%/*}.github.io/${NEW_REPOSITORY#*/}/ # https://globex.github.io/images/
 DIGEST=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 LIST=records-and-fixtures.yaml # the list of the files the command leaves, under the root
+LOW=$(printf '%%2F' | tr F f) # a slash escaped with a small f, a spelling the command does not write. It is built here and stands written out nowhere in this suite
 TAB=$'\t'
 FAILURES=0
 WHY=""
@@ -598,6 +634,64 @@ REPOSITORY=$REPOSITORY
 NAMESPACE=$NAMESPACE
 EOF
 }
+# sbom: sbom/alpha.json, what a tool wrote about one image, written from one fixed text of 8 lines:
+#   line 3  the repository's address with each slash behind a backslash, as a JSON string may hold it: a name left behind
+#   line 4  the repository in an address, plain: written
+#   line 5  the namespace percent-encoded, each slash %2F: written
+#   line 6  the address of line 5 as the value of another address, so that each of its escapes is escaped once more and its slash
+#           stands as %252F: a name left behind
+#   line 7  another repository of the same owner, the upstream source: not the catalogue's, and no name left behind
+# The here-document is quoted, so every backslash and every sign is written as it stands here
+sbom() {
+  put sbom/alpha.json <<'EOF'
+{
+  "name": "alpha",
+  "source": "https:\/\/github.com\/acme\/catalogue",
+  "homepage": "https://github.com/acme/catalogue",
+  "purl": "pkg:oci/alpha@1.2.3?repository_url=ghcr.io%2Facme%2Fdhc%2Falpha",
+  "scan": "https://scan.example/report?purl=pkg%3Aoci%2Falpha%401.2.3%3Frepository_url%3Dghcr.io%252Facme%252Fdhc%252Falpha",
+  "upstream": "https://github.com/acme/hardened-app"
+}
+EOF
+}
+# notes: docs/notes.md, running text about the names, written from one fixed text of 9 lines:
+#   line 3  the repository in capitals, in two places: a name left behind, and one line
+#   line 4  the repository in an address, plain: written
+#   line 5  the namespace plain, before the full stop of a sentence: written
+#   line 6  the namespace percent-encoded with the small f, behind its host: a name left behind
+#   line 7  the address of a past event: left, counted, and no name left behind
+#   line 8  a longer repository and a longer namespace: not the catalogue's, and no name left behind
+#   line 9  the owner and the repository's name with white space and a word between them: no name
+# The here-document is not quoted: line 6 takes the escape from LOW. No other line holds a sign the shell reads
+notes() {
+  put docs/notes.md <<EOF
+# Notes on the names
+
+The mirror was set up as https://github.com/Acme/Catalogue, in capitals, and some tools print ACME/CATALOGUE.
+The source lies in https://github.com/acme/catalogue and
+the images lie under ghcr.io/acme/dhc.
+An older scanner wrote pkg:oci/alpha@1.2.3?repository_url=ghcr.io${LOW}acme${LOW}dhc${LOW}alpha for the first image.
+The first build was the run https://github.com/acme/catalogue/actions/runs/7001234567 there.
+Not this catalogue's: https://github.com/acme/catalogue-two and ghcr.io/acme/dhc-other/alpha.
+The policy file gives the parts apart, owner: acme, repository: catalogue.
+EOF
+}
+# codeowners: CODEOWNERS, written from one fixed text of 3 lines. Lines 2 and 3 hold the owner's word alone, a handle: it is a person's
+# or a team's to set, no former name, and no name left behind
+codeowners() {
+  put CODEOWNERS <<'EOF'
+# who reviews what
+* @acme
+/chart/ @acme
+EOF
+}
+# old_purl <path>: one line at the path given, a package address as an older tool wrote it, the namespace percent-encoded with the small
+# f. A case names the path in its list: the file is a fixture, and what it holds is not read
+old_purl() { # the file's path under the root
+  put "$1" <<EOF
+pkg:oci/alpha@1.2.3?repository_url=ghcr.io${LOW}acme${LOW}dhc${LOW}alpha
+EOF
+}
 # fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
 fresh() {
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") || stop "a sandbox could not be made under $TOP"
@@ -660,23 +754,49 @@ as_wanted() { # the file under the root
   cmp -s "$SB/wanted/$1" "$SB/root/$1" || { WHY="$1: $(parted "$SB/wanted/$1" "$SB/root/$1")"; return 1; }
 }
 # told: standard output holds one line, and no more than one, that starts with 'rename-catalogue: <what>:'. That line starts with
-# 'rename-catalogue: <what>: <how many>', holds the text given, and is not the last line: the closing line, which wrote asks for, stands
-# behind it.
+# 'rename-catalogue: <what>: <how many>' and holds the text given. Where it stands is not asked here: a run that wrote ends with its
+# closing line, which wrote asks for as the last, so the line stands before it, and a run that left a name behind has no closing line.
 # left_as_written: the line about the files the list names: 'rename-catalogue: left as written: <K> file(s)', and it names the list.
 # past_events: the line about the addresses of past events the run left: 'rename-catalogue: past events: <P> address(es)', and it names
 # the former repository in single quotes
 told() { # what the line is about, how many with their unit, a text the line holds
   local start="rename-catalogue: $1:" hits line
-  hits=$(grep -n -- "^$start" "$SB/stdout")
+  hits=$(grep -- "^$start" "$SB/stdout")
   [ -n "$hits" ] || { WHY="standard output holds no line that starts with '$start'"; return 1; }
   [ "$(printf '%s\n' "$hits" | grep -c '')" -eq 1 ] || { WHY="standard output holds more than one line that starts with '$start'"; return 1; }
-  line=${hits#*:}
+  line=$hits
   [[ "$line" == "$start $2"* ]] || { WHY="the line '$line' does not start with '$start $2'"; return 1; }
   [[ "$line" == *"$3"* ]] || { WHY="the line '$line' does not hold $3"; return 1; }
-  [ "${hits%%:*}" -lt "$(grep -c '' "$SB/stdout")" ] || { WHY="the line '$line' is the last of standard output: no closing line stands behind it"; return 1; }
 }
 left_as_written() { told "left as written" "$1 file(s)" "$LIST"; } # the number of tracked files the list names
 past_events() { told "past events" "$1 address(es)" "'$REPOSITORY'"; } # the number of addresses of past events the run left
+# named: standard error holds one line, and no more than one, that starts with '::error file=<path>,line=<n>::rename-catalogue: '. That
+# line holds in single quotes the former name the place left behind belongs to, and cites Req 7.20
+named() { # the file under the root, the line's number, the former name
+  local start="::error file=$1,line=$2::rename-catalogue: " hits
+  hits=$(START="$start" awk 'index($0, ENVIRON["START"]) == 1' "$SB/stderr")
+  [ -n "$hits" ] || { WHY="standard error holds no line that starts with '$start'"; return 1; }
+  [ "$(printf '%s\n' "$hits" | grep -c '')" -eq 1 ] || { WHY="standard error names $1 line $2 more than once"; return 1; }
+  [[ "$hits" == *"'$3'"* ]] || { WHY="the line '$hits' does not hold '$3' in single quotes"; return 1; }
+  [[ "$hits" == *"Req 7.20"* ]] || { WHY="the line '$hits' does not cite 'Req 7.20'"; return 1; }
+}
+# left_behind: the shape of a run that left a name behind, the sandbox as the case left it: exit 1; standard error names <L> lines by
+# file and line and no more, so that, with each of them asked for by named, the lines named are those and no other; the last line of
+# standard error starts with '::error::rename-catalogue: <L> line(s) still', holds '<N> file(s)' with no digit before <N>, and cites
+# Req 7.20, and no other line starts with '::error::'; standard output holds no line that starts with 'rename-catalogue: wrote'
+left_behind() { # name, the number of lines named, the number of files the run wrote
+  local name="$1" start="::error::rename-catalogue: $2 line(s) still" last lines closing
+  lines=$(grep -c '^::error file=' "$SB/stderr")
+  last=$(tail -n 1 "$SB/stderr")
+  closing=$(grep -m 1 '^rename-catalogue: wrote' "$SB/stdout")
+  if [ "$lines" -ne "$2" ]; then fail "$name" "exit=$rc; standard error names $lines line(s) by file and line, wanted $2 and no other" "$seen"
+  elif [[ "$last" != "$start"* ]]; then fail "$name" "exit=$rc; standard error does not end with a line that starts with '$start'" "$seen"
+  elif ! grep -qE "(^|[^0-9])$3 file\(s\)" <<<"$last"; then fail "$name" "exit=$rc; the last line of standard error does not hold '$3 file(s)', the number of files the run wrote" "$seen"
+  elif [[ "$last" != *"Req 7.20"* ]]; then fail "$name" "exit=$rc; the last line of standard error does not cite 'Req 7.20'" "$seen"
+  elif [ "$(grep -c '^::error::' "$SB/stderr")" -ne 1 ]; then fail "$name" "exit=$rc; standard error holds more than one line that starts with '::error::'" "$seen"
+  elif [ -n "$closing" ]; then fail "$name" "exit=$rc; standard output holds a closing line beside a name left behind: '$closing'" "$seen"
+  else expect "$name" 1 "$rc" "$seen"; fi
+}
 # wrote: the shape of a run that wrote, the sandbox as the case left it: exit 0, the last line of standard output starting with
 # 'rename-catalogue: wrote <N> file(s)' and holding the two former and the two new names and Req 7.19, and no ::error line on either
 # stream. The single quotes are part of the needles: the new namespace alone stands in every line the run wrote, and a line that prints a
@@ -946,6 +1066,63 @@ run
 if ! { as_wanted SECURITY.md &&
        past_events 8; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 2; fi
+
+# 10: a former name left behind fails the run, and the run names it by file and line (Req 7.20).
+# the command writes a name in the spellings it knows. A file may hold the name in another: the slash escaped another way, capitals. The
+# command does not write there, for it cannot know what such a text is read by, and a copy that still names the former repository in
+# one file is not renamed. So the run fails and says where, by file and line, and a person writes those lines.
+# four lines hold a name left behind, two in each of two files. sbom/alpha.json: line 3, the repository with each slash behind a
+# backslash, and line 6, the namespace with its slash escaped twice. docs/notes.md: line 3, the repository in capitals, in two places
+# and named once, and line 6, the namespace with the small f in its escapes. On lines 6 the escape stands directly before the name, as
+# a package address has it behind the host.
+# the same two files hold the names in spellings the command writes, and they are written all the same: what the run can write it
+# writes, and the policy file declares the new names at its end, so a second run reads them there.
+# what must not be named stands beside them: the address of a past event (notes line 7), longer names (line 8), the owner and the
+# repository's name with a word between (line 9), another repository of the owner (sbom line 7), the owner's handle in CODEOWNERS,
+# and test/fixtures/purl.txt, which the list names and which holds the very text of notes line 6.
+# the checks ask first for the four lines by file and line, so the first of them that standard error does not name is what a failure
+# says. The run tracks six files and writes 3: the policy file and the two files with their written spellings
+name="a former name left behind fails the run by file and line, and what the command can write is written all the same: exit 1, standard error names sbom/alpha.json lines 3 and 6 and docs/notes.md lines 3 and 6 and no other line (a slash behind a backslash, a slash escaped twice, capitals in two places of one line, the escape with the small f), each with the former name it belongs to in single quotes and Req 7.20, a last line of standard error that starts with ::error::rename-catalogue: 4 line(s) still and holds 3 file(s) and Req 7.20, both files and the policy file under the new names in every spelling the command writes, not named and byte for byte as they were the address of a past event, longer names, the parts with a word between, another repository of the owner, CODEOWNERS and the file the list names, one line left as written: 1 file(s), one line past events: 1 address(es), no closing line on standard output"
+fresh; policy
+leave_list test/fixtures/purl.txt "a fixture of the tests, a package address as an older tool wrote it"
+sbom; notes; codeowners; old_purl test/fixtures/purl.txt
+commit
+want sbom/alpha.json <<'EOF'
+{
+  "name": "alpha",
+  "source": "https:\/\/github.com\/acme\/catalogue",
+  "homepage": "https://github.com/globex/images",
+  "purl": "pkg:oci/alpha@1.2.3?repository_url=ghcr.io%2Fglobex%2Fhardened%2Falpha",
+  "scan": "https://scan.example/report?purl=pkg%3Aoci%2Falpha%401.2.3%3Frepository_url%3Dghcr.io%252Facme%252Fdhc%252Falpha",
+  "upstream": "https://github.com/acme/hardened-app"
+}
+EOF
+want docs/notes.md <<EOF
+# Notes on the names
+
+The mirror was set up as https://github.com/Acme/Catalogue, in capitals, and some tools print ACME/CATALOGUE.
+The source lies in https://github.com/globex/images and
+the images lie under ghcr.io/globex/hardened.
+An older scanner wrote pkg:oci/alpha@1.2.3?repository_url=ghcr.io${LOW}acme${LOW}dhc${LOW}alpha for the first image.
+The first build was the run https://github.com/acme/catalogue/actions/runs/7001234567 there.
+Not this catalogue's: https://github.com/acme/catalogue-two and ghcr.io/acme/dhc-other/alpha.
+The policy file gives the parts apart, owner: acme, repository: catalogue.
+EOF
+run
+if ! { named sbom/alpha.json 3 "$REPOSITORY" &&
+       named sbom/alpha.json 6 "$NAMESPACE" &&
+       named docs/notes.md 3 "$REPOSITORY" &&
+       named docs/notes.md 6 "$NAMESPACE" &&
+       as_wanted sbom/alpha.json &&
+       as_wanted docs/notes.md &&
+       reads catalogue-policy.yaml 7 "  registry: $NEW_NAMESPACE" &&
+       reads catalogue-policy.yaml 22 "      source_repository: $NEW_SOURCE" &&
+       kept CODEOWNERS &&
+       kept test/fixtures/purl.txt &&
+       kept "$LIST" &&
+       left_as_written 1 &&
+       past_events 1; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else left_behind "$name" 4 3; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
