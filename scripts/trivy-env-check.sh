@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # trivy-env-check.sh <root>
 #
-# The one check of Trivy's environment, run by its three callers before they
-# start Trivy: scan-image.sh, vex-consumer.sh's trivy --scan, and
+# The one check of Trivy's environment, run by its four callers before they
+# start Trivy: scan-image.sh, vex-consumer.sh's trivy --scan,
 # convert-vuln-report.sh, the conversion of a scan report into the image's
-# attestation (Req 6.70 as widened in #539). Trivy reads every TRIVY_
+# attestation (Req 6.70 as widened in #539), and control-check.sh (Req 6.78). Trivy reads every TRIVY_
 # variable as one of its own settings, so the flags a caller passes do not
 # decide what a scan sees while the environment can still change it.
 #

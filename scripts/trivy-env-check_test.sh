@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/trivy-env-check.sh: the one check of Trivy's environment,
-# run by its three callers before they start Trivy (scan-image.sh,
-# vex-consumer.sh's trivy --scan, convert-vuln-report.sh). It is not run before
+# run by its four callers before they start Trivy (scan-image.sh,
+# vex-consumer.sh's trivy --scan, convert-vuln-report.sh, control-check.sh). It is not run before
 # every Trivy start: the published recipe the consumer smoke step runs starts
 # Trivy without it. Trivy reads every TRIVY_ variable as a setting of its
 # own, and with the flags the callers pass, TRIVY_SKIP_DIRS and three more still

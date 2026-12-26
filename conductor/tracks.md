@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] seed-positions_20261226: The positions a new catalogue starts with
+
+**Description:** RFC 0003 names three positions a copy of `catalogue-policy.yaml` inherits without their reasons: `release.provenance`, `release.fail_closed` and `consumers.gating`. Decisions already taken answer all three (`required`, off, off), and one value differs from this repository's, so no second file is drafted: each switch's comment is to state the position a new catalogue starts with and its reason, the records of five drills leave the comments for the ledger rows that hold them, and the manual's section for a copy names the provenance mode as the fifth thing a person sets. Three copies of the tree run through every validate step found two test suites that fail where a catalogue turns `consumers.gating` on; each is to set the switch in its own sandbox. No criterion added; two pull requests, the track first (Req 7.7, 7.11, 2.28, 9.19, 9.12, 9.13; task group 31; step 6 of RFC 0003's proposal)
+**Priority:** medium (no clock; task 12.1, the successor's cut, reads its policy file's positions)
+**Folder:** [./tracks/seed-positions_20261226/](./tracks/seed-positions_20261226/)
+
+---
+
 ### [~] notice-and-release-names_20261226: The notice names each advisory, the cve issue names the release
 
 **Description:** Two texts supply-chain-agent reads say less than the pipeline knows. The notice on each Go binary of a published image counts its answers (`6 listed functions present`) and names hand-written advisories alone; it will name every advisory of its report with identifier, aliases and answer, in at most 4,000 bytes, below the 4,096 characters at which GitHub's runner cuts it. The row "Affected images" of a new cve issue names a repository alone; it will name the full release tag too, `ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23` (Req 6.77 added, 6.75 and one phrase of 6.56 reworded; task group 30)

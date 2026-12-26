@@ -582,6 +582,10 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/convert-vuln-report_test.sh
 
+      - name: the control check before a close on absence is graded, unit tests (Req 6.78; stub trivy)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/control-check_test.sh
+
       - name: publish-on-change comparator unit tests (Req 2.15-2.17)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/package-set-diff_test.sh

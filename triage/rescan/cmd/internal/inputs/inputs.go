@@ -3,12 +3,16 @@
 // rescan-lifecycle). It is the one place that knows the layout:
 // <reattest>/<name>__<12 hex>/out/*.openvex.json for the document attested
 // today and <reports>/<name>__<12 hex>__<platform>.json for the scan reports.
+// The control check's answers lie at <control>/<issue>/<manifest hex>.
 package inputs
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -233,6 +237,56 @@ func LoadEarlier(dir string) (map[string]rescan.EarlierReport, error) {
 		}
 	}
 	return out, nil
+}
+
+// LoadControl reads what scripts/control-check.sh left in dir into the map the
+// lifecycle takes, keyed like ControlCheck.Key (Req 6.78): each
+// <issue>/<hex>.answer.json beside its document <hex>.cdx.json, with the
+// checksum of that document's bytes. run is the scanner of this run:
+// dir/scanner.json has to name the same version and database date, or no answer
+// is read. A file that cannot count is never an answer: it gives a note, and the
+// close that needs it is held. A document without an answer needs no note, the
+// held close names its manifest.
+func LoadControl(dir string, run rescan.Scanner) (map[string]rescan.ControlAnswer, []string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "scanner.json"))
+	var asked rescan.Scanner
+	if err == nil {
+		asked, err = rescan.ParseScanner(data)
+	}
+	if err != nil {
+		return nil, []string{fmt.Sprintf("scanner.json: %v, so no answer is read", err)}, nil
+	}
+	if asked != run {
+		return nil, []string{fmt.Sprintf("scanner.json names %s, this run's is %s, so no answer is read", asked, run)}, nil
+	}
+	docs, err := filepath.Glob(filepath.Join(dir, "*", "*.cdx.json"))
+	if err != nil {
+		return nil, nil, err
+	}
+	out := map[string]rescan.ControlAnswer{}
+	var notes []string
+	for _, f := range docs {
+		key := filepath.Base(filepath.Dir(f)) + "/" + strings.TrimSuffix(filepath.Base(f), ".cdx.json")
+		data, err := os.ReadFile(strings.TrimSuffix(f, ".cdx.json") + ".answer.json")
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		var answer rescan.ControlAnswer
+		if err == nil {
+			answer, err = rescan.ParseControlAnswer(data)
+		}
+		var doc []byte
+		if err == nil {
+			doc, err = os.ReadFile(f)
+		}
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("%s.answer.json: %v", key, err))
+			continue
+		}
+		answer.DocumentSHA256 = fmt.Sprintf("%x", sha256.Sum256(doc))
+		out[key] = answer
+	}
+	return out, notes, nil
 }
 
 // The catalogue page's inputs (Req 6.61; task 15.8).
