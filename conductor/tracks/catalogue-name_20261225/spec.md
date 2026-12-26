@@ -68,7 +68,7 @@ The split is a first sorting by path (the records: `triage/LOG.md`, `docs/live-e
    - a record of past events or a test's own fixture, each named in one committed list with its reason;
    - the address of a past event wherever it stands: a run, a pull request, an issue, a commit, an advisory;
    - the names of people: code owners, risk owners, a statement's author.
-3. **One lint for the places nothing held** (working name `scripts/lint-own-name.sh`): the policy file's signer identities and provenance expectations against its source repository, its control against its namespace, each definition's three source lines against that repository.
+3. **One lint for the places nothing held** (`scripts/lint-catalogue-name.sh` as built; `scripts/lint-own-name.sh` was its working name): the policy file's signer identities and provenance expectations against its source repository, its control against its namespace, each definition's three source lines against that repository.
 4. **No new key in the policy file.** Both names are declared there already.
 5. **Shown live on a drill pull request that is never merged** (open question 3).
 
@@ -80,10 +80,10 @@ IF a signer identity or a provenance expectation in that catalogue policy file n
 
 **Acceptance criteria:**
 
-- [ ] One case per place, each seen failing first: a role's identity, the builder identity, the control, and a definition's `home-url`, `bug-report-url` and `org.opencontainers.image.source`
-- [ ] A definition outside the active set is read too, as `lint-definition-registry.sh` reads it: its file still names where it would publish
-- [ ] Three exits, as the lints of task group 21 have them: a verdict, the lines named, could not judge (a policy file without its source repository or its namespace)
-- [ ] The lint passes on today's tree; one validate step runs it and one runs its suite
+- [x] One case per place, each seen failing first: a role's identity, the builder identity, the control, and a definition's `home-url`, `bug-report-url` and `org.opencontainers.image.source` (cases 2 to 7 of `scripts/lint-catalogue-name_test.sh`)
+- [x] A definition outside the active set is read too, as `lint-definition-registry.sh` reads it: its file still names where it would publish (case 6: `gamma`, which the sandbox's active set does not list)
+- [x] Three exits, as the lints of task group 21 have them: a verdict, the lines named, could not judge (a policy file without its source repository or its namespace) (cases 1, 8 and 9; case 10 adds a place that is written and holds no text, a fault of that place)
+- [x] The lint passes on today's tree; one validate step runs it and one runs its suite (validate run 51932648233 on ed608d01: steps 9 and 49 of 135 green)
 
 ### FR-2: A copy renamed in one run (Req 7.19)
 
@@ -136,7 +136,7 @@ THE Repository SHALL record one live exercise of criteria 7.18, 7.19 and 7.20 in
 
 **Acceptance criteria:**
 
-- [ ] Ledger row 7.18 `exercised` from a drill pull request that spoils one identity line: red naming the file and the line, green after the restore
+- [x] Ledger row 7.18 `exercised` from a drill pull request that spoils one identity line: red naming the file and the line, green after the restore (#606: validate runs 51932885356 and 51934510670)
 - [ ] Ledger rows 7.19 and 7.20 `exercised` from the rehearsal of FR-5, or each still `awaiting:` with what was not seen
 - [ ] The manual: one section for a copy (the command, what it leaves, the rename in the copy's first commit) and one row per new failure line
 - [ ] Register rows M21 and M22 reworded or removed, by what the measuring of FR-5 shows
