@@ -16,7 +16,7 @@
 
 ---
 
-### [~] seed-positions_20261226: The positions a new catalogue starts with
+### [x] seed-positions_20261226: The positions a new catalogue starts with
 
 **Description:** RFC 0003 names three positions a copy of `catalogue-policy.yaml` inherits without their reasons: `release.provenance`, `release.fail_closed` and `consumers.gating`. Decisions already taken answer all three (`required`, off, off), and one value differs from this repository's, so no second file is drafted: each switch's comment is to state the position a new catalogue starts with and its reason, the records of five drills leave the comments for the ledger rows that hold them, and the manual's section for a copy names the provenance mode as the fifth thing a person sets. Three copies of the tree run through every validate step found two test suites that fail where a catalogue turns `consumers.gating` on; each is to set the switch in its own sandbox. No criterion added; two pull requests, the track first (Req 7.7, 7.11, 2.28, 9.19, 9.12, 9.13; task group 31; step 6 of RFC 0003's proposal)
 **Priority:** medium (no clock; task 12.1, the successor's cut, reads its policy file's positions)
