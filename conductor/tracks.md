@@ -14,6 +14,12 @@
 **Priority:** medium (no clock; supply-chain-agent's phase 3 waits for the notice)
 **Folder:** [./tracks/notice-and-release-names_20261226/](./tracks/notice-and-release-names_20261226/)
 
+### [~] fix-line_20261226: What shows a package bumped, each found version held to the fixes of its own line
+
+**Description:** A close is graded `resolved:fixed` when the SBOMs show the recorded package bumped. The code holds every version found to one fix, chosen by the version recorded when the issue was filed, and compares runs of digits, so it errs both ways: recorded v1.27.4 with the fixes 1.26.12 and 1.27.5 (the record of #546, #548, #549 and #550), an image at go1.26.12 reads "still go1.26.12" and the close is `resolved:absent`; recorded v1.26.11, go1.27.4 counts as bumped and the close is `resolved:fixed`. A release candidate and a Go pseudo-version count as bumped too. Specified as Req 6.78: a plain release alone shows a bump, at or above every recorded fix, or at or above every recorded fix sharing its first two numbers; a fix that is a pre-release counts as its release, a fix that cannot be read shows nothing. Measured on a made-up grid over Go's vulnerability database at f764e30, not on real images: affected versions shown as bumped, standard library 567 of 25,940 pairs today and 0 as specified, Go modules 8,230 of 367,460 and 304, those in 11 advisories that name a version affected again above a fix. Two open questions, each drafted: a version above every recorded fix counts, and a fix that is a pseudo-version of 0.0.0 is not read. Nothing is built yet.
+**Priority:** medium (no wrong live grade is known; four open issues record two fixes each and are graded by this rule when they close)
+**Folder:** [./tracks/fix-line_20261226/](./tracks/fix-line_20261226/)
+
 ---
 
 ### [x] catalogue-name_20261225: A copy under its own name, renamed by one command

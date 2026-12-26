@@ -605,7 +605,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      the scan, before the compiler's open-issue map, so a day's documents link only to
      issues still open; a digest with a platform manifest unscanned or scanned without
      its VEX blocks every close and gives no reopen evidence; `resolved:fixed` needs the
-     SBOM version at or above the fix on the installed version's release line, and no
+     SBOM version at or above the fix on the installed version's release line (as built;
+     Req 6.78, specified 2026-12-26 and not built yet, holds each found version to the
+     fixes of its own line instead: the bullet "Specified 2026-12-26" below), and no
      bump is claimed without every examined manifest's SBOM. The first status run
      inherits the current statements' first-seen times (a rebuilt digest compiles
      fresh); from then on first seen is carried forward and never moves later, on a month's
@@ -813,6 +815,50 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      does not compress and a cut one names nothing. The tests are in `triage/rescan/report_test.go`,
      `triage/rescan/lifecycle_test.go` and `scripts/file-cve-issues_test.sh`, named slice by
      slice in the track's plan.
+   - **Specified 2026-12-26, not built yet (task 26.7, track fix-line_20261226; Req 6.56, 6.78)**:
+     what shows a recorded package bumped. Today `bumpedTo` in `triage/rescan/lifecycle.go` picks
+     one fix for the whole issue, the recorded fix sharing the longest run of leading numbers with
+     the version recorded at filing (`fixForLine`), and holds every version found to it, comparing
+     runs of digits (`compareVersions`). An issue records one installed version per package, the
+     first the reporter saw (`Aggregate` in `report.go`), and its images hold several, so that
+     choice errs both ways. Recorded v1.27.4, fixed in 1.26.12 and 1.27.5: an image at go1.26.12
+     reads "still go1.26.12" and the close is `resolved:absent`. Recorded v1.26.11, same fixes:
+     go1.27.4 counts as bumped, being above 1.26.12, and the close is `resolved:fixed`. The digits
+     also let a release candidate and a Go pseudo-version through (fixed in 1.5.1, found
+     v1.5.1-0.20251027222923-cbe5f845dc7b: bumped). What is specified, in four points. (1) A version
+     found is read as a plain release or shows nothing: numbers separated by dots, "go" or "v"
+     before them or not, then apk's `-rN`, then a plus sign with letters (Go's `+incompatible`); a
+     missing number is 0, so go1.27 is 1.27.0. A release candidate, a pseudo-version, `2025a`,
+     `1.2.3+dfsg-1` are no plain release. (2) Each recorded fix is read in that same way, and a
+     pre-release or pseudo-version among them counts as the release it precedes: 1.27.0-rc.2 and
+     `1.27rc2` as 1.27.0. The release 0.0.0 is the exception: `0.0.0-20250806193153-183891f8d535`
+     names a commit and every release is above it, so it is not read. One fix that cannot be read
+     (that one, `2025b`, `9.9_p2-r0`, an empty entry) and nothing is shown for that package. (3) The
+     found version shows a bump when it differs from the recorded one and is at or above every
+     recorded fix, or at or above every recorded fix that shares its first two numbers, one such fix
+     at least. The revision `-rN` is compared last, as a number. (4) Unchanged: no recorded fix, and
+     any differing version counts; no recorded installed version, and nothing does; the lines of the
+     close comment and the `bumped` key of the evidence file, which carry the new answer. No list of
+     words and no new dependency: the module still requires nothing. Measured on 2026-12-26 with a
+     scratch prototype, on a made-up grid and not on real images (releases around every affected
+     range of Go's vulnerability database at f764e30, each against the lowest and the highest
+     affected version as the recorded one): standard library, 25,940 pairs, today 567 affected
+     versions shown as bumped and 493 fixed ones missed, specified 0 and 8; Go modules, 367,460
+     pairs, today 8,230 and 14,060, specified 304 and 16,198. The 304 lie in 11 advisories that name
+     a version affected again above a fix (GO-2024-2866: fixed in 0.16.4, affected again from
+     0.17.0), which a list of fixes cannot show. With a pseudo-version of 0.0.0 counted as 0.0.0
+     they were 656 in 27 advisories, and 15,572 missed. Limits, each measured. Shown as bumped
+     although affected: a version above every recorded fix where the list is incomplete (1.26.12
+     alone recorded, found go1.27.4); the list is written at filing and `RefreshIssueBody` rewrites
+     the EPSS and KEV cells alone. Not shown although fixed: a line between two fixes that was never
+     affected (fixed in 2.3.1 and 3.0.1, found 2.4.0), a pre-release or pseudo-version above a fix,
+     a version or a fix that is not read, a fix that is a pseudo-version of 0.0.0. A close on
+     absence needs the finding gone from every scan report first, so a wrong `resolved:fixed` also
+     needs the scanner to have stopped reporting it. Not taken: the fix nearest the found version,
+     which a review broke (fixed in 1.25.11 and 2.0.3, found 1.26.3: bumped); a version library per
+     package type, since the issue does not record the type and the module has no dependency;
+     refreshing the recorded fixes, which is another change. The slices and their expected values
+     are in the track's plan.
    - **As built, corrected 2026-09-09 (review disposition D5)**: seven criteria said
      something other than what the code does, and the code was right; their texts now say
      it (requirements.md, the 2026-09-09 line of its introduction). Req 6.37 names the open
@@ -2961,6 +3007,8 @@ ports:
 | The body of a new cve issue is over 60,000 bytes with no repository named (from task 26.6) | the row names none, the second row states the count, and the issue is still handed to the filing step; a refusal there is the next row | 6.75 |
 | GitHub refuses one new cve issue, or the call that files it fails (from task 26.6) | the filing step names that finding's id in an `::error::` line, files every other issue of the day and is red; the finding has no marker on GitHub, so the next rescan that still reports it files it and none is filed twice | 6.76 |
 | The issue set handed to the filing step is missing, empty as a file, or no list of issues (from task 26.6) | the script refuses by name with exit 2 before `gh` is called, never as "nothing to file"; nothing is filed and the step is red | 6.76 |
+| A version found in an SBOM is no plain release: a release candidate, a Go pseudo-version, a version with a letter (from task 26.7; specified 2026-12-26, not built yet) | it shows no bump: the package's line reads "not shown as bumped" with that version behind "still", and a close on absence is graded `resolved:absent`; the evidence file's `bumped` is false for it | 6.78, 6.56 |
+| A fixed version an issue records cannot be read as a release, for example `2025b`, an empty entry or a pseudo-version of 0.0.0 (from task 26.7; specified 2026-12-26, not built yet) | no version shows that package bumped, whatever is found; a close on absence is graded `resolved:absent`, the recorded fixes named on the package's line as today | 6.78, 6.56 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, a reason of more than one line, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A start of an image does not print its definition's smoke text within 60 seconds | the build fails at the start naming the definition and the platform, the start's first and last lines under it, each behind a mark so none opens a workflow command; on main nothing is scanned, signed or tagged and the pushed digest stays untagged | 5.11, 5.12 |
