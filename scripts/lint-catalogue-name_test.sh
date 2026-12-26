@@ -37,8 +37,10 @@
 #     dotted, a role by its name as written
 #     (verification.roles.re-attester.identity); for a definition the path is
 #     image/<name>/image.yaml and the line names <name>, the definition's
-#     directory under image/, and the key. A place that agrees is not named,
-#     and no line of the exit 0 shape stands beside a fault.
+#     directory under image/, by that path at the least, and the key, dotted
+#     from the top of its file (os-release.home-url). A place that agrees is
+#     not named, nor a definition whose places all agree, and no line of the
+#     exit 0 shape stands beside a fault.
 #   Exit 2: nothing could be judged. One line on standard error that starts
 #     with '::error::lint-catalogue-name: ', names the cause and cites
 #     Req 7.18, and no verdict line on standard output. The causes: no
@@ -282,6 +284,15 @@ disagrees "the control digest under another namespace fails by file and line: on
 value=ghcr.io/acme/dhc-fork/alpha@$DIGEST
 fresh; policy control "control: $value"
 disagrees "a control digest that begins with the namespace's text, but not at a slash, fails by file and line: ghcr.io/acme/dhc-fork is another namespace, one annotation at catalogue-policy.yaml line 34 with its key, its value, the declared namespace and Req 7.18, the source repository not named in quotes" catalogue-policy.yaml 34 verification.control "$value" "$NAMESPACE" "$SOURCE"
+
+# 5: a definition's home address that names another repository fails, by file and line (Req 7.18).
+# os-release.home-url is the address an image gives as its home: left on another repository, it sends its reader to that repository
+# beta's alone, the repository under another owner: line 15 of image/beta/image.yaml, which names the definition by its directory. The four
+# places of the policy file agree, so a script that stops at that file passes the tree. alpha and gamma agree in their three places and are
+# not named: one ::error line and no more. The upstream source on line 11 of beta's file is a url: key too, and an address, and is no place
+value=https://github.com/elsewhere/catalogue
+fresh; definition beta home "home-url: $value"
+disagrees "a definition's home address on another repository fails by file and line: one annotation at image/beta/image.yaml line 15 with its key, its value, the declared source repository and Req 7.18, alpha and gamma not named, no all-green line" image/beta/image.yaml 15 os-release.home-url "$value" "$SOURCE"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
