@@ -93,8 +93,8 @@
 #     slash: scripts/*_test.sh names scripts/check_test.sh, and names neither
 #     scripts/deep/check_test.sh nor scripts/check.sh.
 # A tracked file an entry names is never written, whatever it holds, and is
-# not counted. No case says yet what a root without the list comes to: the
-# cases that give none state what is written there.
+# not counted. A list with no entry, leave: [], leaves no file. A root with
+# no list, or with a file there that is no such list, is refused: Exit 2.
 # The address of a past event: in a file the command writes, an address that
 # names one past event of the former repository is left as it is written. The
 # event happened there, and the copy never had it. Such an address is the
@@ -137,11 +137,12 @@
 #     of files the run changed, which is not the number git tracks, holds the
 #     two former and the two new names, each in single quotes, the repository
 #     as <owner>/<repository> and not as its address, and cites Req 7.19. No
-#     ::error line on either stream. Where the root holds the list, standard
-#     output holds, before that line, one line that starts with
+#     ::error line on either stream. On every run that ends with 0 or with 1,
+#     standard output holds one line that starts with
 #     'rename-catalogue: left as written: <K> file(s)' and names
-#     records-and-fixtures.yaml. <K> is the number of tracked files the list
-#     names: not the number of its entries, and no file git does not track.
+#     records-and-fixtures.yaml, before the closing line where there is one.
+#     <K> is the number of tracked files the list names: not the number of
+#     its entries, no file git does not track, and 0 for a list with no entry.
 #     Where the run left addresses of past events, standard output holds,
 #     before the closing line too, one line that starts with
 #     'rename-catalogue: past events: <P> address(es)' and names the former
@@ -164,6 +165,27 @@
 #     'rename-catalogue: wrote': the names are not all written, and no line
 #     says they are. Its lines about the list and about past events stand as
 #     in a run that ends with 0.
+#   Exit 2: the root is one the command cannot rename safely, and the run is
+#     refused before anything is written. Standard output is empty. Standard
+#     error is one line, which starts with '::error::rename-catalogue: ' and
+#     says why. No file under the root is other than before, and git status
+#     reads as before. The reasons:
+#       a tracked file has a change that is not committed, staged or not.
+#         The command writes into the work tree and git is its undo: git
+#         restore . takes a run back whole only where no such change stood
+#         in the tree before the run. The line names the file in single
+#         quotes, and where several files have such a change it says how
+#         many, as '<n> file(s)'. A file git does not track is no obstacle;
+#       catalogue-policy.yaml is no file git tracks, whether it lies under
+#         the root or not; or it declares no verification.registry; or its
+#         verification.provenance.expectations.source_repository is not
+#         there or does not start with https://github.com/. The line names
+#         the file in single quotes and, where a key is at fault, the key;
+#       records-and-fixtures.yaml is no file git tracks, whether it lies
+#         under the root or not; or it is not YAML; or it holds no leave
+#         list; or an entry of it has no path or no reason. The line names
+#         the file in single quotes and says YAML, leave, path or reason,
+#         and of an entry without a reason it gives the entry's path.
 #
 # Every case builds its sandbox from nothing: a root that is a git repository
 # of its own and holds a fork's files, the policy file declaring
@@ -173,7 +195,9 @@
 # finds nothing to write in its own suite. Each file is written from one fixed
 # text, so every line a case asserts stands on a line that is known and stated
 # at its writer. What is written before the sandbox's one commit is what git
-# tracks; what a case writes after it is a file git does not track.
+# tracks; what a case writes after it is a file git does not track. Every
+# sandbox starts with the list, records-and-fixtures.yaml with no entry, so
+# each root tracks it unless its case gives another list or takes it away.
 # The command writes files, and without a root it takes the repository the
 # script sits in, which is this one. So the suite gives a root on every call,
 # a sandbox's, and ends before a call it has no sandbox for.
@@ -549,12 +573,13 @@ EOF
 namespace_file() {
   printf '%s' "$NAMESPACE" | put docs/namespace.txt
 }
-# leave_list <path> <reason> ...: records-and-fixtures.yaml, the list of the files the command leaves, from the entries the case gives,
-# a path and its reason each. Line 1 is leave:, and entry number i stands on two lines, its path on line 2i and its reason on line 2i+1.
-# Both are written plain, with no quotes around them, so a case gives a path and a reason that YAML reads as they stand. The file holds
-# neither name unless an entry brings one
-leave_list() { # a path and a reason for each entry
+# leave_list [<path> <reason> ...]: records-and-fixtures.yaml, the list of the files the command leaves, from the entries the case
+# gives, a path and its reason each. Line 1 is leave:, and entry number i stands on two lines, its path on line 2i and its reason on line
+# 2i+1. Both are written plain, with no quotes around them, so a case gives a path and a reason that YAML reads as they stand. With no
+# entry the file is the one line leave: [], the list every sandbox starts with. The file holds neither name unless an entry brings one
+leave_list() { # a path and a reason for each entry, or nothing
   [ $(($# % 2)) -eq 0 ] || stop "leave_list was given a path without a reason"
+  if [ $# -eq 0 ]; then echo "leave: []" | put "$LIST"; return; fi
   { echo "leave:"
     while [ $# -gt 0 ]; do printf '  - path: %s\n    reason: %s\n' "$1" "$2"; shift 2; done
   } | put "$LIST"
@@ -692,10 +717,28 @@ old_purl() { # the file's path under the root
 pkg:oci/alpha@1.2.3?repository_url=ghcr.io${LOW}acme${LOW}dhc${LOW}alpha
 EOF
 }
-# fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
+# fresh: a new sandbox whose root is a git repository that holds the list and nothing more, the list with no entry. The case writes its
+# files into it, another list where it wants one, and then commits
 fresh() {
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") || stop "a sandbox could not be made under $TOP"
   git init -q "$SB/root" || stop "the sandbox's root could not be made a git repository"
+  leave_list
+}
+# strike and reline: a file of the root with one line taken out, or with one line given anew, for a case that wants a writer's text with
+# one line of it missing or wrong. The line is given by its number, as the writer states it.
+# change: one more line at the end of a file of the root. After the commit that is a change that is not committed. stage: git add of
+# one file of the root, so that its change is staged and still not committed
+strike() { # the file under the root, the line's number
+  awk -v n="$2" 'NR != n' "$SB/root/$1" > "$SB/struck" && mv "$SB/struck" "$SB/root/$1"
+}
+reline() { # the file under the root, the line's number, the line's new text
+  TEXT="$3" awk -v n="$2" 'NR == n { print ENVIRON["TEXT"]; next } { print }' "$SB/root/$1" > "$SB/relined" && mv "$SB/relined" "$SB/root/$1"
+}
+change() { # the file under the root
+  echo "# a line added after the commit" >> "$SB/root/$1"
+}
+stage() { # the file under the root
+  git -C "$SB/root" add -- "$1" || stop "$1 could not be staged in the sandbox"
 }
 # commit: everything written into the root so far, in the sandbox's one commit. These are the files git tracks
 commit() {
@@ -802,21 +845,50 @@ left_behind() { # name, the number of lines named, the number of files the run w
 # stream. The single quotes are part of the needles: the new namespace alone stands in every line the run wrote, and a line that prints a
 # definition's image holds it without naming it. And they hold the repository to its own text, the owner and the repository: the declared
 # address in quotes ends with that text and does not begin with it, so it is no line that names the repository
-wrote() { # name, the number of files the run changed
-  local name="$1" start="rename-catalogue: wrote $2 file(s)" last n
+# ended_written says whether the run has that shape, true or false as the checks on the files do, and wrote is a case's last word on
+# it: ok where it has, FAIL with what was found where it has not
+ended_written() { # the number of files the run changed
+  local start="rename-catalogue: wrote $1 file(s)" last n
   last=$(tail -n 1 "$SB/stdout")
-  if [[ "$last" != "$start"* ]]; then fail "$name" "exit=$rc; standard output does not end with a line that starts with '$start'" "$seen"; return; fi
+  [[ "$last" == "$start"* ]] || { WHY="standard output does not end with a line that starts with '$start'"; return 1; }
   for n in "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE" "$NEW_NAMESPACE"; do
-    [[ "$last" == *"'$n'"* ]] || { fail "$name" "exit=$rc; the last line of standard output does not hold '$n' in single quotes" "$seen"; return; }
+    [[ "$last" == *"'$n'"* ]] || { WHY="the last line of standard output does not hold '$n' in single quotes"; return 1; }
   done
-  if [[ "$last" != *"Req 7.19"* ]]; then fail "$name" "exit=$rc; the last line of standard output does not cite 'Req 7.19'" "$seen"
-  elif grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line beside a run that wrote" "$seen"
-  else expect "$name" 0 "$rc" "$seen"; fi
+  [[ "$last" == *"Req 7.19"* ]] || { WHY="the last line of standard output does not cite 'Req 7.19'"; return 1; }
+  ! grep -qF -- "::error" <<<"$seen" || { WHY="an ::error line beside a run that wrote"; return 1; }
+  [ "$rc" -eq 0 ] || { WHY="the run ended with $rc, wanted 0"; return 1; }
+}
+wrote() { # name, the number of files the run changed
+  if ended_written "$2"; then pass "$1"; else fail "$1" "exit=$rc; $WHY" "$seen"; fi
+}
+# refused: the shape of a refusal: exit 2; standard output empty; standard error one line and no more, which starts with
+# '::error::rename-catalogue: ' and holds every text given, the words for the reason; and the root untouched.
+# untouched: no file under the root is other than before the run, tracked or not, none is gone and none is new, and git status reads
+# as it read before: what was staged is staged still, and what was changed and not staged is so still
+refused() { # the texts the line of standard error holds
+  local line n
+  [ "$rc" -eq 2 ] || { WHY="the run ended with $rc, wanted 2"; return 1; }
+  [ ! -s "$SB/stdout" ] || { WHY="standard output is not empty beside a refusal"; return 1; }
+  n=$(grep -c '' "$SB/stderr")
+  [ "$n" -eq 1 ] || { WHY="standard error holds $n line(s), wanted one"; return 1; }
+  line=$(<"$SB/stderr")
+  [[ "$line" == "::error::rename-catalogue: "* ]] || { WHY="the line of standard error does not start with '::error::rename-catalogue: '"; return 1; }
+  for n in "$@"; do
+    [[ "$line" == *"$n"* ]] || { WHY="the line of standard error does not hold $n"; return 1; }
+  done
+  untouched
+}
+untouched() {
+  local other
+  other=$(diff -r -q -x .git "$SB/before" "$SB/root" 2>&1 | head -n 1)
+  [ -z "$other" ] || { WHY="the root is not as it was before the run: ${other//$SB\//}"; return 1; }
+  [ "$(git -C "$SB/before" status --porcelain --untracked-files=all 2>&1)" = "$(git -C "$SB/root" status --porcelain --untracked-files=all 2>&1)" ] ||
+    { WHY="git status of the root does not read as it read before the run"; return 1; }
 }
 
 # 1: the registry namespace written plain is rewritten in every tracked file, and a file git does not track is not written (Req 7.19).
 # plain is the namespace with its host, as the policy file declares it: the policy file's control digest holds it so, and a definition's
-# image: line. The sandbox tracks two files, the policy file and alpha's definition, and both hold it: the run writes 2 files.
+# image: line. Beside its list the sandbox tracks two files, the policy file and alpha's definition, and both hold it: the run writes 2.
 # the policy file's registry line is where the command reads the former namespace, and it is written too: left as it was, the copy would
 # go on declaring the former one. Lines 7 and 26 are the lines of that file that hold it, so after the run no line does.
 # image/draft/image.yaml is written after the commit and never added: a definition begun as a copy of alpha's, with alpha's image: line.
@@ -847,7 +919,8 @@ else wrote "$name" 2; fi
 # so a command that writes the address alone, https:// and all, leaves both.
 # bare: the "source" of the ruleset export, the owner and the repository with a quote on either side. A command that looks for
 # github.com/ before the name leaves it.
-# the sandbox tracks six files and five of them hold a name. LICENSE holds neither: it keeps every byte, and the closing line says 5
+# beside its list the sandbox tracks six files and five of them hold a name. LICENSE holds neither: it keeps every byte, and the closing
+# line says 5
 # files. A command that counts the files git tracks, or the files it opened, says 6
 name="the repository is rewritten in every tracked file, in an address, in a Go module path and bare, and a tracked file that holds neither name is not written and not counted: exit 0, the policy file's two signer identities, builder identity and source repository and alpha's source annotation under the new repository's address, no line of the policy file under the former repository, the module line and an import under the new module path, the ruleset's source the new repository, LICENSE byte for byte as it was, a closing line that starts with wrote 5 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
 fresh; policy; definition alpha; go_module; ruleset; licence; commit
@@ -873,7 +946,7 @@ else wrote "$name" 5; fi
 # dot where an escaped one was, and one that reads the JSON5 string and writes it again moves the backslashes.
 # renovate.json5 holds the namespace plain too, on line 26, so that file is written either way and line 9 alone says whether the escaped
 # spelling was seen. scripts/check.sh holds it escaped and in no other way, so that file is written, and counted, for the escaped
-# spelling alone: the sandbox tracks three files and the run writes 3.
+# spelling alone: beside its list the sandbox tracks three files and the run writes 3.
 # line 17 of renovate.json5 holds the path with no host before it, and that spelling is case 4's. So of that file this case asks that no
 # line holds the path behind its host any more: io/acme/dhc, the text every spelling with a host holds.
 # the two lines wanted stand in quoted here-documents, as their files do: in double quotes the shell would take a backslash of each pair
@@ -901,7 +974,7 @@ else wrote "$name" 3; fi
 # renovate.json5 line 17 is the pattern that reads such a pair: the host is whatever its first group matches, and the path stands behind
 # (?<repository with no host before it. That file holds the namespace behind its host too, on lines 9 and 26, so it is written either way
 # and line 17 alone says whether the path alone was seen. chart/alpha/values.yaml holds the path in no other way, so that file is
-# written, and counted, for this spelling alone: the sandbox tracks three files and the run writes 3.
+# written, and counted, for this spelling alone: beside its list the sandbox tracks three files and the run writes 3.
 # the wanted line of renovate.json5 stands in a quoted here-document, as in case 3
 name="the namespace without its host is rewritten where a file gives the host and the path apart: exit 0, the repository line of chart/alpha/values.yaml under the new path and its registry line as it was, the registry and repository pattern of renovate.json5 under the new path with every backslash as it was, no line of either file with acme/dhc, a closing line that starts with wrote 3 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
 IFS= read -r in_pattern <<'EOF'
@@ -923,8 +996,8 @@ else wrote "$name" 3; fi
 # both product lines of the statement file, lines 11 and 22, the same image at two versions: the host and the %2F behind it stay as they
 # stood, the path comes to be globex%2Fhardened, and the %2F and the image's name behind it stay too.
 # line 4 names the file's author and holds no name of the catalogue: it keeps every byte.
-# the file holds the namespace in no other way, so it is written, and counted, for this spelling alone: the sandbox tracks two files, the
-# policy file and the statement file, and the run writes 2
+# the file holds the namespace in no other way, so it is written, and counted, for this spelling alone: beside its list the sandbox tracks
+# two files, the policy file and the statement file, and the run writes 2
 name="the namespace percent-encoded is rewritten, each slash staying %2F: exit 0, both product lines of the VEX statement file under the new namespace's path with the host and every %2F as they were, no line of the file with acme%2Fdhc, the author's line as it was, a closing line that starts with wrote 2 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
 statements=triage/vex/CVE-2026-0001.openvex.json
 fresh; policy; vex; commit
@@ -942,8 +1015,8 @@ else wrote "$name" 2; fi
 # README.md line 4 holds the address in running text, words before it and a full stop and words behind it. The line is asserted whole, so
 # nothing but the owner and the name moves: the scheme, the host's rest, both slashes and the full stop behind the last one stay.
 # line 7 holds the repository in an address of github.com, which the command writes already. So the file is written either way, and
-# line 4 alone says whether the address of the pages was seen: the sandbox tracks two files, the policy file and the README, and the run
-# writes 2
+# line 4 alone says whether the address of the pages was seen: beside its list the sandbox tracks two files, the policy file and the
+# README, and the run writes 2
 name="the repository in the address of its pages is rewritten, the owner before the host's rest and the name behind the slash: exit 0, the README's line with the address of the pages under the new owner and the new name and every other byte as it was, its line with the issues address under the new repository, no line of the file with acme.github.io, a closing line that starts with wrote 2 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
 fresh; policy; readme; commit
 run
@@ -964,7 +1037,7 @@ else wrote "$name" 2; fi
 # start of a longer name leaves lines 2 and 3. Line 11 is a clone address: .git behind the repository is no longer name, and it stays.
 # docs/namespace.txt is the namespace with nothing behind it, no line end: a command that needs a character behind the name to judge
 # it finds none there.
-# the sandbox tracks four files and the run writes 3: docs/names-left.md is not written and not counted
+# beside its list the sandbox tracks four files and the run writes 3: docs/names-left.md is not written and not counted
 name="a former name is written only where it stands as a whole name, and a name that is not the catalogue's is left: exit 0, docs/names-left.md byte for byte as it was (longer names in every spelling, other repositories and pages of the same owner, the owner's word alone, other owners), docs/names-written.md under the new names before a full stop, a bracket, a backtick, a comma, a colon, a tag, a digest and a glob and in a clone address with .git kept, docs/namespace.txt the new namespace with no line end behind it, a closing line that starts with wrote 3 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
 fresh; policy; names_left; names_written; namespace_file; commit
 want docs/names-written.md <<'EOF'
@@ -1036,7 +1109,7 @@ else wrote "$name" 5; fi
 # event: no digit behind /issues/ or /actions/runs/, /pulls and /commits/ for /pull/ and /commit/, no /GHSA- behind the advisories. Of
 # the commits, eight and seven hex digits make an address (lines 5 and 8), five and six make none (lines 20 and 21).
 # the run leaves 8 addresses: one each on lines 1 to 8. The issue of line 4 stands on line 7 again and is counted in both places.
-# the sandbox tracks two files and the run writes 2: SECURITY.md is written for its lines 7 and 9 to 21
+# beside its list the sandbox tracks two files and the run writes 2: SECURITY.md is written for its lines 7 and 9 to 21
 name="the address of a past event keeps the former repository in a file the command writes, and an address that names no one event is written: exit 0, SECURITY.md lines 1 to 8 byte for byte as they were (a run, a run's attempt, a pull request, an issue, a commit by eight and by seven hex digits, an advisory), line 7 with the list of issues behind the issue under the new name, lines 9 to 21 under the new name (lists, a form, a query, a format, a template, a workflow, a file, /commit/ with five and with six hex digits), one line that starts with past events: 8 address(es) and holds the former repository in single quotes, a closing line that starts with wrote 2 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
 fresh; policy; security; commit
 want SECURITY.md <<'EOF'
@@ -1123,6 +1196,114 @@ if ! { named sbom/alpha.json 3 "$REPOSITORY" &&
        left_as_written 1 &&
        past_events 1; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else left_behind "$name" 4 3; fi
+
+# 11: a root the command cannot rename safely is refused before anything is written (Req 7.19).
+# the command writes into a work tree, and git is its undo: git restore . takes a run back whole. That holds only where no change
+# stood in the tree before the run, for git restore takes such a change away with the run's. So a root in which a tracked file has a
+# change that is not committed is refused, staged or not, and a file git does not track is no obstacle.
+# the policy file and the list are what the command goes by: the names it looks for and the files it leaves. Each is to be a file
+# git tracks, and one that is missing, or does not say what the command reads from it, is refused and not read as saying nothing: a
+# run without the list would write every record of a past event.
+# every probe has a root of its own that the command would rename but for the one thing the probe is about: it holds the policy file
+# and alpha's definition, and both hold a name. A refusal is the same for every reason: exit 2, nothing on standard output, one line
+# on standard error, and the root with its git status as before the run. The probes stand in the order of the reasons, and the first
+# that does not hold is the one a failure names, with its exit code first.
+# probes 3 and 7 are controls and end with 0: a file git does not track beside a clean tree, and the list with no entry. The run
+# writes 2 files there, the policy file and the definition
+name="a root the command cannot rename safely is refused before anything is written: exit 2, standard output empty, standard error one line that starts with ::error::rename-catalogue: and says why, no file other than before and git status as before, for a tracked file with a change that is not committed (one file named, three counted, one staged), for a policy file git does not track (on disk, absent), without verification.registry or without a source_repository on github.com, and for a list git does not track (absent, on disk), that is no YAML, has no leave list, or has an entry without a path or without a reason; exit 0 and the tree renamed where a file git does not track lies beside a clean tree and where the list has no entry, with left as written: 0 file(s)"
+PROBE=""
+refusals() { # the probes in their order: false at the first that does not hold, PROBE saying which it is and WHY what was found
+  PROBE="1a, a tracked file with a change that is not committed"
+  fresh; policy; definition alpha; commit
+  change image/alpha/image.yaml
+  run; refused "'image/alpha/image.yaml'" || return 1
+
+  PROBE="1b, three tracked files with a change: one changed, one gone from the tree, one changed and staged"
+  fresh; policy; definition alpha; licence; commit
+  change image/alpha/image.yaml; rm -f "$SB/root/LICENSE"; change catalogue-policy.yaml; stage catalogue-policy.yaml
+  run; refused "3 file(s)" || return 1
+
+  PROBE="2, a tracked file with a change that is staged and not committed"
+  fresh; policy; definition alpha; commit
+  change image/alpha/image.yaml; stage image/alpha/image.yaml
+  run; refused "'image/alpha/image.yaml'" || return 1
+
+  PROBE="3, the control of 1 and 2: a file git does not track beside a clean tree"
+  fresh; policy; definition alpha; commit
+  definition draft
+  run; { reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" && kept image/draft/image.yaml && ended_written 2; } || return 1
+
+  PROBE="4a, the policy file on disk and not tracked"
+  fresh; definition alpha; commit
+  policy
+  run; refused "'catalogue-policy.yaml'" || return 1
+
+  PROBE="4b, no policy file"
+  fresh; definition alpha; commit
+  run; refused "'catalogue-policy.yaml'" || return 1
+
+  PROBE="5a, a policy file that declares no verification.registry"
+  fresh; policy; strike catalogue-policy.yaml 7; definition alpha; commit
+  run; refused "'catalogue-policy.yaml'" "verification.registry" || return 1
+
+  PROBE="5b, a policy file that declares no source_repository"
+  fresh; policy; strike catalogue-policy.yaml 22; definition alpha; commit
+  run; refused "'catalogue-policy.yaml'" "source_repository" || return 1
+
+  PROBE="5c, a policy file whose source_repository does not start with https://github.com/"
+  fresh; policy; reline catalogue-policy.yaml 22 "      source_repository: https://gitlab.example/$REPOSITORY"; definition alpha; commit
+  run; refused "'catalogue-policy.yaml'" "source_repository" || return 1
+
+  PROBE="6a, no list"
+  fresh; rm -f "$SB/root/$LIST"; policy; definition alpha; commit
+  run; refused "'$LIST'" || return 1
+
+  PROBE="6b, the list on disk and not tracked"
+  fresh; rm -f "$SB/root/$LIST"; policy; definition alpha; commit
+  leave_list
+  run; refused "'$LIST'" || return 1
+
+  PROBE="6c, a list that is no YAML"
+  fresh; policy; definition alpha
+  put "$LIST" <<'EOF'
+leave: [triage/LOG.md
+EOF
+  commit
+  run; refused "'$LIST'" "YAML" || return 1
+
+  PROBE="6d, a list without leave"
+  fresh; policy; definition alpha; record triage/LOG.md
+  put "$LIST" <<'EOF'
+files:
+  - path: triage/LOG.md
+    reason: the dated record of what happened in this repository
+EOF
+  commit
+  run; refused "'$LIST'" "leave" || return 1
+
+  PROBE="6e, a list with an entry that has no path"
+  fresh; policy; definition alpha; record triage/LOG.md
+  put "$LIST" <<'EOF'
+leave:
+  - reason: the dated record of what happened in this repository
+EOF
+  commit
+  run; refused "'$LIST'" "path" || return 1
+
+  PROBE="6f, a list with an entry that has no reason"
+  fresh; policy; definition alpha; record triage/LOG.md
+  put "$LIST" <<'EOF'
+leave:
+  - path: triage/LOG.md
+EOF
+  commit
+  run; refused "'$LIST'" "reason" "triage/LOG.md" || return 1
+
+  PROBE="7, the control of 6: the list with no entry leaves no file"
+  fresh; policy; definition alpha; commit
+  run; { reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" && left_as_written 0 && ended_written 2; } || return 1
+}
+if refusals; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
