@@ -645,6 +645,14 @@ after itself.
    (recommended).
 2. **Defaults**: which positions does the seed file ship for
    `release.provenance`, `release.fail_closed` and `consumers.gating`?
+   Drafted on 2026-12-26 from decisions already taken: `required` (design
+   Decision 15, the owner's call of 2026-10-28 for the successor), `false`
+   (design Decision 6, option A) and `false` (design Decision 10). One value
+   differs from this repository's, so no second file is drafted: each
+   switch's comment in `catalogue-policy.yaml` is to state the position a new
+   catalogue starts with, and the manual's section for a copy the one edit
+   (conductor track seed-positions_20261226, its open questions 1 to 4); the
+   owner answers by the review of that track's first pull request.
 3. **One file or five**: keep one file, or one small file per question of
    the table above?
 4. **The adopter's name**: a rewriting helper with a lint (step 5), or one

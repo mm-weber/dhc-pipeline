@@ -340,8 +340,8 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    `cmd/rescan-lifecycle`). An open `cve` issue closes when its finding is
    absent, reported or suppressed, from every supported digest's report, with
    the label the attested CycloneDX SBOMs justify (`resolved:fixed` only when
-   every occurrence of the recorded package moved to a fixed version,
-   `resolved:removed`, else `resolved:absent` naming the scanner and database
+   the scanner, asked again, still reports the finding on the recorded version
+   and on no version those images hold, Req 6.78; `resolved:removed`, else `resolved:absent` naming the scanner and database
    versions), or when it is covered wherever listed (`resolved:accepted`,
    `resolved:not_affected`, `resolved:fixed`, the weakest grade first, naming
    the covering artifact). A closed issue reopens, history intact, when its
@@ -352,6 +352,17 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    evidence is a file, `evidence/<issue number>.json`, committed with the status
    data, and the comment links it. A job of its own applies the closes and
    reopens after that commit (`scripts/lifecycle-apply.sh`, Req 6.72).
+
+   `triage/control-pairs.cdx.json` holds the 13 known questions the scanner has
+   to answer as recorded before it is asked about any close: for each kind of
+   package whose versions are read (Go's standard library, Go modules, apk, npm)
+   an affected and a fixed version, each with what is expected,
+   `reported <id>` or `silent <id>`. Change it in two cases, by pull request: a
+   pair no longer answers as recorded (the rescan's step is red and names it),
+   or a further kind of package is to be read, which needs its pattern in
+   `readableVersion` (`rescan/control.go`) and both of its pairs. Until then a
+   package of another kind shows no fix and its issue closes `resolved:absent`
+   ([the manual](../docs/user-manual.md#what-resolvedfixed-rests-on)).
 4. **New issues.** Findings not tracked by a `cve` issue, open or closed
    (Req 6.65, finding F76: a closed issue's finding is reopened by the
    lifecycle on an attested day, never filed again), are enriched
