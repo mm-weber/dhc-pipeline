@@ -31,6 +31,11 @@
 #     pair, (?<repository>acme/dhc/[^\\s\"']+). The path is written,
 #     repository: globex/hardened/alpha, and the line that holds the host
 #     alone keeps every byte;
+#   the namespace percent-encoded, each slash written %2F, as a package URL
+#     holds it in its repository_url. A VEX statement names its product so:
+#     pkg:oci/alpha@1.2.3-alpine3.23?repository_url=ghcr.io%2Facme%2Fdhc%2Falpha
+#     The path is written the same way, ghcr.io%2Fglobex%2Fhardened%2Falpha,
+#     and the host and the %2F behind it stay as they stood;
 #   the repository in three spellings: in an address,
 #     https://github.com/acme/catalogue (a signer identity, the builder
 #     identity, a definition's source annotation), in a Go module path, where
@@ -72,6 +77,9 @@ NEW_REPOSITORY=globex/images
 NEW_SOURCE=https://github.com/$NEW_REPOSITORY
 NEW_NAMESPACE=ghcr.io/globex/hardened
 NEW_NAMESPACE_PATH=${NEW_NAMESPACE#*/} # globex/hardened
+ENCODED=${NAMESPACE//\//%2F} # the namespace with each slash written %2F, as a package URL's repository_url holds it: ghcr.io%2Facme%2Fdhc
+ENCODED_PATH=${NAMESPACE_PATH//\//%2F} # its path so: acme%2Fdhc
+NEW_ENCODED=${NEW_NAMESPACE//\//%2F} # ghcr.io%2Fglobex%2Fhardened
 DIGEST=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 TAB=$'\t'
 FAILURES=0
@@ -279,6 +287,45 @@ image:
   tag: 1.0.0-alpine3.23@$DIGEST
 EOF
 }
+# vex: a VEX statement file of the sandbox, triage/vex/CVE-2026-0001.openvex.json, written from one fixed text of 30 lines:
+#   line 11  the first statement's product, a package URL: its repository_url is the namespace and the image's name, each slash written %2F
+#   line 22  the second statement's product: the same image at another version
+# No other line holds either name: line 4 names the file's author, a person, and lines 12 and 23 are package URLs too, of a Go module,
+# with their slashes plain
+vex() {
+  put triage/vex/CVE-2026-0001.openvex.json <<EOF
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://openvex.dev/docs/public/vex-2026-0001-alpha",
+  "author": "catalogue triage (a person)",
+  "version": 2,
+  "statements": [
+    {
+      "vulnerability": {"name": "CVE-2026-0001"},
+      "products": [
+        {
+          "@id": "pkg:oci/alpha@1.2.3-alpine3.23?repository_url=$ENCODED%2Falpha",
+          "subcomponents": [{"@id": "pkg:golang/github.com/example/library"}]
+        }
+      ],
+      "status": "fixed",
+      "timestamp": "2026-08-05T00:00:00Z"
+    },
+    {
+      "vulnerability": {"name": "CVE-2026-0001"},
+      "products": [
+        {
+          "@id": "pkg:oci/alpha@1.2.4-alpine3.23?repository_url=$ENCODED%2Falpha",
+          "subcomponents": [{"@id": "pkg:golang/github.com/example/library"}]
+        }
+      ],
+      "status": "fixed",
+      "timestamp": "2026-12-10T23:00:00Z"
+    }
+  ]
+}
+EOF
+}
 # fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
 fresh() {
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") || stop "a sandbox could not be made under $TOP"
@@ -439,6 +486,25 @@ if ! { reads chart/alpha/values.yaml 4 "  repository: $NEW_NAMESPACE_PATH/alpha"
        free_of chart/alpha/values.yaml "$NAMESPACE_PATH" &&
        free_of renovate.json5 "$NAMESPACE_PATH"; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 3; fi
+
+# 5: the namespace percent-encoded is rewritten, each slash staying %2F (Req 7.19).
+# a package URL gives an image's registry and path as one value, repository_url, in which a slash is written %2F. A VEX statement names
+# its product so, and neither the namespace nor its path stands there as text: a command that looks for acme/dhc leaves the line, and the
+# statement goes on speaking for an image under the former namespace.
+# both product lines of the statement file, lines 11 and 22, the same image at two versions: the host and the %2F behind it stay as they
+# stood, the path comes to be globex%2Fhardened, and the %2F and the image's name behind it stay too.
+# line 4 names the file's author and holds no name of the catalogue: it keeps every byte.
+# the file holds the namespace in no other way, so it is written, and counted, for this spelling alone: the sandbox tracks two files, the
+# policy file and the statement file, and the run writes 2
+name="the namespace percent-encoded is rewritten, each slash staying %2F: exit 0, both product lines of the VEX statement file under the new namespace's path with the host and every %2F as they were, no line of the file with acme%2Fdhc, the author's line as it was, a closing line that starts with wrote 2 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+statements=triage/vex/CVE-2026-0001.openvex.json
+fresh; policy; vex; commit
+run
+if ! { reads "$statements" 11 "          \"@id\": \"pkg:oci/alpha@1.2.3-alpine3.23?repository_url=$NEW_ENCODED%2Falpha\"," &&
+       reads "$statements" 22 "          \"@id\": \"pkg:oci/alpha@1.2.4-alpine3.23?repository_url=$NEW_ENCODED%2Falpha\"," &&
+       free_of "$statements" "$ENCODED_PATH" &&
+       reads "$statements" 4 "  \"author\": \"catalogue triage (a person)\","; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else wrote "$name" 2; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
