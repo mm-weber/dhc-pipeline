@@ -101,6 +101,7 @@ func ParseIssuesJSON(data []byte) ([]CVEIssue, error) {
 // ---- attested SBOMs and the scanner ----
 
 type SBOMComponent struct {
+	Type    string `json:"type"`
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	PURL    string `json:"purl"`

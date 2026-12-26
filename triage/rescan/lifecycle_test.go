@@ -61,8 +61,11 @@ func exception(id string) [4]string {
 func vexed(id, status string) [4]string {
 	return [4]string{id, status, "rescan-out/vex/grafana__837727c/grafana.openvex.json", "Commit ancestry against the pinned source"}
 }
+
+// comp writes a component as syft does: Go's "go" prefix is not part of the
+// version in the package URL.
 func comp(name, version string) SBOMComponent {
-	return SBOMComponent{Name: name, Version: version, PURL: "pkg:golang/" + name + "@" + version}
+	return SBOMComponent{Type: "library", Name: name, Version: version, PURL: "pkg:golang/" + name + "@" + strings.TrimPrefix(version, "go")}
 }
 
 func baseLifecycle() LifecycleInputs {
