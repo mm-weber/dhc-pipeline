@@ -22,6 +22,10 @@ fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/  
 
 SB=$(mktemp -d); mkdir -p "$SB/bin" "$SB/root/scripts"
 cp "$ROOT/catalogue-policy.yaml" "$SB/root/"
+# The cases start with the gating switch off, so the sandbox copy is set to off whatever the live file declares: a
+# catalogue that turns the switch on must not get a red suite (found on 2026-12-26 on a copy with the switch on).
+sed -i 's/^  gating: .*$/  gating: false/' "$SB/root/catalogue-policy.yaml"
+[ "$(grep -c '^  gating: false$' "$SB/root/catalogue-policy.yaml")" -eq 1 ] || { echo "FAIL the sandbox policy file has no single consumers.gating line to set to false: the suite ends here"; exit 1; }
 cp "$HERE/triage-policy.sh" "$HERE/trivy-env-check.sh" "$HERE/vex-consumer.sh" "$HERE/vex-portability.sh" "$SB/root/scripts/"
 # The README with the rendered recipe, the real shape
 cat > "$SB/root/README.md" <<'EOF'
