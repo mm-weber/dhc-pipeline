@@ -13,7 +13,7 @@ Four phases: the track and the criteria; addition 1; addition 2; the live readin
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`
 - [x] **0.2** Req 6.77 added, 6.75 and one phrase of 6.56 reworded, with their note; the design's passage and two error-handling rows; ledger rows 6.75 and 6.77; task group 30 and its coverage
-- [ ] **0.3** The pull request; the owner merges and answers the two open questions, or leaves the drafts (checkpoint)
+- [ ] **0.3** The pull request (#607); the owner merges and answers the two open questions, or leaves the drafts (checkpoint)
 
 ## Phase 1: the notice (task 30.2, one pull request)
 
@@ -62,3 +62,4 @@ Files: `triage/rescan/report.go`, `triage/rescan/cmd/rescan-report/main.go`, the
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
 | 2026-12-26 | 0.2 | The notice lists the report's rows in reverse, where the request's example shows no order | A cut would otherwise leave out the newest ids, the likeliest to be looked up | The reader looks up by id and accepts any fixed order (its session's answer of 2026-12-26) |
+| 2026-12-26 | 0.2 | Req 6.75 says "for such a digest that carries none" where the request says "where such a digest carries none" | The format check reads "where" as a misspelt keyword | The meaning is the same |

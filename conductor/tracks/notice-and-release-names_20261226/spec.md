@@ -92,7 +92,7 @@ IF a notice cannot hold every such advisory THEN THE Scan Pipeline SHALL state i
 
 ### FR-3: The issue names the release (Req 6.75)
 
-WHEN THE Scan Pipeline builds a cve issue's body THE Scan Pipeline SHALL name in its row of affected images each affected repository once for each full release tag that an affected supported digest of it carries, and once without a tag where such a digest carries none.
+WHEN THE Scan Pipeline builds a cve issue's body THE Scan Pipeline SHALL name in its row of affected images each affected repository once for each full release tag that an affected supported digest of it carries, and once without a tag for such a digest that carries none.
 
 **Acceptance criteria:**
 
