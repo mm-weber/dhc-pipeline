@@ -891,7 +891,7 @@ jobs:
           # this is compiled from source via the module proxy, and the Go sumdb
           # already gives every module version go.sum-style checksum verification.
           # renovate: datasource=go depName=golang.org/x/vuln
-          GOVULNCHECK_VERSION: v1.6.0
+          GOVULNCHECK_VERSION: v1.11.0
         run: |
           set -uo pipefail
           ref=$(printf '%s\n' "$TAGS" | head -n1)
@@ -1680,7 +1680,7 @@ jobs:
           # The pin of the release job's step "govulncheck reachability",
           # under the same marker, so Renovate moves the three together.
           # renovate: datasource=go depName=golang.org/x/vuln
-          GOVULNCHECK_VERSION: v1.6.0
+          GOVULNCHECK_VERSION: v1.11.0
         run: scripts/go-function-published.sh "$REPOSITORY" "$TAGS" "$PLATFORM" "$DIGEST"
 
   # The linux/arm64 half of the read: the job above on the arm64 runner,
@@ -1740,7 +1740,7 @@ jobs:
           # The pin of the release job's step "govulncheck reachability",
           # under the same marker, so Renovate moves the three together.
           # renovate: datasource=go depName=golang.org/x/vuln
-          GOVULNCHECK_VERSION: v1.6.0
+          GOVULNCHECK_VERSION: v1.11.0
         run: scripts/go-function-published.sh "$REPOSITORY" "$TAGS" "$PLATFORM" "$DIGEST"
 
   # Static fan-in for branch protection: the matrix legs above are named
