@@ -758,3 +758,217 @@ func TestLifecycle_ACloseWithoutAnAnswerIsHeld(t *testing.T) {
 		held(t, Lifecycle(in), 90, "CVE-2026-00090", cmAlone)
 	})
 }
+
+// -----------------------------------------------------------------------------
+// the evidence file says what was asked and what was answered (Req 6.78, 6.72)
+// -----------------------------------------------------------------------------
+
+// parsedJSON is a JSON text as a value, so two spellings of it compare equal.
+func parsedJSON(t *testing.T, data []byte) (v any) {
+	t.Helper()
+	if err := json.Unmarshal(data, &v); err != nil {
+		t.Fatalf("%v:\n%s", err, data)
+	}
+	return v
+}
+
+// checkEvidenceFile writes the evidence as the command does, reads it back and
+// holds it to what every such file must say, asked being the documents of the
+// run: the schema, no null list, the very documents asked, and every package
+// URL the scanner was asked about findable in its manifest's document.
+func checkEvidenceFile(t *testing.T, e Evidence, asked []ControlCheck) {
+	t.Helper()
+	data, err := json.MarshalIndent(e, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.SchemaVersion != 2 {
+		t.Errorf("#%d: schema_version = %d, want 2", e.Issue, e.SchemaVersion)
+	}
+	for _, gone := range []string{"null", "bumped"} {
+		if strings.Contains(string(data), gone) {
+			t.Errorf("#%d: the evidence file holds %q:\n%s", e.Issue, gone, data)
+		}
+	}
+
+	type entry struct{ Manifest, PURL, Answer string }
+	var file struct {
+		SBOM struct {
+			Checks []struct {
+				Manifest string          `json:"manifest"`
+				AskedAt  string          `json:"asked_at"`
+				Document json.RawMessage `json:"document"`
+			} `json:"checks"`
+			Packages []struct{ Controls, Found []entry } `json:"packages"`
+		} `json:"sbom"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("%v:\n%s", err, data)
+	}
+
+	want := []ControlCheck{}
+	for _, c := range asked {
+		if c.Issue == e.Issue {
+			want = append(want, c)
+		}
+	}
+	if len(file.SBOM.Checks) != len(want) {
+		t.Fatalf("#%d: the file holds %d documents, %d were asked:\n%s", e.Issue, len(file.SBOM.Checks), len(want), data)
+	}
+	refs := map[string]bool{} // manifest and bom-ref of every component asked
+	for i, got := range file.SBOM.Checks {
+		if got.Manifest != want[i].Manifest || got.AskedAt != "2026-09-05T06:31:00Z" {
+			t.Errorf("#%d: check %d is of %s at %q, want %s at 2026-09-05T06:31:00Z", e.Issue, i, got.Manifest, got.AskedAt, want[i].Manifest)
+		}
+		if !reflect.DeepEqual(parsedJSON(t, got.Document), parsedJSON(t, want[i].Document)) {
+			t.Errorf("#%d: the document of %s is not the one asked:\n%s\nasked:\n%s", e.Issue, got.Manifest, got.Document, want[i].Document)
+		}
+		for _, c := range documentComponents(ControlCheck{Document: got.Document}) {
+			refs[got.Manifest+" "+c.BOMRef] = true
+		}
+	}
+	for _, p := range file.SBOM.Packages {
+		for _, c := range p.Controls {
+			if !refs[c.Manifest+" "+c.PURL] {
+				t.Errorf("#%d: the control %s of %s is in no document of the file", e.Issue, c.PURL, c.Manifest)
+			}
+		}
+		for _, f := range p.Found {
+			if (f.Answer == "reported" || f.Answer == "not reported") && !refs[f.Manifest+" "+f.PURL] {
+				t.Errorf("#%d: %s of %s is %q but in no document of the file", e.Issue, f.PURL, f.Manifest, f.Answer)
+			}
+		}
+	}
+}
+
+// A reader of the file must be able to see why the label holds and to ask the
+// scanner the same again, without the run that wrote it.
+func TestLifecycle_AFixedCloseCarriesItsQuestionsAndAnswers(t *testing.T) {
+	const (
+		onCM      = `{"manifest":"sha256:42a9c93208a95fab3c78dbecf68b4f4a505da1ef05fc4deb2d0aaaaaaaaaaaaa",`
+		onGrafana = `{"manifest":"sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170",`
+		stdlib    = `{"name":"stdlib","recorded":"v1.27.4","fixed":"1.26.12, 1.27.5",`
+		verdict   = `"severity":"HIGH","fixed_now":"1.26.12, 1.27.5"}`
+		control   = `"purl":"pkg:golang/stdlib@v1.27.4","answer":"reported",` + verdict
+		quic      = "github.com/quic-go/quic-go"
+		apk       = "pkg:apk/alpine/libcrypto3@"
+		qualified = "?arch=x86_64&distro=alpine-3.18.3&upstream=openssl"
+		openssl   = `"purl":"pkg:deb/debian/openssl@3.0.11-1",`
+		deb       = `[{"name":"openssl","recorded":"3.0.11-1","fixed":"3.0.11-2","shown":"not shown",`
+	)
+	// inCM is lifecycle90 with the issue filed against cert-manager alone, and
+	// cert-manager holding what is given.
+	inCM := func(components ...SBOMComponent) LifecycleInputs {
+		in := lifecycle90()
+		in.Issues[0].Images = []string{cmRepo}
+		in.SBOMs[cmAmd] = components
+		return in
+	}
+	// issueInCM is one issue of its own over cert-manager.
+	issueInCM := func(number int, id string, p Package, components ...SBOMComponent) LifecycleInputs {
+		in := baseLifecycle()
+		in.SBOMs[cmAmd] = components
+		in.Issues = []CVEIssue{{Number: number, ID: id, State: "open", Images: []string{cmRepo}, Packages: []Package{p}}}
+		return in
+	}
+	older := inCM(comp("stdlib", "go1.26.11"))
+	older.Issues[0].Images = []string{grafanaRepo, cmRepo}
+
+	noVersion := inCM(comp("stdlib", "go1.27.5"), comp("golang.org/x/crypto", "v0.54.0"))
+	noVersion.Issues[0].Packages = append(noVersion.Issues[0].Packages, Package{Name: "golang.org/x/crypto", Fixed: "0.52.0"})
+
+	cut, ok := ParseCVEIssue(80, "OPEN", nil, cutBody("CVE-2026-00080", []string{grafanaRepo}, "1 of 2", "`stdlib` v1.26.3 → fixed in 1.26.4"))
+	if !ok {
+		t.Fatal("the cut issue is ours")
+	}
+	cutList := baseLifecycle()
+	cutList.Issues = []CVEIssue{cut}
+
+	// A type without a form, still at the recorded version: the version found is
+	// spelled exactly like its control, so the document holds it once.
+	stillDeb := issueInCM(93, "CVE-2026-00093", Package{Name: "openssl", Installed: "3.0.11-1", Fixed: "3.0.11-2"},
+		SBOMComponent{Type: "library", Name: "openssl", Version: "3.0.11-1", PURL: "pkg:deb/debian/openssl@3.0.11-1"})
+
+	for _, tc := range []struct {
+		name     string
+		in       LifecycleInputs // with the scanner's answers
+		number   int
+		label    string
+		asked    []string // the manifests whose documents the file holds
+		packages string
+	}{
+		{"the recorded version reported, the version found not", answered(inCM(comp("stdlib", "go1.27.5"))), 90, "resolved:fixed", []string{cmAmd},
+			`[` + stdlib + `"shown":"fixed","controls":[` + onCM + control + `],"found":[` +
+				onCM + `"version":"go1.27.5","purl":"pkg:golang/stdlib@1.27.5","answer":"not reported"}]}]`},
+		{"reported on a version found", answered(older, "pkg:golang/stdlib@1.26.11"), 90, "resolved:absent", []string{cmAmd, grafanaAmd},
+			`[` + stdlib + `"shown":"not shown","controls":[` + onCM + control + `,` + onGrafana + control + `],"found":[` +
+				onCM + `"version":"go1.26.11","purl":"pkg:golang/stdlib@1.26.11","answer":"reported",` + verdict + `,` +
+				onGrafana + `"version":"go1.26.12","purl":"pkg:golang/stdlib@1.26.12","answer":"not reported"},` +
+				onGrafana + `"version":"go1.27.5","purl":"pkg:golang/stdlib@1.27.5","answer":"not reported"}]}]`},
+		{"a version not read", answered(inCM(comp("stdlib", "go1.28rc1"))), 90, "resolved:absent", []string{cmAmd},
+			`[` + stdlib + `"shown":"not shown","controls":[` + onCM + control + `],"found":[` +
+				onCM + `"version":"go1.28rc1","purl":"pkg:golang/stdlib@1.28rc1","answer":"not read"}]}]`},
+		{"a component without a package URL", answered(inCM(SBOMComponent{Type: "library", Name: "stdlib", Version: "go1.27.5"})), 90, "resolved:absent", []string{cmAmd},
+			`[` + stdlib + `"shown":"not shown","controls":[],"found":[` +
+				onCM + `"version":"go1.27.5","purl":"","answer":"not read"}]}]`},
+		{"a package in no SBOM", answered(inCM(comp("golang.org/x/crypto", "v0.54.0"))), 90, "resolved:removed", []string{},
+			`[` + stdlib + `"shown":"removed","controls":[],"found":[]}]`},
+		{"a package without a recorded version beside one asked", answered(noVersion), 90, "resolved:absent", []string{cmAmd},
+			`[` + stdlib + `"shown":"fixed","controls":[` + onCM + control + `],"found":[` +
+				onCM + `"version":"go1.27.5","purl":"pkg:golang/stdlib@1.27.5","answer":"not reported"}]},` +
+				`{"name":"golang.org/x/crypto","recorded":"","fixed":"0.52.0","shown":"not shown","controls":[],"found":[` +
+				onCM + `"version":"v0.54.0","purl":"pkg:golang/golang.org/x/crypto@v0.54.0","answer":"not asked"}]}]`},
+		{"graded before the scanner is asked", cutList, 80, "resolved:absent", []string{},
+			`[{"name":"stdlib","recorded":"v1.26.3","fixed":"1.26.4","shown":"not asked","controls":[],"found":[` +
+				onGrafana + `"version":"go1.26.4","purl":"pkg:golang/stdlib@1.26.4","answer":"not asked"}]}]`},
+		{"not read, spelled like its control, reported", answered(stillDeb), 93, "resolved:absent", []string{cmAmd},
+			deb + `"controls":[` + onCM + openssl + `"answer":"reported","severity":"HIGH","fixed_now":"3.0.11-2"}],"found":[` +
+				onCM + `"version":"3.0.11-1",` + openssl + `"answer":"reported","severity":"HIGH","fixed_now":"3.0.11-2"}]}]`},
+		// The same component was asked, but silence on a version not read says
+		// nothing, whatever the document also holds it as.
+		{"not read, spelled like its control, silent", answeredWith(stillDeb, func(ControlCheck, string) (ControlFinding, bool) { return ControlFinding{}, false }), 93, "resolved:absent", []string{cmAmd},
+			deb + `"controls":[` + onCM + openssl + `"answer":"not reported"}],"found":[` +
+				onCM + `"version":"3.0.11-1",` + openssl + `"answer":"not read"}]}]`},
+		// The SBOM spells the "+" plain. The file names the package URL as asked,
+		// so a reader finds it in the document beside it.
+		{"a + in the version", answered(issueInCM(91, "CVE-2023-49295", Package{Name: quic, Installed: "v0.38.1+incompatible", Fixed: "0.38.2"},
+			comp(quic, "v0.38.2+incompatible"))), 91, "resolved:fixed", []string{cmAmd},
+			`[{"name":"github.com/quic-go/quic-go","recorded":"v0.38.1+incompatible","fixed":"0.38.2","shown":"fixed","controls":[` +
+				onCM + `"purl":"pkg:golang/github.com/quic-go/quic-go@v0.38.1%2Bincompatible","answer":"reported","severity":"HIGH","fixed_now":"0.38.2"}],"found":[` +
+				onCM + `"version":"v0.38.2+incompatible","purl":"pkg:golang/github.com/quic-go/quic-go@v0.38.2%2Bincompatible","answer":"not reported"}]}]`},
+		// An & in a package URL reads back as itself from the file.
+		{"an apk package", answered(issueInCM(92, "CVE-2023-5363", Package{Name: "libcrypto3", Installed: "3.1.2-r0", Fixed: "3.1.4-r0"},
+			SBOMComponent{Type: "operating-system", Name: "alpine", Version: "3.18.3"},
+			SBOMComponent{Type: "library", Name: "libcrypto3", Version: "3.1.4-r0", PURL: apk + "3.1.4-r0" + qualified})), 92, "resolved:fixed", []string{cmAmd},
+			`[{"name":"libcrypto3","recorded":"3.1.2-r0","fixed":"3.1.4-r0","shown":"fixed","controls":[` +
+				onCM + `"purl":"` + apk + "3.1.2-r0" + qualified + `","answer":"reported","severity":"HIGH","fixed_now":"3.1.4-r0"}],"found":[` +
+				onCM + `"version":"3.1.4-r0","purl":"` + apk + "3.1.4-r0" + qualified + `","answer":"not reported"}]}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := Lifecycle(tc.in)
+			c := closeFor(t, a, tc.number)
+			if c.Label != tc.label {
+				t.Errorf("label = %s, want %s:\n%s", c.Label, tc.label, c.Comment)
+			}
+			if c.Evidence.SBOM == nil {
+				t.Fatal("the evidence holds no sbom")
+			}
+			got, err := json.Marshal(c.Evidence.SBOM.Packages)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// json.Marshal writes & as \u0026, the same text to a parser.
+			if got := strings.ReplaceAll(string(got), `\u0026`, "&"); got != tc.packages {
+				t.Errorf("packages:\n%s\nwant:\n%s", got, tc.packages)
+			}
+			asked := []string{}
+			for _, check := range c.Evidence.SBOM.Checks {
+				asked = append(asked, check.Manifest)
+			}
+			if !slices.Equal(asked, tc.asked) {
+				t.Errorf("the file holds the documents of %q, want %q", asked, tc.asked)
+			}
+			checkEvidenceFile(t, c.Evidence, a.Checks)
+		})
+	}
+}

@@ -262,12 +262,12 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
 		{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{}, Manifests: []string{valkeyAmd}},
 	}
 	want := []Evidence{
-		{SchemaVersion: 1, Issue: 60, ID: "CVE-2026-00060", Action: "close", Reason: "absent", Label: "resolved:absent", Scanner: scanner,
+		{SchemaVersion: 2, Issue: 60, ID: "CVE-2026-00060", Action: "close", Reason: "absent", Label: "resolved:absent", Scanner: scanner,
 			FiledAgainst: filed, Examined: examined, Outside: []OutsideFinding{
 				{Repository: grafanaRepo, Manifest: grafanaAmd, Severity: "MEDIUM"},
 				{Repository: grafanaRepo, Manifest: grafanaArm, Severity: "MEDIUM"},
 			}},
-		{SchemaVersion: 1, Issue: 22, ID: "CVE-2026-27145", Action: "close", Reason: "absent", Label: "resolved:fixed", Scanner: scanner,
+		{SchemaVersion: 2, Issue: 22, ID: "CVE-2026-27145", Action: "close", Reason: "absent", Label: "resolved:fixed", Scanner: scanner,
 			FiledAgainst: []string{}, Examined: examined, Outside: []OutsideFinding{}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -309,6 +309,11 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
 	for _, is := range in.Issues {
 		c := closeFor(t, a, is.Number)
 		got[is.Number], labels[is.Number] = c.Evidence.SBOM, c.Label
+		checkEvidenceFile(t, c.Evidence, a.Checks)
+		// The documents were compared there: here the rest of each check is.
+		for i := range c.Evidence.SBOM.Checks {
+			c.Evidence.SBOM.Checks[i].Document = nil
+		}
 	}
 
 	wantLabels := map[int]string{70: "resolved:fixed", 71: "resolved:absent", 72: "resolved:fixed", 73: "resolved:absent",
@@ -322,27 +327,55 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
 	}
 
 	none := []string{}
-	inGrafana := PackageFound{Manifest: grafanaAmd, Version: "go1.26.4", Bumped: true}
-	inCM := PackageFound{Manifest: cmAmd, Version: "go1.27.0", Bumped: true}
-	notAsked := PackageFound{Manifest: cmAmd, Version: "go1.27.0", Bumped: false}
-	stdlibIn := func(found ...PackageFound) PackageEvidence {
-		return PackageEvidence{Name: "stdlib", Recorded: "v1.26.3", Fixed: "1.26.4", Found: append([]PackageFound{}, found...)}
+	// found is one occurrence in cert-manager's or grafana's SBOM.
+	found := func(manifest, name, version, answer string) PackageFound {
+		return PackageFound{Manifest: manifest, Version: version, PURL: comp(name, version).PURL, Answer: answer}
 	}
+	// control is the recorded version on one manifest, which the scanner reports.
+	control := func(manifest, purl, fixed string) PackageControl {
+		return PackageControl{Manifest: manifest, PURL: purl, Answer: "reported", Severity: "HIGH", FixedNow: fixed}
+	}
+	// asked is one check per manifest, its document left out.
+	asked := func(manifests ...string) []CheckEvidence {
+		checks := []CheckEvidence{}
+		for _, m := range manifests {
+			checks = append(checks, CheckEvidence{Manifest: m, AskedAt: "2026-09-05T06:31:00Z"})
+		}
+		return checks
+	}
+	const stdControl, grpc = "pkg:golang/stdlib@v1.26.3", "google.golang.org/grpc"
+	const grpcControl = "pkg:golang/google.golang.org/grpc@v1.82.1"
+	noControl := []PackageControl{}
+	inGrafana := found(grafanaAmd, "stdlib", "go1.26.4", "not reported")
+	inCM := found(cmAmd, "stdlib", "go1.27.0", "not reported")
+	stdlibIn := func(shown string, controls []PackageControl, occurrences ...PackageFound) PackageEvidence {
+		return PackageEvidence{Name: "stdlib", Recorded: "v1.26.3", Fixed: "1.26.4", Shown: shown, Controls: controls,
+			Found: append([]PackageFound{}, occurrences...)}
+	}
+	// The recorded version is the one grafana still holds, so it is reported there.
+	stillHeld := found(grafanaAmd, grpc, "v1.82.1", "reported")
+	stillHeld.Severity, stillHeld.FixedNow = "HIGH", "1.83.1"
 	want := map[int]*SBOMEvidence{
-		70: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Packages: []PackageEvidence{stdlibIn(inCM, inGrafana)}},
-		71: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Packages: []PackageEvidence{
-			{Name: "google.golang.org/grpc", Recorded: "v1.82.1", Fixed: "1.83.1", Found: []PackageFound{
-				{Manifest: cmAmd, Version: "v1.83.1", Bumped: true},
-				{Manifest: grafanaAmd, Version: "v1.82.1", Bumped: false},
-				{Manifest: grafanaAmd, Version: "v1.83.1", Bumped: true},
-			}}}},
-		72: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{
-			stdlibIn(inGrafana), {Name: "github.com/gone/pkg", Recorded: "v1.0.0", Found: []PackageFound{}}}},
-		73: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{
-			{Name: "stdlib", Fixed: "1.26.4", Found: []PackageFound{{Manifest: grafanaAmd, Version: "go1.26.4", Bumped: false}}}}},
-		74: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{}},
-		75: {Read: []string{cmAmd}, Missing: []string{valkeyAmd, valkeyArm}, Packages: []PackageEvidence{stdlibIn(notAsked)}},
-		76: {Read: none, Missing: none, Packages: []PackageEvidence{stdlibIn()}},
+		70: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Checks: asked(cmAmd, grafanaAmd), Packages: []PackageEvidence{
+			stdlibIn("fixed", []PackageControl{control(cmAmd, stdControl, "1.26.4"), control(grafanaAmd, stdControl, "1.26.4")}, inCM, inGrafana)}},
+		71: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Checks: asked(cmAmd, grafanaAmd), Packages: []PackageEvidence{
+			{Name: grpc, Recorded: "v1.82.1", Fixed: "1.83.1", Shown: "not shown",
+				Controls: []PackageControl{control(cmAmd, grpcControl, "1.83.1"), control(grafanaAmd, grpcControl, "1.83.1")},
+				Found: []PackageFound{
+					found(cmAmd, grpc, "v1.83.1", "not reported"),
+					stillHeld,
+					found(grafanaAmd, grpc, "v1.83.1", "not reported"),
+				}}}},
+		72: {Read: []string{grafanaAmd}, Missing: none, Checks: asked(grafanaAmd), Packages: []PackageEvidence{
+			stdlibIn("fixed", []PackageControl{control(grafanaAmd, stdControl, "1.26.4")}, inGrafana),
+			{Name: "github.com/gone/pkg", Recorded: "v1.0.0", Shown: "removed", Controls: noControl, Found: []PackageFound{}}}},
+		73: {Read: []string{grafanaAmd}, Missing: none, Checks: asked(), Packages: []PackageEvidence{
+			{Name: "stdlib", Fixed: "1.26.4", Shown: "not shown", Controls: noControl,
+				Found: []PackageFound{found(grafanaAmd, "stdlib", "go1.26.4", "not asked")}}}},
+		74: {Read: []string{grafanaAmd}, Missing: none, Checks: asked(), Packages: []PackageEvidence{}},
+		75: {Read: []string{cmAmd}, Missing: []string{valkeyAmd, valkeyArm}, Checks: asked(), Packages: []PackageEvidence{
+			stdlibIn("not asked", noControl, found(cmAmd, "stdlib", "go1.27.0", "not asked"))}},
+		76: {Read: none, Missing: none, Checks: asked(), Packages: []PackageEvidence{stdlibIn("not asked", noControl)}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		g, _ := json.Marshal(got)
@@ -441,7 +474,7 @@ func TestLifecycle_ACoveredCloseCarriesItsCoveringArtifacts(t *testing.T) {
 
 	none := []string{}
 	covered := func(number int, id, label string, filed []string, covering ...CoveringArtifact) Evidence {
-		return Evidence{SchemaVersion: 1, Issue: number, ID: id, Action: "close", Reason: "covered", Label: label,
+		return Evidence{SchemaVersion: 2, Issue: number, ID: id, Action: "close", Reason: "covered", Label: label,
 			Scanner:      EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
 			FiledAgainst: filed,
 			Examined: []ExaminedDigest{
@@ -574,7 +607,7 @@ func TestLifecycle_AReopenCarriesTheReportsThatNameItsFinding(t *testing.T) {
 
 	grafanaTags, cmTags := []string{"13-alpine3.23", "13.1.5-alpine3.23"}, []string{"1.21.1-alpine3.23"}
 	reopened := func(number int, id string, filed []string, outside []OutsideFinding, reported ...ReportedFinding) Evidence {
-		return Evidence{SchemaVersion: 1, Issue: number, ID: id, Action: "reopen", Reason: "reported",
+		return Evidence{SchemaVersion: 2, Issue: number, ID: id, Action: "reopen", Reason: "reported",
 			Scanner:      EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
 			FiledAgainst: filed,
 			Examined: []ExaminedDigest{

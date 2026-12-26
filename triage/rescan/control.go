@@ -274,10 +274,12 @@ type grading struct {
 
 // controlGrade is the grade the scanner's answers give (Req 6.78, 6.56), with
 // its evidence lines, the packages' evidence, the documents it wants asked and
-// the manifests it waits for. A package is fixed only where the finding is still
-// reported on every control and on no version found, so no version is compared
-// here. Without a control's report the silence on the versions found shows
-// nothing, and neither does a version found that is not read.
+// the manifests it waits for. A package's line and what its evidence says are
+// written from one reading of the answers. A package is fixed only where the
+// finding is still reported on every control and on no version found, so no
+// version is compared here. Without a control's report the silence on the
+// versions found shows nothing, and neither does a version found that is not
+// read.
 func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) (g grading) {
 	type manifestAsked struct {
 		manifest string
@@ -303,73 +305,83 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 		asked = append(asked, manifestAsked{m, byPackage, answer})
 	}
 
-	fixed, notShown := 0, 0
 	for _, p := range is.Packages {
-		e := PackageEvidence{Name: p.Name, Recorded: p.Installed, Fixed: p.Fixed, Found: []PackageFound{}}
+		e := PackageEvidence{Name: p.Name, Recorded: p.Installed, Fixed: p.Fixed, Controls: []PackageControl{}, Found: []PackageFound{}}
 		if p.Installed == "" {
-			e.Found = foundIn(p, sboms)
+			e.Shown, e.Found = "not shown", foundIn(p, sboms)
 			g.packages = append(g.packages, e)
-			notShown++
 			g.lines = append(g.lines, fmt.Sprintf("- `%s`: the issue recorded no installed version, so no bump can be shown", p.Name))
 			continue
 		}
 		var found, reported, unread []string
 		var onControl ControlFinding // the first control's, for the line
-		controls, silent := 0, 0
+		silent := 0
 		for _, a := range asked {
 			check := a.packages[p.Name]
 			for _, ref := range check.controls {
+				control := PackageControl{Manifest: a.manifest, PURL: ref, Answer: answerNotReported}
 				f, ok := findingOn(a.answer, ref, is.ID)
+				if ok {
+					control.Answer, control.Severity, control.FixedNow = answerReported, f.Severity, f.Fixed
+				}
 				switch {
 				case !ok:
 					silent++
 				case onControl.ID == "":
 					onControl = f
 				}
-				controls++
+				e.Controls = append(e.Controls, control)
 			}
 			for _, c := range check.found {
-				f, ok := findingOn(a.answer, c.PURL, is.ID)
-				// A version not read was not asked: silence on it is no bump.
-				read := readableVersion(c.PURL)
-				e.Found = append(e.Found, PackageFound{Manifest: a.manifest, Version: c.Version, Bumped: read && !ok})
+				occurrence := PackageFound{Manifest: a.manifest, Version: c.Version, PURL: c.PURL, Answer: answerNotReported}
 				at := fmt.Sprintf("%s (%s)", c.Version, short(a.manifest))
 				found = append(found, at)
+				// A report counts whatever the version's form. Silence on a
+				// version not read shows nothing, also where the document holds
+				// it as a control.
+				f, ok := findingOn(a.answer, c.PURL, is.ID)
 				switch {
 				case ok:
+					occurrence.Answer, occurrence.Severity, occurrence.FixedNow = answerReported, f.Severity, f.Fixed
 					reported = append(reported, fmt.Sprintf("%s (%s; %s)", c.Version, short(a.manifest), f.verdict()))
-				case !read:
+				case !readableVersion(c.PURL):
+					occurrence.Answer = answerNotRead
 					unread = append(unread, at)
 				}
+				e.Found = append(e.Found, occurrence)
 			}
 		}
-		g.packages = append(g.packages, e)
 		head := fmt.Sprintf("- `%s` recorded %s when filed; ", p.Name, p.Installed)
 		switch {
 		case len(found) == 0:
+			e.Shown = "removed"
 			line := head + "in no supported manifest's SBOM now"
 			if p.Fixed != "" {
 				line += "; fixed in " + p.Fixed
 			}
 			g.lines = append(g.lines, line)
 		case len(reported) > 0:
-			notShown++
+			e.Shown = "not shown"
 			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the scanner still reports %s on %s", is.ID, strings.Join(reported, ", ")))
 		case len(unread) > 0:
-			notShown++
+			e.Shown = "not shown"
 			g.lines = append(g.lines, head+"no fix shown: the scanner is not known to read "+strings.Join(unread, ", "))
-		case controls == 0 || silent > 0:
-			notShown++
+		case len(e.Controls) == 0 || silent > 0:
+			e.Shown = "not shown"
 			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the scanner no longer reports %s on that version itself, so its silence shows nothing on %s", is.ID, strings.Join(found, ", ")))
 		default:
-			fixed++
+			e.Shown = "fixed"
 			g.lines = append(g.lines, head+fmt.Sprintf("the scanner still reports %s on it (%s) and on no version found now: %s", is.ID, onControl.verdict(), strings.Join(found, ", ")))
 		}
+		g.packages = append(g.packages, e)
+	}
+	shown := func(what string) bool {
+		return slices.ContainsFunc(g.packages, func(p PackageEvidence) bool { return p.Shown == what })
 	}
 	switch {
-	case notShown > 0:
+	case shown("not shown"):
 		g.grade = "absent"
-	case fixed > 0:
+	case shown("fixed"):
 		g.grade = "fixed"
 	default:
 		g.grade = "removed"

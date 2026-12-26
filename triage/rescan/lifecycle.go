@@ -746,7 +746,7 @@ func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanne
 	default:
 		g = sbomGrade(is, manifests, sboms, in.Control)
 	}
-	e := absentEvidence(is, in.labelFor(g.grade), examined, sightings, scanner, in, g.packages)
+	e := absentEvidence(is, in.labelFor(g.grade), examined, sightings, scanner, in, g)
 	reason := fmt.Sprintf("Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today.", is.ID)
 	return e, commentOf(reason, g.lines, e, in.EvidenceLines), g
 }
