@@ -4,8 +4,8 @@
 # The validate-side check for Req 7.18 (task 29.2), built one case at a time.
 # It holds six kinds of place to the two names <root>/catalogue-policy.yaml
 # declares; root defaults to the repository this script sits in. With these
-# six every place of the criterion is read; what is still missing is the
-# refusals of exit 2 (last paragraph).
+# six every place of the criterion is read; what is still missing is some of
+# the refusals of exit 2 (last paragraph).
 #
 # Held to the source repository,
 # verification.provenance.expectations.source_repository: in the policy file,
@@ -43,12 +43,20 @@
 # definition's, the key (dotted, the source annotation's own name in double
 # quotes), the value, the declared name that place is held to (that one alone)
 # and the criterion; a place that agrees is not named, and no all-green line
-# stands beside a fault. Exit 2 and its refusals are not built yet: with no
-# catalogue-policy.yaml under the root, a policy file or a definition that
-# does not parse as one YAML document, a policy file that declares no source
-# repository or no registry namespace as text, or a place written as a list or
-# a map, python3 stops with its own error on standard error and a status that
-# is not 0, and prints no verdict line.
+# stands beside a fault. Exit 2 when the policy file does not declare one of
+# its two names as text, the source repository asked first: the key not
+# written, empty, written with no value, or no text (a list, a map, a number,
+# true, false or a date). Then no place is judged, the places held to the
+# other name neither, since a verdict on them alone would read as a verdict on
+# the tree: one line on standard error that starts with
+# '::error::lint-catalogue-name: ', names catalogue-policy.yaml and the key
+# and cites the criterion, and nothing on standard output. A policy file that
+# parses and declares nothing, an empty one or one that is no map, gets that
+# refusal for the source repository. The other refusals of exit 2 are not
+# built yet: with no catalogue-policy.yaml under the root, a policy file or a
+# definition that does not parse as one YAML document, or a place written as a
+# list or a map, python3 stops with its own error on standard error and a
+# status that is not 0, and prints no verdict line.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -93,11 +101,12 @@ doc = compose(POLICY)
 def declared(key, what):
     # A declared name, as text. Without it there is no name to hold a place
     # to, and a verdict against an empty name or against a number read as
-    # text would be a guess. The refusal of the contract (exit 2) is not built
-    # yet, so the run stops here with no verdict line.
+    # text would be a guess: the run is refused before any place is judged,
+    # the places held to the other name too.
     node = at(doc, key)
     if not (isinstance(node, yaml.ScalarNode) and node.tag == "tag:yaml.org,2002:str" and node.value):
-        sys.exit("lint-catalogue-name: %s declares no %s as text (%s), so no place is judged and no verdict is given" % (POLICY, what, key))
+        print("::error::lint-catalogue-name: %s declares no %s as text (%s), so there is no name to hold a place to and no place is judged (Req 7.18)" % (POLICY, what, key), file=sys.stderr)
+        sys.exit(2)
     return node.value
 
 source = declared(SOURCE_KEY, "source repository")
