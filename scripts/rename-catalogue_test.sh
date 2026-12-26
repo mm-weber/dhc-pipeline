@@ -18,6 +18,13 @@
 #     file declares it. So the policy file's control digest
 #     ghcr.io/acme/dhc/alpha@sha256:... and a definition's image: line
 #     ghcr.io/acme/dhc/alpha come to stand under ghcr.io/globex/hardened;
+#   the namespace inside a regular expression, where the dot of its host
+#     stands escaped and the plain text is not there: with one backslash, as
+#     a shell script writes the expression, ghcr\.io/acme/dhc/[a-z0-9-]+, and
+#     with two, as a JSON5 string writes it, ghcr\\.io/acme/dhc/[^\\s\"']+.
+#     The new namespace is on the same host, so the escaped host keeps every
+#     byte, its backslashes too, and the path behind it is written:
+#     ghcr\.io/globex/hardened/[a-z0-9-]+;
 #   the repository in three spellings: in an address,
 #     https://github.com/acme/catalogue (a signer identity, the builder
 #     identity, a definition's source annotation), in a Go module path, where
@@ -52,6 +59,7 @@ RENAME="$HERE/rename-catalogue.sh"
 REPOSITORY=acme/catalogue
 SOURCE=https://github.com/$REPOSITORY
 NAMESPACE=ghcr.io/acme/dhc
+NAMESPACE_PATH=${NAMESPACE#*/} # the namespace behind its host: acme/dhc
 NEW_REPOSITORY=globex/images
 NEW_SOURCE=https://github.com/$NEW_REPOSITORY
 NEW_NAMESPACE=ghcr.io/globex/hardened
@@ -196,6 +204,49 @@ Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software, to deal in the software without restriction.
 EOF
 }
+# renovate: the sandbox's Renovate configuration, renovate.json5, written from one fixed text of 22 lines:
+#   line  9  a matchStrings pattern: the namespace inside a regular expression, the dot of its host escaped with two backslashes, as a
+#            JSON5 string writes one
+#   line 17  matchPackageNames: the namespace, plain
+# No other line holds either name: line 7 is a regular expression too, and its escaped dot stands before a file's ending and in no host.
+# The here-document is quoted, so the shell reads nothing in it and every backslash, quote and dollar sign is written as it stands here.
+# So the fork's namespace is written out in this text and is not taken from NAMESPACE
+renovate() {
+  put renovate.json5 <<'EOF'
+{
+  // a fork's Renovate configuration of the sandbox, cut down to one custom manager and one package rule
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  customManagers: [
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^chart/.+/(config/values-hardened|values)\\.yaml$/"],
+      matchStrings: [
+        "repository:\\s*(?<depName>ghcr\\.io/acme/dhc/[^\\s\"']+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})",
+      ],
+      datasourceTemplate: "docker",
+    },
+  ],
+  packageRules: [
+    {
+      matchDatasources: ["docker"],
+      matchPackageNames: ["ghcr.io/acme/dhc/**"],
+      matchUpdateTypes: ["digest"],
+      automerge: true,
+    },
+  ],
+}
+EOF
+}
+# grep_script: a script of the sandbox, scripts/check.sh, written from one fixed text of 3 lines:
+#   line 3  a grep pattern: the namespace inside a regular expression, the dot of its host escaped with one backslash
+# No other line holds either name, and no line holds the namespace plain. The here-document is quoted, as renovate's is
+grep_script() {
+  put scripts/check.sh <<'EOF'
+#!/usr/bin/env bash
+# a check of the sandbox, cut down to one line: a reference is held to the namespace by a regular expression
+grep -E '^ghcr\.io/acme/dhc/[a-z0-9-]+$' "$1"
+EOF
+}
 # fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
 fresh() {
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") || stop "a sandbox could not be made under $TOP"
@@ -304,6 +355,33 @@ if ! { reads catalogue-policy.yaml 12 "      identity: $NEW_SOURCE/.github/workf
        reads .github/rulesets/main.json 5 "  \"source\": \"$NEW_REPOSITORY\"," &&
        kept LICENSE; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 5; fi
+
+# 3: the namespace inside a regular expression is rewritten behind its escaped host, with one backslash and with two (Req 7.19).
+# a regular expression that matches the namespace writes the dot of ghcr.io escaped, so the text ghcr.io/acme/dhc does not stand there, and
+# a command that replaces that text alone leaves the line. How many backslashes stand before the dot is the file's matter: a JSON5 string
+# writes two for one, renovate.json5 line 9, and a shell script writes one, scripts/check.sh line 3.
+# both namespaces are on ghcr.io, so nothing of the host is written: each line keeps every byte up to the first slash, its backslashes
+# too, and the path behind it becomes the new one. A command that writes the new namespace whole where the escaped one stood puts a plain
+# dot where an escaped one was, and one that reads the JSON5 string and writes it again moves the backslashes.
+# renovate.json5 holds the namespace plain too, on line 17, so that file is written either way and line 9 alone says whether the escaped
+# spelling was seen. scripts/check.sh holds it escaped and in no other way, so that file is written, and counted, for the escaped
+# spelling alone: the sandbox tracks three files and the run writes 3.
+# the two lines wanted stand in quoted here-documents, as their files do: in double quotes the shell would take a backslash of each pair
+name="the namespace inside a regular expression is rewritten behind its escaped host, with one backslash and with two: exit 0, the matchStrings line of renovate.json5 and the grep line of scripts/check.sh under the new namespace with every backslash as it was, the plain line of renovate.json5 under the new namespace, no line of either file with acme/dhc, a closing line that starts with wrote 3 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+IFS= read -r in_json5 <<'EOF'
+        "repository:\\s*(?<depName>ghcr\\.io/globex/hardened/[^\\s\"']+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})",
+EOF
+IFS= read -r in_shell <<'EOF'
+grep -E '^ghcr\.io/globex/hardened/[a-z0-9-]+$' "$1"
+EOF
+fresh; policy; renovate; grep_script; commit
+run
+if ! { reads renovate.json5 9 "$in_json5" &&
+       reads scripts/check.sh 3 "$in_shell" &&
+       reads renovate.json5 17 "      matchPackageNames: [\"$NEW_NAMESPACE/**\"]," &&
+       free_of renovate.json5 "$NAMESPACE_PATH" &&
+       free_of scripts/check.sh "$NAMESPACE_PATH"; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else wrote "$name" 3; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
