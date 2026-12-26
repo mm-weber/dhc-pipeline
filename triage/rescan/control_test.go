@@ -493,6 +493,10 @@ func TestControlDocument_AnApkPackageNamesItsSourceAndItsSystem(t *testing.T) {
 	// No upstream qualifier: the package is its own source.
 	openssh := SBOMComponent{Type: "library", Name: "openssh", Version: "9.3_p2-r3",
 		PURL: "pkg:apk/alpine/openssh@9.3_p2-r3?arch=x86_64&distro=alpine-3.18.3"}
+	// A source package with a "+" in its name.
+	gtk := SBOMComponent{Type: "library", Name: "gtk-update-icon-cache", Version: "3.24.38-r1",
+		PURL: "pkg:apk/alpine/gtk-update-icon-cache@3.24.38-r1?arch=x86_64&distro=alpine-3.18.3&upstream=gtk+3.0"}
+	const gtkControl = "pkg:apk/alpine/gtk-update-icon-cache@3.24.37-r0?arch=x86_64&distro=alpine-3.18.3&upstream=gtk+3.0"
 	// Named like the operating system, and no apk package.
 	npm := SBOMComponent{Type: "library", Name: "alpine", Version: "1.0", PURL: "pkg:npm/alpine@1.0.0"}
 	sbom := []SBOMComponent{system, libcrypto, npm}
@@ -537,6 +541,15 @@ func TestControlDocument_AnApkPackageNamesItsSourceAndItsSystem(t *testing.T) {
 			`{"type":"library","bom-ref":"` + openssh.PURL + `","name":"openssh","version":"9.3_p2-r3","purl":"` + openssh.PURL + `",
 				"properties":[{"name":"aquasecurity:trivy:SrcName","value":"openssh"},{"name":"aquasecurity:trivy:SrcVersion","value":"9.3_p2-r3"}]}`,
 		}},
+		// In a package URL a "+" is itself: read as a space, the source would be one
+		// the scanner does not know.
+		{"an upstream with a +", issue("gtk-update-icon-cache", "3.24.37-r0", "3.24.38-r1"), []SBOMComponent{system, gtk}, []string{
+			entry,
+			`{"type":"library","bom-ref":"` + gtkControl + `","name":"gtk-update-icon-cache","version":"3.24.37-r0","purl":"` + gtkControl + `",
+				"properties":[{"name":"aquasecurity:trivy:SrcName","value":"gtk+3.0"},{"name":"aquasecurity:trivy:SrcVersion","value":"3.24.37-r0"}]}`,
+			`{"type":"library","bom-ref":"` + gtk.PURL + `","name":"gtk-update-icon-cache","version":"3.24.38-r1","purl":"` + gtk.PURL + `",
+				"properties":[{"name":"aquasecurity:trivy:SrcName","value":"gtk+3.0"},{"name":"aquasecurity:trivy:SrcVersion","value":"3.24.38-r1"}]}`,
+		}},
 		// The operating-system entry is no occurrence of a package named like it.
 		{"a package named like the system", issue("alpine", "0.9.0", ""), sbom, []string{
 			entry,
@@ -580,5 +593,168 @@ func TestControlDocument_AnApkPackageNamesItsSourceAndItsSystem(t *testing.T) {
 		if slices.ContainsFunc(asked, func(c map[string]any) bool { return c["type"] == "operating-system" || c["bom-ref"] == "os" }) {
 			t.Errorf("the document holds an operating-system entry the SBOM lacks:\n%s", doc)
 		}
+	})
+}
+
+// -----------------------------------------------------------------------------
+// a close without an answer is held (Req 6.78)
+// -----------------------------------------------------------------------------
+
+// A closed issue's label is never graded again, so a grade on a missing answer
+// would stay. The issue is left open and the next run decides it.
+func TestLifecycle_ACloseWithoutAnAnswerIsHeld(t *testing.T) {
+	const (
+		cmKey      = "90/42a9c93208a95fab3c78dbecf68b4f4a505da1ef05fc4deb2d0aaaaaaaaaaaaa"
+		grafanaKey = "90/cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
+		both       = "sha256:42a9c93208a9…, sha256:cc46dc5b6979…"
+		cmAlone    = "sha256:42a9c93208a9…"
+	)
+	// held says that number waits for the manifests named, and that nothing but
+	// the wait comes out for it.
+	held := func(t *testing.T, a LifecycleActions, number int, id, manifests string) {
+		t.Helper()
+		want := []KeptIssue{{number, id, "the control check gave no answer for manifest(s) " + manifests + ", so nothing is graded and the close waits for the next run (Req 6.78)"}}
+		if !slices.Equal(a.Held, want) {
+			t.Errorf("Held = %+v, want %+v", a.Held, want)
+		}
+		if !slices.Equal(a.Kept, want) {
+			t.Errorf("Kept = %+v, want %+v", a.Kept, want)
+		}
+		// A close carries the comment, the label and the evidence.
+		for _, c := range a.Close {
+			t.Errorf("#%d closes %s on a missing answer:\n%s", c.Number, c.Label, c.Comment)
+		}
+		if len(a.Relabel) != 0 {
+			t.Errorf("a label changes while the close waits: %+v", a.Relabel)
+		}
+	}
+
+	t.Run("1 no answer at all", func(t *testing.T) {
+		a := Lifecycle(lifecycle90())
+		held(t, a, 90, "CVE-2026-00090", both)
+		keys := []string{}
+		for _, c := range a.Checks {
+			keys = append(keys, c.Key())
+		}
+		if want := []string{cmKey, grafanaKey}; !slices.Equal(keys, want) {
+			t.Errorf("the documents wanted have the keys %q, want %q", keys, want)
+		}
+	})
+
+	t.Run("2 an answer given on another document", func(t *testing.T) {
+		in := answered(lifecycle90())
+		answer, ok := in.Control[cmKey]
+		if !ok {
+			t.Fatalf("no answer under %s in %+v", cmKey, in.Control)
+		}
+		answer.DocumentSHA256 = strings.Repeat("0", 64)
+		in.Control[cmKey] = answer
+		held(t, Lifecycle(in), 90, "CVE-2026-00090", cmAlone)
+	})
+
+	// Neither a close on coverage nor a reopen rests on the scanner's answers.
+	t.Run("3 a covered close and a reopen beside it", func(t *testing.T) {
+		in := lifecycle90()
+		in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, exception("CVE-2026-39822"))}
+		in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+		in.Issues = append(in.Issues,
+			CVEIssue{Number: 26, ID: "CVE-2026-39822", State: "open", Images: []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"},
+				Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+			CVEIssue{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"cve", "resolved:fixed"}})
+		a := Lifecycle(in)
+
+		if len(a.Held) != 1 || a.Held[0].Number != 90 {
+			t.Errorf("Held = %+v, want #90 alone", a.Held)
+		}
+		if len(a.Close) != 1 || a.Close[0].Number != 26 || a.Close[0].Label != "resolved:accepted" {
+			t.Errorf("want one close, #26 as resolved:accepted; got %+v", a.Close)
+		} else {
+			for _, want := range []string{"Req 6.53", "triage/accepted-risk/grafana.yaml", "transfer: waiting on a grafana release", grafanaAmd[:19]} {
+				if !strings.Contains(a.Close[0].Comment, want) {
+					t.Errorf("#26: comment lacks %q:\n%s", want, a.Close[0].Comment)
+				}
+			}
+		}
+		if len(a.Reopen) != 1 || a.Reopen[0].Number != 39 || !slices.Equal(a.Reopen[0].RemoveLabels, []string{"resolved:fixed"}) {
+			t.Errorf("want one reopen, #39, its resolved label removed; got %+v", a.Reopen)
+		} else {
+			for _, want := range []string{"Req 6.57", cmIdx[:19], cmAmd[:19], "HIGH"} {
+				if !strings.Contains(a.Reopen[0].Comment, want) {
+					t.Errorf("#39: comment lacks %q:\n%s", want, a.Reopen[0].Comment)
+				}
+			}
+		}
+	})
+
+	// What the issue and the SBOMs settle alone asks the scanner nothing, so
+	// there is no answer to wait for.
+	t.Run("4 closes that ask the scanner nothing", func(t *testing.T) {
+		in := lifecycle90()
+		in.SBOMs[cmAmd] = []SBOMComponent{}
+		cut, ok := ParseCVEIssue(80, "OPEN", nil, cutBody("CVE-2026-00080", []string{grafanaRepo}, "1 of 2", "`stdlib` v1.26.3 → fixed in 1.26.4"))
+		if !ok {
+			t.Fatal("the cut issue is ours")
+		}
+		in.Issues = append(in.Issues, cut,
+			CVEIssue{Number: 74, ID: "CVE-2026-00074", State: "open", Images: []string{grafanaRepo}},
+			CVEIssue{Number: 76, ID: "CVE-2026-00076", State: "open", Images: []string{"ghcr.io/mm-weber/dhc/drill-app:1"}, Packages: std},
+			CVEIssue{Number: 85, ID: "CVE-2026-00085", State: "open", Images: []string{grafanaRepo}, Packages: gone})
+		a := Lifecycle(in)
+
+		for _, tc := range []struct {
+			number      int
+			label, line string
+		}{
+			{74, "resolved:absent", "- the issue records no package, so no version bump can be shown; the finding is absent from every report"},
+			{76, "resolved:absent", "- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (ghcr.io/mm-weber/dhc/drill-app)"},
+			{80, "resolved:absent", "- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, 1 of 2 left out, and the SBOMs of the images left out are not read"},
+			{85, "resolved:removed", "- `github.com/gone/pkg` recorded v1.0.0 when filed; in no supported manifest's SBOM now"},
+			{90, "resolved:absent", "- no bump is claimed, the finding is absent from every report: no verified SBOM with components for manifest(s) sha256:42a9c93208a9…"},
+		} {
+			c := closeFor(t, a, tc.number)
+			if c.Label != tc.label {
+				t.Errorf("#%d: label = %s, want %s:\n%s", tc.number, c.Label, tc.label, c.Comment)
+			}
+			if !slices.Contains(strings.Split(c.Comment, "\n"), tc.line) {
+				t.Errorf("#%d: the comment lacks the line %q:\n%s", tc.number, tc.line, c.Comment)
+			}
+		}
+		if len(a.Held) != 0 {
+			t.Errorf("Held = %+v, want none", a.Held)
+		}
+		for _, c := range a.Checks {
+			t.Errorf("#%d wants a document asked on %s:\n%s", c.Issue, c.Manifest, c.Document)
+		}
+	})
+
+	// Case 2 from the SBOM's side. Read on the old answer, the version that came
+	// in since was never asked, and its silence would look like fixed.
+	t.Run("5 the SBOM changed between asking and deciding", func(t *testing.T) {
+		in := answered(lifecycle90())
+		in.SBOMs[cmAmd] = []SBOMComponent{comp("stdlib", "go1.27.6")}
+		held(t, Lifecycle(in), 90, "CVE-2026-00090", cmAlone)
+	})
+
+	// Nothing is graded on part of the answers, not even a verdict that the
+	// missing one could not turn into fixed.
+	t.Run("6 one package not shown already, another manifest unanswered", func(t *testing.T) {
+		const older = "pkg:golang/stdlib@1.26.11"
+		in := lifecycle90()
+		in.SBOMs[grafanaAmd] = []SBOMComponent{comp("stdlib", "go1.26.11")}
+		in.SBOMs[cmAmd] = []SBOMComponent{comp("golang.org/x/crypto", "v0.54.0")}
+		in.Issues[0].Packages = append(in.Issues[0].Packages, Package{Name: "golang.org/x/crypto", Installed: "v0.50.0", Fixed: "0.52.0"})
+		in = answered(in, older)
+
+		// With both answers, grafana's alone shows stdlib not fixed.
+		const notShown = "- `stdlib` recorded v1.27.4 when filed; no fix shown: the scanner still reports CVE-2026-00090 on go1.26.11 (sha256:cc46dc5b6979…; HIGH, fixed in 1.26.12, 1.27.5)"
+		if c := closeFor(t, Lifecycle(in), 90); c.Label != "resolved:absent" || !slices.Contains(strings.Split(c.Comment, "\n"), notShown) {
+			t.Fatalf("with every answer: label = %s, want resolved:absent with the line %q:\n%s", c.Label, notShown, c.Comment)
+		}
+
+		if _, ok := in.Control[cmKey]; !ok {
+			t.Fatalf("no answer under %s in %+v", cmKey, in.Control)
+		}
+		delete(in.Control, cmKey)
+		held(t, Lifecycle(in), 90, "CVE-2026-00090", cmAlone)
 	})
 }

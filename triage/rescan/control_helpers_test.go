@@ -27,7 +27,12 @@ func documentComponents(c ControlCheck) []controlComponent {
 // decideWith is decideWithFindings for a scanner that has at most one finding
 // on a component.
 func decideWith(in LifecycleInputs, says func(c ControlCheck, ref string) (ControlFinding, bool)) LifecycleActions {
-	return decideWithFindings(in, func(c ControlCheck, ref string) []ControlFinding {
+	return Lifecycle(answeredWith(in, says))
+}
+
+// answeredWith is answeredWithFindings for that scanner.
+func answeredWith(in LifecycleInputs, says func(c ControlCheck, ref string) (ControlFinding, bool)) LifecycleInputs {
+	return answeredWithFindings(in, func(c ControlCheck, ref string) []ControlFinding {
 		if f, ok := says(c, ref); ok {
 			return []ControlFinding{f}
 		}
@@ -39,6 +44,12 @@ func decideWith(in LifecycleInputs, says func(c ControlCheck, ref string) (Contr
 // between: once to learn which documents it wants asked, then again with an
 // answer to each of them, saying of every component what says returns.
 func decideWithFindings(in LifecycleInputs, says func(c ControlCheck, ref string) []ControlFinding) LifecycleActions {
+	return Lifecycle(answeredWithFindings(in, says))
+}
+
+// answeredWithFindings is in with those answers, for a test that changes them,
+// or the inputs, before the second run.
+func answeredWithFindings(in LifecycleInputs, says func(c ControlCheck, ref string) []ControlFinding) LifecycleInputs {
 	checks := Lifecycle(in).Checks
 	// in is a copy but its maps are not: the answers go into a map of their own.
 	in.Control = maps.Clone(in.Control)
@@ -54,13 +65,18 @@ func decideWithFindings(in LifecycleInputs, says func(c ControlCheck, ref string
 		}
 		in.Control[c.Key()] = a
 	}
-	return Lifecycle(in)
+	return in
 }
 
 // decide is decideWith a scanner that still knows the finding: it reports
 // every component at a version the issue recorded, and those named in reported.
 func decide(in LifecycleInputs, reported ...string) LifecycleActions {
-	return decideWith(in, func(c ControlCheck, ref string) (ControlFinding, bool) {
+	return Lifecycle(answered(in, reported...))
+}
+
+// answered is in with the answers of that scanner.
+func answered(in LifecycleInputs, reported ...string) LifecycleInputs {
+	return answeredWith(in, func(c ControlCheck, ref string) (ControlFinding, bool) {
 		is := in.Issues[slices.IndexFunc(in.Issues, func(is CVEIssue) bool { return is.Number == c.Issue })]
 		components := documentComponents(c)
 		asked := components[slices.IndexFunc(components, func(x controlComponent) bool { return x.BOMRef == ref })]

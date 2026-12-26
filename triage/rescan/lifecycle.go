@@ -551,8 +551,14 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		if slices.ContainsFunc(sightings[is.ID], func(s sighting) bool { return len(s.coverage) > 0 }) {
 			conclude = closeCovered
 		}
-		evidence, comment, checks := conclude(is, sightings[is.ID], examined, scanner, in)
-		out.Checks = append(out.Checks, checks...)
+		evidence, comment, g := conclude(is, sightings[is.ID], examined, scanner, in)
+		out.Checks = append(out.Checks, g.checks...) // held or not: they are what gets asked
+		// Req 6.78: a closed issue is not graded again, so a grade on a missing
+		// answer would stay.
+		if len(g.waiting) > 0 {
+			hold("the control check gave no answer for manifest(s) " + strings.Join(g.waiting, ", ") + ", so nothing is graded and the close waits for the next run (Req 6.78)")
+			continue
+		}
 		out.Close = append(out.Close, CloseAction{Number: is.Number, ID: is.ID, Label: evidence.Label,
 			RemoveLabels: without(in.resolvedLabels(is.Labels), evidence.Label), Comment: comment, Evidence: evidence})
 	}
@@ -682,7 +688,7 @@ func cutLine(line string) string {
 // closeCovered: Req 6.53, graded by the covering artifacts (Req 6.56). The
 // weakest grade wins: an exception anywhere is `accepted`, else a
 // not_affected statement anywhere, else every cover is a fixed statement.
-func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string, []ControlCheck) {
+func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string, grading) {
 	grade := "fixed"
 	for _, s := range sightings {
 		for _, c := range s.coverage {
@@ -714,37 +720,35 @@ func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scann
 		lines = append(lines, line)
 	}
 	reason := fmt.Sprintf("Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists %s lists it as covered.", is.ID)
-	return e, commentOf(reason, lines, e, in.EvidenceLines), nil // coverage asks the scanner nothing
+	return e, commentOf(reason, lines, e, in.EvidenceLines), grading{} // coverage asks the scanner nothing
 }
 
 // closeAbsent: Req 6.52, graded by the attested SBOMs (Req 6.56) and the
 // scanner's answers about them (Req 6.78): `fixed` only when the scanner still
 // reports the finding on every recorded version and on no version found,
 // `removed` when the packages left every SBOM, `absent` otherwise, and never a
-// claim without every examined manifest's SBOM in hand. The
+// claim without every examined manifest's SBOM in hand. A document without an
+// answer is named in the grading, and Lifecycle then holds the close. The
 // SBOMs read are those of the images the issue names; an issue naming none
 // is read over every supported digest's (Req 6.56). An issue whose images row
 // was cut when it was filed (Req 6.75) is `absent` whatever the SBOMs say: the
 // repositories left out are not named, so their SBOMs are not read.
-func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string, []ControlCheck) {
+func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string, grading) {
 	manifests, sboms, named := issueManifests(is, examined, in.SBOMs)
-	var grade string
-	var lines []string
-	var packages []PackageEvidence // nil: graded without the scanner
-	var checks []ControlCheck
+	var g grading
 	switch {
 	case is.LeftOut > 0:
-		grade = "absent"
-		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, %d of %d left out, and the SBOMs of the images left out are not read", is.LeftOut, is.Affected)}
+		g.grade = "absent"
+		g.lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, %d of %d left out, and the SBOMs of the images left out are not read", is.LeftOut, is.Affected)}
 	case len(is.Images) > 0 && len(manifests) == 0:
-		grade = "absent"
-		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (%s)", strings.Join(named, ", "))}
+		g.grade = "absent"
+		g.lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (%s)", strings.Join(named, ", "))}
 	default:
-		grade, lines, packages, checks = sbomGrade(is, manifests, sboms, in.Control)
+		g = sbomGrade(is, manifests, sboms, in.Control)
 	}
-	e := absentEvidence(is, in.labelFor(grade), examined, sightings, scanner, in, packages)
+	e := absentEvidence(is, in.labelFor(g.grade), examined, sightings, scanner, in, g.packages)
 	reason := fmt.Sprintf("Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today.", is.ID)
-	return e, commentOf(reason, lines, e, in.EvidenceLines), checks
+	return e, commentOf(reason, g.lines, e, in.EvidenceLines), g
 }
 
 // issueManifests picks the manifests whose SBOMs grade the issue: those of
@@ -797,9 +801,9 @@ func imageRepo(image string) string {
 // issue and the SBOMs settle alone, else what the scanner's answers give. A line
 // says its verdict before any list, so shortening it cuts the list, not the
 // verdict.
-func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) (string, []string, []PackageEvidence, []ControlCheck) {
+func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) grading {
 	if len(is.Packages) == 0 {
-		return "absent", []string{"- the issue records no package, so no version bump can be shown; the finding is absent from every report"}, nil, nil
+		return grading{grade: "absent", lines: []string{"- the issue records no package, so no version bump can be shown; the finding is absent from every report"}}
 	}
 	var missing []string
 	for _, m := range manifests {
@@ -808,7 +812,7 @@ func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent
 		}
 	}
 	if len(missing) > 0 {
-		return "absent", []string{"- no bump is claimed, the finding is absent from every report: no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ")}, nil, nil
+		return grading{grade: "absent", lines: []string{"- no bump is claimed, the finding is absent from every report: no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ")}}
 	}
 	return controlGrade(is, manifests, sboms, answers)
 }

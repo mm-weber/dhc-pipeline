@@ -6,6 +6,7 @@ package rescan
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -261,13 +262,23 @@ func (f ControlFinding) verdict() string {
 	return f.Severity + ", fixed in " + f.Fixed
 }
 
+// grading is the grade of a close on absence with what it rests on, and what it
+// still waits for.
+type grading struct {
+	grade    string
+	lines    []string
+	packages []PackageEvidence // nil: graded without the scanner
+	checks   []ControlCheck    // the documents it wants asked
+	waiting  []string          // manifests, shortened, whose document has no answer: the grade does not count
+}
+
 // controlGrade is the grade the scanner's answers give (Req 6.78, 6.56), with
-// its evidence lines, the packages' evidence and the documents it wants asked.
-// A package is fixed only where the finding is still reported on every control
-// and on no version found, so no version is compared here. Without a control's
-// report the silence on the versions found shows nothing, and neither does a
-// version found that is not read.
-func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) (grade string, lines []string, packages []PackageEvidence, checks []ControlCheck) {
+// its evidence lines, the packages' evidence, the documents it wants asked and
+// the manifests it waits for. A package is fixed only where the finding is still
+// reported on every control and on no version found, so no version is compared
+// here. Without a control's report the silence on the versions found shows
+// nothing, and neither does a version found that is not read.
+func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) (g grading) {
 	type manifestAsked struct {
 		manifest string
 		packages map[string]packageCheck
@@ -282,8 +293,14 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 			continue
 		}
 		check := ControlCheck{Issue: is.Number, ID: is.ID, Manifest: m, Document: doc}
-		checks = append(checks, check)
-		asked = append(asked, manifestAsked{m, byPackage, answers[check.Key()]}) // no answer reads as an empty one
+		g.checks = append(g.checks, check)
+		answer := answers[check.Key()]
+		// An answer counts only for the document it was given on. None at all has
+		// no checksum, so it is waited for like one given on another document.
+		if answer.DocumentSHA256 != fmt.Sprintf("%x", sha256.Sum256(doc)) {
+			g.waiting = append(g.waiting, short(m))
+		}
+		asked = append(asked, manifestAsked{m, byPackage, answer})
 	}
 
 	fixed, notShown := 0, 0
@@ -291,9 +308,9 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 		e := PackageEvidence{Name: p.Name, Recorded: p.Installed, Fixed: p.Fixed, Found: []PackageFound{}}
 		if p.Installed == "" {
 			e.Found = foundIn(p, sboms)
-			packages = append(packages, e)
+			g.packages = append(g.packages, e)
 			notShown++
-			lines = append(lines, fmt.Sprintf("- `%s`: the issue recorded no installed version, so no bump can be shown", p.Name))
+			g.lines = append(g.lines, fmt.Sprintf("- `%s`: the issue recorded no installed version, so no bump can be shown", p.Name))
 			continue
 		}
 		var found, reported, unread []string
@@ -326,7 +343,7 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 				}
 			}
 		}
-		packages = append(packages, e)
+		g.packages = append(g.packages, e)
 		head := fmt.Sprintf("- `%s` recorded %s when filed; ", p.Name, p.Installed)
 		switch {
 		case len(found) == 0:
@@ -334,28 +351,28 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 			if p.Fixed != "" {
 				line += "; fixed in " + p.Fixed
 			}
-			lines = append(lines, line)
+			g.lines = append(g.lines, line)
 		case len(reported) > 0:
 			notShown++
-			lines = append(lines, head+fmt.Sprintf("no fix shown: the scanner still reports %s on %s", is.ID, strings.Join(reported, ", ")))
+			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the scanner still reports %s on %s", is.ID, strings.Join(reported, ", ")))
 		case len(unread) > 0:
 			notShown++
-			lines = append(lines, head+"no fix shown: the scanner is not known to read "+strings.Join(unread, ", "))
+			g.lines = append(g.lines, head+"no fix shown: the scanner is not known to read "+strings.Join(unread, ", "))
 		case controls == 0 || silent > 0:
 			notShown++
-			lines = append(lines, head+fmt.Sprintf("no fix shown: the scanner no longer reports %s on that version itself, so its silence shows nothing on %s", is.ID, strings.Join(found, ", ")))
+			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the scanner no longer reports %s on that version itself, so its silence shows nothing on %s", is.ID, strings.Join(found, ", ")))
 		default:
 			fixed++
-			lines = append(lines, head+fmt.Sprintf("the scanner still reports %s on it (%s) and on no version found now: %s", is.ID, onControl.verdict(), strings.Join(found, ", ")))
+			g.lines = append(g.lines, head+fmt.Sprintf("the scanner still reports %s on it (%s) and on no version found now: %s", is.ID, onControl.verdict(), strings.Join(found, ", ")))
 		}
 	}
 	switch {
 	case notShown > 0:
-		grade = "absent"
+		g.grade = "absent"
 	case fixed > 0:
-		grade = "fixed"
+		g.grade = "fixed"
 	default:
-		grade = "removed"
+		g.grade = "removed"
 	}
-	return grade, lines, packages, checks
+	return g
 }
