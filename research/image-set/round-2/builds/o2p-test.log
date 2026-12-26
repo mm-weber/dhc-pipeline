@@ -1,0 +1,34 @@
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7	2.243s
+?   	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/ip	[no test files]
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/middleware	0.024s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options	0.100s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options/testutil	0.013s [no tests to run]
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options/util	0.035s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions	0.037s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/app/pagewriter	0.094s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/app/redirect	0.455s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/authentication/basic	0.117s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/authentication/hmacauth	0.010s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/cookies	0.035s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/encryption	0.024s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/header	0.046s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/ip	0.017s
+?   	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/logger	[no test files]
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/middleware	9.743s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/providers/oidc	1.023s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/providers/util	0.071s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/proxyhttp	0.820s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/requests	0.117s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/requests/util	0.024s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/sessions	0.033s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/sessions/cookie	0.908s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/sessions/persistence	0.214s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/sessions/redis	18.088s
+?   	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/sessions/tests	[no test files]
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/upstream	0.107s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util	0.046s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr	0.006s
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/validation	76.811s
+?   	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/version	[no test files]
+?   	github.com/oauth2-proxy/oauth2-proxy/v7/pkg/watcher	[no test files]
+ok  	github.com/oauth2-proxy/oauth2-proxy/v7/providers	15.836s

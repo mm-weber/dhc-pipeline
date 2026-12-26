@@ -1,0 +1,6 @@
+maxprocs: Leaving GOMAXPROCS=12: CPU quota undefined
+.:1053 on 127.0.0.1
+CoreDNS-1.15.0
+linux/amd64, go1.27.5, a6fde3f
+[INFO] 127.0.0.1:54016 - 4660 "A IN test.example. udp 30 false 512" NOERROR qr,aa,rd 58 0.000362716s
+[INFO] SIGTERM: Shutting down servers then terminating

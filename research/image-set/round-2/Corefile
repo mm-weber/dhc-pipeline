@@ -1,0 +1,9 @@
+.:1053 {
+    bind 127.0.0.1
+    log
+    errors
+    hosts {
+        10.1.2.3 test.example
+        fallthrough
+    }
+}

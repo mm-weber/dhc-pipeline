@@ -8,7 +8,9 @@ Not meant to merge. Trivy, all severities, linux/amd64, 2026-12-26.
 - `round-1/reports/`: the full Trivy reports, gzipped
 - `round-1/scan.sh`, `one.sh`, `sum.py`, `list.txt`, `l2.txt`: how it was run (paths point at a session folder in /tmp)
 
+Round 2 is in `round-2/`, with `verdict.md`, `summary.psv`, `reports/` and `builds/` (scripts, library changes, test log).
+
 Read with care:
-- coredns shows 28 fixable findings; 14 are false alarms (the scanner misreads the binary's own version).
+- coredns shows 28 fixable findings in round 1; 14 are false alarms caused by how upstream builds its release binary. Our own build does not have them (round 2).
 - external-dns, kube-state-metrics, metrics-server and minio were scanned from their module lists only, which can overstate.
 - Docker Hub image downloads were blocked by the firewall, so the official Hub images are missing.
