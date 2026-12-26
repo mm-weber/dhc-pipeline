@@ -12,8 +12,9 @@
 # verification.provenance.expectations.source_repository, an address such as
 # https://github.com/acme/catalogue, so that the former repository is
 # acme/catalogue, the owner and the repository. It writes each new name
-# wherever the former one stands in a file git tracks under the root
-# (git -C <root> ls-files), in the policy file's two declaring lines too:
+# wherever the former one stands as a whole name in a file git tracks under
+# the root (git -C <root> ls-files), in the policy file's two declaring lines
+# too. The spellings it writes:
 #   the namespace where it stands plain, that is with its host, as the policy
 #     file declares it. So the policy file's control digest
 #     ghcr.io/acme/dhc/alpha@sha256:... and a definition's image: line
@@ -47,9 +48,31 @@
 #     https://acme.github.io/catalogue/ (a README's link to the status site).
 #     The text acme/catalogue does not stand there. The address comes to read
 #     https://globex.github.io/images/.
+# A whole name: the command writes a former name only where no other name
+# holds it, and leaves every name that is not the catalogue's.
+#   Behind the name stands nothing that goes on with a name. A letter, a
+#     digit, a hyphen or an underscore goes on with it: ghcr.io/acme/dhc-other
+#     and acme/catalogue-fork are longer names and are left, in every
+#     spelling. A dot goes on with it only where a letter or a digit follows
+#     the dot: acme/dhc.v2 and acme/catalogue.wiki are left, and a name before
+#     the full stop of a sentence is written. One exception: .git behind the
+#     repository at the end of a clone address,
+#     https://github.com/acme/catalogue.git, is the repository itself, and is
+#     written with .git kept; with a letter behind it, acme/catalogue.gitea,
+#     it is another name. What else may stand behind .git no case decides.
+#   Before the name stands no letter, digit, hyphen, underscore or dot:
+#     ghcr.io/team-acme/dhc and github.com/xacme/catalogue are another
+#     owner's and are left. The percent-encoded path stands behind %2F, whose
+#     F is a letter: behind %2F it is the whole name, and behind another
+#     letter it is not.
+#   What holds the owner and no former name is left: another repository of
+#     the same owner (github.com/acme/hardened-app, the upstream source of a
+#     definition), another repository's pages and the owner's own site
+#     (https://acme.github.io/other/, https://acme.github.io/), and the
+#     owner's word alone (@acme, owner: acme).
 # A file under the root that git does not track is never written, whatever it
-# holds. A tracked file that holds neither name is not written and not
-# counted.
+# holds. A tracked file that holds neither name, or holds them only inside
+# other names, is not written and not counted.
 #   Exit 0: the new names are written. Standard output ends with one line
 #     that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number
 #     of files the run changed, which is not the number git tracks, holds the
@@ -351,6 +374,94 @@ A fault in an image is reported at $SOURCE/issues with
 the image's name and its digest.
 EOF
 }
+# names_left: docs/names-left.md, the names of the sandbox that are not the catalogue's, written from one fixed text of 24 lines. Line 1
+# is its title. Every other line holds one name the command leaves, and the whole file keeps every byte:
+#   line  2  a longer namespace: a hyphen behind the name
+#   line  3  a longer repository: a hyphen behind the name
+#   line  4  a longer namespace through a dot: a letter behind the dot
+#   line  5  a longer repository through a dot: a letter behind the dot, and no .git
+#   line  6  a longer namespace, percent-encoded: a hyphen behind the name
+#   line  7  a longer name in the address of pages: a hyphen behind the name
+#   line  8  another repository of the same owner, the upstream source of a definition
+#   line  9  that repository as a Go module path
+#   line 10  another repository's pages
+#   line 11  the owner's own site: nothing behind the host
+#   line 12  the owner's word alone, a code owner
+#   line 13  the owner's word alone, a risk owner
+#   line 14  another owner's namespace: a hyphen before the name
+#   line 15  another owner's repository: a letter before the name
+# and one line for each clause of the rule that the lines above do not reach:
+#   line 16  a letter behind the name
+#   line 17  a digit behind the name
+#   line 18  an underscore behind the name
+#   line 19  a dot and a digit behind the name
+#   line 20  .git and a letter behind the repository: no clone address
+#   line 21  a digit before the name
+#   line 22  an underscore before the name
+#   line 23  a dot before the name: another host's pages
+#   line 24  a letter before the percent-encoded path that is not the F of %2F
+# Lines 8 to 13 hold the owner and no former name: they hold against a command that writes the owner wherever it stands.
+# The here-document is quoted, so the names are written out in it and every sign is written as it stands here
+names_left() {
+  put docs/names-left.md <<'EOF'
+# Names that are not the catalogue's
+- a longer namespace: ghcr.io/acme/dhc-other/alpha
+- a longer repository: https://github.com/acme/catalogue-fork
+- a longer namespace through a dot: ghcr.io/acme/dhc.v2/alpha
+- a longer repository through a dot: https://github.com/acme/catalogue.wiki
+- a longer namespace, percent-encoded: pkg:oci/alpha@1.2.3?repository_url=ghcr.io%2Facme%2Fdhc-other%2Falpha
+- a longer name in the address of pages: https://acme.github.io/catalogue-docs/
+- the upstream source of a definition: git+https://github.com/acme/hardened-app.git#v0.1.1
+- the same source as a Go module: github.com/acme/hardened-app
+- another repository's pages: https://acme.github.io/other/
+- the owner's own site: https://acme.github.io/
+- a code owner: /triage/ @acme
+- a risk owner: owner: acme
+- another owner's namespace: ghcr.io/team-acme/dhc/alpha
+- another owner's repository: https://github.com/xacme/catalogue
+- a letter behind the name: ghcr.io/acme/dhcx/alpha
+- a digit behind the name: ghcr.io/acme/dhc2/alpha
+- an underscore behind the name: https://github.com/acme/catalogue_old
+- a dot and a digit behind the name: ghcr.io/acme/dhc.2/alpha
+- .git and a letter behind the repository: https://github.com/acme/catalogue.gitea
+- a digit before the name: ghcr.io/9acme/dhc/alpha
+- an underscore before the name: https://github.com/x_acme/catalogue
+- a dot before the name: https://docs.acme.github.io/catalogue/
+- a letter before the percent-encoded path: pkg:oci/alpha@1.2.3?repository_url=ghcr.io%2Fxacme%2Fdhc%2Falpha
+EOF
+}
+# names_written: docs/names-written.md, the catalogue's names with what a text puts around them, written from one fixed text of 11 lines.
+# Line 1 is its title. Every other line holds one whole name the command writes:
+#   line  2  the namespace before the full stop of a sentence, at the line's end
+#   line  3  the repository before the full stop of a sentence, a space and words behind it
+#   line  4  the repository before a closing bracket
+#   line  5  the repository between two backticks
+#   line  6  the repository before a comma
+#   line  7  the repository before a colon
+#   line  8  the namespace before a slash, an image and a tag
+#   line  9  the namespace before a slash, an image and a digest
+#   line 10  the namespace before a slash and a glob
+#   line 11  the repository in a clone address: .git behind it, at the line's end
+# The here-document is quoted, as names_left's is: line 5 holds backticks
+names_written() {
+  put docs/names-written.md <<'EOF'
+# Names of the catalogue, whatever stands around them
+Images are published under ghcr.io/acme/dhc.
+The source lies in acme/catalogue. It is public.
+A fault is reported there (see acme/catalogue).
+The repository is `acme/catalogue` on GitHub.
+Both names, acme/catalogue, and the namespace, are declared in one file.
+Rulesets of acme/catalogue: main.
+An image by its tag: ghcr.io/acme/dhc/alpha:1.2.3
+An image by its digest: ghcr.io/acme/dhc/alpha@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+Every image: ghcr.io/acme/dhc/**
+git clone https://github.com/acme/catalogue.git
+EOF
+}
+# namespace_file: docs/namespace.txt, the namespace and nothing more: the name is the file's last bytes, with no line end behind it
+namespace_file() {
+  printf '%s' "$NAMESPACE" | put docs/namespace.txt
+}
 # fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
 fresh() {
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") || stop "a sandbox could not be made under $TOP"
@@ -389,9 +500,28 @@ free_of() { # the file under the root, the text
   hit=$(grep -nF -- "$2" "$SB/root/$1" | head -n 1)
   [ -z "$hit" ] || { WHY="$1 still holds '$2', first on line ${hit%%:*}: '${hit#*:}'"; return 1; }
 }
+# parted: where a file parts from what is wanted of it, in words for WHY: the first line that is not the same in both, as it reads and as
+# it is wanted. Where one of the two only ends before the other, by a line end or by more, no such line is there, and the words give
+# both sizes
+parted() { # the file as wanted, the file as it is
+  local n; n=$(LC_ALL=C cmp "$1" "$2" 2>/dev/null | sed -n 's/.* line \([0-9][0-9]*\)$/\1/p')
+  if [ -n "$n" ]; then printf "line %s reads '%s', wanted '%s'" "$n" "$(sed -n "${n}p" "$2")" "$(sed -n "${n}p" "$1")"
+  else printf "it holds %s bytes, wanted %s: one ends where the other goes on" "$(wc -c < "$2")" "$(wc -c < "$1")"; fi
+}
 # kept: a file holds, byte for byte, what it held before the run
 kept() { # the file under the root
-  cmp -s "$SB/before/$1" "$SB/root/$1" || { WHY="$1 does not hold, byte for byte, what it held before the run"; return 1; }
+  [ -f "$SB/root/$1" ] || { WHY="$1 is not there"; return 1; }
+  cmp -s "$SB/before/$1" "$SB/root/$1" || { WHY="$1 does not hold, byte for byte, what it held before the run: $(parted "$SB/before/$1" "$SB/root/$1")"; return 1; }
+}
+# want: the text a file of the sandbox is wanted to hold after the run, from standard input, laid down beside the root before the run.
+# as_wanted: the file is that text and nothing more, byte for byte: a line end the text does not have is a byte too many
+want() { # the file's path under the root; the text wanted on standard input
+  mkdir -p "$(dirname "$SB/wanted/$1")" && cat > "$SB/wanted/$1"
+}
+as_wanted() { # the file under the root
+  [ -f "$SB/wanted/$1" ] || { WHY="the case laid down no wanted text for $1"; return 1; }
+  [ -f "$SB/root/$1" ] || { WHY="$1 is not there"; return 1; }
+  cmp -s "$SB/wanted/$1" "$SB/root/$1" || { WHY="$1: $(parted "$SB/wanted/$1" "$SB/root/$1")"; return 1; }
 }
 # wrote: the shape of a run that wrote, the sandbox as the case left it: exit 0, the last line of standard output starting with
 # 'rename-catalogue: wrote <N> file(s)' and holding the two former and the two new names and Req 7.19, and no ::error line on either
@@ -547,6 +677,41 @@ if ! { reads README.md 4 "rescan and published at $NEW_PAGES. An index lists eve
        reads README.md 7 "A fault in an image is reported at $NEW_SOURCE/issues with" &&
        free_of README.md "$PAGES_HOST"; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 2; fi
+
+# 7: a former name is written only where it stands as a whole name, and a name that is not the catalogue's is left (Req 7.19).
+# the former names are short texts, and other names hold them: another namespace of the same owner (ghcr.io/acme/dhc-other), a fork
+# (acme/catalogue-fork), another owner whose name ends with the former owner's (team-acme/dhc). A command that writes a former text
+# wherever its bytes stand renames those too, and the copy then points at namespaces and repositories that are not its own.
+# docs/names-left.md holds one such name on each line from 2 on, and the whole file keeps every byte. It is asked first, so a name that
+# was written and was to be left is the first thing a failure names. Lines 8 to 13 hold the owner and no former text: they hold against
+# a command that writes the owner wherever it stands, and a command that looks for the four former texts does not fail on them.
+# docs/names-written.md holds the catalogue's names with what a text puts behind them: the full stop of a sentence, a closing bracket,
+# a backtick, a comma, a colon, and behind the namespace a slash with a tag, a digest or a glob. A command that takes every dot for the
+# start of a longer name leaves lines 2 and 3. Line 11 is a clone address: .git behind the repository is no longer name, and it stays.
+# docs/namespace.txt is the namespace with nothing behind it, no line end: a command that needs a character behind the name to judge
+# it finds none there.
+# the sandbox tracks four files and the run writes 3: docs/names-left.md is not written and not counted
+name="a former name is written only where it stands as a whole name, and a name that is not the catalogue's is left: exit 0, docs/names-left.md byte for byte as it was (longer names in every spelling, other repositories and pages of the same owner, the owner's word alone, other owners), docs/names-written.md under the new names before a full stop, a bracket, a backtick, a comma, a colon, a tag, a digest and a glob and in a clone address with .git kept, docs/namespace.txt the new namespace with no line end behind it, a closing line that starts with wrote 3 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+fresh; policy; names_left; names_written; namespace_file; commit
+want docs/names-written.md <<'EOF'
+# Names of the catalogue, whatever stands around them
+Images are published under ghcr.io/globex/hardened.
+The source lies in globex/images. It is public.
+A fault is reported there (see globex/images).
+The repository is `globex/images` on GitHub.
+Both names, globex/images, and the namespace, are declared in one file.
+Rulesets of globex/images: main.
+An image by its tag: ghcr.io/globex/hardened/alpha:1.2.3
+An image by its digest: ghcr.io/globex/hardened/alpha@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+Every image: ghcr.io/globex/hardened/**
+git clone https://github.com/globex/images.git
+EOF
+printf '%s' "$NEW_NAMESPACE" | want docs/namespace.txt
+run
+if ! { kept docs/names-left.md &&
+       as_wanted docs/names-written.md &&
+       as_wanted docs/namespace.txt; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else wrote "$name" 3; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
