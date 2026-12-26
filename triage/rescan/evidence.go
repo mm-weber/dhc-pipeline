@@ -105,7 +105,7 @@ type PackageEvidence struct {
 type PackageFound struct {
 	Manifest string `json:"manifest"`
 	Version  string `json:"version"`
-	Bumped   bool   `json:"bumped"`
+	Bumped   bool   `json:"bumped"` // the scanner was asked about it and did not report the finding
 }
 
 // baseEvidence is what every close and reopen have in common. The sightings
@@ -147,10 +147,14 @@ func baseEvidence(is CVEIssue, action, reason, label string, examined, earlier [
 	return e
 }
 
-// absentEvidence is the evidence of a close on absence (Req 6.52).
-func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
+// absentEvidence is the evidence of a close on absence (Req 6.52). packages is
+// what the grade found where the scanner was asked, nil where it was not.
+func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs, packages []PackageEvidence) Evidence {
 	e := baseEvidence(is, "close", "absent", label, examined, examined, sightings, scanner, in)
 	e.SBOM = sbomEvidence(is, examined, in.SBOMs)
+	if packages != nil {
+		e.SBOM.Packages = packages
+	}
 	return e
 }
 
@@ -205,7 +209,7 @@ func sbomEvidence(is CVEIssue, examined []digestRef, all map[string][]SBOMCompon
 }
 
 // foundIn lists every occurrence of a recorded package in the SBOMs, by
-// manifest digest. Without a recorded installed version no bump is shown.
+// manifest digest, where the scanner was not asked: no bump is shown.
 func foundIn(p Package, sboms map[string][]SBOMComponent) []PackageFound {
 	manifests := make([]string, 0, len(sboms))
 	for m := range sboms {
@@ -216,7 +220,7 @@ func foundIn(p Package, sboms map[string][]SBOMComponent) []PackageFound {
 	for _, m := range manifests {
 		for _, c := range sboms[m] {
 			if strings.EqualFold(c.Name, p.Name) {
-				found = append(found, PackageFound{Manifest: m, Version: c.Version, Bumped: p.Installed != "" && bumpedTo(p, c.Version)})
+				found = append(found, PackageFound{Manifest: m, Version: c.Version})
 			}
 		}
 	}

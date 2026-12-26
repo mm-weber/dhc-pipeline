@@ -37,7 +37,7 @@ func cutBody(id string, images []string, left string, pkgs ...string) string {
 		" |\n| Images left out | "+left+" |\n\n### Package(s)", 1)
 }
 
-// The packages of the cut list issues: stdlib is bumped in every SBOM that
+// The packages of the cut list issues: stdlib is fixed in every SBOM that
 // carries it, the other package is in none.
 var (
 	std  = []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}
@@ -161,7 +161,7 @@ func TestLifecycle_AbsentEverywhere_FixedWhenThePackageBumped(t *testing.T) {
 	in := baseLifecycle()
 	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Images: []string{grafanaRepo + ":13-alpine3.23"},
 		Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}}}
-	a := Lifecycle(in)
+	a := decide(in)
 	c := closeFor(t, a, 22)
 	if c.Label != "resolved:fixed" {
 		t.Errorf("stdlib v1.26.3 recorded, go1.26.4 and go1.27.0 in every supported SBOM carrying it: fixed; got %+v", c)
@@ -181,7 +181,7 @@ func TestLifecycle_GradeReadsOnlyTheIssuesImages_NoSupportedDigest(t *testing.T)
 	in.Issues = []CVEIssue{{Number: 50, ID: "CVE-2026-50001", State: "open",
 		Images:   []string{"ghcr.io/mm-weber/dhc/drill-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 		Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}}}
-	a := Lifecycle(in)
+	a := decide(in)
 	c := closeFor(t, a, 50)
 	if c.Label != "resolved:absent" {
 		t.Errorf("the issue names drill-app only, which holds no supported digest today, so the stdlib bumps in grafana's and cert-manager's SBOMs are not its evidence: absent; got %+v", c)
@@ -197,7 +197,7 @@ func TestLifecycle_GradeReadsOnlyTheIssuesImages_RemovedFromItsOwnImage(t *testi
 	in := baseLifecycle()
 	in.Issues = []CVEIssue{{Number: 51, ID: "CVE-2026-50002", State: "open", Images: []string{cmRepo + ":1.21.1-alpine3.23"},
 		Packages: []Package{{Name: "google.golang.org/grpc", Installed: "v1.82.1", Fixed: "1.83.0"}}}}
-	a := Lifecycle(in)
+	a := decide(in)
 	c := closeFor(t, a, 51)
 	if c.Label != "resolved:removed" {
 		t.Errorf("the issue names cert-manager, whose supported SBOM lists no grpc at all today, so the package left the issue's own image: removed; got %+v", c)
@@ -217,7 +217,7 @@ func TestLifecycle_AbsentEverywhere_RemovedAndAbsentGrades(t *testing.T) {
 		{Number: 31, ID: "CVE-2026-00099", State: "open", Packages: []Package{{Name: "google.golang.org/grpc", Installed: "v1.82.1"}}},
 		{Number: 32, ID: "CVE-2026-00098", State: "open"},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	if c := closeFor(t, a, 30); c.Label != "resolved:removed" {
 		t.Errorf("the package left every supported SBOM: removed; got %+v", c)
 	}
@@ -250,7 +250,7 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
 		{Number: 60, ID: "CVE-2026-00060", State: "open", Images: filed},
 		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	got := []Evidence{closeFor(t, a, 60).Evidence, closeFor(t, a, 22).Evidence}
 	got[0].SBOM, got[1].SBOM = nil, nil       // compared in the next test
 	got[0].Earlier, got[1].Earlier = nil, nil // compared in TestLifecycle_ACloseCarriesTheEarlierReportsItCounted
@@ -279,10 +279,12 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
 
 // Req 6.56, 6.72 (task 26.4): a close on absence carries what the SBOMs of
 // the issue's images show of each package it recorded. Example: #71 recorded
-// grpc v1.82.1, fixed in 1.83.1. cert-manager's SBOM holds v1.83.1, bumped, and
+// grpc v1.82.1, fixed in 1.83.1. cert-manager's SBOM holds v1.83.1 and
 // grafana's holds both versions, so its evidence lists three occurrences, one
-// of them not bumped. #73 recorded no installed version: what the SBOMs hold is
-// listed, but no bump can be shown. An empty list is a list, not null.
+// of them the recorded version, which the scanner still reports. #73 recorded no
+// installed version: what the SBOMs hold is listed, but nothing is asked. #75
+// lacks an SBOM, so its scanner is not asked either. An empty list is a list,
+// not null.
 func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
 	in := baseLifecycle()
 	valkeyArm := "sha256:8888888888888888888888888888888888888888888888888888888888888888"
@@ -301,15 +303,28 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
 		{Number: 75, ID: "CVE-2026-00075", State: "open", Images: []string{cm, valkey}, Packages: []Package{stdlib}},
 		{Number: 76, ID: "CVE-2026-00076", State: "open", Images: []string{"ghcr.io/mm-weber/dhc/drill-app:1"}, Packages: []Package{stdlib}}, // no supported digest
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	got := map[int]*SBOMEvidence{}
+	labels := map[int]string{}
 	for _, is := range in.Issues {
-		got[is.Number] = closeFor(t, a, is.Number).Evidence.SBOM
+		c := closeFor(t, a, is.Number)
+		got[is.Number], labels[is.Number] = c.Evidence.SBOM, c.Label
+	}
+
+	wantLabels := map[int]string{70: "resolved:fixed", 71: "resolved:absent", 72: "resolved:fixed", 73: "resolved:absent",
+		74: "resolved:absent", 75: "resolved:absent", 76: "resolved:absent"}
+	if !reflect.DeepEqual(labels, wantLabels) {
+		t.Errorf("labels = %v, want %v", labels, wantLabels)
+	}
+	const still = "- `google.golang.org/grpc` recorded v1.82.1 when filed; no fix shown: the scanner still reports CVE-2026-00071 on v1.82.1 (sha256:cc46dc5b6979…; HIGH, fixed in 1.83.1)"
+	if c := closeFor(t, a, 71); !slices.Contains(strings.Split(c.Comment, "\n"), still) {
+		t.Errorf("#71: the comment lacks the line %q:\n%s", still, c.Comment)
 	}
 
 	none := []string{}
 	inGrafana := PackageFound{Manifest: grafanaAmd, Version: "go1.26.4", Bumped: true}
 	inCM := PackageFound{Manifest: cmAmd, Version: "go1.27.0", Bumped: true}
+	notAsked := PackageFound{Manifest: cmAmd, Version: "go1.27.0", Bumped: false}
 	stdlibIn := func(found ...PackageFound) PackageEvidence {
 		return PackageEvidence{Name: "stdlib", Recorded: "v1.26.3", Fixed: "1.26.4", Found: append([]PackageFound{}, found...)}
 	}
@@ -326,7 +341,7 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
 		73: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{
 			{Name: "stdlib", Fixed: "1.26.4", Found: []PackageFound{{Manifest: grafanaAmd, Version: "go1.26.4", Bumped: false}}}}},
 		74: {Read: []string{grafanaAmd}, Missing: none, Packages: []PackageEvidence{}},
-		75: {Read: []string{cmAmd}, Missing: []string{valkeyAmd, valkeyArm}, Packages: []PackageEvidence{stdlibIn(inCM)}},
+		75: {Read: []string{cmAmd}, Missing: []string{valkeyAmd, valkeyArm}, Packages: []PackageEvidence{stdlibIn(notAsked)}},
 		76: {Read: none, Missing: none, Packages: []PackageEvidence{stdlibIn()}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -340,14 +355,14 @@ func TestLifecycle_NoClaimWithoutCompleteEvidence(t *testing.T) {
 	in := baseLifecycle()
 	delete(in.SBOMs, cmAmd) // one scanned manifest without a verified SBOM
 	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
-	if c := closeFor(t, Lifecycle(in), 22); c.Label != "resolved:absent" || !strings.Contains(c.Comment, cmAmd[:19]) {
+	if c := closeFor(t, decide(in), 22); c.Label != "resolved:absent" || !strings.Contains(c.Comment, cmAmd[:19]) {
 		t.Errorf("a bump is proven only when every scanned manifest's SBOM was read: absent, naming the missing one; got %+v", c)
 	}
 
 	in = baseLifecycle()
 	in.Digests[1].Reports = nil // a supported digest not scanned today
 	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open"}}
-	a := Lifecycle(in)
+	a := decide(in)
 	if len(a.Close) != 0 || len(a.Kept) != 1 || !strings.Contains(a.Kept[0].Reason, cmIdx[:19]) {
 		t.Errorf("a supported digest without a report today blocks every close, by name; got %+v", a)
 	}
@@ -367,7 +382,7 @@ func TestLifecycle_CoveredWhereverListed(t *testing.T) {
 		{Number: 25, ID: "CVE-2026-42151", State: "open"},
 		{Number: 77, ID: "CVE-2026-00077", State: "open"},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	c := closeFor(t, a, 26)
 	if c.Label != "resolved:accepted" {
 		t.Errorf("an exception is the covering artifact: accepted; got %+v", c)
@@ -416,7 +431,7 @@ func TestLifecycle_ACoveredCloseCarriesItsCoveringArtifacts(t *testing.T) {
 		{Number: 25, ID: "CVE-2026-42151", State: "open"},
 		{Number: 77, ID: "CVE-2026-00077", State: "open"},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	got := []Evidence{}
 	for _, is := range in.Issues {
 		e := closeFor(t, a, is.Number).Evidence
@@ -469,7 +484,7 @@ func TestLifecycle_ACoveredCloseCarriesTheReportsOutsideTheAperture(t *testing.T
 	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, vexed("CVE-2026-42151", "not_affected"))}
 	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{{VulnerabilityID: "CVE-2026-42151", PkgName: "x", Severity: "MEDIUM"}})}
 	in.Issues = []CVEIssue{{Number: 25, ID: "CVE-2026-42151", State: "open"}}
-	e := closeFor(t, Lifecycle(in), 25).Evidence
+	e := closeFor(t, decide(in), 25).Evidence
 	want := []OutsideFinding{{Repository: cmRepo, Manifest: cmAmd, Severity: "MEDIUM"}}
 	if e.Reason != "covered" || !reflect.DeepEqual(e.Outside, want) {
 		t.Errorf("a close on coverage lists the reports below the decision aperture;\n got  %s %+v\n want covered %+v", e.Reason, e.Outside, want)
@@ -480,7 +495,7 @@ func TestLifecycle_ReportedAnywhereStaysOpen(t *testing.T) {
 	in := baseLifecycle()
 	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, []TrivyVuln{high("CVE-2026-39822")}, exception("CVE-2026-39822"))}
 	in.Issues = []CVEIssue{{Number: 26, ID: "CVE-2026-39822", State: "open"}}
-	a := Lifecycle(in)
+	a := decide(in)
 	if len(a.Close) != 0 || len(a.Kept) != 1 || !strings.Contains(a.Kept[0].Reason, grafanaAmd[:19]) {
 		t.Errorf("reported on one binary and covered on another is reported: open, naming where; got %+v", a)
 	}
@@ -499,7 +514,7 @@ func TestLifecycle_Reopen(t *testing.T) {
 		{Number: 40, ID: "CVE-2026-56852", State: "closed", Labels: []string{"cve", "resolved:absent"}},
 		{Number: 86, ID: "CVE-2026-33818", State: "closed", Labels: []string{"cve", "resolved:accepted"}},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	if len(a.Reopen) != 1 || a.Reopen[0].Number != 39 || !reflect.DeepEqual(a.Reopen[0].RemoveLabels, []string{"resolved:fixed"}) {
 		t.Fatalf("the original (lowest-numbered) closed issue for the finding reopens, history intact, its resolved label removed; got %+v", a.Reopen)
 	}
@@ -510,7 +525,7 @@ func TestLifecycle_Reopen(t *testing.T) {
 	}
 	// suppressed is not reported: #86 stays closed; and an open twin means no reopen
 	in.Issues = append(in.Issues, CVEIssue{Number: 41, ID: "CVE-2026-56852", State: "open"})
-	if a := Lifecycle(in); len(a.Reopen) != 0 {
+	if a := decide(in); len(a.Reopen) != 0 {
 		t.Errorf("an open issue already tracks the finding: no reopen; got %+v", a.Reopen)
 	}
 }
@@ -553,7 +568,7 @@ func TestLifecycle_AReopenCarriesTheReportsThatNameItsFinding(t *testing.T) {
 		{Number: 41, ID: "CVE-2026-00041", State: "closed"},
 	}
 	got := []Evidence{}
-	for _, r := range Lifecycle(in).Reopen {
+	for _, r := range decide(in).Reopen {
 		got = append(got, r.Evidence)
 	}
 
@@ -628,7 +643,7 @@ func TestLifecycle_AReopenListsOnlyTheReportsThatCount(t *testing.T) {
 		valkeyAmd: earlier(valkeyRepo, valkeyAmd, medium),
 	}
 	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed"}}
-	a := Lifecycle(in)
+	a := decide(in)
 	if len(a.Reopen) != 1 {
 		t.Fatalf("grafana's attested report names the finding, so #39 reopens once; got %+v", a.Reopen)
 	}
@@ -664,7 +679,7 @@ func TestLifecycle_ReopenNeedsNoCompleteScan(t *testing.T) {
 	in.Digests[0].Reports = nil // grafana not scanned today
 	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
 	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}}}
-	if a := Lifecycle(in); len(a.Reopen) != 1 {
+	if a := decide(in); len(a.Reopen) != 1 {
 		t.Errorf("positive evidence on one digest reopens, whatever the others' scans did; got %+v", a)
 	}
 }
@@ -677,15 +692,12 @@ func TestLifecycle_OrderAndVersions(t *testing.T) {
 	}
 	in.SBOMs[valkeyAmd] = []SBOMComponent{{Name: "libssl3", Version: "3.5.7-r1", PURL: "pkg:apk/alpine/libssl3@3.5.7-r1"}}
 	in.Digests = append(in.Digests, SupportedDigest{Repository: valkeyRepo, Digest: valkeyIdx, Reports: []TrivyReport{manifestReport(valkeyRepo, valkeyAmd, nil)}})
-	a := Lifecycle(in)
+	a := decide(in)
 	if len(a.Close) != 2 || a.Close[0].Number != 49 || a.Close[1].Number != 50 {
 		t.Fatalf("closes sorted by issue number; got %+v", a.Close)
 	}
 	if a.Close[0].Label != "resolved:absent" || a.Close[1].Label != "resolved:fixed" {
 		t.Errorf("same apk version present: absent; go1.26.4 against v1.26.3: fixed; got %+v", a.Close)
-	}
-	if !sameVersion("v1.26.3", "go1.26.3") || sameVersion("v1.26.3", "go1.26.4") || !sameVersion("3.5.7-r1", "3.5.7-r1") {
-		t.Errorf("versions compare without the go/v prefixes")
 	}
 }
 
@@ -762,7 +774,7 @@ func TestLifecycle_PartialScanBlocksClosesAndHoldsReopens(t *testing.T) {
 				{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
 				{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}},
 			}
-			a := Lifecycle(in)
+			a := decide(in)
 			var kept22, kept39 []KeptIssue
 			for _, k := range a.Kept {
 				switch k.Number {
@@ -802,48 +814,35 @@ func TestLifecycle_ReopenWithoutResolvedLabelIsAList(t *testing.T) {
 	in := baseLifecycle()
 	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
 	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"cve"}}}
-	data, _ := json.Marshal(Lifecycle(in))
+	data, _ := json.Marshal(decide(in))
 	if !strings.Contains(string(data), `"remove_labels":[]`) {
 		t.Errorf("a hand-closed issue has no resolved label; the list must be [] for the workflow's jq: %s", data)
 	}
 }
 
-func TestLifecycle_FixedNeedsAFixedVersion(t *testing.T) {
+func TestLifecycle_FixedNeedsTheScannersSilence(t *testing.T) {
 	in := baseLifecycle()
 	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open",
 		Packages: []Package{{Name: "stdlib", Installed: "v1.26.2", Fixed: "1.25.11, 1.26.4"}}}}
 	in.SBOMs[grafanaAmd] = []SBOMComponent{comp("stdlib", "go1.26.3")}
 	in.SBOMs[cmAmd] = []SBOMComponent{comp("stdlib", "go1.26.3")}
-	if c := closeFor(t, Lifecycle(in), 22); c.Label != "resolved:absent" || !strings.Contains(c.Comment, "not shown as bumped") {
-		t.Errorf("a different version below the recorded fix is no bump: absent; got %+v", c)
+	if c := closeFor(t, decide(in, "pkg:golang/stdlib@1.26.3"), 22); c.Label != "resolved:absent" || !strings.Contains(c.Comment, "no fix shown") {
+		t.Errorf("a different version the scanner still reports is no fix: absent; got %+v", c)
 	}
 	in.SBOMs[grafanaAmd] = []SBOMComponent{comp("stdlib", "go1.26.4")}
 	in.SBOMs[cmAmd] = []SBOMComponent{comp("stdlib", "go1.27.0")}
-	if c := closeFor(t, Lifecycle(in), 22); c.Label != "resolved:fixed" {
-		t.Errorf("at or above a recorded fixed version: fixed; got %+v", c)
+	if c := closeFor(t, decide(in), 22); c.Label != "resolved:fixed" {
+		t.Errorf("reported on neither version found: fixed; got %+v", c)
 	}
-	in.SBOMs[grafanaAmd] = []SBOMComponent{comp("stdlib", "go1.27.0")} // a newer line is above the fix too
-	if c := closeFor(t, Lifecycle(in), 22); c.Label != "resolved:fixed" {
-		t.Errorf("a newer release line counts as bumped; got %+v", c)
-	}
-	if fix, ok := fixForLine("v1.26.2", []string{"1.25.11", " 1.26.4"}); !ok || fix != "1.26.4" {
-		t.Errorf("the fix on the installed version's line: got %q %v", fix, ok)
+	in.SBOMs[grafanaAmd] = []SBOMComponent{comp("stdlib", "go1.27.0")} // one version on every manifest
+	if c := closeFor(t, decide(in), 22); c.Label != "resolved:fixed" {
+		t.Errorf("a newer release line the scanner does not report: fixed; got %+v", c)
 	}
 	in.Issues[0].Packages = []Package{{Name: "libssl3", Installed: "3.5.7-r1", Fixed: "3.5.8-r0"}}
-	in.SBOMs = map[string][]SBOMComponent{grafanaAmd: {{Name: "libssl3", Version: "3.5.8-r1"}}, cmAmd: {{Name: "libssl3", Version: "3.5.8-r1"}}}
-	if c := closeFor(t, Lifecycle(in), 22); c.Label != "resolved:fixed" {
-		t.Errorf("an apk release above the fix: fixed; got %+v", c)
-	}
-	for _, tc := range []struct {
-		a, b string
-		want int
-	}{{"go1.26.4", "1.26.4", 0}, {"3.5.8-r1", "3.5.8-r0", 1}, {"v1.26.3", "1.26.4", -1}, {"1.27.0-rc.3", "1.27.0", 1}} {
-		if got, ok := compareVersions(tc.a, tc.b); !ok || got != tc.want {
-			t.Errorf("compareVersions(%q, %q) = %d,%v want %d", tc.a, tc.b, got, ok, tc.want)
-		}
-	}
-	if _, ok := compareVersions("latest", "1.0"); ok {
-		t.Errorf("a version without a number cannot be compared")
+	libssl := SBOMComponent{Name: "libssl3", Version: "3.5.8-r1", PURL: "pkg:apk/alpine/libssl3@3.5.8-r1?arch=x86_64&distro=alpine-3.23.0&upstream=openssl"}
+	in.SBOMs = map[string][]SBOMComponent{grafanaAmd: {libssl}, cmAmd: {libssl}}
+	if c := closeFor(t, decide(in), 22); c.Label != "resolved:fixed" {
+		t.Errorf("an apk release the scanner does not report: fixed; got %+v", c)
 	}
 }
 
@@ -851,7 +850,7 @@ func TestLifecycle_EmptySBOMIsNoEvidence(t *testing.T) {
 	in := baseLifecycle()
 	in.SBOMs[cmAmd] = []SBOMComponent{}
 	in.Issues = []CVEIssue{{Number: 30, ID: "GHSA-r277-6w6q-xmqw", State: "open", Packages: []Package{{Name: "github.com/gone/pkg", Installed: "v1.0.0"}}}}
-	if c := closeFor(t, Lifecycle(in), 30); c.Label != "resolved:absent" || !strings.Contains(c.Comment, cmAmd[:19]) {
+	if c := closeFor(t, decide(in), 30); c.Label != "resolved:absent" || !strings.Contains(c.Comment, cmAmd[:19]) {
 		t.Errorf("a document without components proves no removal: absent, naming the manifest; got %+v", c)
 	}
 }
@@ -863,7 +862,7 @@ func TestParseCVEIssue_EmptyInstalledVersion(t *testing.T) {
 	}
 	in := baseLifecycle()
 	in.Issues = []CVEIssue{is}
-	if c := closeFor(t, Lifecycle(in), 9); c.Label != "resolved:absent" || !strings.Contains(c.Comment, "recorded no installed version") {
+	if c := closeFor(t, decide(in), 9); c.Label != "resolved:absent" || !strings.Contains(c.Comment, "recorded no installed version") {
 		t.Errorf("no installed version, no bump shown; got %+v", c)
 	}
 }
@@ -877,7 +876,7 @@ func TestLifecycle_AbsentListIsPerDigest(t *testing.T) {
 		Reports: []TrivyReport{manifestReport(grafanaRepo, secondAmd, nil)}})
 	in.SBOMs[secondAmd] = []SBOMComponent{comp("stdlib", "go1.27.0")}
 	in.Issues = []CVEIssue{{Number: 26, ID: "CVE-2026-39822", State: "open"}}
-	c := closeFor(t, Lifecycle(in), 26)
+	c := closeFor(t, decide(in), 26)
 	if !strings.Contains(c.Comment, second[:19]) {
 		t.Errorf("a same-repository digest where the finding is absent is named as examined:\n%s", c.Comment)
 	}
@@ -887,7 +886,7 @@ func TestLifecycle_ScannerVersionFromTheReports(t *testing.T) {
 	in := baseLifecycle()
 	in.Scanner = Scanner{}
 	in.Issues = []CVEIssue{{Number: 32, ID: "CVE-2026-00098", State: "open"}}
-	if c := closeFor(t, Lifecycle(in), 32); !strings.Contains(c.Comment, "scanner trivy 0.72.0") {
+	if c := closeFor(t, decide(in), 32); !strings.Contains(c.Comment, "scanner trivy 0.72.0") {
 		t.Errorf("the reports carry the scanner version; got:\n%s", c.Comment)
 	}
 }
@@ -899,7 +898,7 @@ func TestLifecycle_StaleResolvedLabels(t *testing.T) {
 		{Number: 26, ID: "CVE-2026-39822", State: "open", Labels: []string{"cve", "resolved:fixed"}},
 		{Number: 32, ID: "CVE-2026-00098", State: "open", Labels: []string{"cve", "resolved:absent", "resolved:removed"}},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	if len(a.Relabel) != 1 || a.Relabel[0].Number != 26 || !reflect.DeepEqual(a.Relabel[0].RemoveLabels, []string{"resolved:fixed"}) {
 		t.Errorf("an open issue that stays open sheds its resolved label; got %+v", a.Relabel)
 	}
@@ -919,7 +918,7 @@ func TestLifecycle_SuppressedOutsideTheAperture(t *testing.T) {
 		{Number: 25, ID: "CVE-2026-42151", State: "open"},
 		{Number: 60, ID: "CVE-2026-00060", State: "open"},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	if c := closeFor(t, a, 25); c.Label != "resolved:not_affected" {
 		t.Errorf("a suppressed finding at any severity is covered, and the artifact is named; got %+v", c)
 	}
@@ -937,7 +936,7 @@ func TestLifecycle_LabelsFromThePolicy(t *testing.T) {
 		{Number: 26, ID: "CVE-2026-39822", State: "open"},
 		{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"triage:fixed"}},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	if c := closeFor(t, a, 26); c.Label != "triage:accepted" {
 		t.Errorf("the label names come from the policy file; got %+v", c)
 	}
@@ -957,14 +956,14 @@ func TestLifecycle_ScanReportFailureKeepsTheClose(t *testing.T) {
 		in.Digests[i].Attestation = DigestAttested
 	}
 	in.Issues = []CVEIssue{issue}
-	closeFor(t, Lifecycle(in), 22) // control: every digest attested today, the absent finding closes
+	closeFor(t, decide(in), 22) // control: every digest attested today, the absent finding closes
 
 	in = baseLifecycle()
 	in.Digests[0].Attestation = DigestAttested
 	in.Digests[1].Attestation = DigestNotReattestedToday
 	in.Digests[1].AttestationFailed = "scan report attestation"
 	in.Issues = []CVEIssue{issue}
-	a := Lifecycle(in)
+	a := decide(in)
 	for _, c := range a.Close {
 		if c.Number == 22 {
 			t.Errorf("cert-manager's scan reports were not attested today, so they are no evidence and #22 must not close; got %+v", c)
@@ -994,7 +993,7 @@ func TestLifecycle_DefinitionUnreadableKeepsTheClose(t *testing.T) {
 	in.Digests[1].Attestation = DigestNotReattestedToday
 	in.Digests[1].AttestationFailed = "definition unreadable"
 	in.Issues = []CVEIssue{issue}
-	a := Lifecycle(in)
+	a := decide(in)
 	for _, c := range a.Close {
 		if c.Number == 22 {
 			t.Errorf("cert-manager's definition could not be read, so nothing was attested for it today, its reports are no evidence and #22 must not close; got %+v", c)
@@ -1028,7 +1027,7 @@ func TestLifecycle_OpenVEXFailureKeepsNothing(t *testing.T) {
 			in.Digests[1].Attestation = DigestNotReattestedToday
 			in.Digests[1].AttestationFailed = step
 			in.Issues = []CVEIssue{issue}
-			a := Lifecycle(in)
+			a := decide(in)
 			closeFor(t, a, 22)
 			for _, k := range a.Kept {
 				if k.Number == 22 {
@@ -1052,7 +1051,7 @@ func TestLifecycle_NoReopenOnAReportNotAttested(t *testing.T) {
 	in.Digests[1].Attestation = DigestNotReattestedToday
 	in.Digests[1].AttestationFailed = "scan report attestation"
 	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}}}
-	a := Lifecycle(in)
+	a := decide(in)
 	for _, r := range a.Reopen {
 		if r.Number == 39 {
 			t.Errorf("the only sighting is in cert-manager's scan report, not attested today, so it is no evidence and #39 must not reopen; got %+v", r)
@@ -1090,7 +1089,7 @@ func TestLifecycle_EarlierAttestedReportCountsWhereItAgrees(t *testing.T) {
 	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
 		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
 	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-01T00:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
-	a := Lifecycle(in)
+	a := decide(in)
 	c := closeFor(t, a, 22)
 	for _, k := range a.Kept {
 		if k.Number == 22 {
@@ -1123,7 +1122,7 @@ func TestLifecycle_EarlierReportHeldPerFinding(t *testing.T) {
 		{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-01T00:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
 		{Number: 39, ID: "CVE-2026-56852", State: "open"},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	closeFor(t, a, 22)
 	for _, c := range a.Close {
 		if c.Number == 39 {
@@ -1199,7 +1198,7 @@ func TestLifecycle_EarlierReportSilentWhereTheDaysScanCovers(t *testing.T) {
 	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
 		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
 	in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open"}}
-	a := Lifecycle(in)
+	a := decide(in)
 	for _, c := range a.Close {
 		if c.Number == 41 {
 			t.Errorf("cert-manager's earlier attested scan report does not name CVE-2026-21728 where the day's unattested scan covers it by a VEX statement, so that manifest has no evidence for the coverage the close would cite and #41 must not close; got %+v", c)
@@ -1232,7 +1231,7 @@ func TestLifecycle_CoveredCloseNamesTheEarlierReport(t *testing.T) {
 	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil, vexed("CVE-2026-21728", "not_affected")), AttestedAt: "2026-09-04T06:41:12Z",
 		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
 	in.Issues = []CVEIssue{{Number: 41, ID: "CVE-2026-21728", State: "open", Filed: "2026-09-01T00:00:00Z"}}
-	c := closeFor(t, Lifecycle(in), 41)
+	c := closeFor(t, decide(in), 41)
 	if c.Label != "resolved:not_affected" {
 		t.Errorf("a not_affected statement covers it in both reports: not_affected; got %+v", c)
 	}
@@ -1269,7 +1268,7 @@ func TestLifecycle_ACloseCarriesTheEarlierReportsItCounted(t *testing.T) {
 	}
 	check := func(when string, want []EarlierEvidence) {
 		t.Helper()
-		a := Lifecycle(in)
+		a := decide(in)
 		for number, reason := range map[int]string{22: "absent", 41: "covered"} {
 			e := closeFor(t, a, number).Evidence
 			if e.Reason != reason {
@@ -1306,7 +1305,7 @@ func TestLifecycle_EarlierReportWithAnOlderDatabaseKeeps(t *testing.T) {
 	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
 		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
 	in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: "2026-09-04T08:00:00Z", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
-	a := Lifecycle(in)
+	a := decide(in)
 	for _, c := range a.Close {
 		if c.Number == 22 {
 			t.Errorf("cert-manager's earlier attested scan report was made with a database of 2026-09-03, the day before #22 was filed, so its absence proves nothing and #22 must not close; got %+v", c)
@@ -1342,7 +1341,7 @@ func TestLifecycle_EarlierReportNeedsTheIssuesFilingTime(t *testing.T) {
 			in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, nil), AttestedAt: "2026-09-04T06:41:12Z",
 				Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
 			in.Issues = []CVEIssue{{Number: 22, ID: "CVE-2026-27145", State: "open", Filed: tc.filed, Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
-			a := Lifecycle(in)
+			a := decide(in)
 			for _, c := range a.Close {
 				if c.Number == 22 {
 					t.Errorf("#22's filing time %q cannot show that cert-manager's earlier attested scan report's database is new enough, so the bound fails closed and #22 must not close; got %+v", tc.filed, c)
@@ -1391,7 +1390,7 @@ func TestLifecycle_ReopenOnAnEarlierReportThatAgrees(t *testing.T) {
 	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")}), AttestedAt: "2026-09-04T06:41:12Z",
 		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: "2026-09-03T12:00:00Z"}}}
 	in.Issues = []CVEIssue{{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}}}
-	a := Lifecycle(in)
+	a := decide(in)
 	var reopened []ReopenAction
 	for _, r := range a.Reopen {
 		if r.Number == 39 {
@@ -1423,7 +1422,7 @@ func TestLifecycle_HeldListedApart(t *testing.T) {
 	in.Digests[1].Attestation = DigestNotReattestedToday
 	in.Digests[1].AttestationFailed = "scan report attestation"
 	in.Issues = []CVEIssue{issue}
-	a := Lifecycle(in)
+	a := decide(in)
 	if len(a.Held) != 1 || a.Held[0].Number != 22 || !strings.Contains(a.Held[0].Reason, cmAmd[:19]) {
 		t.Errorf("cert-manager's scan reports were not attested today and no earlier report stands in, so #22 is held once, its reason naming the platform manifest %s; got %+v (kept: %+v)", cmAmd[:19], a.Held, a.Kept)
 	}
@@ -1441,7 +1440,7 @@ func TestLifecycle_HeldListedApart(t *testing.T) {
 	}
 	in.Digests[1].Reports = nil // a supported digest not scanned today
 	in.Issues = []CVEIssue{issue}
-	a = Lifecycle(in)
+	a = decide(in)
 	var kept []KeptIssue
 	for _, k := range a.Kept {
 		if k.Number == 22 {
@@ -1476,7 +1475,7 @@ func TestLifecycle_PartialScanReopensOnAnEarlierReportThatAgrees(t *testing.T) {
 		{Number: 22, ID: "CVE-2026-27145", State: "open", Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
 		{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"resolved:fixed"}},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 	var reopened []ReopenAction
 	for _, r := range a.Reopen {
 		if r.Number == 39 {
@@ -1563,7 +1562,7 @@ func TestLifecycle_ACommentStaysShortForAThousandDigests(t *testing.T) {
 			{Number: 2, ID: "CVE-2026-00002", State: "open", Images: images[:2]},
 			{Number: 3, ID: "CVE-2026-00003", State: "closed", Images: images[:2]},
 		}
-		a := Lifecycle(in)
+		a := decide(in)
 		if len(a.Reopen) != 1 {
 			t.Fatalf("#3's finding is reported on every manifest, so #3 reopens; got %d reopens", len(a.Reopen))
 		}
@@ -1636,7 +1635,7 @@ func TestLifecycle_ACommentStaysShortForAThousandDigests(t *testing.T) {
 		in.Issues = []CVEIssue{{Number: 1, ID: "CVE-2026-00001", State: "open", Filed: "2026-09-01T00:00:00Z",
 			Images:   []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"},
 			Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}}}
-		comment := closeFor(t, Lifecycle(in), 1).Comment
+		comment := closeFor(t, decide(in), 1).Comment
 
 		// what each line holds, in order: the package in the SBOMs, the earlier
 		// report, the report below the aperture, two images, two digests
@@ -1661,8 +1660,8 @@ func TestLifecycle_ACommentStaysShortForAThousandDigests(t *testing.T) {
 
 // Req 6.56, 6.72 (task 26.4): an evidence line says what it shows, on one
 // line, also when it is cut or its text has line breaks. Example: stdlib is
-// bumped in 40 SBOMs, more than 400 characters can list, so "every occurrence
-// bumped" stands before the first version. An exception that reads "waiting on
+// fixed in 40 SBOMs, more than 400 characters can list, so "and on no version
+// found now" stands before the first version. An exception that reads "waiting on
 // grafana", line break, "Label: until v12.4.7" stays on its one line and adds
 // no second label; the evidence data keeps its text as written.
 func TestLifecycle_AnEvidenceLineSaysItsVerdictOnOneLine(t *testing.T) {
@@ -1674,8 +1673,8 @@ func TestLifecycle_AnEvidenceLineSaysItsVerdictOnOneLine(t *testing.T) {
 		verdict  string
 		list     string // how the line's list starts, "" when it has none and is not cut
 	}{
-		{"bumped", []Package{stdlib}, []SBOMComponent{comp("stdlib", "go1.26.4")}, "every occurrence bumped", "go1.26.4"},
-		{"not bumped", []Package{stdlib}, []SBOMComponent{comp("stdlib", "go1.26.3")}, "not shown as bumped", "go1.26.3"},
+		{"bumped", []Package{stdlib}, []SBOMComponent{comp("stdlib", "go1.26.4")}, "and on no version found now", "go1.26.4"},
+		{"not bumped", []Package{stdlib}, []SBOMComponent{comp("stdlib", "go1.26.3")}, "no fix shown", "go1.26.3"},
 		{"no SBOM", []Package{stdlib}, nil, "no bump is claimed", "sha256:"},
 		{"removed", []Package{stdlib}, []SBOMComponent{comp("other", "v1.0.0")}, "in no supported manifest's SBOM now", ""},
 		{"no installed version", []Package{{Name: "stdlib"}}, []SBOMComponent{comp("stdlib", "go1.26.4")}, "no bump can be shown", ""},
@@ -1691,7 +1690,8 @@ func TestLifecycle_AnEvidenceLineSaysItsVerdictOnOneLine(t *testing.T) {
 				in.SBOMs[m] = tc.sbom
 			}
 			in.Issues = []CVEIssue{{Number: 1, ID: "CVE-2026-00001", State: "open", Packages: tc.packages}}
-			_, rest, _ := strings.Cut(closeFor(t, Lifecycle(in), 1).Comment, "\n- ")
+			// go1.26.3, held in the "not bumped" case alone, is still reported.
+			_, rest, _ := strings.Cut(closeFor(t, decide(in, "pkg:golang/stdlib@1.26.3"), 1).Comment, "\n- ")
 			line, _, _ := strings.Cut(rest, "\n")
 
 			if cut := strings.HasSuffix(line, "…"); cut != (tc.list != "") {
@@ -1715,7 +1715,7 @@ func TestLifecycle_AnEvidenceLineSaysItsVerdictOnOneLine(t *testing.T) {
 		artifact[3] = text
 		in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, artifact)}
 		in.Issues = []CVEIssue{{Number: 1, ID: artifact[0], State: "open", Images: []string{grafanaRepo + ":13-alpine3.23"}}}
-		c := closeFor(t, Lifecycle(in), 1)
+		c := closeFor(t, decide(in), 1)
 		if len(c.Evidence.Covering) != 1 {
 			t.Fatalf("one artifact covers the finding; got %+v", c.Evidence.Covering)
 		}
@@ -1773,7 +1773,7 @@ func TestLifecycle_AnIssueFiledBeforeIsGradedAsBefore(t *testing.T) {
 
 		in := baseLifecycle()
 		in.Issues = []CVEIssue{is}
-		if c := closeFor(t, Lifecycle(in), 22); c.Label != "resolved:fixed" {
+		if c := closeFor(t, decide(in), 22); c.Label != "resolved:fixed" {
 			t.Errorf("%v: label = %s, want resolved:fixed:\n%s", images, c.Label, c.Comment)
 		}
 	}
@@ -1790,7 +1790,7 @@ func TestLifecycle_ACutListIsGradedAbsentWithItsReason(t *testing.T) {
 		{Number: 83, ID: "CVE-2026-00083", State: "open", Images: []string{grafanaRepo}, Packages: std},
 		{Number: 85, ID: "CVE-2026-00085", State: "open", Images: []string{grafanaRepo}, Packages: gone},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 
 	const line = "- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, 1 of 2 left out, and the SBOMs of the images left out are not read"
 	for _, number := range []int{80, 82} {
@@ -1801,7 +1801,7 @@ func TestLifecycle_ACutListIsGradedAbsentWithItsReason(t *testing.T) {
 		if !slices.Contains(strings.Split(c.Comment, "\n"), line) {
 			t.Errorf("#%d: comment lacks the line %q:\n%s", number, line, c.Comment)
 		}
-		for _, claim := range []string{"every occurrence bumped", "in no supported manifest's SBOM now"} {
+		for _, claim := range []string{"and on no version found now", "in no supported manifest's SBOM now"} {
 			if strings.Contains(c.Comment, claim) {
 				t.Errorf("#%d: comment claims %q:\n%s", number, claim, c.Comment)
 			}
@@ -1832,7 +1832,7 @@ func TestLifecycle_ACoveredCloseOfACutListIsUnchanged(t *testing.T) {
 		in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, exception("CVE-2026-39822"))}
 		in.Issues = []CVEIssue{{Number: 26, ID: "CVE-2026-39822", State: "open", Images: []string{grafanaRepo}, LeftOut: leftOut, Affected: affected,
 			Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}}}
-		return closeFor(t, Lifecycle(in), 26)
+		return closeFor(t, decide(in), 26)
 	}
 	cut, whole := closeOf(1, 2), closeOf(0, 0)
 
@@ -1853,7 +1853,7 @@ func TestLifecycle_ACutListWithNoNameReadsNoSBOM(t *testing.T) {
 		{Number: 81, ID: "CVE-2026-00081", State: "open", LeftOut: 3, Affected: 3, Packages: std},
 		{Number: 84, ID: "CVE-2026-00084", State: "open", Packages: std},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 
 	cut := closeFor(t, a, 81)
 	if cut.Label != "resolved:absent" {
@@ -1918,7 +1918,7 @@ func TestLifecycle_ACutListsEvidenceCarriesTheCount(t *testing.T) {
 		{Number: 80, ID: "CVE-2026-00080", State: "open", Images: []string{grafanaRepo}, LeftOut: 1, Affected: 2, Packages: std},
 		{Number: 83, ID: "CVE-2026-00083", State: "open", Images: []string{grafanaRepo}, Packages: std},
 	}
-	a := Lifecycle(in)
+	a := decide(in)
 
 	evidenceOf := func(number int) string {
 		data, err := json.Marshal(closeFor(t, a, number).Evidence)

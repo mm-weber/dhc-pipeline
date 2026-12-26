@@ -163,3 +163,113 @@ func ParseControlAnswer(data []byte) (ControlAnswer, error) {
 	}
 	return a, nil
 }
+
+// findingOn is the issue's own finding on one component asked: another finding
+// of the same package says nothing about this issue.
+func findingOn(a ControlAnswer, ref, id string) (ControlFinding, bool) {
+	for _, f := range a.Findings[ref] {
+		if f.ID == id {
+			return f, true
+		}
+	}
+	return ControlFinding{}, false
+}
+
+// verdict is a finding as an evidence line quotes it, in the scanner's words of
+// today: the fixes recorded at filing are never refreshed.
+func (f ControlFinding) verdict() string {
+	if f.Fixed == "" {
+		return f.Severity
+	}
+	return f.Severity + ", fixed in " + f.Fixed
+}
+
+// controlGrade is the grade the scanner's answers give (Req 6.78, 6.56), with
+// its evidence lines, the packages' evidence and the documents it wants asked.
+// A package is fixed only where the finding is still reported on every control
+// and on no version found, so no version is compared here. Without a control's
+// report the silence on the versions found shows nothing.
+func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) (grade string, lines []string, packages []PackageEvidence, checks []ControlCheck) {
+	type manifestAsked struct {
+		manifest string
+		packages map[string]packageCheck
+		answer   ControlAnswer
+	}
+	var asked []manifestAsked
+	sorted := slices.Clone(manifests) // two digests can share a platform manifest
+	slices.Sort(sorted)
+	for _, m := range slices.Compact(sorted) {
+		doc, byPackage, ok := controlDocument(is, m, sboms[m])
+		if !ok {
+			continue
+		}
+		check := ControlCheck{Issue: is.Number, ID: is.ID, Manifest: m, Document: doc}
+		checks = append(checks, check)
+		asked = append(asked, manifestAsked{m, byPackage, answers[check.Key()]}) // no answer reads as an empty one
+	}
+
+	fixed, notShown := 0, 0
+	for _, p := range is.Packages {
+		e := PackageEvidence{Name: p.Name, Recorded: p.Installed, Fixed: p.Fixed, Found: []PackageFound{}}
+		if p.Installed == "" {
+			e.Found = foundIn(p, sboms)
+			packages = append(packages, e)
+			notShown++
+			lines = append(lines, fmt.Sprintf("- `%s`: the issue recorded no installed version, so no bump can be shown", p.Name))
+			continue
+		}
+		var found, reported []string
+		var onControl ControlFinding // the first control's, for the line
+		controls, silent := 0, 0
+		for _, a := range asked {
+			check := a.packages[p.Name]
+			for _, ref := range check.controls {
+				f, ok := findingOn(a.answer, ref, is.ID)
+				switch {
+				case !ok:
+					silent++
+				case onControl.ID == "":
+					onControl = f
+				}
+				controls++
+			}
+			for _, c := range check.found {
+				f, ok := findingOn(a.answer, c.PURL, is.ID)
+				// Without a package URL the occurrence is not in the document.
+				e.Found = append(e.Found, PackageFound{Manifest: a.manifest, Version: c.Version, Bumped: c.PURL != "" && !ok})
+				found = append(found, fmt.Sprintf("%s (%s)", c.Version, short(a.manifest)))
+				if ok {
+					reported = append(reported, fmt.Sprintf("%s (%s; %s)", c.Version, short(a.manifest), f.verdict()))
+				}
+			}
+		}
+		packages = append(packages, e)
+		head := fmt.Sprintf("- `%s` recorded %s when filed; ", p.Name, p.Installed)
+		switch {
+		case len(found) == 0:
+			line := head + "in no supported manifest's SBOM now"
+			if p.Fixed != "" {
+				line += "; fixed in " + p.Fixed
+			}
+			lines = append(lines, line)
+		case len(reported) > 0:
+			notShown++
+			lines = append(lines, head+fmt.Sprintf("no fix shown: the scanner still reports %s on %s", is.ID, strings.Join(reported, ", ")))
+		case controls == 0 || silent > 0:
+			notShown++
+			lines = append(lines, head+fmt.Sprintf("no fix shown: the scanner no longer reports %s on that version itself, so its silence shows nothing on %s", is.ID, strings.Join(found, ", ")))
+		default:
+			fixed++
+			lines = append(lines, head+fmt.Sprintf("the scanner still reports %s on it (%s) and on no version found now: %s", is.ID, onControl.verdict(), strings.Join(found, ", ")))
+		}
+	}
+	switch {
+	case notShown > 0:
+		grade = "absent"
+	case fixed > 0:
+		grade = "fixed"
+	default:
+		grade = "removed"
+	}
+	return grade, lines, packages, checks
+}
