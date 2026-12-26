@@ -732,18 +732,24 @@
   - [ ] 30.4 The evidence: the first cve issue a scheduled rescan files after 30.3, its row naming repository and release; ledger row 6.75
     - _Requirements: Req 6.75, Req 7.11_
 
+- [ ] 31. The positions a new catalogue starts with (step 6 of RFC 0003's proposal, "a seed file with the product's defaults", and its open question 2; the owner's go of 2026-12-25 for steps 5 to 7 of that proposal and "610 merged, continue" of 2026-12-26). The RFC named three positions a copy inherits without their reasons: `release.provenance`, `release.fail_closed` and `consumers.gating`. Decisions already taken answer all three, and one value differs from this repository's, so no second file is drafted and no criterion is added; conductor track seed-positions_20261226, two pull requests
+  - [ ] 31.1 The track: its spec and its plan; this group; RFC 0003's question 2 marked as drafted; what was measured before writing (status issue #479, the policy file's comments, the rendering on a copy with the mode `required`, three copies of the tree run through every validate step that needs no network); five open questions put to the owner, each drafted to its recommendation (`required`, off and off for a new catalogue; the position stated in each switch's comment and no second file; the five drill records out of the comments, their ledger rows named)
+    - _Requirements: Req 7.7, Req 2.28, Req 9.19_
+  - [ ] 31.2 The change, written for the drafted answers: each of the three switches' comments in `catalogue-policy.yaml` states the position a new catalogue starts with and its reason; the records of five drills leave that file's comments for the ledger rows that hold them; the manual's section for a copy names the provenance mode as the fifth thing a person sets; the two suites that failed on the copy with `consumers.gating` on set the switch in their own sandbox, seen failing first; the rehearsal on three copies recorded in `triage/LOG.md`
+    - _Requirements: Req 7.7, Req 7.11, Req 2.28, Req 9.19, Req 9.12, Req 9.13_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
 |-------------|------------------|
 | Req 1: Image Definition Catalogue | 2.1, 2.2, 3.1, 3.2, 5.1, 5.2, 1.2, 8.1, 8.4, 9.7, 11.2, 14.1, 14.2, 14.4 |
-| Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3, 22.1, 22.2, 22.6, 25.1, 25.2, 28.3 |
+| Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3, 22.1, 22.2, 22.6, 25.1, 25.2, 28.3, 31.1, 31.2 |
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.8, 27.1 to 27.4, 30.1 to 30.4 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.8, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4 |
-| Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.8, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2 |
+| Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1, 31.1, 31.2 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
 lives in CLAUDE.md, design.md and CONVENTIONS.md, and its coverage row went with it.
@@ -771,6 +777,8 @@ Task group 27 (the function read on every platform a statement speaks for) adds 
 Task group 29 (a copy under its own name) adds 7.18, 7.19 and 7.20 with its first step and rewords no criterion: 7.7 already has the registry namespace and the provenance expectations declared in the policy file, so no key is added, 7.18 holds the identity lines and source annotations that 7.15, 7.9 and 6.17 do not reach, and 7.19 and 7.20 ask for the rename of a copy and its refusal of a name left behind.
 
 Task group 30 (two texts a program outside reads) adds 6.77 and rewords 6.75 and one phrase of 6.56 with its first step: 6.73 asks for the report and not for what its notice says, 6.75 gains the full release tag, and 6.56 speaks of an entry left out where it spoke of a repository, because one repository can stand in the row once per release.
+
+Task group 31 (the positions a new catalogue starts with) adds no criterion and rewords none: 7.7 already has every declared value in the policy file, 2.28 and 9.19 already say what the mode `required` demands and what may be claimed under it, and 9.12 and 9.13 already ask for the portability block and the smoke test whose suites it makes independent of the live gating switch.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
