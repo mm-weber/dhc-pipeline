@@ -9,7 +9,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/mm-weber/dhc-pipeline-copy/test/checks"
+	"github.com/mm-weber/dhc-pipeline/test/checks"
 )
 
 // assertReadyHardened waits for the component's workload rollout to complete,

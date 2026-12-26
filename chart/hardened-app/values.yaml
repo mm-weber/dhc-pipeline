@@ -3,7 +3,7 @@
 # keeps tag and digest current — before it existed this claim was false, and
 # the pinned digest sat a rebuild behind the registry (issue #64).
 image:
-  repository: ghcr.io/mm-weber/dhc-copy/hardened-app
+  repository: ghcr.io/mm-weber/dhc/hardened-app
   tag: 0.1.1-alpine3.23
   digest: sha256:88551b206f4deee865058eef2cb093f2931a5d6c6705f38de5f5a03175db0c77
 

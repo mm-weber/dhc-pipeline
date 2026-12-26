@@ -12,12 +12,12 @@ import (
 
 // ---- image refs used across tests (full ArtifactName form) ----
 const (
-	grafanaRef = "ghcr.io/mm-weber/dhc-copy/grafana:0.1.0-alpine3.23"
-	valkeyRef  = "ghcr.io/mm-weber/dhc-copy/valkey:8.1.3-alpine3.23"
-	alphaRef   = "ghcr.io/mm-weber/dhc-copy/alpha:1.0.0"
-	bravoRef   = "ghcr.io/mm-weber/dhc-copy/bravo:1.0.0"
-	charlieRef = "ghcr.io/mm-weber/dhc-copy/charlie:1.0.0"
-	deltaRef   = "ghcr.io/mm-weber/dhc-copy/delta:1.0.0"
+	grafanaRef = "ghcr.io/mm-weber/dhc/grafana:0.1.0-alpine3.23"
+	valkeyRef  = "ghcr.io/mm-weber/dhc/valkey:8.1.3-alpine3.23"
+	alphaRef   = "ghcr.io/mm-weber/dhc/alpha:1.0.0"
+	bravoRef   = "ghcr.io/mm-weber/dhc/bravo:1.0.0"
+	charlieRef = "ghcr.io/mm-weber/dhc/charlie:1.0.0"
+	deltaRef   = "ghcr.io/mm-weber/dhc/delta:1.0.0"
 )
 
 // ---- tiny builders / lookups ----
@@ -332,7 +332,7 @@ func TestBuildIssues_BodyHasMarkerAndRequiredSections(t *testing.T) {
 		"## CVE-2024-0001 — CRITICAL",        // header
 		"<!-- rescan-cve: CVE-2024-0001 -->", // marker
 		"CRITICAL",                           // severity
-		"| Affected images | ghcr.io/mm-weber/dhc-copy/grafana, ghcr.io/mm-weber/dhc-copy/valkey |", // each repository once
+		"| Affected images | ghcr.io/mm-weber/dhc/grafana, ghcr.io/mm-weber/dhc/valkey |", // each repository once
 		"`libcrypto3`",                              // fixed package rendered with backticks
 		"→ fixed in 3.1.4-r6",                       // fixed package line
 		"`libxml2`",                                 // unfixed package
@@ -458,18 +458,18 @@ func TestBuildIssues_TheTitleNamesEachRepositoryOnce(t *testing.T) {
 		{
 			name: "two platform manifests of one repository",
 			images: []string{
-				byDigest("ghcr.io/mm-weber/dhc-copy/grafana", 1),
-				byDigest("ghcr.io/mm-weber/dhc-copy/grafana", 2),
-				byDigest("ghcr.io/mm-weber/dhc-copy/valkey", 3),
+				byDigest("ghcr.io/mm-weber/dhc/grafana", 1),
+				byDigest("ghcr.io/mm-weber/dhc/grafana", 2),
+				byDigest("ghcr.io/mm-weber/dhc/valkey", 3),
 			},
 			want: "CVE-2024-7777: HIGH in grafana, valkey",
 		},
 		{
 			name: "the order of the repository names",
 			images: []string{
-				byDigest("ghcr.io/mm-weber/dhc-copy/app-b", 1),
-				byDigest("ghcr.io/mm-weber/dhc-copy/app", 2),
-				byDigest("ghcr.io/mm-weber/dhc-copy/app", 3),
+				byDigest("ghcr.io/mm-weber/dhc/app-b", 1),
+				byDigest("ghcr.io/mm-weber/dhc/app", 2),
+				byDigest("ghcr.io/mm-weber/dhc/app", 3),
 				byDigest("localhost:5000/dhc/zed:1.0.0", 4),
 			},
 			want: "CVE-2024-7777: HIGH in app, app-b, zed",
@@ -478,18 +478,18 @@ func TestBuildIssues_TheTitleNamesEachRepositoryOnce(t *testing.T) {
 			name: "a tag and a digest of one repository",
 			images: []string{
 				grafanaRef,
-				byDigest("ghcr.io/mm-weber/dhc-copy/grafana", 1),
+				byDigest("ghcr.io/mm-weber/dhc/grafana", 1),
 			},
 			want: "CVE-2024-7777: HIGH in grafana",
 		},
 		{
 			name: "more than three repositories",
 			images: []string{
-				byDigest("ghcr.io/mm-weber/dhc-copy/alpha", 1),
-				byDigest("ghcr.io/mm-weber/dhc-copy/bravo", 2),
-				byDigest("ghcr.io/mm-weber/dhc-copy/charlie", 3),
-				byDigest("ghcr.io/mm-weber/dhc-copy/delta", 4),
-				byDigest("ghcr.io/mm-weber/dhc-copy/echo", 5),
+				byDigest("ghcr.io/mm-weber/dhc/alpha", 1),
+				byDigest("ghcr.io/mm-weber/dhc/bravo", 2),
+				byDigest("ghcr.io/mm-weber/dhc/charlie", 3),
+				byDigest("ghcr.io/mm-weber/dhc/delta", 4),
+				byDigest("ghcr.io/mm-weber/dhc/echo", 5),
 			},
 			want: "CVE-2024-7777: HIGH in alpha, bravo, charlie, +2 more",
 		},
@@ -593,13 +593,13 @@ func TestBuildIssues_AThousandImagesAreNamedOnceWithinTheBudget(t *testing.T) {
 func TestBuildIssues_TheRowIsSortedByRepositoryName(t *testing.T) {
 	v := vuln("CVE-2024-5555", "p", "1", "2", "HIGH", "t", "https://x/5555")
 	body := onlyIssue(t, []TrivyReport{
-		rep("ghcr.io/mm-weber/dhc-copy/app-b@sha256:"+strings.Repeat("1", 64), v),
-		rep("ghcr.io/mm-weber/dhc-copy/app@sha256:"+strings.Repeat("2", 64), v),
-		rep("ghcr.io/mm-weber/dhc-copy/app@sha256:"+strings.Repeat("3", 64), v),
-		rep("ghcr.io/mm-weber/dhc-copy/app:1.0.0", v),
+		rep("ghcr.io/mm-weber/dhc/app-b@sha256:"+strings.Repeat("1", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app@sha256:"+strings.Repeat("2", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app@sha256:"+strings.Repeat("3", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app:1.0.0", v),
 	}).Body
 
-	want := "| Affected images | ghcr.io/mm-weber/dhc-copy/app, ghcr.io/mm-weber/dhc-copy/app-b |"
+	want := "| Affected images | ghcr.io/mm-weber/dhc/app, ghcr.io/mm-weber/dhc/app-b |"
 	if row := bodyLine(t, body, "| Affected images | "); row != want {
 		t.Errorf("row\n got: %s\nwant: %s", row, want)
 	}
@@ -614,17 +614,17 @@ func TestBuildIssues_TheRowIsSortedByRepositoryName(t *testing.T) {
 // manifest, since each entry of it is scanned on its own (FR-3).
 func TestBuildIssues_ImagesKeepEveryPlatformManifest(t *testing.T) {
 	v := vuln("CVE-2024-6666", "p", "1", "2", "CRITICAL", "t", "https://x/6666")
-	alphaA := "ghcr.io/mm-weber/dhc-copy/alpha@sha256:" + strings.Repeat("a", 64)
-	alphaB := "ghcr.io/mm-weber/dhc-copy/alpha@sha256:" + strings.Repeat("b", 64)
-	bravoC := "ghcr.io/mm-weber/dhc-copy/bravo@sha256:" + strings.Repeat("c", 64)
-	bravoD := "ghcr.io/mm-weber/dhc-copy/bravo@sha256:" + strings.Repeat("d", 64)
+	alphaA := "ghcr.io/mm-weber/dhc/alpha@sha256:" + strings.Repeat("a", 64)
+	alphaB := "ghcr.io/mm-weber/dhc/alpha@sha256:" + strings.Repeat("b", 64)
+	bravoC := "ghcr.io/mm-weber/dhc/bravo@sha256:" + strings.Repeat("c", 64)
+	bravoD := "ghcr.io/mm-weber/dhc/bravo@sha256:" + strings.Repeat("d", 64)
 
 	iss := onlyIssue(t, []TrivyReport{rep(bravoD, v), rep(alphaA, v), rep(bravoC, v), rep(alphaB, v)})
 
 	if want := []string{alphaA, alphaB, bravoC, bravoD}; !reflect.DeepEqual(iss.Images, want) {
 		t.Errorf("Images\n got: %v\nwant: %v", iss.Images, want)
 	}
-	want := "| Affected images | ghcr.io/mm-weber/dhc-copy/alpha, ghcr.io/mm-weber/dhc-copy/bravo |"
+	want := "| Affected images | ghcr.io/mm-weber/dhc/alpha, ghcr.io/mm-weber/dhc/bravo |"
 	if row := bodyLine(t, iss.Body, "| Affected images | "); row != want {
 		t.Errorf("row\n got: %s\nwant: %s", row, want)
 	}

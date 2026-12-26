@@ -1,4 +1,4 @@
-module github.com/mm-weber/dhc-pipeline-copy/test
+module github.com/mm-weber/dhc-pipeline/test
 
 go 1.26.0
 

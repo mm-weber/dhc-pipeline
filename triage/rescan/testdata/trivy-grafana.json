@@ -1,8 +1,8 @@
 {
-  "ArtifactName": "ghcr.io/mm-weber/dhc-copy/grafana:0.1.0-alpine3.23",
+  "ArtifactName": "ghcr.io/mm-weber/dhc/grafana:0.1.0-alpine3.23",
   "Results": [
     {
-      "Target": "ghcr.io/mm-weber/dhc-copy/grafana:0.1.0-alpine3.23 (alpine 3.23.0)",
+      "Target": "ghcr.io/mm-weber/dhc/grafana:0.1.0-alpine3.23 (alpine 3.23.0)",
       "Class": "os-pkgs",
       "Type": "alpine",
       "Vulnerabilities": [

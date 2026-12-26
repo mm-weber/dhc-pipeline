@@ -14,7 +14,7 @@
       "requiredAction": "None: a drill of this repository's exception tiering, substituted for CISA's feed on one dispatched rescan run by the drill input of task 16.8.",
       "dueDate": "2026-10-23",
       "knownRansomwareCampaignUse": "Unknown",
-      "notes": "https://github.com/mm-weber/dhc-pipeline-copy/blob/main/conductor/tracks/kev-drill-input_20261023/spec.md ; task 16.8 FR-6, task 16.3",
+      "notes": "https://github.com/mm-weber/dhc-pipeline/blob/main/conductor/tracks/kev-drill-input_20261023/spec.md ; task 16.8 FR-6, task 16.3",
       "cwes": ["CWE-405"]
     }
   ]

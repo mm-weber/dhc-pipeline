@@ -1,8 +1,8 @@
 {
-  "ArtifactName": "ghcr.io/mm-weber/dhc-copy/valkey:8.1.3-alpine3.23",
+  "ArtifactName": "ghcr.io/mm-weber/dhc/valkey:8.1.3-alpine3.23",
   "Results": [
     {
-      "Target": "ghcr.io/mm-weber/dhc-copy/valkey:8.1.3-alpine3.23 (alpine 3.23.0)",
+      "Target": "ghcr.io/mm-weber/dhc/valkey:8.1.3-alpine3.23 (alpine 3.23.0)",
       "Class": "os-pkgs",
       "Type": "alpine",
       "Vulnerabilities": [

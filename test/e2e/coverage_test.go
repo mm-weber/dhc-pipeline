@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mm-weber/dhc-pipeline-copy/test/harness"
+	"github.com/mm-weber/dhc-pipeline/test/harness"
 )
 
 // TestSpecCoverage pins the guard TestMain uses against a silently empty run:

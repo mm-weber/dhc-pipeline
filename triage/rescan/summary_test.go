@@ -20,8 +20,8 @@ func TestRenderStatusSummary_IsBoundedForAThousandDefinitions(t *testing.T) {
 	const (
 		header    = "| Repository | Finding | Package | Severity | KEV | First seen | Age / ceiling | Decision |"
 		revHeader = "| Repository | Digest | Date | Reason | Outcome | Advisory |"
-		indexURL  = "https://github.com/mm-weber/dhc-pipeline-copy/blob/catalogue-status/index.json"
-		pageURL   = "https://mm-weber.github.io/dhc-pipeline-copy/"
+		indexURL  = "https://github.com/mm-weber/dhc-pipeline/blob/catalogue-status/index.json"
+		pageURL   = "https://mm-weber.github.io/dhc-pipeline/"
 		allRows   = "every finding, decided and fixed ones included"
 	)
 	andMore := regexp.MustCompile(`and \d+ more`)
@@ -82,7 +82,7 @@ func TestRenderStatusSummary_IsBoundedForAThousandDefinitions(t *testing.T) {
 			{5, "CVE-2026-10005", "golang/stdlib", "HIGH", false, 28, 90},
 		}
 		repo := func(def int) string {
-			return fmt.Sprintf("ghcr.io/mm-weber/dhc-copy/app-%04d", def)
+			return fmt.Sprintf("ghcr.io/mm-weber/dhc/app-%04d", def)
 		}
 		// The tracker is a repository of the test's own, not the catalogue's: the
 		// rename of a copy (scripts/rename-catalogue.sh, Req 7.19) writes the
@@ -141,7 +141,7 @@ func TestRenderStatusSummary_IsBoundedForAThousandDefinitions(t *testing.T) {
 				FindingClock{Repository: repo(def), ID: fmt.Sprintf("CVE-2025-2%04d", def), Package: "pkg:apk/alpine/openssl", Severity: "CRITICAL",
 					Status: "fixed", FirstSeen: "2026-12-01T00:00:00Z", Fixed: "2026-12-11", DaysToFix: days(10)})
 		}
-		s.Findings = append(s.Findings, FindingClock{Repository: "ghcr.io/mm-weber/dhc-copy/drill-app", ID: "CVE-2025-30204", Severity: "HIGH", Status: "removed", FirstSeen: "2026-08-01T00:00:00Z"})
+		s.Findings = append(s.Findings, FindingClock{Repository: "ghcr.io/mm-weber/dhc/drill-app", ID: "CVE-2025-30204", Severity: "HIGH", Status: "removed", FirstSeen: "2026-08-01T00:00:00Z"})
 		slices.Reverse(s.Findings) // so no tie is right by the input's order
 		var wantDates []string
 		for n := range 50 { // oldest first, as the file is appended to

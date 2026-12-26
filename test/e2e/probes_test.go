@@ -16,9 +16,9 @@ import (
 	"sigs.k8s.io/e2e-framework/klient/k8s/resources"
 	"sigs.k8s.io/e2e-framework/klient/wait"
 
-	"github.com/mm-weber/dhc-pipeline-copy/test/checks"
-	"github.com/mm-weber/dhc-pipeline-copy/test/harness"
-	"github.com/mm-weber/dhc-pipeline-copy/test/install"
+	"github.com/mm-weber/dhc-pipeline/test/checks"
+	"github.com/mm-weber/dhc-pipeline/test/harness"
+	"github.com/mm-weber/dhc-pipeline/test/install"
 )
 
 // probeFunc runs a component's functional probe against the live cluster (Req 5.5).

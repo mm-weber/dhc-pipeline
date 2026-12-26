@@ -15,7 +15,7 @@
 # Rule from the taxonomy: deploy the least capable variant that works. The
 # runtime image stays the default for anything that does not need a shell.
 name: Valkey compat 9.2.x
-image: ghcr.io/mm-weber/dhc-copy/valkey
+image: ghcr.io/mm-weber/dhc/valkey
 variant: compat
 tags:
   - 9-alpine3.23-compat
@@ -128,8 +128,8 @@ os-release:
   id: alpine
   version-id: "3.23"
   pretty-name: dhc hardened images/Alpine Linux v3.23
-  home-url: https://github.com/mm-weber/dhc-pipeline-copy
-  bug-report-url: https://github.com/mm-weber/dhc-pipeline-copy/issues
+  home-url: https://github.com/mm-weber/dhc-pipeline
+  bug-report-url: https://github.com/mm-weber/dhc-pipeline/issues
 work-dir: /data
 # Stateful archetype: valkey persists to /data (RDB/AOF). Writable dirs owned
 # by nonroot 65532 — the volume-mount surface for the chart. redis-* symlinks
@@ -202,7 +202,7 @@ paths:
     mode: "0755"
 annotations:
   org.opencontainers.image.description: Minimal Valkey image plus a busybox shell, for charts that need one
-  org.opencontainers.image.source: https://github.com/mm-weber/dhc-pipeline-copy
+  org.opencontainers.image.source: https://github.com/mm-weber/dhc-pipeline
   org.opencontainers.image.licenses: BSD-3-Clause
 entrypoint:
   - valkey-server

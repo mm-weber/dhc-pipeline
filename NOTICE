@@ -32,7 +32,7 @@ Measured 2026-09-07 with crane export: the published runtime images carry no
 licence text in their filesystem (hardened-app 0.1.1: 68 files, valkey 9.1.2:
 101 files, none named LICENSE or NOTICE; grafana 13.1.5 ships its upstream's
 own LICENSE and NOTICE.md). This repository, which owns the registry
-namespace ghcr.io/mm-weber/dhc-copy, is the copy of the licence that Apache-2.0
+namespace ghcr.io/mm-weber/dhc, is the copy of the licence that Apache-2.0
 section 4(a) requires to accompany the redistributed work.
 
 Kyverno policies: policies/pod-security-vpol/

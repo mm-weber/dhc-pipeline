@@ -15,8 +15,8 @@ import (
 // ---- builders for the status tests ----
 
 const (
-	grafanaRepo = "ghcr.io/mm-weber/dhc-copy/grafana"
-	valkeyRepo  = "ghcr.io/mm-weber/dhc-copy/valkey"
+	grafanaRepo = "ghcr.io/mm-weber/dhc/grafana"
+	valkeyRepo  = "ghcr.io/mm-weber/dhc/valkey"
 	grafanaIdx  = "sha256:837727cbdb7058ee72e8a67c78cd2110677746127cc4da969abc2733ec514569"
 	valkeyIdx   = "sha256:505b98c4b31828bb25b20d2ca56047b127e6bfc480857fecd65f3089fb8ac714"
 	compatIdx   = "sha256:6e080491a512c7e8aee6d6ae0e5df9b9aefccf5522059a61a2cd86773d6c9029"
@@ -41,7 +41,7 @@ func present(createdAt string, reported []TrivyVuln, suppressed []TrivyVuln) Tri
 	for _, v := range suppressed {
 		mods = append(mods, TrivyModified{Type: "vulnerability", Status: "ignored", Finding: v})
 	}
-	return TrivyReport{CreatedAt: createdAt, ArtifactName: "ghcr.io/mm-weber/dhc-copy/x@sha256:manifest",
+	return TrivyReport{CreatedAt: createdAt, ArtifactName: "ghcr.io/mm-weber/dhc/x@sha256:manifest",
 		Results: []TrivyResult{{Target: "bin", Vulnerabilities: reported, ExperimentalModifiedFindings: mods}}}
 }
 func high(cve string) TrivyVuln {
@@ -3908,7 +3908,7 @@ func TestBuildStatus_FixedRowWithoutAPackageBackWithOneOnASkippedDigestOnTheRoll
 // the day are counted as before.
 func TestBuildStatus_ARemovedRepositorysOpenRowsReadRemovedAndLeaveTheNumbers(t *testing.T) {
 	const (
-		drill    = "ghcr.io/mm-weber/dhc-copy/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
 		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
 
 		jwtOpen       = "CVE-2025-30204" // HIGH, undecided since 2026-10-18
@@ -4041,8 +4041,8 @@ func TestBuildStatus_ARemovedRepositorysOpenRowsReadRemovedAndLeaveTheNumbers(t 
 // rollover the same inputs keep the four rows, each reading removed.
 func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) {
 	const (
-		drill    = "ghcr.io/mm-weber/dhc-copy/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
-		smoke    = "ghcr.io/mm-weber/dhc-copy/smoke-app" // on the removed list since 2026-12-31, after December's last status
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+		smoke    = "ghcr.io/mm-weber/dhc/smoke-app" // on the removed list since 2026-12-31, after December's last status
 		smokeIdx = "sha256:3f1b8d0c6a7e52f94b0d18c7e3a65f2d9c4b7a01e8f36d25c9a40b7e1d58f2c6"
 
 		jwtOpen       = "CVE-2025-30204" // drill-app, HIGH, removed in December, first seen 2026-10-18
@@ -4135,7 +4135,7 @@ func TestBuildStatus_ARolloverLeavesARemovedRepositorysRowsBehind(t *testing.T) 
 // undecided since 2027-01-10, is the one row.
 func TestRenderStatusSummary_ListsNoRemovedRow(t *testing.T) {
 	const (
-		drill = "ghcr.io/mm-weber/dhc-copy/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
+		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08, no definition publishes to it
 
 		jwtRemoved    = "CVE-2025-30204"
 		cryptoRemoved = "CVE-2025-22869"
@@ -4351,8 +4351,8 @@ func TestBuildStatus_TheEarlierMonthsAreKeptThroughTheMonth(t *testing.T) {
 // status of another month, or one that names none, still starts the month.
 func TestBuildStatus_AMonthStartsOnce(t *testing.T) {
 	const (
-		drill = "ghcr.io/mm-weber/dhc-copy/drill-app" // on the removed list
-		smoke = "ghcr.io/mm-weber/dhc-copy/smoke-app" // shown as removed, its entry since gone from the list
+		drill = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list
+		smoke = "ghcr.io/mm-weber/dhc/smoke-app" // shown as removed, its entry since gone from the list
 
 		grafanaOpen  = "CVE-2026-100391" // in grafana's report today
 		grafanaFixed = "CVE-2026-100392" // fixed on 2027-01-01
@@ -4461,7 +4461,7 @@ func TestBuildStatus_AMonthStartsOnce(t *testing.T) {
 // drill-app still on the list it counts 1, 1, 0 and 0.
 func TestBuildStatus_ARowShownAsRemovedIsAFindingAgainOnceItsRepositoryLeftTheList(t *testing.T) {
 	const (
-		drill    = "ghcr.io/mm-weber/dhc-copy/drill-app" // published again, its entry gone from the removed list
+		drill    = "ghcr.io/mm-weber/dhc/drill-app" // published again, its entry gone from the removed list
 		drillIdx = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
 
 		jwtOpen       = "CVE-2025-30204" // HIGH, shown as removed, undecided since 2026-10-18
@@ -4623,7 +4623,7 @@ func TestRenderStatusSummary_DecisionCell(t *testing.T) {
 	const (
 		awaiting = "undecided, awaiting a triage decision"
 		issue262 = "https://github.com/mm-weber/dhc-pipeline/issues/262"
-		logBlob  = "https://github.com/mm-weber/dhc-pipeline-copy/blob/main/triage/LOG.md"
+		logBlob  = "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"
 	)
 	link262, linkLOG := Link{Label: "#262", URL: issue262}, Link{Label: "LOG", URL: logBlob}
 	for _, tc := range []struct {
@@ -4661,11 +4661,11 @@ func TestStatusData_ARemovedRowKeepsItsAttestedRecord(t *testing.T) {
 	}{
 		{"without links", record()},
 		{"with links", record(Link{Label: "#262", URL: "https://github.com/mm-weber/dhc-pipeline/issues/262"},
-			Link{Label: "LOG", URL: "https://github.com/mm-weber/dhc-pipeline-copy/blob/main/triage/LOG.md"})},
+			Link{Label: "LOG", URL: "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md"})},
 		{"without an attested record", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			const drill, id = "ghcr.io/mm-weber/dhc-copy/drill-app", "CVE-2025-30204"
+			const drill, id = "ghcr.io/mm-weber/dhc/drill-app", "CVE-2025-30204"
 			back := readBack(t, StatusData{SchemaVersion: 1, Findings: []FindingClock{
 				{Repository: drill, ID: id, Severity: "HIGH", Status: "removed", FirstSeen: "2026-10-18T00:00:00Z", Attested: tc.attested}}})
 			if got := clock(t, *back, drill, id).Attested; !reflect.DeepEqual(got, tc.attested) {
@@ -5045,7 +5045,7 @@ func TestBuildStatus_RowsThatAreNotHeldCarryNoHeldKey(t *testing.T) {
 		goJose  = "pkg:golang/github.com/go-jose/go-jose/v4"
 		openfga = "pkg:golang/github.com/openfga/openfga"
 		stdlib  = "pkg:golang/stdlib"
-		drill   = "ghcr.io/mm-weber/dhc-copy/drill-app"
+		drill   = "ghcr.io/mm-weber/dhc/drill-app"
 	)
 	// morning is the event's, 13.1.11 not re-attested, on another day and
 	// after another status

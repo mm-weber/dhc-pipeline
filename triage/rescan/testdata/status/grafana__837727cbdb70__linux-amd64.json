@@ -1,9 +1,9 @@
 {
   "CreatedAt": "2026-09-05T04:21:12.935401843-07:00",
-  "ArtifactName": "ghcr.io/mm-weber/dhc-copy/grafana@sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170",
+  "ArtifactName": "ghcr.io/mm-weber/dhc/grafana@sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170",
   "Results": [
     {
-      "Target": "ghcr.io/mm-weber/dhc-copy/grafana@sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170 (alpine 3.23)",
+      "Target": "ghcr.io/mm-weber/dhc/grafana@sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170 (alpine 3.23)",
       "Class": "os-pkgs",
       "Type": "alpine",
       "Vulnerabilities": [],

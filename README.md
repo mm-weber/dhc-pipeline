@@ -6,7 +6,7 @@
 > fresh successor repository once the remaining implementation tasks land
 > (see `.specs/dhc-catalogue-mvp/tasks.md`, task 12). When that happens this
 > repository is archived intact, history and all, and the catalogue it
-> publishes under `ghcr.io/mm-weber/dhc-copy` is archived with it: existing
+> publishes under `ghcr.io/mm-weber/dhc` is archived with it: existing
 > digests stay pullable, and verifiable where they were signed (the legacy
 > stratum SECURITY.md describes is signed at the index only), but no new digests, tags, scans or
 > statements will follow here. Do not build anything on this catalogue that
@@ -32,7 +32,7 @@ to describe where the substrate comes from.
 
 The catalogue's picture of itself is a small site, rendered by the daily rescan
 from its own outputs and published as a workflow artifact:
-https://mm-weber.github.io/dhc-pipeline-copy/. An index lists every definition with
+https://mm-weber.github.io/dhc-pipeline/. An index lists every definition with
 its counts, and each definition has a page (tags, digests, platforms, whether
 each digest was scanned, attested and admitted by the verification policy that
 day, findings by severity, lapsing exceptions, the clocks beneath), the status
@@ -84,10 +84,10 @@ describes is signed at the index only:
 set -euo pipefail
 # Save this block as a file and run it with bash: the line above stops the run at the first failed check.
 # Pasted into a terminal instead, a failed check would end that shell session.
-REF=ghcr.io/mm-weber/dhc-copy/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
+REF=ghcr.io/mm-weber/dhc/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://token.actions.githubusercontent.com'
-BUILD='--certificate-identity https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/build.yml@refs/heads/main'
-RESCAN='--certificate-identity https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/rescan.yml@refs/heads/main'
+BUILD='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main'
+RESCAN='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main'
 
 cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main
 cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
@@ -106,7 +106,7 @@ docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}'
 # For a digest that carries none, the recipe stops at this step, the last one.
 cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
   | jq -r '.payload | @base64d' \
-  | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/build.yml@refs/heads/main" and .predicate.buildDefinition.buildType == "https://actions.github.io/buildtypes/workflow/v1" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/mm-weber/dhc-pipeline-copy" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/build.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/main")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
+  | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main" and .predicate.buildDefinition.buildType == "https://actions.github.io/buildtypes/workflow/v1" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/mm-weber/dhc-pipeline" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/build.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/main")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
 ```
 <!-- render-verification:end -->
 

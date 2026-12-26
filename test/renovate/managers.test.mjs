@@ -327,7 +327,7 @@ check(
   check("automerge: patch and digest only", JSON.stringify([...(am.matchUpdateTypes ?? [])].sort()) === JSON.stringify(["digest", "patch"]), `${am.matchUpdateTypes}`);
   const chartDigests = automerging.find((r) => JSON.stringify(r.matchDatasources) === JSON.stringify(["docker"])) ?? {};
   check("automerge: the other is docker digest-only", JSON.stringify(chartDigests.matchUpdateTypes) === JSON.stringify(["digest"]), `${chartDigests.matchUpdateTypes}`);
-  check("automerge: scoped to the catalogue's own images", JSON.stringify(chartDigests.matchPackageNames) === JSON.stringify(["ghcr.io/mm-weber/dhc-copy/**"]), `${chartDigests.matchPackageNames}`);
+  check("automerge: scoped to the catalogue's own images", JSON.stringify(chartDigests.matchPackageNames) === JSON.stringify(["ghcr.io/mm-weber/dhc/**"]), `${chartDigests.matchPackageNames}`);
   const buildLayer = config.packageRules.findIndex((r) => r.groupName === "dhi.io build layer");
   check("automerge: the build-layer rule (automerge: false) is ordered after the digest rule, so it wins", buildLayer > config.packageRules.indexOf(chartDigests) && config.packageRules[buildLayer].automerge === false, `${buildLayer}`);
   check("automerge: the config's top level does not enable it", config.automerge !== true);
@@ -372,7 +372,7 @@ check(
     check(`release age: ${ds} (${depName}) waits 3 days`, (await ageOf(ds, depName, manager)) === "3 days", `${await ageOf(ds, depName, manager)}`);
   }
   for (const [what, ds, depName, manager] of [
-    ["the catalogue's own image digest", "docker", "ghcr.io/mm-weber/dhc-copy/valkey"],
+    ["the catalogue's own image digest", "docker", "ghcr.io/mm-weber/dhc/valkey"],
     ["the build layer", "docker", "dhi.io/build"],
     ["the probe image PROBE_IMAGE", "docker", "ghcr.io/curl/curl-container/curl-multi"],
     ["a versioned runner", "github-runners", "ubuntu", "github-actions"],
@@ -821,7 +821,7 @@ check(
   const cm = chartDigestMgr ? extract(chartDigestMgr, read("chart/cert-manager/config/values-hardened.yaml")) : [];
   check("chart pins: cert-manager yields exactly three deps", cm.length === 3, `${cm.length}`);
   for (const role of ["controller", "webhook", "cainjector"]) {
-    const d = dep(cm, { datasource: "docker", depName: `ghcr.io/mm-weber/dhc-copy/cert-manager-${role}` });
+    const d = dep(cm, { datasource: "docker", depName: `ghcr.io/mm-weber/dhc/cert-manager-${role}` });
     check(
       `chart pins: cert-manager-${role} tracked with tag + digest`,
       !!d && isChartTag(d.currentValue) && is64(d.currentDigest),
@@ -832,7 +832,7 @@ check(
   // hardened-app: the owned chart's baked-in values carry the same spelling.
   const ha = chartDigestMgr ? extract(chartDigestMgr, read("chart/hardened-app/values.yaml")) : [];
   {
-    const d = dep(ha, { datasource: "docker", depName: "ghcr.io/mm-weber/dhc-copy/hardened-app" });
+    const d = dep(ha, { datasource: "docker", depName: "ghcr.io/mm-weber/dhc/hardened-app" });
     check(
       "chart pins: hardened-app tracked with tag + digest",
       !!d && isChartTag(d.currentValue) && is64(d.currentDigest),
@@ -855,11 +855,11 @@ check(
       JSON.stringify(deps),
     );
     check(
-      `chart pins: ${name} depName composed as ghcr.io/mm-weber/dhc-copy/${name}`,
+      `chart pins: ${name} depName composed as ghcr.io/mm-weber/dhc/${name}`,
       !!chartTagMgr &&
         chartTagMgr.depNameTemplate === "{{{registry}}}/{{{repository}}}" &&
         d?.registry === "ghcr.io" &&
-        d?.repository === `mm-weber/dhc-copy/${name}`,
+        d?.repository === `mm-weber/dhc/${name}`,
       JSON.stringify({ template: chartTagMgr?.depNameTemplate, dep: d }),
     );
     check(

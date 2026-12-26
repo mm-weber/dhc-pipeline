@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mm-weber/dhc-pipeline-copy/triage/rescan"
+	"github.com/mm-weber/dhc-pipeline/triage/rescan"
 )
 
 func TestLoadSupported(t *testing.T) {
@@ -74,8 +74,8 @@ func TestLoadSupported(t *testing.T) {
 // is an error naming it, because a missing line is not a guess.
 func TestLoadReattestRecord(t *testing.T) {
 	const (
-		grafana = "ghcr.io/mm-weber/dhc-copy/grafana"
-		valkey  = "ghcr.io/mm-weber/dhc-copy/valkey"
+		grafana = "ghcr.io/mm-weber/dhc/grafana"
+		valkey  = "ghcr.io/mm-weber/dhc/valkey"
 		// grafana 13.1.5 re-attested today; grafana 13.1.2 skipped, its arm64
 		// scan failed, the registry shows one OpenVEX attestation on it
 		reattested = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
@@ -479,7 +479,7 @@ func TestCountSuperseded(t *testing.T) {
 // would let it mark the supported digest as failed.
 func TestLoadReattestRecord_FailedLineOfAnOlderDigestSetsNothing(t *testing.T) {
 	const (
-		grafana   = "ghcr.io/mm-weber/dhc-copy/grafana"
+		grafana   = "ghcr.io/mm-weber/dhc/grafana"
 		supported = "sha256:4c1d2acf6fbf654a3289b370f2891c1869d9b0f82bb4c9a2e18e859e578a86cd"
 		older     = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
 	)

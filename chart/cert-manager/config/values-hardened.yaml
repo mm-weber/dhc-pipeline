@@ -2,7 +2,7 @@
 # Applied with `-f`; upstream templates are untouched. Every delta below is
 # documented with its rationale in ../README.md.
 #
-# Digests are the published catalogue images (ghcr.io/mm-weber/dhc-copy). Renovate's
+# Digests are the published catalogue images (ghcr.io/mm-weber/dhc). Renovate's
 # chart-pin manager (task 8.7) keeps tag and digest current; hand-bumps are
 # CVE-only. The three pins move together (one upstream release, grouped PR).
 
@@ -13,7 +13,7 @@ crds:
 
 # --- controller (top-level image + pod securityContext) ---
 image:
-  repository: ghcr.io/mm-weber/dhc-copy/cert-manager-controller
+  repository: ghcr.io/mm-weber/dhc/cert-manager-controller
   tag: 1.21.3-alpine3.23
   digest: sha256:c0bc3f2c2909aeb924f8b5b933fd458ec546d0d17e71b88bcf40aed54250d897
 securityContext:
@@ -24,7 +24,7 @@ securityContext:
 # --- webhook ---
 webhook:
   image:
-    repository: ghcr.io/mm-weber/dhc-copy/cert-manager-webhook
+    repository: ghcr.io/mm-weber/dhc/cert-manager-webhook
     tag: 1.21.3-alpine3.23
     digest: sha256:687f4ff1bc766cff132bd8067344e3af8b70df1bfad39234af5409ae9ffbfb57
   securityContext:
@@ -35,7 +35,7 @@ webhook:
 # --- cainjector ---
 cainjector:
   image:
-    repository: ghcr.io/mm-weber/dhc-copy/cert-manager-cainjector
+    repository: ghcr.io/mm-weber/dhc/cert-manager-cainjector
     tag: 1.21.3-alpine3.23
     digest: sha256:f0f95d5d626db3885ef070dc33df61cffe2ac79ce1da0a1aefa4dd4bd8b72564
   securityContext:

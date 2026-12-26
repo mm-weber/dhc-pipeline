@@ -48,7 +48,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mm-weber/dhc-pipeline-copy/triage/rescan"
+	"github.com/mm-weber/dhc-pipeline/triage/rescan"
 )
 
 func main() {

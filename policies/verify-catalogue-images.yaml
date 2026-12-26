@@ -9,7 +9,7 @@ metadata:
     policies.kyverno.io/title: Verify Catalogue Images
     policies.kyverno.io/category: dhc-supply-chain
     policies.kyverno.io/description: >-
-      Admits an image from ghcr.io/mm-weber/dhc-copy solely on a cosign keyless
+      Admits an image from ghcr.io/mm-weber/dhc solely on a cosign keyless
       signature from the declared releaser identity, with the required
       attestations present from their declared roles (Req 2.23).
 spec:
@@ -26,13 +26,13 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["pods"]
   matchImageReferences:
-    - glob: "ghcr.io/mm-weber/dhc-copy/*"
+    - glob: "ghcr.io/mm-weber/dhc/*"
   attestors:
     - name: releaser
       cosign:
         keyless:
           identities:
-            - subject: https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/build.yml@refs/heads/main
+            - subject: https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main
               issuer: https://token.actions.githubusercontent.com
         ctlog:
           url: https://rekor.sigstore.dev
@@ -40,7 +40,7 @@ spec:
       cosign:
         keyless:
           identities:
-            - subject: https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/rescan.yml@refs/heads/main
+            - subject: https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main
               issuer: https://token.actions.githubusercontent.com
         ctlog:
           url: https://rekor.sigstore.dev

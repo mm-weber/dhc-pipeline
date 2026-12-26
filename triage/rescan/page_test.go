@@ -340,7 +340,7 @@ func TestRenderDefinitionPage_DrawsEachAttestationWordInItsStyle(t *testing.T) {
 func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
 	const (
 		// on the removed list since 2026-11-08
-		drill       = "ghcr.io/mm-weber/dhc-copy/drill-app"
+		drill       = "ghcr.io/mm-weber/dhc/drill-app"
 		removed     = "CVE-2025-30204" // HIGH, golang-jwt, first seen 2026-10-18
 		jwt         = "pkg:golang/github.com/golang-jwt/jwt/v5"
 		grafanaOpen = "CVE-2026-100360" // in grafana's report today, undecided since 2027-01-10
@@ -654,7 +654,7 @@ func TestRenderIndexPage_ListsAThousandDefinitionsSmall(t *testing.T) {
 		var want [][]string
 		for i := range n {
 			name := fmt.Sprintf("image-%04d", i)
-			repo, digest := "ghcr.io/mm-weber/dhc-copy/"+name, fmt.Sprintf("sha256:%064x", i+1)
+			repo, digest := "ghcr.io/mm-weber/dhc/"+name, fmt.Sprintf("sha256:%064x", i+1)
 			defs = append(defs, Definition{Name: name, Active: i%3 != 0, Repository: repo, Tags: []string{"1-alpine3.23"}})
 			s.Repositories = append(s.Repositories, RepoStatus{Repository: repo, Digests: []DigestStatus{{Digest: digest, Tags: []string{"1-alpine3.23"}, Scanned: true, Document: true}}})
 			// 0 to 4 undecided, up to 2 of them over the ceiling, 1 decided, 0 to 6 fixed
@@ -876,7 +876,7 @@ func TestRenderDefinitionPage_IsDrawnFromItsOwnFile(t *testing.T) {
 	const removed = "CVE-2025-30204"
 	s.Findings = append(s.Findings, FindingClock{Repository: grafanaRepo, ID: removed, Severity: "HIGH", Status: "removed", FirstSeen: "2026-08-01T00:00:00Z"})
 	// redis is declared and not yet published
-	defs := append(pageDefinitions(), Definition{Name: "redis", Active: true, Repository: "ghcr.io/mm-weber/dhc-copy/redis", Tags: []string{"8-alpine3.23"}})
+	defs := append(pageDefinitions(), Definition{Name: "redis", Active: true, Repository: "ghcr.io/mm-weber/dhc/redis", Tags: []string{"8-alpine3.23"}})
 	files := SplitStatus(s, defs)
 	idx := IndexStatus(s, files)
 	expiries := []Expiry{

@@ -433,7 +433,7 @@ func RefreshIssueBody(body, id string, in Inputs) (newBody string, changed bool)
 }
 
 // shortName reduces a full image ref to its bare name: the last path segment
-// with any :tag stripped (e.g. ghcr.io/mm-weber/dhc-copy/grafana:0.1.0 -> grafana).
+// with any :tag stripped (e.g. ghcr.io/mm-weber/dhc/grafana:0.1.0 -> grafana).
 func shortName(ref string) string {
 	name := ref
 	if i := strings.LastIndex(name, "/"); i >= 0 {

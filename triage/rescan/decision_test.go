@@ -102,7 +102,7 @@ func TestBuildStatus_CarriesTheAttestedDecision(t *testing.T) {
 }
 
 func TestDecisionLinks(t *testing.T) {
-	links := decisionLinks("see https://github.com/acme/tool/issues/12, https://github.com/acme/tool/pull/13 and https://grafana.com/security/advisory/x). Twice: https://github.com/acme/tool/issues/12.", "https://github.com/mm-weber/dhc-pipeline-copy/blob/main")
+	links := decisionLinks("see https://github.com/acme/tool/issues/12, https://github.com/acme/tool/pull/13 and https://grafana.com/security/advisory/x). Twice: https://github.com/acme/tool/issues/12.", "https://github.com/mm-weber/dhc-pipeline/blob/main")
 	want := []Link{
 		{Label: "tool#12", URL: "https://github.com/acme/tool/issues/12"},
 		{Label: "tool#13", URL: "https://github.com/acme/tool/pull/13"},
@@ -120,7 +120,7 @@ func TestDecisionLinks(t *testing.T) {
 
 func TestBuildStatus_LinksTheFilesTheNotesName(t *testing.T) {
 	in := policyInputs("2026-09-09")
-	in.SourceURL = "https://github.com/mm-weber/dhc-pipeline-copy/blob/main"
+	in.SourceURL = "https://github.com/mm-weber/dhc-pipeline/blob/main"
 	in.HandStatements = map[string]bool{"CVE-2026-00002": true}
 	in.Digests = []SupportedDigest{{
 		Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"},
@@ -129,12 +129,12 @@ func TestBuildStatus_LinksTheFilesTheNotesName(t *testing.T) {
 	}}
 	s := BuildStatus(in)
 	a := clock(t, s, grafanaRepo, "CVE-2026-00001").Attested
-	if len(a.Links) != 2 || a.Links[1].Label != "exception file" || a.Links[1].URL != "https://github.com/mm-weber/dhc-pipeline-copy/blob/main/triage/accepted-risk/grafana.yaml" {
+	if len(a.Links) != 2 || a.Links[1].Label != "exception file" || a.Links[1].URL != "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml" {
 		t.Errorf("the exception file the notes name, after the statement's own links: %+v", a.Links)
 	}
 	b := clock(t, s, grafanaRepo, "CVE-2026-00002").Attested
-	if len(b.Links) != 2 || b.Links[0].Label != "LOG" || b.Links[0].URL != "https://github.com/mm-weber/dhc-pipeline-copy/blob/main/triage/LOG.md" ||
-		b.Links[1].Label != "statement" || b.Links[1].URL != "https://github.com/mm-weber/dhc-pipeline-copy/blob/main/triage/vex/CVE-2026-00002.openvex.json" {
+	if len(b.Links) != 2 || b.Links[0].Label != "LOG" || b.Links[0].URL != "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md" ||
+		b.Links[1].Label != "statement" || b.Links[1].URL != "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/vex/CVE-2026-00002.openvex.json" {
 		t.Errorf("the LOG the notes name and the hand-written statement on disk: %+v", b.Links)
 	}
 	in.SourceURL = ""
@@ -164,7 +164,7 @@ func TestRenderStatusSummary_DecisionColumn(t *testing.T) {
 
 func TestRenderDefinitionPage_DecisionColumn(t *testing.T) {
 	in := policyInputs("2026-09-09")
-	in.SourceURL = "https://github.com/mm-weber/dhc-pipeline-copy/blob/main"
+	in.SourceURL = "https://github.com/mm-weber/dhc-pipeline/blob/main"
 	in.Digests = []SupportedDigest{{
 		Repository: grafanaRepo, Digest: grafanaIdx, Tags: []string{"13.1.5-alpine3.23"},
 		Document: doc(decided("CVE-2026-00001", "affected", "2026-09-08T09:44:19Z"), decided("CVE-2026-00002", "fixed", "2026-08-05T00:00:00Z")),
@@ -176,12 +176,12 @@ func TestRenderDefinitionPage_DecisionColumn(t *testing.T) {
 		"<th>Decision</th>",
 		"transfer, accepted risk, expires 2026-11-02",
 		`<a href="https://github.com/grafana/grafana-zipkin-datasource/issues/94">grafana-zipkin-datasource#94</a>`,
-		`<a href="https://github.com/mm-weber/dhc-pipeline-copy/blob/main/triage/accepted-risk/grafana.yaml">exception file</a>`,
+		`<a href="https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml">exception file</a>`,
 		"<details><summary>the statement</summary>",
 		"Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2026-11-02.",
 		"real and shipped for a bounded time, not coverage (Req 6.8)",
 		"fixed: Grafana 13.1.5 pins github.com/grafana/tempo",
-		`<a href="https://github.com/mm-weber/dhc-pipeline-copy/blob/main/triage/LOG.md">LOG</a>`,
+		`<a href="https://github.com/mm-weber/dhc-pipeline/blob/main/triage/LOG.md">LOG</a>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("page lacks %q", want)

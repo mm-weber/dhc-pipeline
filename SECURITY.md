@@ -1,6 +1,6 @@
 # Security policy
 
-What the catalogue at `ghcr.io/mm-weber/dhc-copy` promises, what its signatures
+What the catalogue at `ghcr.io/mm-weber/dhc` promises, what its signatures
 mean, how it is governed, where to report a vulnerability, and where its
 records live. Every number below is a dated snapshot of a value whose home is
 elsewhere; the home wins.
@@ -145,14 +145,14 @@ Build L1, the claim: the recipe's line before the signed provenance step,
 `docker buildx imagetools inspect <ref> --format '{{ json .Provenance }}'`,
 prints the BuildKit provenance the digest carries. An output of `null` means
 the digest carries none. What to look for, measured on 2026-11-30 on
-`ghcr.io/mm-weber/dhc-copy/valkey:9-alpine3.23` by reading the attestation manifest
+`ghcr.io/mm-weber/dhc/valkey:9-alpine3.23` by reading the attestation manifest
 in the index: one provenance statement per platform manifest, of predicate
 type `https://slsa.dev/provenance/v1`; its `buildDefinition.buildType` is
 BuildKit's
 (`https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md`);
 its `runDetails.builder.id` is the URL of a GitHub Actions run of this
 repository
-(`https://github.com/mm-weber/dhc-pipeline-copy/actions/runs/<run id>/attempts/<n>`).
+(`https://github.com/mm-weber/dhc-pipeline/actions/runs/<run id>/attempts/<n>`).
 The statement is not signed and no policy verifies it. So this step shows
 that provenance exists and where the build ran, which is what Build L1 asks;
 it does not hold the builder to anything.
@@ -302,13 +302,13 @@ sponsored by or endorsed by Docker, Inc.
 Every rescan commits the status data, each finding's clocks and decision in one
 file per definition and an index, to the branch `status-data`, whose history is
 the record of each day:
-https://github.com/mm-weber/dhc-pipeline-copy/blob/status-data/index.json. The
+https://github.com/mm-weber/dhc-pipeline/blob/status-data/index.json. The
 month's catalogue status issue, rewritten in place by every rescan, sums it up:
 the current counts and the undecided findings furthest past their ceiling
-(https://github.com/mm-weber/dhc-pipeline-copy/issues?q=label%3Astatus). The same
+(https://github.com/mm-weber/dhc-pipeline/issues?q=label%3Astatus). The same
 data, drawn as an index and a page per definition with the clocks, is the
 catalogue page the rescan deploys to GitHub Pages as a workflow artifact:
-https://mm-weber.github.io/dhc-pipeline-copy/ (`index.json` beside it names the
+https://mm-weber.github.io/dhc-pipeline/ (`index.json` beside it names the
 files the pages were rendered from). The pages load nothing from anywhere and
 run no code; a deployment that fails, or a page that serves any day's data
 but the run's, fails the rescan by name.

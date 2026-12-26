@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mm-weber/dhc-pipeline-copy/triage/rescan"
+	"github.com/mm-weber/dhc-pipeline/triage/rescan"
 )
 
 // The example of the tests in this file: grafana@sha256:9f8e..., one platform

@@ -1,4 +1,4 @@
-module github.com/mm-weber/dhc-pipeline-copy/triage/rescan
+module github.com/mm-weber/dhc-pipeline/triage/rescan
 
 go 1.25.7
 

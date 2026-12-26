@@ -169,7 +169,7 @@ func TestRescanReport_RefreshModePrintsTheIssuesWhoseBodyChanged(t *testing.T) {
 		return "## " + id + " \u2014 HIGH\n\n<!-- rescan-cve: " + id + " -->\n\n" +
 			"| Field | Value |\n|---|---|\n| Severity | HIGH |\n" +
 			"| EPSS | " + epssCell + " |\n| CISA KEV | " + kevCell + " |\n" +
-			"| Affected images | ghcr.io/mm-weber/dhc-copy/grafana:0.1.0 |\n\n### Triage\n\n- [ ] Assess.\n"
+			"| Affected images | ghcr.io/mm-weber/dhc/grafana:0.1.0 |\n\n### Triage\n\n- [ ] Assess.\n"
 	}
 	type openIssue struct {
 		Number int    `json:"number"`
@@ -273,7 +273,7 @@ func TestRescanReport_RefreshFillsOnlyTheEPSSCellsTheLookupAskedFor(t *testing.T
 		return "## " + id + " \u2014 HIGH\n\n<!-- rescan-cve: " + id + " -->\n\n" +
 			"| Field | Value |\n|---|---|\n| Severity | HIGH |\n" +
 			"| EPSS | " + epssCell + " |\n| CISA KEV | " + kevCell + " |\n" +
-			"| Affected images | ghcr.io/mm-weber/dhc-copy/grafana:0.1.0 |\n\n### Triage\n\n- [ ] Assess.\n"
+			"| Affected images | ghcr.io/mm-weber/dhc/grafana:0.1.0 |\n\n### Triage\n\n- [ ] Assess.\n"
 	}
 	type openIssue struct {
 		Number int    `json:"number"`

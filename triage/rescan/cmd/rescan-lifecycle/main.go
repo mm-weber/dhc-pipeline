@@ -43,8 +43,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mm-weber/dhc-pipeline-copy/triage/rescan"
-	"github.com/mm-weber/dhc-pipeline-copy/triage/rescan/cmd/internal/inputs"
+	"github.com/mm-weber/dhc-pipeline/triage/rescan"
+	"github.com/mm-weber/dhc-pipeline/triage/rescan/cmd/internal/inputs"
 )
 
 func main() {

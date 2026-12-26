@@ -1,7 +1,7 @@
 # syntax=dhi.io/build:2-alpine3.23@sha256:e77958ff2034fcce71cfc4716e0300a0264a1ad87a0e0381fbb15ba565812905
 
 name: Hardened App 0.1.x
-image: ghcr.io/mm-weber/dhc-copy/hardened-app
+image: ghcr.io/mm-weber/dhc/hardened-app
 variant: runtime
 tags:
   - 0-alpine3.23
@@ -92,11 +92,11 @@ os-release:
   id: alpine
   version-id: "3.23"
   pretty-name: dhc hardened images/Alpine Linux v3.23
-  home-url: https://github.com/mm-weber/dhc-pipeline-copy
-  bug-report-url: https://github.com/mm-weber/dhc-pipeline-copy/issues
+  home-url: https://github.com/mm-weber/dhc-pipeline
+  bug-report-url: https://github.com/mm-weber/dhc-pipeline/issues
 annotations:
   org.opencontainers.image.description: Minimal hardened-app image (supply-chain lab HTTP service)
-  org.opencontainers.image.source: https://github.com/mm-weber/dhc-pipeline-copy
+  org.opencontainers.image.source: https://github.com/mm-weber/dhc-pipeline
   org.opencontainers.image.licenses: MIT
 entrypoint:
   - hardened-app
