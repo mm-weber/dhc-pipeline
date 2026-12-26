@@ -371,8 +371,15 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      holds the places nothing held on a pull request: the file's own signer identities and
      provenance expectations to its source repository, its control to its namespace, and
      each definition's home address, bug-report address and source annotation to that
-     repository. No key is added: both names are declared already. Drafted; the owner's
-     calls are the three open questions of the track's spec. Not taken: one value from
+     repository. No key is added: both names are declared already. The three open
+     questions of the track's spec stand as drafted: #603 merged on 2026-12-25 without a
+     comment. As built (task 29.2): `scripts/lint-catalogue-name.sh`, validate's step
+     "the catalogue's own name agrees in the policy file and every definition (Req 7.18)".
+     It reads the files with PyYAML's `compose`, which keeps the line each value starts
+     on, so a fault names its file and its line. A key that is not written is not judged;
+     one that is written and holds no text is a fault of that place. It refuses the run
+     (exit 2) when a declared name is not there as text or a file does not parse, and
+     gives no verdict on the places it could read. Not taken: one value from
      which every place is rendered (GitHub, Renovate, Helm, the build tool and Go each
      read a file of their own, so each of the 54 files would need a template and a drift
      check, where two files are rendered in full today and one block in each of three

@@ -7282,3 +7282,48 @@ issues stops at its first refused edit. That is documented behaviour and a later
 run repairs it; changing it is task 26.8.
 
 **Not seen live.** The next cve issue a rescan files shows the title.
+
+## 2026-12-26: the catalogue's own name held on every pull request, seen red and green on a drill pull request (task 29.2)
+
+*Images: none (the repository's own checks). Req 7.18. Built with #605; the
+drill is #606, closed without a merge.*
+
+**The gap.** `catalogue-policy.yaml` declares the catalogue's two names: its
+source repository (`verification.provenance.expectations.source_repository`)
+and its registry namespace (`verification.registry`). Twenty-five lines repeat
+one of them and no step of a pull request read them: in the policy file the
+two signer identities, the builder identity and the unsigned control digest,
+and in each of the 7 definitions the home address, the bug-report address and
+the source annotation. A copy renamed by hand could leave one behind and learn
+of it at a release or in the daily verification.
+
+**What validate does now.** The step "the catalogue's own name agrees in the
+policy file and every definition (Req 7.18)" runs
+`scripts/lint-catalogue-name.sh`. A place agrees when it is the declared
+repository or starts with it and a slash (the control: the namespace and a
+slash), so `.../dhc-pipeline-copy/...` does not agree with `.../dhc-pipeline`.
+A fault is named by its file and the line of its value. The script refuses the
+run (exit 2) when a declared name is not there as text or a file does not
+parse, and then gives no verdict on the places it could read.
+
+**The drill, #606.**
+
+| Push | What it changed | Validate | What it showed |
+| --- | --- | --- | --- |
+| ec040c66 | the re-attester's identity (line 248) names `https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/rescan.yml@refs/heads/main`, a repository that does not exist; the verification files rendered again | run 51932885356, red at one step of the 135 GitHub lists | the new step, with the annotation at `catalogue-policy.yaml` line 248: "signer identity verification.roles.re-attester.identity '…' names a repository other than the declared source repository 'https://github.com/mm-weber/dhc-pipeline'" |
+| 557d1dd5 | the identity back, rendered again | run 51934510670, 135 steps green | the tree is that of #605 at ed608d01 again |
+
+The renderings' drift check was green in the red run. With the files rendered
+again, as a rename by hand leaves them, no other step read the line.
+
+**Decided while building.** A key that is written and holds no text (a list, a
+map, no value) is a fault of that place, by file and line; a key that is not
+written is not judged. Example: `identity: [https://github.com/acme/catalogue/…]`
+is named at its line with the words `is no text`. The plan had no case for it;
+without one such a value ended in a Python trace.
+
+**Not seen live.** The builder identity, the control digest, a definition's
+three addresses, a place that holds no text and a run that could not judge are
+held by the 21 cases of `scripts/lint-catalogue-name_test.sh` alone.
+
+**Next.** Task 29.3, the rename command, and with it ledger rows 7.19 and 7.20.
