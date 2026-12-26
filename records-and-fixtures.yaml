@@ -15,6 +15,11 @@
 #   a pattern with *, the star standing for any run of characters that holds
 #     no slash.
 #
+# One record stands inside a file the command writes and so cannot stand
+# here: the entries under removed in catalogue-policy.yaml, the pairs that
+# were published under the former namespace. The command itself leaves the
+# repository of each such entry as written.
+#
 # What is not here is written, test files too, where a test reads a value of
 # the tree: the Go tests (their imports name the module path), their test
 # data, the Renovate fixtures (read against renovate.json5) and the Kyverno
