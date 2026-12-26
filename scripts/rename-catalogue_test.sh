@@ -151,6 +151,27 @@
 # with 0, says 'wrote 0 file(s)', and leaves every file and git status as
 # they were. Where the first run's changes are not committed, the second
 # run is refused as any run on such a tree is (Exit 2).
+# The code owners file: a tracked file at one of the three places GitHub
+# reads one, CODEOWNERS, .github/CODEOWNERS and docs/CODEOWNERS, is never
+# written and keeps every byte. A handle there names a person or a team, and
+# a team's handle has the shape of a repository: @acme/catalogue is the team
+# catalogue of acme, and who reviews is a person's to set. The file is not
+# one the list names, so it is not counted in <K>, and nothing in it is
+# counted as a past event or named as left behind. A file of that name at
+# another place, chart/CODEOWNERS, is read and written as any other file.
+# Where the new repository's owner is not the declared one's and such a file
+# holds a handle of the former owner, standard output holds one line for
+# that file, on a run that ends with 0 or with 1, before the closing line
+# where there is one. It starts with 'rename-catalogue: code owners: ', holds
+# the file's path and the former owner's handle, '@acme', each in single
+# quotes, and '<n> line(s)', the number of the file's lines that hold such a
+# handle, and says that the file is left as written and that who reviews is
+# a person's to set. A handle of the former owner is @acme alone or
+# @acme/<team>, whole, a letter being the same letter in either case:
+# @acme-org is another owner, an e-mail address is no handle, and a line
+# that starts with # is a comment, in which GitHub reads no handle. Where
+# the owner stays, or no line of the file holds such a handle, standard
+# output holds no such line, and the file keeps every byte all the same.
 #   Exit 0: the new names are written. Standard output ends with one line
 #     that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number
 #     of files the run changed, which is not the number git tracks, holds the
@@ -813,6 +834,48 @@ grep -E '^ghcr\.io/acme/catalogue/images/[a-z0-9-]+$' "$1"
 jq -e '.image | test("^ghcr\\.io/acme/catalogue/images/")' "$2"
 EOF
 }
+# owners_file <path>: a code owners file at the path given, written from one fixed text of 8 lines. A handle of the fork's owner is
+# @acme alone or @acme/<team>, whole, a letter being the same letter in either case:
+#   line 1  a comment: it holds @acme, which is no handle there, for GitHub reads none in a comment, and the address of a past event
+#   line 2  the owner's handle alone
+#   line 3  the owner's handle beside another owner's
+#   line 4  a team of the owner whose handle has the shape of the fork's repository, @acme/catalogue: the text the command writes
+#   line 5  another owner, whose name begins with the owner's: no handle of the owner
+#   line 6  that team's handle in capitals: a handle of the owner, and the repository in a spelling the command does not write
+#   line 7  an e-mail address at a host that begins with the owner's word: a letter stands before the @, and it is no handle
+#   line 8  two teams of the owner on one line: one line
+# So five lines hold a handle of the owner: 2, 3, 4, 6 and 8. The here-document is quoted, so the names are written out in it
+owners_file() { # the file's path under the root
+  put "$1" <<'EOF'
+# who reviews what: set by @acme in https://github.com/acme/catalogue/pull/12
+* @acme
+/chart/ @acme @globex-bot
+/docs/ @acme/catalogue
+/ci/ @acme-org/build
+/image/ @Acme/Catalogue
+/legal/ counsel@acme.example
+/test/ @acme/e2e @acme/release
+EOF
+}
+# other_owners <path>: a code owners file at the path given with no handle of the fork's owner, written from one fixed text of 4 lines:
+# line 1 is a comment that holds @acme, and lines 3 and 4 are lines 5 and 7 of owners_file. Neither name of the fork stands in it
+other_owners() { # the file's path under the root
+  put "$1" <<'EOF'
+# who reviews what: @acme set no one of its own
+* @globex-bot
+/ci/ @acme-org/build
+/legal/ counsel@acme.example
+EOF
+}
+# stray_owners: chart/CODEOWNERS, a file of that name at a place GitHub reads no code owners file at, written from one fixed text of 2
+# lines:
+#   line 2  the handle of the team that has the repository's shape: here it is the repository's text in a file like any other
+stray_owners() {
+  put chart/CODEOWNERS <<'EOF'
+# a note of the chart's authors, and no code owners file: GitHub reads none at this place
+* @acme/catalogue
+EOF
+}
 # fresh: a new sandbox whose root is a git repository that holds the list and nothing more, the list with no entry. The case writes its
 # files into it, another list where it wants one, and then commits
 fresh() {
@@ -929,6 +992,27 @@ told() { # what the line is about, how many with their unit, a text the line hol
 }
 left_as_written() { told "left as written" "$1 file(s)" "$LIST"; } # the number of tracked files the list names
 past_events() { told "past events" "$1 address(es)" "${2-'$REPOSITORY'}"; } # the number of addresses left; then the text held, where it is not the usual one
+# owners_told: standard output holds one line, and no more than one, that starts with 'rename-catalogue: code owners: ' and holds the
+# path given in single quotes. That line holds the former owner's handle in single quotes, '@acme', and '<n> line(s)' with no digit
+# before <n>, and says with the words 'left as written' and 'person' that the file is left and that who reviews is a person's to set.
+# owners_lines: how many lines of standard output start with 'rename-catalogue: code owners', one for each code owners file that
+# holds a handle of the former owner, and none where there is no such file or the owner stays
+owners_told() { # the code owners file under the root, the number of its lines that hold a handle of the former owner
+  local start="rename-catalogue: code owners: " handle="'@${REPOSITORY%%/*}'" hits line word
+  hits=$(grep -- "^$start" "$SB/stdout" | grep -F -- "'$1'")
+  [ -n "$hits" ] || { WHY="standard output holds no line that starts with '$start' and holds '$1' in single quotes"; return 1; }
+  [ "$(printf '%s\n' "$hits" | grep -c '')" -eq 1 ] || { WHY="standard output holds more than one line that starts with '$start' and holds '$1' in single quotes"; return 1; }
+  line=$hits
+  [[ "$line" == *"$handle"* ]] || { WHY="the line '$line' does not hold the former owner's handle, $handle, in single quotes"; return 1; }
+  grep -qE "(^|[^0-9])$2 line\(s\)" <<<"$line" || { WHY="the line '$line' does not hold '$2 line(s)', the number of the file's lines that hold a handle of the former owner"; return 1; }
+  for word in "left as written" "person"; do
+    [[ "$line" == *"$word"* ]] || { WHY="the line '$line' does not hold '$word'"; return 1; }
+  done
+}
+owners_lines() { # the number of such lines wanted
+  local n; n=$(grep -c '^rename-catalogue: code owners' "$SB/stdout")
+  [ "$n" -eq "$1" ] || { WHY="standard output holds $n line(s) that start with 'rename-catalogue: code owners', wanted $1"; return 1; }
+}
 # ends_with: the run's exit code is the one given. clean: git status of the root reports nothing, no change and no file git does not track
 ends_with() { # the exit code wanted
   [ "$rc" -eq "$1" ] || { WHY="the run ended with $rc, wanted $1"; return 1; }
@@ -1700,6 +1784,93 @@ EOF
     ended_written 9 "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE" "$NEW_NAMESPACE"; } || return 1
 }
 if nested; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
+
+# 15: the code owners file keeps its handles, and the command says that who reviews is a person's to set (Req 7.19).
+# a code owners file names people and teams by their handles, and who reviews a copy's changes is a person's to set: the command does
+# not know who in the new owner's organisation that is. A team's handle has the shape of a repository, the owner, a slash and a name, so
+# the team catalogue of acme reads @acme/catalogue, and a command that writes the repository wherever its text stands turns that team
+# into @globex/images, a team nobody made. So the file is never written, at any of the three places GitHub reads one. And a copy under
+# another owner still asks the former owner's people for review: the command says so, by file, handle and number of lines, and leaves it.
+# the file of probes 1, 2, 3 and 5 is owners_file's, 8 lines of which 5 hold a handle of the former owner. Its line 4 is the team's
+# handle that the command writes today. Its line 6 is that handle in capitals, which a command that reads the file names as the
+# repository left behind, and its line 1 holds the address of a past event, which such a command counts. So of every run the bytes are
+# asked first, then the exit code, then the line on standard output, and with it that no past event is counted.
+# what does not count as a handle is pinned by the number: a comment (line 1), another owner whose name begins with the owner's (line
+# 5) and an e-mail address (line 7) are no handle of the owner, and two handles on one line are one line (line 8).
+# probe 1 has the file at the root, probe 2 at the two other places on one root, with one line of output for each file. Probe 3 gives a
+# new repository of the declared owner: the file keeps its bytes, the team's handle too, and nothing is said, for the handles still
+# name the copy's owner. Probe 5 adds a file with a name left behind: the run ends with 1 and says the same line.
+# probes 4 and 6 are controls. 4: chart/CODEOWNERS is no code owners file for GitHub, so it is written as any other file and no line
+# names it. 6: a code owners file with no handle of the former owner keeps its bytes and gets no line, not one that says 0 line(s)
+name="the code owners file keeps its handles, and the command says that who reviews is a person's to set: every byte of CODEOWNERS kept where the new repository is another owner's, the handle of the team that has the repository's shape too, exit 0 with no line named and no past event counted, and one line on standard output that starts with 'rename-catalogue: code owners: ' and holds 'CODEOWNERS', '@acme' and 5 line(s), a comment, another owner whose name begins with the owner's and an e-mail address not counted; the same for .github/CODEOWNERS and docs/CODEOWNERS, a line for each; every byte kept and no such line where the owner stays; a file of that name under chart/ written as any other, with no such line; the same line where the run ends with 1; and no such line for a file with no handle of the former owner"
+owners() { # the probes in their order: false at the first that does not hold, PROBE saying which it is and WHY what was found
+  local same_owner="${REPOSITORY%%/*}/store" # a new repository of the declared owner: acme/store
+
+  PROBE="1, CODEOWNERS at the root, and the new repository is another owner's"
+  fresh; policy; definition alpha; owners_file CODEOWNERS; commit
+  run
+  { kept CODEOWNERS &&
+    ends_with 0 &&
+    owners_told CODEOWNERS 5 &&
+    owners_lines 1 &&
+    reads catalogue-policy.yaml 7 "  registry: $NEW_NAMESPACE" &&
+    reads catalogue-policy.yaml 22 "      source_repository: $NEW_SOURCE" &&
+    reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" &&
+    reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: $NEW_SOURCE" &&
+    left_as_written 0 &&
+    past_events 0 &&
+    ended_written 2; } || return 1
+
+  PROBE="2, .github/CODEOWNERS and docs/CODEOWNERS on one root, and the new repository is another owner's"
+  fresh; policy; definition alpha; owners_file .github/CODEOWNERS; owners_file docs/CODEOWNERS; commit
+  run
+  { kept .github/CODEOWNERS &&
+    kept docs/CODEOWNERS &&
+    ends_with 0 &&
+    owners_told .github/CODEOWNERS 5 &&
+    owners_told docs/CODEOWNERS 5 &&
+    owners_lines 2 &&
+    left_as_written 0 &&
+    past_events 0 &&
+    ended_written 2; } || return 1
+
+  PROBE="3, the owner stays: the new repository is another of the declared owner's"
+  fresh; policy; definition alpha; owners_file CODEOWNERS; commit
+  rename_to "$same_owner" "$NAMESPACE"
+  { kept CODEOWNERS &&
+    ends_with 0 &&
+    owners_lines 0 &&
+    reads catalogue-policy.yaml 22 "      source_repository: https://github.com/$same_owner" &&
+    reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: https://github.com/$same_owner" &&
+    past_events 0 &&
+    ended_written 2 "$REPOSITORY" "$same_owner" "$NAMESPACE"; } || return 1
+
+  PROBE="4, the control: a file named CODEOWNERS at a place GitHub reads none at"
+  fresh; policy; definition alpha; stray_owners; commit
+  run
+  { reads chart/CODEOWNERS 2 "* @$NEW_REPOSITORY" &&
+    owners_lines 0 &&
+    ended_written 3; } || return 1
+
+  PROBE="5, a run that ends with 1: CODEOWNERS at the root and a name left behind in another file"
+  fresh; policy; definition alpha; owners_file CODEOWNERS; old_purl docs/purl.txt; commit
+  run
+  { kept CODEOWNERS &&
+    named docs/purl.txt 1 "$NAMESPACE" &&
+    owners_told CODEOWNERS 5 &&
+    owners_lines 1 &&
+    reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" &&
+    past_events 0 &&
+    ended_behind 1 2; } || return 1
+
+  PROBE="6, the control: a code owners file with no handle of the former owner"
+  fresh; policy; definition alpha; other_owners CODEOWNERS; commit
+  run
+  { kept CODEOWNERS &&
+    owners_lines 0 &&
+    ended_written 2; } || return 1
+}
+if owners; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
