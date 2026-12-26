@@ -3810,7 +3810,7 @@ updated with the new value (register row M33).
   it` (its row under [Troubleshooting](#troubleshooting) says how to
   compare by hand). In a repository that has a base, a fork, it arrives as
   a pull request.
-  Four things stay a person's, in that commit or that pull request
+  Five things stay a person's, in that commit or that pull request
   (measured on 2026-12-26 on a renamed copy of this tree, LOG of that day):
   1. The removed list. In a pull request every pair the base published
      under the former namespace needs an entry
@@ -3841,6 +3841,19 @@ updated with the new value (register row M33).
      grafana and valkey).
   4. Who reviews. A code owners file is never written; the command says how
      many of its lines ask the former owner for review.
+  5. The provenance mode. A new catalogue sets `release.provenance` to
+     `required` before its first release and runs
+     `scripts/render-verification.sh`, which writes the rule into
+     `policies/verify-catalogue-images.yaml` and the step into the consumer
+     recipe: every digest it releases carries provenance from the start, so
+     its policy can demand it and its `SECURITY.md` may claim Build L2
+     (Req 2.28, 9.19). This repository stands at `report`, because the
+     digests it released before 2026-11-18 carry no provenance statement. A
+     catalogue that takes such digests over stays at `report`, and one whose
+     repository GitHub offers no attestations to stays at `off`. The two
+     other switches that say what a release promises, `release.fail_closed`
+     and `consumers.gating`, start where they stand here, off: each one's
+     comment in the policy file says why (RFC 0003, question 2).
 
 ## Part VI: Reference
 
