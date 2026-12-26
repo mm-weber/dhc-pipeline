@@ -3,7 +3,9 @@ package rescan
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -970,5 +972,108 @@ func TestLifecycle_AFixedCloseCarriesItsQuestionsAndAnswers(t *testing.T) {
 			}
 			checkEvidenceFile(t, c.Evidence, a.Checks)
 		})
+	}
+}
+
+// -----------------------------------------------------------------------------
+// the known pairs, asked before any document (Req 6.78)
+// -----------------------------------------------------------------------------
+
+// A form of version is read on the strength of a pair that proves it: one
+// version the scanner reports and one it is silent on, spelled and asked as a
+// document asks it. Without the reported one, a scanner that stopped reading
+// the form would pass. Without the silent one, so would a scanner that reports
+// whatever it is asked.
+func TestControlPairs_EveryFormHasItsPair(t *testing.T) {
+	data, err := os.ReadFile("../control-pairs.cdx.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Not controlComponent: a pair holds a property more than a document's.
+	var file struct {
+		Components []struct {
+			Type       string            `json:"type"`
+			BOMRef     string            `json:"bom-ref"`
+			Name       string            `json:"name"`
+			PURL       string            `json:"purl"`
+			Properties []controlProperty `json:"properties"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	// The scanner is silent on apk without the image's system.
+	if len(file.Components) == 0 || file.Components[0].Type != "operating-system" {
+		t.Fatal("the first component is not the operating-system entry")
+	}
+
+	// proven counts, per form of readableVersion, what its pairs expect.
+	proven := map[string]map[string]int{"pkg:golang/stdlib": {}, "pkg:golang/": {}, "pkg:apk/": {}, "pkg:npm/": {}}
+	expectation := regexp.MustCompile(`^(reported|silent) [^ ]+$`)
+	for _, c := range file.Components[1:] {
+		values := map[string][]string{}
+		for _, p := range c.Properties {
+			values[p.Name] = append(values[p.Name], p.Value)
+		}
+		expect := values["dhc:control:expect"]
+		if len(expect) != 1 || !expectation.MatchString(expect[0]) {
+			t.Errorf("%s: dhc:control:expect = %q, want one \"reported <id>\" or \"silent <id>\"", c.PURL, expect)
+			continue
+		}
+		// The answer is matched by bom-ref, and a document's is its package URL.
+		if c.BOMRef != c.PURL {
+			t.Errorf("%s: bom-ref = %s, want the package URL", c.PURL, c.BOMRef)
+		}
+		if !readableVersion(c.PURL) {
+			t.Errorf("%s: its version is in no form readableVersion reads", c.PURL)
+			continue
+		}
+		if asked := askedPURL(c.PURL); asked != c.PURL {
+			t.Errorf("%s: a document asks %s, so the pair proves a spelling that is never asked", c.PURL, asked)
+		}
+		if want := sourceProperties(c.Name, c.PURL); want != nil {
+			for _, p := range want {
+				if got := values[p.Name]; !slices.Equal(got, []string{p.Value}) {
+					t.Errorf("%s: %s = %q, want %q as a document asks it", c.PURL, p.Name, got, p.Value)
+				}
+			}
+		}
+
+		identity, _, _ := purlParts(c.PURL)
+		form := identity
+		if identity != "pkg:golang/stdlib" {
+			kind, _, _ := strings.Cut(identity, "/")
+			form = kind + "/"
+		}
+		verb, _, _ := strings.Cut(expect[0], " ")
+		proven[form][verb]++
+	}
+	for form, verbs := range proven {
+		for _, verb := range []string{"reported", "silent"} {
+			if verbs[verb] == 0 {
+				t.Errorf("the form of %s has no %q pair", form, verb)
+			}
+		}
+	}
+}
+
+// -----------------------------------------------------------------------------
+// no version is compared (Req 6.78)
+// -----------------------------------------------------------------------------
+
+// The scanner orders versions, the pipeline does not: its own comparison graded
+// a close fixed on a version still affected. A guard on the files that grade,
+// by the names the comparison went under.
+func TestControl_NoVersionIsCompared(t *testing.T) {
+	for _, name := range []string{"lifecycle.go", "control.go", "evidence.go"} {
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, gone := range []string{"bumpedTo", "fixForLine", "compareVersions", "digitsRe", "Bumped"} {
+			if strings.Contains(string(src), gone) {
+				t.Errorf("%s holds %q: a close is graded on the scanner's answers, not on a version comparison", name, gone)
+			}
+		}
 	}
 }
