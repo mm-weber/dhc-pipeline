@@ -2,7 +2,7 @@
 # lint-catalogue-name.sh [root]
 #
 # The validate-side check for Req 7.18 (task 29.2), built one case at a time.
-# As built so far it holds four kinds of place to the two names
+# As built so far it holds five kinds of place to the two names
 # <root>/catalogue-policy.yaml declares; root defaults to the repository this
 # script sits in. Held to the source repository,
 # verification.provenance.expectations.source_repository: in the policy file,
@@ -10,17 +10,18 @@
 # and one provenance expectation,
 # verification.provenance.expectations.builder_identity; in every
 # <root>/image/*/image.yaml, a definition outside the active set too, the home
-# address, os-release.home-url. Such a place agrees when its value is the
-# source repository itself or starts with the source repository and one slash,
-# so under https://github.com/acme/catalogue a value under
+# address, os-release.home-url, and the bug-report address,
+# os-release.bug-report-url. Such a place agrees when its value is the source
+# repository itself or starts with the source repository and one slash, so
+# under https://github.com/acme/catalogue a value under
 # https://github.com/acme/catalogue-fork does not agree: the repository's text
 # with no slash behind it is another repository. Held to the registry
 # namespace, verification.registry: the unsigned control digest,
 # verification.control, which is inside when it starts with the namespace and
 # one slash; the namespace alone is no digest under it. A place whose key is
 # not written is not judged, and no other key is a place yet: a definition's
-# bug-report address and source annotation are not read, so this script is not
-# yet the whole check for validate.yml to run.
+# source annotation is not read, so this script is not yet the whole check for
+# validate.yml to run.
 #
 # The files are read with python3 + PyYAML, not yq: the runner and the
 # devcontainer ship different yq dialects (check-visibility.sh precedent).
@@ -57,6 +58,7 @@ NAMESPACE_KEY = "verification.registry"
 BUILDER_KEY = "verification.provenance.expectations.builder_identity"
 CONTROL_KEY = "verification.control"
 HOME_KEY = "os-release.home-url"
+BUGS_KEY = "os-release.bug-report-url"
 
 def child(node, key):
     # The value node under a key of a map node; None when the node is no map
@@ -114,14 +116,16 @@ places.append((POLICY, "unsigned control digest", CONTROL_KEY, at(doc, CONTROL_K
 
 # Every definition under image/, whatever the active set lists: its file names
 # the places all the same. A definition's name is its directory's, and the
-# definitions are read in the order of their names, so the output is the same
-# on every run.
+# definitions are read in the order of their names, each file once, so the
+# output is the same on every run.
 definitions = sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(glob.escape(root), "image", "*", "image.yaml")))
 for name in definitions:
     rel = "image/%s/image.yaml" % name
-    places.append((rel, "home address", "%s: %s" % (name, HOME_KEY), at(compose(rel), HOME_KEY), on_source, OFF_SOURCE))
+    definition = compose(rel)
+    for kind, key in (("home address", HOME_KEY), ("bug-report address", BUGS_KEY)):
+        places.append((rel, kind, "%s: %s" % (name, key), at(definition, key), on_source, OFF_SOURCE))
 
-read = {"signer identity": 0, "provenance expectation": 0, "unsigned control digest": 0, "home address": 0}
+read = {"signer identity": 0, "provenance expectation": 0, "unsigned control digest": 0, "home address": 0, "bug-report address": 0}
 faults = []
 for rel, kind, named, node, agrees, fault in places:
     if node is None:
@@ -136,5 +140,5 @@ for rel, kind, named, node, agrees, fault in places:
 if faults:
     print("\n".join(faults))
     sys.exit(1)
-print("lint-catalogue-name: places read in %s: %d (signer identities under verification.roles: %d, the provenance expectation builder_identity: %d, the unsigned control digest: %d), definitions read under image/: %d (home addresses %s: %d), no place on a repository other than the declared source repository '%s' (%s), none outside the declared registry namespace '%s' (%s, Req 7.18)" % (POLICY, read["signer identity"] + read["provenance expectation"] + read["unsigned control digest"], read["signer identity"], read["provenance expectation"], read["unsigned control digest"], len(definitions), HOME_KEY, read["home address"], source, SOURCE_KEY, namespace, NAMESPACE_KEY))
+print("lint-catalogue-name: places read in %s: %d (signer identities under verification.roles: %d, the provenance expectation builder_identity: %d, the unsigned control digest: %d), definitions read under image/: %d (home addresses %s: %d, bug-report addresses %s: %d), no place on a repository other than the declared source repository '%s' (%s), none outside the declared registry namespace '%s' (%s, Req 7.18)" % (POLICY, read["signer identity"] + read["provenance expectation"] + read["unsigned control digest"], read["signer identity"], read["provenance expectation"], read["unsigned control digest"], len(definitions), HOME_KEY, read["home address"], BUGS_KEY, read["bug-report address"], source, SOURCE_KEY, namespace, NAMESPACE_KEY))
 PY
