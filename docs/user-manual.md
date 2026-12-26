@@ -173,7 +173,7 @@ set -euo pipefail
 REF=ghcr.io/mm-weber/dhc/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://token.actions.githubusercontent.com'
 BUILD='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main'
-RESCAN='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main'
+RESCAN='--certificate-identity https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/rescan.yml@refs/heads/main'
 
 cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main
 cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
