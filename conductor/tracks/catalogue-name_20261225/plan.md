@@ -3,7 +3,7 @@
 **Track ID:** catalogue-name_20261225
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-25
-**Status:** [~] in progress (phase 0 merged as #603, 6a1e17e3; phase 1 merged as #605, c45ec15e, its drill #606 closed; phase 2 being built)
+**Status:** [x] completed with #610 (phase 0 merged as #603, 6a1e17e3; phase 1 merged as #605, c45ec15e, its drill #606 closed; phase 2 is #610, its drill #609 closed)
 
 ## Overview
 
@@ -40,20 +40,20 @@ Dependency: phase 1 merged.
 
 ### Tasks
 
-- [ ] **2.1** The list of records and fixtures: every tracked file that names `mm-weber` sorted, each entry with its reason (FR-3)
-- [~] **2.2 RED and GREEN, one slice per spelling:** the namespace plain, without its host, inside a regular expression, percent-encoded; the repository in an address, in a Go module path and bare (FR-2)
-- [ ] **2.3 RED and GREEN:** what is left as written: a listed file, a longer name, an upstream source, the address of a past event, `CODEOWNERS` (FR-2, FR-3)
-- [ ] **2.4 RED and GREEN:** a former name left behind is named by file and line and the run fails; a second run changes nothing; a malformed new name is refused before anything is written (FR-2, FR-4)
-- [ ] **2.5** The rehearsal on a copy of the tree: every suite and lint that runs without the network on the renamed tree; each row of the spec's table "What holds each place today" measured by spoiling the one place (FR-5)
-- [ ] **2.6** The drill: a draft pull request whose tree the command renamed, each validate step read, closed without a merge with a comment, its branch kept (FR-5)
-- [ ] **2.7** Ledger rows 7.19 and 7.20, one LOG entry, the manual's section for a copy and its failure rows, register rows M21 and M22, the track's closing ticks (FR-6)
-- [ ] **2.8** The pull request; the owner merges (checkpoint)
+- [x] **2.1** The list of records and fixtures: every tracked file that names `mm-weber` sorted, each entry with its reason (FR-3): `records-and-fixtures.yaml`, 7f64a92a with the 11 entries the measuring on two renamed copies left, d58f9c79 with the two the drill added
+- [x] **2.2 RED and GREEN, one slice per spelling:** the namespace plain, without its host, inside a regular expression, percent-encoded; the repository in an address, in a Go module path and bare (FR-2). Each pair is the failing case and the change that passes it: the namespace plain c466afe4 and 8afac170; the repository in an address, in a Go module path and bare bbbc7bb9 and 26497f6a; inside a regular expression e152ede6 and 2a9cfe12; without its host 96da6a89 and 28a8cd38; percent-encoded 7fedc736 and 6797f9b6; and one the plan did not name, the address of the repository's pages, c744c29f and f2c4f008
+- [x] **2.3 RED and GREEN:** what is left as written: a listed file, a longer name, an upstream source, the address of a past event, `CODEOWNERS` (FR-2, FR-3): a whole name alone, so a longer name and another repository of the owner are left, 8947cefa and aa20bb84; a listed file aad1dbee and 8fd72f83; the address of a past event 57302ca3 and 4394fe0a; the code owners file 97c5e36e and 9b0f9d9d; and after the drill the repository of an entry of the removed list, 8b70ffdc and 0e8a96d5
+- [x] **2.4 RED and GREEN:** a former name left behind is named by file and line and the run fails; a second run changes nothing; a malformed new name is refused before anything is written (FR-2, FR-4): a name left behind 3b137a14 and 01dad52f; a root that cannot be renamed safely 32fb403e and 38d9c6e7; names that cannot be written safely 44b1b70e and 2f8bbf48; a name that stays, and with it the second run, c47bdacb and 2b4cebbb, then 44553b42 and 32cd6597; the validate step that runs the suite ea589615
+- [x] **2.5** The rehearsal on a copy of the tree: every suite and lint that runs without the network on the renamed tree; each row of the spec's table "What holds each place today" measured by spoiling the one place (FR-5): the rescan tool's tests given fixtures of their own first, c829c911; on a copy of the tree at 89d9064e 145 steps of validate, 141 exit 0, 2 that need a pull request's base, 1 red for the statements the command leaves, 1 red for the devcontainer's network; the table measured row by row on the copy renamed at 9b0f9d9d. The LOG entry of 2026-12-26 has both tables
+- [x] **2.6** The drill: a draft pull request whose tree the command renamed, each validate step read, closed without a merge with a comment, its branch kept (FR-5): #609, two pushes. eb3199b5: validate run 51963175424 red at one step of 136, which named records the command had written (the deviation for 2.6). 448f0e6a: run 51967529258 red at two steps of 136, each a person's part of a rename. Closed on 2026-12-26 without a merge, with a comment; branch `catalogue-rename-drill` kept
+- [x] **2.7** Ledger rows 7.19 and 7.20, one LOG entry, the manual's section for a copy and its failure rows, register rows M21 and M22, the track's closing ticks (FR-6): the manual, the conventions and the design in 89d9064e; the ledger rows, the LOG entry of 2026-12-26 and the closing ticks with the commit that ticks this box
+- [x] **2.8** The pull request: #610; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
 
-- [ ] The command's suite green; this repository's tree unchanged by the suite
-- [ ] The document lints of phase 1 green
-- [ ] Validate green on the pull request
+- [x] The command's suite green; this repository's tree unchanged by the suite: 16 cases ok; `git status` the same before and after a run
+- [x] The document lints of phase 1 green: `scripts/lint-live-evidence.sh` (197 criteria, 182 exercised, 1 defect, 14 unexercised), `scripts/lint-log-anchors.sh all .`, `scripts/lint-conventions.sh` (76 rules), `scripts/lint-time.sh`, `scripts/lint-register-dates.sh`, both renderings' drift checks and the link check. The cut check names 4 rows, none of this track: 6.72, 6.75, 6.76 and 6.77
+- [x] Validate green on the pull request: run 51967410015 on 89d9064e, 136 steps green; the commit that holds this record is checked by the pull request's own run
 
 ## Deviations log
 
@@ -72,3 +72,4 @@ Dependency: phase 1 merged.
 | 2026-12-26 | 2.4 | What the command wrote stays after a refusal for a name left behind, the policy file included; no second run completes it | The spec's FR-4 asks that what was written stays. A second run could not find the line again, because the policy file declares the new names by then; the first run's lines are the record, and the line is written by hand | Case 10; the manual's failure row |
 | 2026-12-26 | 2.5 | Four test files of the rescan tool changed: fixtures with a namespace of their own (`ghcr.io/fixtures/dhc`) and a tracker of their own (`example/tracker`) | On a renamed copy the formatter named `page_test.go` and four tests of the root package failed (five with a shorter name): their counts of names and bytes were worked out by hand for a namespace of 20 characters. Example: `report_test.go:649: 1500 images: row has 1164 names, want 1290` | No assertion changed; the tests pass on the tree as it is and on copies renamed to a longer and a shorter name |
 | 2026-12-26 | 2.6 | The drill sent the command back for one more slice and two more list entries, and gets a second push | Its first push (eb3199b5, the command at 9b0f9d9d) showed three records of what was published under the former name written to the new one: the 12 statements under `triage/vex/` (`lint-vex-append: the claim CVE-2026-42151 about pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana is changed`), the one entry of `triage/revocations.yaml`, and the one entry of the policy file's removed list (`lint-removed: the base's entry for image/drill-app/ and ghcr.io/mm-weber/dhc/drill-app is gone from the removed list`) | d58f9c79 puts the first two on the list; case 16 (8b70ffdc, 0e8a96d5) has the command leave the `repository` of each entry under `removed`; the manual's section for a copy says what stays a person's |
+| 2026-12-26 | 2.6 | Other steps were red on the drill than the spec expected | The spec expected red at the removed-list step and at the link check. The link check stayed green on both pushes: it reads relative links and anchors alone. Red beyond the removed-list step, on the second push: the product lint for the statements the command leaves (`CVE-2026-42151 product 'pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana' declares repository 'ghcr.io/mm-weber/dhc/grafana', but 'image/grafana/image.yaml' publishes 'ghcr.io/mm-weber/dhc-copy/grafana'`), and the e2e jobs of cert-manager, grafana and valkey, whose charts pin digests under a namespace nothing was published to. `build grafana` was red at the scan gate for five CVEs with no decision on main (issues #546, #548, #549, #554 and #550), not for the rename | The manual's section for a copy names the first three as a person's part; the LOG entry of 2026-12-26 has the runs |

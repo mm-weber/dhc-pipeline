@@ -91,12 +91,12 @@ WHEN a maintainer runs this repository's rename command with a new repository an
 
 **Acceptance criteria:**
 
-- [ ] One case per spelling of the namespace, each seen failing first: plain, without its host, inside a regular expression, percent-encoded
-- [ ] One case: the repository inside an address (`https://github.com/<repository>`), inside a Go module path and bare (`"source": "<repository>"`)
-- [ ] One case: a longer name that only starts with the old one is left (`ghcr.io/mm-weber/dhc-other`, `mm-weber/dhc-pipeline-fork`)
-- [ ] One case: the upstream source of a definition is no name of the catalogue and is left (`github.com/mm-weber/hardened-app`)
-- [ ] One case: a second run with the same names changes nothing
-- [ ] A new name that is no `<owner>/<repository>`, or a namespace with a scheme or a closing slash, is refused before anything is written
+- [x] One case per spelling of the namespace, each seen failing first: plain, without its host, inside a regular expression, percent-encoded (cases 1, 4, 3 and 5 of `scripts/rename-catalogue_test.sh`; case 6 adds a spelling the first sorting did not have, the address of the repository's pages)
+- [x] One case: the repository inside an address (`https://github.com/<repository>`), inside a Go module path and bare (`"source": "<repository>"`) (case 2)
+- [x] One case: a longer name that only starts with the old one is left (`ghcr.io/mm-weber/dhc-other`, `mm-weber/dhc-pipeline-fork`) (case 7)
+- [x] One case: the upstream source of a definition is no name of the catalogue and is left (`github.com/mm-weber/hardened-app`) (case 7: another repository of the same owner)
+- [x] One case: a second run with the same names changes nothing (case 13; case 14 holds it on a root whose namespace lies under its repository's name)
+- [x] A new name that is no `<owner>/<repository>`, or a namespace with a scheme or a closing slash, is refused before anything is written (case 12, with the refusals the plan did not name; case 11 refuses a root that cannot be renamed safely)
 
 ### FR-3: What the rename leaves as written (Req 7.19)
 
@@ -104,10 +104,10 @@ THE Repository SHALL hold in one committed list, each entry with its reason, eve
 
 **Acceptance criteria:**
 
-- [ ] The list names every path of the first sorting above that survives the measuring, one reason per entry
-- [ ] One case: a file the list names keeps every byte
-- [ ] One case: an address of a past event in a rewritten file keeps the old repository. Example: `SECURITY.md:224`, `https://github.com/mm-weber/dhc-pipeline/security/advisories/GHSA-mxcv-w9jx-vj6j`
-- [ ] One case: `CODEOWNERS` keeps its handles, and the command's last lines name the file as a person's to set
+- [x] The list names every path of the first sorting above that survives the measuring, one reason per entry (`records-and-fixtures.yaml`, 13 entries naming 650 tracked files: 11 after the measuring on two renamed copies, and `triage/vex/` and `triage/revocations.yaml` after the drill)
+- [x] One case: a file the list names keeps every byte (case 8)
+- [x] One case: an address of a past event in a rewritten file keeps the old repository. Example: `SECURITY.md:224`, `https://github.com/mm-weber/dhc-pipeline/security/advisories/GHSA-mxcv-w9jx-vj6j` (case 9; case 16 holds the record the drill found inside the policy file, the repository of an entry of its removed list)
+- [x] One case: `CODEOWNERS` keeps its handles, and the command's last lines name the file as a person's to set (case 15: the file is never written, and one line says how many of its lines ask the former owner)
 
 ### FR-4: A name left behind is refused (Req 7.20)
 
@@ -115,9 +115,9 @@ IF a tracked file outside that list still names that former repository or that f
 
 **Acceptance criteria:**
 
-- [ ] One case, seen failing first: a former name in a spelling the command does not write is named by file and line, and the exit is not 0
-- [ ] One case: a run that leaves nothing behind exits 0 and says how many files it wrote
-- [ ] What the command wrote stays in the work tree after a refusal
+- [x] One case, seen failing first: a former name in a spelling the command does not write is named by file and line, and the exit is not 0 (case 10: exit 1)
+- [x] One case: a run that leaves nothing behind exits 0 and says how many files it wrote (cases 1 to 9, each with the closing line `wrote <N> file(s)`)
+- [x] What the command wrote stays in the work tree after a refusal (case 10: every other place is written, the policy file included, and the last line says so)
 
 ### FR-5: The renamed tree, rehearsed (Req 7.19, 7.20)
 
@@ -125,10 +125,10 @@ THE Repository SHALL record one rehearsal of that rename over its own tree, with
 
 **Acceptance criteria:**
 
-- [ ] On a copy of the tree, renamed by the command: every suite and every lint that runs without the network, each named with its result
-- [ ] Each row of the table "What holds each place today" measured on that copy by spoiling the one place
-- [ ] A draft pull request whose tree the command renamed, never merged: each validate step green, or red with its reason. Expected red: the step "published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)", because every published pair leaves; and the link check where an address names the repository that does not exist
-- [ ] The pull request closed without a merge, with a comment; its branch kept, as #595 and #599 were
+- [x] On a copy of the tree, renamed by the command: every suite and every lint that runs without the network, each named with its result (the tree at 89d9064e: 145 steps of validate, 141 exit 0, 2 that need a pull request's base, 1 red for the statements the command leaves, 1 red for the devcontainer's network; LOG 2026-12-26)
+- [x] Each row of the table "What holds each place today" measured on that copy by spoiling the one place (LOG 2026-12-26, "What holds each place": one entry of `matchDepNames` in `renovate.json5` and `NOTICE` are held by nothing)
+- [x] A draft pull request whose tree the command renamed, never merged: each validate step green, or red with its reason (#609: validate runs 51963175424 and 51967529258; the second is red at the removed-list step and at the product lint, and the link check stayed green, the plan's deviation for 2.6). Expected red: the step "published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)", because every published pair leaves; and the link check where an address names the repository that does not exist
+- [x] The pull request closed without a merge, with a comment; its branch kept, as #595 and #599 were (#609, closed on 2026-12-26; branch `catalogue-rename-drill`)
 
 ### FR-6: Seen live and recorded (Req 7.11)
 
@@ -137,9 +137,9 @@ THE Repository SHALL record one live exercise of criteria 7.18, 7.19 and 7.20 in
 **Acceptance criteria:**
 
 - [x] Ledger row 7.18 `exercised` from a drill pull request that spoils one identity line: red naming the file and the line, green after the restore (#606: validate runs 51932885356 and 51934510670)
-- [ ] Ledger rows 7.19 and 7.20 `exercised` from the rehearsal of FR-5, or each still `awaiting:` with what was not seen
-- [ ] The manual: one section for a copy (the command, what it leaves, the rename in the copy's first commit) and one row per new failure line
-- [ ] Register rows M21 and M22 reworded or removed, by what the measuring of FR-5 shows
+- [x] Ledger rows 7.19 and 7.20 `exercised` from the rehearsal of FR-5, or each still `awaiting:` with what was not seen (7.19 from drill #609; 7.20 from a run induced on a copy, since no run left a former name of itself)
+- [x] The manual: one section for a copy (the command, what it leaves, the rename in the copy's first commit) and one row per new failure line (Part V, "Forking"; the script table's row; two rows under Troubleshooting, for exit 1 and exit 2)
+- [x] Register rows M21 and M22 reworded or removed, by what the measuring of FR-5 shows (reworded: the command writes the literals; each row says what turns red when one is set back, and what does not)
 
 ## Scope
 

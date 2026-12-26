@@ -3724,21 +3724,28 @@ updated with the new value (register row M33).
   `ghcr.io` and pass GitHub's own token, so a move to another registry
   edits those three places with their credentials (register row M34), and
   the command refuses a namespace on another host.
-  Four things stay a person's, in the pull request that carries the rename
+  Where the rename goes: in a new repository it is the first commit. No
+  base stands behind that commit, so nothing compares the renamed tree with
+  the former one, and the first push to main fails validate's comparison
+  once with `validate: base unknown: the push event names no commit before
+  it` (its row under [Troubleshooting](#troubleshooting) says how to
+  compare by hand). In a repository that has a base, a fork, it arrives as
+  a pull request.
+  Four things stay a person's, in that commit or that pull request
   (measured on 2026-12-26 on a renamed copy of this tree, LOG of that day):
-  1. The removed list. Every pair the tree published under the former
-     namespace needs an entry
+  1. The removed list. In a pull request every pair the base published
+     under the former namespace needs an entry
      ([a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree)),
-     and `lint-removed.sh` names each one on the pull request. The entries
-     already there keep the repository they were published under: the
-     command leaves them as written.
+     and `lint-removed.sh` names each one; a first commit has no base to
+     ask for one. The entries already there keep the repository they were
+     published under: the command leaves them as written.
   2. The decisions under `triage/`. They are the former catalogue's: the
      statements under `triage/vex/` name its repositories, and the
      exceptions under `triage/accepted-risk/` carry its owner. The command
      leaves both as written, the statements because a published claim is
      never changed, the owner because a person's name is neither of the two
-     names. So that pull request also deletes `triage/vex/*.json` and the
-     exception files, and the copy decides its own findings. Kept, each
+     names. So that commit or pull request also deletes `triage/vex/*.json`
+     and the exception files, and the copy decides its own findings. Kept, each
      statement fails `lint-vex-product.sh` (Req 6.17), because it names a
      repository no definition publishes to any more; pointed at the copy's
      repositories, it fails `lint-vex-append.sh`, because a published claim

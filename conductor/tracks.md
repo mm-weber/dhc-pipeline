@@ -16,10 +16,11 @@
 
 ---
 
-### [~] catalogue-name_20261225: A copy under its own name, renamed by one command
+### [x] catalogue-name_20261225: A copy under its own name, renamed by one command
 
 **Description:** `catalogue-policy.yaml` declares the catalogue's two names, its source repository (`mm-weber/dhc-pipeline`) and its registry namespace (`ghcr.io/mm-weber/dhc`), and 54 other files that a tool or a consumer reads repeat one of them, the namespace in four spellings. One command renames a copy in one run and fails by file and line where a former name is left; records of past events, tests' own fixtures, addresses of past events and the names of people stay as written. One lint holds the places nothing held: the policy file's signer identities, provenance expectations and control, and each definition's home address, bug-report address and source annotation (Req 7.18 to 7.20 added; task group 29; step 5 of RFC 0003's proposal)
 **Priority:** medium (no clock; task 12.1, the successor's cut, depends on it)
+**Completed:** 2026-12-26 (#603 the track and Req 7.18 to 7.20; #605 the lint and the record of drill #606; #610 the rename command, its list and the record of drill #609; both drills were closed without a merge)
 **Folder:** [./tracks/catalogue-name_20261225/](./tracks/catalogue-name_20261225/)
 
 ---
