@@ -339,8 +339,9 @@ func TestRenderDefinitionPage_DrawsEachAttestationWordInItsStyle(t *testing.T) {
 // reading undecided is in the open list and on the card.
 func TestBuildPage_ARemovedRowIsOnNoListAndNoCard(t *testing.T) {
 	const (
-		drill       = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list since 2026-11-08
-		removed     = "CVE-2025-30204"                 // HIGH, golang-jwt, first seen 2026-10-18
+		// on the removed list since 2026-11-08
+		drill       = "ghcr.io/mm-weber/dhc/drill-app"
+		removed     = "CVE-2025-30204" // HIGH, golang-jwt, first seen 2026-10-18
 		jwt         = "pkg:golang/github.com/golang-jwt/jwt/v5"
 		grafanaOpen = "CVE-2026-100360" // in grafana's report today, undecided since 2027-01-10
 	)

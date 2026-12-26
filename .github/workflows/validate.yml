@@ -477,6 +477,10 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-catalogue-name_test.sh
 
+      - name: catalogue rename command unit tests (Req 7.19, 7.20)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/rename-catalogue_test.sh
+
       - name: product record lint unit tests (Req 7.16)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-products_test.sh

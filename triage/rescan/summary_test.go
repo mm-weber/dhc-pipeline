@@ -81,9 +81,15 @@ func TestRenderStatusSummary_IsBoundedForAThousandDefinitions(t *testing.T) {
 			{750, "CVE-2026-10750", "golang/stdlib", "CRITICAL", false, 29, 30},
 			{5, "CVE-2026-10005", "golang/stdlib", "HIGH", false, 28, 90},
 		}
-		repo := func(def int) string { return fmt.Sprintf("ghcr.io/mm-weber/dhc/app-%04d", def) }
+		repo := func(def int) string {
+			return fmt.Sprintf("ghcr.io/mm-weber/dhc/app-%04d", def)
+		}
+		// The tracker is a repository of the test's own, not the catalogue's: the
+		// rename of a copy (scripts/rename-catalogue.sh, Req 7.19) writes the
+		// catalogue's repository in a format and leaves it in an issue's address,
+		// and this format and the first row's address below name one repository.
 		issueURL := func(def int) string {
-			return fmt.Sprintf("https://github.com/mm-weber/dhc-pipeline/issues/%d", 1000+def)
+			return fmt.Sprintf("https://github.com/example/tracker/issues/%d", 1000+def)
 		}
 		digest := func(n int) string { return fmt.Sprintf("sha256:%012x%s", n, strings.Repeat("f", 52)) }
 
@@ -98,10 +104,10 @@ func TestRenderStatusSummary_IsBoundedForAThousandDefinitions(t *testing.T) {
 			if f.age > f.ceiling {
 				age = "**" + age + "**"
 			}
-			want = append(want, fmt.Sprintf("| app-%04d | %s | %s | %s | %s | %s | %s | undecided, awaiting a triage decision ([dhc-pipeline#%d](%s)) |",
+			want = append(want, fmt.Sprintf("| app-%04d | %s | %s | %s | %s | %s | %s | undecided, awaiting a triage decision ([tracker#%d](%s)) |",
 				f.def, f.id, f.pkg, f.sev, kev, today.AddDate(0, 0, -f.age).Format("2006-01-02"), age, 1000+f.def, issueURL(f.def)))
 		}
-		if first := "| app-0900 | CVE-2026-10900 | golang/stdlib | HIGH | yes | 2026-09-13 | **100 / 14** | undecided, awaiting a triage decision ([dhc-pipeline#1900](https://github.com/mm-weber/dhc-pipeline/issues/1900)) |"; want[0] != first {
+		if first := "| app-0900 | CVE-2026-10900 | golang/stdlib | HIGH | yes | 2026-09-13 | **100 / 14** | undecided, awaiting a triage decision ([tracker#1900](https://github.com/example/tracker/issues/1900)) |"; want[0] != first {
 			t.Fatalf("the test's own first row: got %q, want %q", want[0], first)
 		}
 
@@ -126,7 +132,7 @@ func TestRenderStatusSummary_IsBoundedForAThousandDefinitions(t *testing.T) {
 				s.Findings = append(s.Findings, FindingClock{Repository: repo(def), ID: f.id, Package: "pkg:" + f.pkg, Severity: f.sev, KEV: f.kev, Digests: []string{digest(def)},
 					Status: "undecided", FirstSeen: today.AddDate(0, 0, -f.age).Format(time.RFC3339), AgeDays: days(f.age), CeilingDays: days(f.ceiling), OverCeiling: f.age > f.ceiling,
 					Attested: &AttestedDecision{Status: "under_investigation", Summary: "undecided, awaiting a triage decision",
-						Links: []Link{{Label: fmt.Sprintf("dhc-pipeline#%d", 1000+def), URL: issueURL(def)}}}})
+						Links: []Link{{Label: fmt.Sprintf("tracker#%d", 1000+def), URL: issueURL(def)}}}})
 			}
 			// every row not to be shown is a CVE of 2025
 			s.Findings = append(s.Findings,

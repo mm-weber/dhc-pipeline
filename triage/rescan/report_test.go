@@ -76,13 +76,19 @@ func issueCVEs(is []Issue) []string {
 }
 
 // ---- fixtures of the body size tests (task 26.6.2) ----
+//
+// Their namespace, ghcr.io/fixtures/dhc, is their own and not the catalogue's.
+// The tests that read them hold counts of names and of bytes worked out by
+// hand for a namespace of these 20 characters, and the rename of a copy
+// (scripts/rename-catalogue.sh, Req 7.19) writes the catalogue's namespace: it
+// must not move those counts.
 
 // everyImage is one finding under n repositories, each with two platform
 // manifests of its own.
 func everyImage(n int) []TrivyReport {
 	out := make([]TrivyReport, 0, 2*n)
 	for i := 0; i < n; i++ {
-		repo := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", i)
+		repo := fmt.Sprintf("ghcr.io/fixtures/dhc/image-name-of-23ch-%04d", i)
 		for p := 0; p < 2; p++ {
 			out = append(out, rep(fmt.Sprintf("%s@sha256:%064x", repo, 2*i+p),
 				vuln("CVE-2026-97047", "stdlib", "v1.27.4", "1.26.12, 1.27.5", "HIGH", "", "")))
@@ -94,7 +100,11 @@ func everyImage(n int) []TrivyReport {
 // threeImages is one finding under three repositories.
 func threeImages() []TrivyReport {
 	v := vuln("CVE-2024-4444", "p", "1", "2", "CRITICAL", "t", "https://x/4444")
-	return []TrivyReport{rep(alphaRef, v), rep(bravoRef, v), rep(charlieRef, v)}
+	return []TrivyReport{
+		rep("ghcr.io/fixtures/dhc/alpha:1.0.0", v),
+		rep("ghcr.io/fixtures/dhc/bravo:1.0.0", v),
+		rep("ghcr.io/fixtures/dhc/charlie:1.0.0", v),
+	}
 }
 
 // onlyIssue builds the reports' one issue, with no enrichment and no issue on
@@ -564,7 +574,7 @@ func TestBuildIssues_AThousandImagesAreNamedOnceWithinTheBudget(t *testing.T) {
 		t.Errorf("row has %d entries, want 1000", len(names))
 	}
 	for i := 0; i < len(names) && i < 1000; i++ {
-		if want := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", i); names[i] != want {
+		if want := fmt.Sprintf("ghcr.io/fixtures/dhc/image-name-of-23ch-%04d", i); names[i] != want {
 			t.Errorf("entry %d = %q, want %q", i, names[i], want)
 			break
 		}
@@ -648,8 +658,8 @@ func TestBuildIssues_NamesThatDoNotFitAreLeftOutAndCounted(t *testing.T) {
 		if len(names) != tc.named {
 			t.Errorf("%d images: row has %d names, want %d", tc.images, len(names), tc.named)
 		}
-		first := "ghcr.io/mm-weber/dhc/image-name-of-23ch-0000"
-		last := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", tc.named-1)
+		first := "ghcr.io/fixtures/dhc/image-name-of-23ch-0000"
+		last := fmt.Sprintf("ghcr.io/fixtures/dhc/image-name-of-23ch-%04d", tc.named-1)
 		if names[0] != first || names[len(names)-1] != last {
 			t.Errorf("%d images: row runs from %q to %q, want %q to %q", tc.images, names[0], names[len(names)-1], first, last)
 		}
@@ -712,7 +722,7 @@ func TestBuildIssues_ABodyAtTheBudgetIsWholeAndOneByteOverIsCut(t *testing.T) {
 	}
 
 	one := onlyIssueWithin(t, threeImages(), L-1).Body
-	want := "| Affected images | ghcr.io/mm-weber/dhc/alpha, ghcr.io/mm-weber/dhc/bravo |\n| Images left out | 1 of 3 |\n\n### Package(s)"
+	want := "| Affected images | ghcr.io/fixtures/dhc/alpha, ghcr.io/fixtures/dhc/bravo |\n| Images left out | 1 of 3 |\n\n### Package(s)"
 	if !strings.Contains(one, want) {
 		t.Errorf("budget L-1: body lacks %q\n---body---\n%s", want, one)
 	}
@@ -722,7 +732,7 @@ func TestBuildIssues_ABodyAtTheBudgetIsWholeAndOneByteOverIsCut(t *testing.T) {
 
 	two := onlyIssueWithin(t, threeImages(), L-2).Body
 	for start, want := range map[string]string{
-		"| Affected images | ": "| Affected images | ghcr.io/mm-weber/dhc/alpha |",
+		"| Affected images | ": "| Affected images | ghcr.io/fixtures/dhc/alpha |",
 		"| Images left out | ": "| Images left out | 2 of 3 |",
 	} {
 		// Not bodyLine: a missing row is reported beside the length below.

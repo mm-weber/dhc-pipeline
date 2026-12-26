@@ -1,0 +1,54 @@
+# The files scripts/rename-catalogue.sh leaves as written (Req 7.19; task 29.3).
+#
+# A copy of this repository takes its own name with that command. It writes
+# the new repository and the new registry namespace to every tracked file
+# that names the former ones, except the files this list names. Two kinds of
+# file stand here:
+#   a record of past events: what it tells happened under the former name, so
+#     the name is part of what it records;
+#   a test's own fixture: a suite that states its own values and reads no
+#     value of the tree, so its names are data and not the catalogue's name.
+#
+# An entry is a path and the reason it is left. Three kinds of path:
+#   a file, by its whole path;
+#   a directory, with a closing slash: every tracked file under it;
+#   a pattern with *, the star standing for any run of characters that holds
+#     no slash.
+#
+# One record stands inside a file the command writes and so cannot stand
+# here: the entries under removed in catalogue-policy.yaml, the pairs that
+# were published under the former namespace. The command itself leaves the
+# repository of each such entry as written.
+#
+# What is not here is written, test files too, where a test reads a value of
+# the tree: the Go tests (their imports name the module path), their test
+# data, the Renovate fixtures (read against renovate.json5) and the Kyverno
+# fixture (read against the rendered policy). Measured on 2026-12-26 on a
+# renamed copy of the tree: triage/LOG.md, the entry of that day.
+leave:
+  - path: triage/LOG.md
+    reason: the dated record of what happened here; a run or a digest it cites exists under the former name alone
+  - path: docs/live-evidence.md
+    reason: the ledger of live exercises; each row cites runs and pull requests of the repository they happened in
+  - path: docs/decisions/
+    reason: decision records and proposals, each written on its day about the repository as it then stood
+  - path: docs/archive/
+    reason: documents that are no longer current and are kept as they were
+  - path: data/
+    reason: research inputs and measurement records, each a record of its day
+  - path: conductor/
+    reason: the tracks' specifications and plans, records of work done here
+  - path: .specs/
+    reason: the specification with its dated amendments and task notes, which cite pull requests and runs of this one
+  - path: tasks/
+    reason: working notes and lessons, records of work done here
+  - path: triage/upstream/
+    reason: copies of what an upstream project or a feed published, kept as received
+  - path: triage/vex/
+    reason: published claims, each about an image under the name it holds; a copy decides its own (the manual, Forking)
+  - path: triage/revocations.yaml
+    reason: the record of withdrawn digests, each under the repository it was published to; nothing ever leaves it
+  - path: scripts/*_test.sh
+    reason: a suite states its own values; some hold a name on purpose in a spelling a check must refuse
+  - path: scripts/testdata/
+    reason: recorded inputs of those suites, some signed for the name they hold

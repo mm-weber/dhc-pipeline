@@ -379,7 +379,34 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      on, so a fault names its file and its line. A key that is not written is not judged;
      one that is written and holds no text is a fault of that place. It refuses the run
      (exit 2) when a declared name is not there as text or a file does not parse, and
-     gives no verdict on the places it could read. Not taken: one value from
+     gives no verdict on the places it could read. As built (task 29.3):
+     `scripts/rename-catalogue.sh <owner>/<repository> <registry namespace> [root]` and
+     the list `records-and-fixtures.yaml` (13 entries: eleven records, among them the
+     published claims under `triage/vex/` and the revocation record, then the shell
+     suites under `scripts/` and their recorded inputs). It reads each tracked file's
+     bytes once against one compiled pattern, the longer text first, so what one
+     replacement wrote is never read as another name. Five things were decided in
+     building, each for a fault seen. The address of the repository's pages
+     (`<owner>.github.io/<repository>`) is a fifth spelling. A root with an uncommitted
+     change in a tracked file is refused, so `git restore .` takes any run back whole: the
+     command rewrites the file it reads the former names from, and a run that stopped
+     halfway could not have been finished. A name it cannot write safely is refused
+     before anything is written (another registry host, a namespace path of one part, a
+     tag): `ghcr.io/globex/hardened:1.0` had turned an image line into
+     `ghcr.io/globex/hardened:1.0/alpha` with exit 0. A name that stays is no former
+     name, and where the namespace lies under the repository's name
+     (`ghcr.io/<owner>/<repository>/...`, GitHub's usual shape) each place keeps its own
+     name. The code owners file is never written, because a team's handle has the shape
+     of a repository. A former name left behind is looked for in the same pass in a loose
+     form: the name's parts joined by percent-escapes or by characters that are no name
+     characters, letters in any case. The drill (pull request 609) added a sixth: a
+     record of what was published under the former name is never written. The command
+     had pointed the 12 statements under `triage/vex/`, the one entry of
+     `triage/revocations.yaml` and the one entry of the policy file's removed list at
+     the new namespace, and `lint-vex-append.sh` and `lint-removed.sh` refused them. The
+     first two stand on the list now; the third stands in the file the command must
+     write, so the command itself leaves the `repository` of each entry under `removed`,
+     found by its place in the YAML. Not taken: one value from
      which every place is rendered (GitHub, Renovate, Helm, the build tool and Go each
      read a file of their own, so each of the 54 files would need a template and a drift
      check, where two files are rendered in full today and one block in each of three

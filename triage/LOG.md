@@ -7327,3 +7327,159 @@ three addresses, a place that holds no text and a run that could not judge are
 held by the 21 cases of `scripts/lint-catalogue-name_test.sh` alone.
 
 **Next.** Task 29.3, the rename command, and with it ledger rows 7.19 and 7.20.
+
+## 2026-12-26: a copy takes its own name in one run, rehearsed on a copy of this tree and on a drill pull request (task 29.3)
+
+*Images: none (the repository's own files). Req 7.19, 7.20. Built with #610; the
+drill is #609, closed without a merge.*
+
+**The gap.** `catalogue-policy.yaml` declares the catalogue's two names, its
+source repository and its registry namespace, and other tracked files repeat
+them: the definitions' `image:` lines, the rendered policies, the chart
+values, the Go module paths, `renovate.json5`, the Kyverno fixture. A copy
+wrote each by hand (register rows M21 and M22 named two of those files), and
+a spelling it missed showed at a release, in a daily check, or never.
+
+**The command.** `scripts/rename-catalogue.sh <owner>/<repository> <registry
+namespace> [root]` reads the two former names from the policy file and writes
+the new ones in one pass over the bytes of every tracked file. It writes the
+repository in an address, in a Go module path, bare, before `.git` and in the
+address of its pages, and the namespace's path behind its host, behind a host
+with escaped dots, without a host and percent-encoded. It leaves the files
+`records-and-fixtures.yaml` names, the address of a past event (a run, a pull
+request, an issue, a commit, an advisory), a code owners file, a longer name
+that only begins with a former one, and in the policy file the repository of
+each entry of the removed list. Before anything is written it refuses a root
+with an uncommitted change and a name it cannot write safely (exit 2). Where a
+line still holds a former name in a spelling it does not write, it writes
+everything else, names that line by file and line and ends with 1 (Req 7.20).
+`scripts/rename-catalogue_test.sh` holds 16 cases, each seen failing first,
+and validate runs the suite.
+
+**The list.** `records-and-fixtures.yaml`, 13 entries that name 650 of the 921
+tracked files. It was measured before it was written, on two renamed copies of
+the tree with a throwaway prototype. With the records alone left,
+`scripts/lint-vex-product_test.sh` and `scripts/provenance-real_test.sh`
+failed: the first holds the namespace on purpose in spellings a check must
+refuse, the second verifies recorded statements signed for the name they
+hold. So the shell suites and `scripts/testdata/` are left too. The Go tests
+are written, because they import the module path. Four test files of the
+rescan tool got fixtures of their own first (c829c911): their counts of names
+and bytes had been worked out for a namespace of 20 characters, and on a
+renamed copy four tests failed, for example `report_test.go:649: 1500 images:
+row has 1164 names, want 1290`.
+
+**The rehearsal.** A copy of the tree at 89d9064e, renamed to
+`mm-weber/dhc-pipeline-copy` and `ghcr.io/mm-weber/dhc-copy`: exit 0, `left as
+written: 650 file(s)`, `past events: 24 address(es)`, `removed list: 1
+repository(ies)`, `wrote 63 file(s)`. Then every step of validate's three jobs
+was run on the copy in its order, 145 steps. One step was left out, the one
+that verifies the Renovate validator's signature: its trust root cannot be
+reached from the devcontainer.
+
+| Result | Steps | Which |
+| --- | --- | --- |
+| exit 0 | 141 | every suite and lint, the tests of both Go modules, the renderings' drift checks, the link check |
+| not run | 2 | "active-set coherence and scope" and "published pairs leave recorded, published VEX claims stay, compat review dates move with a decision" need a pull request's base; the drill ran them |
+| exit 1, a copy's own part | 1 | "VEX product identity lint (Req 6.17, 6.19, 6.20)": the 21 identifiers of the 12 statements the command left name the former repositories |
+| exit 1, the devcontainer | 1 | "go.mod and go.sum are what go mod tidy would write" in `test/`: Go's download host cannot be reached here. The same on the tree as it is, and green on the drill |
+
+**What holds each place.** On the copy renamed by the command at 9b0f9d9d one
+place at a time was set back to the former name, and the check said to hold it
+was run. The two later changes to the command touch none of these places.
+
+| Place set back | Check | Result |
+| --- | --- | --- |
+| a definition's `image:` line (`image/valkey/image.yaml:4`) | `lint-definition-registry.sh` | exit 1, names the file |
+| a rendered policy (`policies/verify-catalogue-images.yaml:12`), the README's block (`README.md:87`) | `render-verification.sh --check` | exit 1, names the file |
+| a chart's repository (`chart/grafana/config/values-hardened.yaml:13`) | the chart rendered, then `kyverno apply policies/restrict-registries.yaml` | exit 1, names the resource `default/Deployment/dhc-grafana`, not the file |
+| `renovate.json5` lines 241 and 257 (`matchStrings`), line 545 (`matchPackageNames`) | `test/renovate/managers.test.mjs` | exit 1, names the expectation that failed, not the line |
+| `renovate.json5` line 396 (`matchDepNames` of the cert-manager group) | the same | exit 0: nothing holds it |
+| the Kyverno fixture (`policies/tests/resources.yaml:16`) | `kyverno test policies/tests/` | exit 1, `good-pod`: `Want pass, got fail`, not the line |
+| a signer identity (`catalogue-policy.yaml:245`), the control (line 279), a definition's home address (`image/valkey/image.yaml:111`) | `lint-catalogue-name.sh` | exit 1, file and line |
+| a Go module path (`triage/rescan/go.mod:1`) | `go vet ./...` | exit 1, no name |
+| `NOTICE:35` | none | nothing holds it |
+
+Register rows M21 and M22 carry what this shows for their two files.
+
+**Req 7.20, induced.** On a copy, two lines were written behind `docs/lanes.md`
+before the rename: one with the namespace in a lower-case escape, as
+`scripts/lint-vex-product_test.sh:266` has it, and one with the repository's
+address as JSON may write it, each slash behind a backslash. The command at
+89d9064e ended with 1 and named `docs/lanes.md` lines 1311 (the namespace) and
+1312 (the repository). Its last line said `2 line(s) still name a former
+name, each named above, and the 63 file(s) the run wrote stay written`. The
+two lines kept their bytes, and the policy file declared the new names.
+
+**The drill, #609.** A draft pull request whose tree the command renamed.
+
+| Push | The command | Validate | Build and e2e |
+| --- | --- | --- | --- |
+| eb3199b5 | at 9b0f9d9d, 76 files written | run 51963175424: 135 of 136 steps green, red at "published pairs leave recorded, published VEX claims stay, compat review dates move with a decision (F8, F17, F23)" | build run 51963175347: "published images of added statements" red for the same claims, `build grafana` red at the scan gate, 6 builds green. e2e run 51963175433: cert-manager, grafana and valkey red, hardened-app green |
+| 448f0e6a | at 89d9064e, 63 files written | run 51967529258: 134 of 136 steps green, red at that step and at "VEX product identity lint (Req 6.17, 6.19, 6.20)" | build run 51967529241: "published images of added statements" green, the rest as before. e2e run 51967529239: as before |
+
+**What the first push found.** The command had pointed three records of what
+was published under the former name at the new one. The 12 statements under
+`triage/vex/`: `lint-vex-append: the claim CVE-2026-42151 about
+pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana is changed
+(product @id); a published claim stays as it is`. The one entry of the policy
+file's removed list: `lint-removed: the base's entry for image/drill-app/ and
+ghcr.io/mm-weber/dhc/drill-app is gone from the removed list`. And the one
+entry of `triage/revocations.yaml`, which no check named; the diff showed it.
+A statement pointed at another repository is a verdict about an image nobody
+analysed. The statements and the revocation record stand on the list since
+d58f9c79. The removed list stands in the file the command must write, so the
+command itself leaves the `repository` of each entry under `removed` (case 16,
+8b70ffdc and 0e8a96d5).
+
+**What is red on the second push.** Three things, each a person's part of a
+rename, each in the manual's section for a copy.
+
+- The removed-list step names the 7 pairs the base published, for example
+  `lint-removed: image/valkey/ published ghcr.io/mm-weber/dhc/valkey in the
+  base and no longer does; add an entry with that definition and repository
+  to the removed list`. A rename that arrives as a pull request records them;
+  a copy's first commit has no base.
+- The product lint names each statement the command left, for example
+  `CVE-2026-42151 product
+  'pkg:oci/grafana?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana' declares
+  repository 'ghcr.io/mm-weber/dhc/grafana', but 'image/grafana/image.yaml'
+  publishes 'ghcr.io/mm-weber/dhc-copy/grafana'`. A copy deletes the former
+  catalogue's statements and decides its own findings.
+- The e2e jobs of cert-manager, grafana and valkey fail at "run e2e suite".
+  Their charts pin digests under `ghcr.io/mm-weber/dhc-copy`, where nothing was
+  ever published: an anonymous reader gets 403 for
+  `ghcr.io/mm-weber/dhc-copy/valkey` and 200 for `ghcr.io/mm-weber/dhc/valkey`.
+  The jobs' logs were not read.
+
+**Not the rename's.** `build grafana` failed the scan gate on both pushes with
+17 HIGH findings of CVE-2026-97044, CVE-2026-97048, CVE-2026-97049,
+CVE-2026-97050 and CVE-2026-97053. None has a statement or an exception on
+main, and issues #546, #548, #549, #554 and #550 are open. The spec expected
+the link check red; it stayed green, because it reads relative links and
+anchors alone.
+
+**Not explained.** `e2e hardened-app` was green on both pushes although its
+chart pinned `ghcr.io/mm-weber/dhc-copy/hardened-app`, which the registry does
+not hold.
+
+**Decided while building.** Each for a fault seen; the plan's deviations log
+has them with their examples. The address of the repository's pages is
+written. A root with an uncommitted change is refused, so `git restore .`
+takes any run back whole. A namespace on another host, with a path of one
+part, a capital letter, a dot, a tag or a digest is refused:
+`ghcr.io/globex/hardened:1.0` had turned an image line into
+`ghcr.io/globex/hardened:1.0/alpha` with exit 0. A name that stays is no
+former name. A code owners file is never written: a team's handle,
+`@acme/catalogue`, had been written as a repository.
+
+**Not covered.** The repository before `.git.bak` is written as before `.git`.
+The address of the pages before `.html` is left, and one in capitals or with a
+slash escaped three times is not found. A tracked symbolic link is followed
+(none is tracked). The bare project name `dhc-pipeline` (41 lines, for example
+`scripts/compile-vex.sh:277`) and the owner's name alone are neither of the two
+names and stay. A policy file that is not UTF-8 ends the run in python3's own
+error before anything is written.
+
+**Next.** Task 12.1 reads this entry for a copy's first commit. Steps 6 and 7
+of RFC 0003's proposal are in no task yet.
