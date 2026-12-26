@@ -38,8 +38,8 @@
 # Of the namespace the path alone is looked for, in these two spellings, and
 # the new namespace's path is written in its place. No host is asked for
 # before the path and none is written, so a host keeps every byte it stood
-# with, its backslashes too: the new namespace is taken to stand on the former
-# one's host, and that is not checked yet.
+# with, its backslashes too: a new namespace on another host than the former
+# one's is refused.
 #
 # A text is replaced only where it stands as a whole name, so a name that
 # only holds it is left: a longer namespace (ghcr.io/acme/dhc-other), a fork
@@ -135,10 +135,14 @@
 # named, and holds the number of files written and Req 7.20. Standard output
 # holds no closing line: the names are not all written.
 #
-# Exit 2 when the root is one the command cannot rename safely. The run is
-# refused before a file is written: standard output is empty, and standard
-# error is one line that starts with '::error::rename-catalogue: ' and says
-# why. The reasons, asked in this order:
+# Exit 2 when the call, the root or a name is one the command cannot rename
+# safely by. The run is refused before a file is written: standard output is
+# empty, and standard error is one line that starts with
+# '::error::rename-catalogue: ' and says why, with the refused text in single
+# quotes where there is one. The reasons, asked in this order, the first that
+# holds being the one line:
+#   the call gives fewer than the two new names, more than three words, or an
+#     empty word. The line says how the command is called;
 #   the root is no git repository;
 #   a tracked file under the root has a change that is not committed, staged
 #     or not. The command writes into the work tree and git is its undo: git
@@ -156,21 +160,43 @@
 #     not; or it is no YAML; or it holds no list under leave, where leave with
 #     nothing behind it is no list; or an entry has no path or no reason,
 #     where one that holds no text or an empty one is none. The line names
-#     the file in single quotes, and of an entry without a reason its path.
+#     the file in single quotes, and of an entry without a reason its path;
+#   the new repository is no <owner>/<repository>: two parts around one
+#     slash, each of letters, digits, hyphens, underscores and dots and
+#     beginning with a letter or a digit, and no .git behind them. So globex,
+#     globex/images/extra, an address and globex/images.git are refused, and
+#     Globex/images.v2 is written;
+#   the new namespace is none the command can write, a host and a path behind
+#     its first slash: it has a scheme; or a closing slash; or a digest or a
+#     tag behind its path; or a path of fewer than two parts or with an empty
+#     part, where one part could not be told from the owner's name alone; or
+#     a capital letter in its path, where a registry path is lower case; or a
+#     dot in its path, which stands inside regular expressions, where a dot
+#     fits any character; or a part of its path that is not lower-case
+#     letters, digits, hyphens and underscores with a letter or a digit at
+#     either end;
+#   the policy file's verification.registry has a path of fewer than two
+#     parts, or its source repository is no <owner>/<repository> behind
+#     https://github.com/. The line names the file and the key;
+#   the new namespace's host, its text before the first slash, is not the
+#     declared one's. The command writes paths and never a host, and where a
+#     registry is logged in to is set by hand. The line holds both hosts;
+#   the declared repository is the same text as the declared namespace's path
+#     while the new repository and the new path differ: one text cannot be
+#     written as two. Where the two new ones are one text too, the root is
+#     renamed.
 #
-# The two new names and the shape of the declared namespace are not checked
-# yet: a call that cannot be carried out for them, or a file that cannot be
-# read or written, ends in bash's or python3's own error with no line of the
-# command's, and a file written before that error stays written.
+# A file that cannot be read or written ends the run in python3's own error
+# with no line of the command's, and a file written before that error stays
+# written.
 set -euo pipefail
 
-ROOT="${3:-$(cd "$(dirname "$0")/.." && pwd)}"
-
-exec python3 - "$1" "$2" "$ROOT" <<'PY'
+# The repository this script sits in, then the call's own words. ${1+"$@"} is
+# "$@" for a bash that takes "$@" of a call with no word as a name not set.
+exec python3 - "$(cd "$(dirname "$0")/.." && pwd)" ${1+"$@"} <<'PY'
 import os, re, subprocess, sys
 import yaml
 
-new_repository, new_namespace, root = sys.argv[1:4]
 POLICY = "catalogue-policy.yaml"
 REGISTRY = "verification.registry"
 SOURCE = "verification.provenance.expectations.source_repository"
@@ -178,11 +204,18 @@ GITHUB = "https://github.com/"
 LIST = "records-and-fixtures.yaml"
 
 def refuse(why):
-    # The root is one the command cannot rename safely. Every refusal stands
-    # before the first file is written: one line on standard error, nothing
-    # on standard output, exit 2.
+    # The call, the root or a name is one the command cannot rename safely
+    # by. Every refusal stands before the first file is written: one line on
+    # standard error, nothing on standard output, exit 2.
     print("::error::rename-catalogue: %s (Req 7.19)" % why, file=sys.stderr)
     sys.exit(2)
+
+# The call's words are the two new names and, where a third is given, the
+# root. Without it the root is the repository the script sits in.
+here, *words = sys.argv[1:]
+if not 2 <= len(words) <= 3 or "" in words:
+    refuse("the command is called as rename-catalogue.sh <owner>/<repository> <registry namespace> [root], with the copy's two new names and no empty word, and this call gives %d word(s), %d of them empty" % (len(words), words.count("")))
+new_repository, new_namespace, root = (words + [here])[:3]
 
 def git(*arguments):
     # What git says about the root, as bytes. git's own words on standard
@@ -239,18 +272,81 @@ if not source.startswith(GITHUB):
 # the host, the text that stands in a Go module path and bare too.
 repository = source.removeprefix(GITHUB)
 
-# A namespace is a host and, behind the host's slash, a path. The path alone
-# is looked for and written, so a host before it, plain or escaped, keeps
-# every byte. The new namespace is taken to stand on the former one's host.
-former_path = namespace.split("/", 1)[1]
-new_path = new_namespace.split("/", 1)[1]
+# The list of the files that are left as they are written, records of past
+# events and the tests' own fixtures: under leave, entries with a path and a
+# reason each.
+def names(path):
+    # An entry's path as a pattern held against the start of a tracked file's
+    # name. A star is any run of characters that holds no slash, and no other
+    # sign has a meaning. A path with a closing slash is a directory and names
+    # every file under it, at any depth. Any other path is the whole name.
+    pattern = re.escape(path.encode()).replace(rb"\*", b"[^/]*")
+    return re.compile(pattern if path.endswith("/") else pattern + rb"\Z")
+
+entries = load(LIST)
+entries = entries.get("leave") if isinstance(entries, dict) else None
+if not isinstance(entries, list):
+    refuse("'%s' holds no list under leave, and a root with no list of what to leave would have every record of a past event written" % LIST)
+leave = []
+for number, entry in enumerate(entries, 1):
+    path = declares(entry, "path")
+    if not path:
+        refuse("entry %d under leave in '%s' has no path as text, so it names no file to leave" % (number, LIST))
+    if not declares(entry, "reason"):
+        refuse("the entry for %s in '%s' has no reason as text: a file is left for a stated reason" % (path, LIST))
+    leave.append(names(path))
+
+# The names the command writes are asked next, each alone: a text that is no
+# name would be written in a name's place all the same, and every file would
+# hold a text that names nothing.
+OWNER_AND_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*")
+NO_REPOSITORY = "is no <owner>/<repository>: two parts around one slash, each of letters, digits, hyphens, underscores and dots and beginning with a letter or a digit, and no .git behind them"
+
+def is_repository(text):
+    return bool(OWNER_AND_NAME.fullmatch(text)) and not text.endswith(".git")
+
+if not is_repository(new_repository):
+    refuse("the new repository '%s' %s" % (new_repository, NO_REPOSITORY))
+
+# A namespace is a host and, behind the host's first slash, a path. The path
+# alone is looked for and written, so a host before it, plain or escaped,
+# keeps every byte. The faults of a new namespace are asked in this order: a
+# digest holds a colon too, and is no tag.
+new_host, _, new_path = new_namespace.partition("/")
+new_parts = new_path.split("/")
+for fault, why in (
+    ("://" in new_namespace, "has a scheme: a namespace is a host and a path, and no address"),
+    (new_namespace.endswith("/"), "ends with a slash"),
+    ("@" in new_path, "has a digest behind its path: a namespace is no one image"),
+    (":" in new_path, "has a tag behind its path: a namespace is no one image"),
+    (len(new_parts) < 2 or "" in new_parts, "has no path of at least two parts behind its host: a path of one part could not be told from the owner's name alone"),
+    (new_path != new_path.lower(), "has a capital letter in its path: a registry path is lower case"),
+    ("." in new_path, "has a dot in its path: the path stands inside regular expressions, where a dot fits any character"),
+    (not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?", part) for part in new_parts), "has a part of its path that is not lower-case letters, digits, hyphens and underscores with a letter or a digit at either end"),
+):
+    if fault:
+        refuse("the new registry namespace '%s' %s" % (new_namespace, why))
+
+# Then the declared names, and last what takes a declared name and a new one
+# together.
+host, _, former_path = namespace.partition("/")
+former_parts = former_path.split("/")
+if len(former_parts) < 2 or "" in former_parts:
+    refuse("'%s' declares the %s '%s', which has no path of at least two parts behind its host: a path of one part cannot be told from the owner's name alone" % (POLICY, REGISTRY, namespace))
+if not is_repository(repository):
+    refuse("'%s' declares the %s '%s', and what stands behind %s there %s" % (POLICY, SOURCE, source, GITHUB, NO_REPOSITORY))
+if new_host != host:
+    refuse("the new registry namespace '%s' stands on the host %s and the declared one, '%s', on the host %s: the command writes paths and never a host, and where a registry is logged in to is set by hand" % (new_namespace, new_host, namespace, host))
+if repository == former_path and new_repository != new_path:
+    refuse("the declared repository and the declared namespace's path are one text, '%s', and the new ones are two, '%s' and '%s': one text cannot be written as two" % (repository, new_repository, new_path))
 
 # The bytes of each former text with the bytes written in their place. The
 # repository stands twice: as it is, and as the address of its pages, the
 # owner before .github.io and the repository's name behind the slash. The
 # path stands twice: with each slash written %2F, as a package URL's
-# repository_url holds it, and as it is. A path of one part is the same text
-# both ways, and of two equal keys the one written last is kept, the plain one.
+# repository_url holds it, and as it is. Where the repository is the same text
+# as the path, the two keys are one, and so are the two new texts: a run with
+# two was refused above.
 former_repository = repository.encode()
 former_encoded = former_path.replace("/", "%2F").encode()
 new = {
@@ -340,30 +436,6 @@ def written(found):
     else:
         still.setdefault((name, found.string.count(b"\n", 0, found.start()) + 1), found.lastgroup)
     return found.group()
-
-# The list of the files that are left as they are written, records of past
-# events and the tests' own fixtures: under leave, entries with a path and a
-# reason each.
-def names(path):
-    # An entry's path as a pattern held against the start of a tracked file's
-    # name. A star is any run of characters that holds no slash, and no other
-    # sign has a meaning. A path with a closing slash is a directory and names
-    # every file under it, at any depth. Any other path is the whole name.
-    pattern = re.escape(path.encode()).replace(rb"\*", b"[^/]*")
-    return re.compile(pattern if path.endswith("/") else pattern + rb"\Z")
-
-entries = load(LIST)
-entries = entries.get("leave") if isinstance(entries, dict) else None
-if not isinstance(entries, list):
-    refuse("'%s' holds no list under leave, and a root with no list of what to leave would have every record of a past event written" % LIST)
-leave = []
-for number, entry in enumerate(entries, 1):
-    path = declares(entry, "path")
-    if not path:
-        refuse("entry %d under leave in '%s' has no path as text, so it names no file to leave" % (number, LIST))
-    if not declares(entry, "reason"):
-        refuse("the entry for %s in '%s' has no reason as text: a file is left for a stated reason" % (path, LIST))
-    leave.append(names(path))
 
 # git names the files, so a file it does not track is never opened. The files'
 # contents stay bytes, as their names do. A file the list names is counted and
