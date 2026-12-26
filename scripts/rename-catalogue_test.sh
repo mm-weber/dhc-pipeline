@@ -25,6 +25,12 @@
 #     The new namespace is on the same host, so the escaped host keeps every
 #     byte, its backslashes too, and the path behind it is written:
 #     ghcr\.io/globex/hardened/[a-z0-9-]+;
+#   the namespace without its host, where a file gives the host and the path
+#     apart: a Helm values file with registry: ghcr.io on one line and
+#     repository: acme/dhc/alpha on the next, and a pattern that reads such a
+#     pair, (?<repository>acme/dhc/[^\\s\"']+). The path is written,
+#     repository: globex/hardened/alpha, and the line that holds the host
+#     alone keeps every byte;
 #   the repository in three spellings: in an address,
 #     https://github.com/acme/catalogue (a signer identity, the builder
 #     identity, a definition's source annotation), in a Go module path, where
@@ -60,9 +66,12 @@ REPOSITORY=acme/catalogue
 SOURCE=https://github.com/$REPOSITORY
 NAMESPACE=ghcr.io/acme/dhc
 NAMESPACE_PATH=${NAMESPACE#*/} # the namespace behind its host: acme/dhc
+NAMESPACE_HOST=${NAMESPACE%%/*} # the namespace's host: ghcr.io
+BEHIND_HOST=${NAMESPACE##*.} # the namespace from the last part of its host on, io/acme/dhc: every spelling with a host holds this text, however the dot before it is escaped
 NEW_REPOSITORY=globex/images
 NEW_SOURCE=https://github.com/$NEW_REPOSITORY
 NEW_NAMESPACE=ghcr.io/globex/hardened
+NEW_NAMESPACE_PATH=${NEW_NAMESPACE#*/} # globex/hardened
 DIGEST=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 TAB=$'\t'
 FAILURES=0
@@ -204,17 +213,18 @@ Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software, to deal in the software without restriction.
 EOF
 }
-# renovate: the sandbox's Renovate configuration, renovate.json5, written from one fixed text of 22 lines:
+# renovate: the sandbox's Renovate configuration, renovate.json5, written from one fixed text of 31 lines:
 #   line  9  a matchStrings pattern: the namespace inside a regular expression, the dot of its host escaped with two backslashes, as a
 #            JSON5 string writes one
-#   line 17  matchPackageNames: the namespace, plain
-# No other line holds either name: line 7 is a regular expression too, and its escaped dot stands before a file's ending and in no host.
-# The here-document is quoted, so the shell reads nothing in it and every backslash, quote and dollar sign is written as it stands here.
-# So the fork's namespace is written out in this text and is not taken from NAMESPACE
+#   line 17  a matchStrings pattern for a registry and a repository on two keys: the namespace's path with no host before it
+#   line 26  matchPackageNames: the namespace, plain
+# No other line holds either name: lines 7 and 15 are regular expressions too, and their escaped dot stands before a file's ending and
+# in no host. The here-document is quoted, so the shell reads nothing in it and every backslash, quote and dollar sign is written as it
+# stands here. So the fork's namespace is written out in this text and is not taken from NAMESPACE
 renovate() {
   put renovate.json5 <<'EOF'
 {
-  // a fork's Renovate configuration of the sandbox, cut down to one custom manager and one package rule
+  // a fork's Renovate configuration of the sandbox, cut down to two custom managers and one package rule
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   customManagers: [
     {
@@ -223,6 +233,15 @@ renovate() {
       matchStrings: [
         "repository:\\s*(?<depName>ghcr\\.io/acme/dhc/[^\\s\"']+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})",
       ],
+      datasourceTemplate: "docker",
+    },
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^chart/.+/(config/values-hardened|values)\\.yaml$/"],
+      matchStrings: [
+        "registry:\\s*\"?(?<registry>[^\\s\"']+)\"?\\s*\\n\\s*repository:\\s*\"?(?<repository>acme/dhc/[^\\s\"']+)\"?\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+      ],
+      depNameTemplate: "{{{registry}}}/{{{repository}}}",
       datasourceTemplate: "docker",
     },
   ],
@@ -245,6 +264,19 @@ grep_script() {
 #!/usr/bin/env bash
 # a check of the sandbox, cut down to one line: a reference is held to the namespace by a regular expression
 grep -E '^ghcr\.io/acme/dhc/[a-z0-9-]+$' "$1"
+EOF
+}
+# values: the Helm values of one chart of the sandbox, chart/<name>/values.yaml, written from one fixed text of 5 lines:
+#   line 3  image.registry: the namespace's host and nothing behind it
+#   line 4  image.repository: the namespace's path with no host before it, and the image's name behind it
+# No other line holds either name
+values() { # the chart's directory under chart/
+  put "chart/$1/values.yaml" <<EOF
+# the values of a chart of the sandbox, cut down to the image it deploys: the registry and the repository stand on two keys
+image:
+  registry: $NAMESPACE_HOST
+  repository: $NAMESPACE_PATH/$1
+  tag: 1.0.0-alpine3.23@$DIGEST
 EOF
 }
 # fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
@@ -363,11 +395,13 @@ else wrote "$name" 5; fi
 # both namespaces are on ghcr.io, so nothing of the host is written: each line keeps every byte up to the first slash, its backslashes
 # too, and the path behind it becomes the new one. A command that writes the new namespace whole where the escaped one stood puts a plain
 # dot where an escaped one was, and one that reads the JSON5 string and writes it again moves the backslashes.
-# renovate.json5 holds the namespace plain too, on line 17, so that file is written either way and line 9 alone says whether the escaped
+# renovate.json5 holds the namespace plain too, on line 26, so that file is written either way and line 9 alone says whether the escaped
 # spelling was seen. scripts/check.sh holds it escaped and in no other way, so that file is written, and counted, for the escaped
 # spelling alone: the sandbox tracks three files and the run writes 3.
+# line 17 of renovate.json5 holds the path with no host before it, and that spelling is case 4's. So of that file this case asks that no
+# line holds the path behind its host any more: io/acme/dhc, the text every spelling with a host holds.
 # the two lines wanted stand in quoted here-documents, as their files do: in double quotes the shell would take a backslash of each pair
-name="the namespace inside a regular expression is rewritten behind its escaped host, with one backslash and with two: exit 0, the matchStrings line of renovate.json5 and the grep line of scripts/check.sh under the new namespace with every backslash as it was, the plain line of renovate.json5 under the new namespace, no line of either file with acme/dhc, a closing line that starts with wrote 3 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+name="the namespace inside a regular expression is rewritten behind its escaped host, with one backslash and with two: exit 0, the matchStrings line of renovate.json5 and the grep line of scripts/check.sh under the new namespace with every backslash as it was, the plain line of renovate.json5 under the new namespace, no line of renovate.json5 with the path behind its host and no line of scripts/check.sh with acme/dhc, a closing line that starts with wrote 3 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
 IFS= read -r in_json5 <<'EOF'
         "repository:\\s*(?<depName>ghcr\\.io/globex/hardened/[^\\s\"']+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})",
 EOF
@@ -378,9 +412,32 @@ fresh; policy; renovate; grep_script; commit
 run
 if ! { reads renovate.json5 9 "$in_json5" &&
        reads scripts/check.sh 3 "$in_shell" &&
-       reads renovate.json5 17 "      matchPackageNames: [\"$NEW_NAMESPACE/**\"]," &&
-       free_of renovate.json5 "$NAMESPACE_PATH" &&
+       reads renovate.json5 26 "      matchPackageNames: [\"$NEW_NAMESPACE/**\"]," &&
+       free_of renovate.json5 "$BEHIND_HOST" &&
        free_of scripts/check.sh "$NAMESPACE_PATH"; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else wrote "$name" 3; fi
+
+# 4: the namespace without its host is rewritten, where a file gives the host and the path apart (Req 7.19).
+# a Helm values file gives an image as a registry and a repository on two keys, so the namespace's path stands there with no host before
+# it: chart/alpha/values.yaml line 4, repository: acme/dhc/alpha, with registry: ghcr.io on line 3. A command that looks for the path
+# behind its host alone leaves line 4, and the chart goes on deploying from the former namespace.
+# line 3 holds the host and nothing of the path: both namespaces are on ghcr.io, so that line keeps every byte.
+# renovate.json5 line 17 is the pattern that reads such a pair: the host is whatever its first group matches, and the path stands behind
+# (?<repository with no host before it. That file holds the namespace behind its host too, on lines 9 and 26, so it is written either way
+# and line 17 alone says whether the path alone was seen. chart/alpha/values.yaml holds the path in no other way, so that file is
+# written, and counted, for this spelling alone: the sandbox tracks three files and the run writes 3.
+# the wanted line of renovate.json5 stands in a quoted here-document, as in case 3
+name="the namespace without its host is rewritten where a file gives the host and the path apart: exit 0, the repository line of chart/alpha/values.yaml under the new path and its registry line as it was, the registry and repository pattern of renovate.json5 under the new path with every backslash as it was, no line of either file with acme/dhc, a closing line that starts with wrote 3 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+IFS= read -r in_pattern <<'EOF'
+        "registry:\\s*\"?(?<registry>[^\\s\"']+)\"?\\s*\\n\\s*repository:\\s*\"?(?<repository>globex/hardened/[^\\s\"']+)\"?\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+EOF
+fresh; policy; renovate; values alpha; commit
+run
+if ! { reads chart/alpha/values.yaml 4 "  repository: $NEW_NAMESPACE_PATH/alpha" &&
+       reads chart/alpha/values.yaml 3 "  registry: $NAMESPACE_HOST" &&
+       reads renovate.json5 17 "$in_pattern" &&
+       free_of chart/alpha/values.yaml "$NAMESPACE_PATH" &&
+       free_of renovate.json5 "$NAMESPACE_PATH"; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 3; fi
 
 echo
