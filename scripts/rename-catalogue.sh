@@ -18,6 +18,11 @@
 # lines too:
 #   the repository where its text stands: in an address, in a Go module path
 #     such as github.com/acme/catalogue/test, and bare;
+#   the repository in the address of its pages, where the owner stands before
+#     the rest of the host and the repository's name behind the slash:
+#     https://acme.github.io/catalogue/ comes to read
+#     https://globex.github.io/images/. The owner and the name are the two
+#     parts of a repository around its slash;
 #   the namespace where its path stands, the text behind the first slash of
 #     the declared namespace, acme/dhc of ghcr.io/acme/dhc: behind its host
 #     plain, as the policy file declares it, behind its host with backslashes
@@ -73,11 +78,14 @@ former_path = namespace.split("/", 1)[1]
 new_path = new_namespace.split("/", 1)[1]
 
 # The bytes of each former text with the bytes written in their place. The
+# repository stands twice: as it is, and as the address of its pages, the
+# owner before .github.io and the repository's name behind the slash. The
 # path stands twice: with each slash written %2F, as a package URL's
 # repository_url holds it, and as it is. A path of one part is the same text
 # both ways, and of two equal keys the one written last is kept, the plain one.
 new = {
     repository.encode(): new_repository.encode(),
+    repository.replace("/", ".github.io/", 1).encode(): new_repository.replace("/", ".github.io/", 1).encode(),
     former_path.replace("/", "%2F").encode(): new_path.replace("/", "%2F").encode(),
     former_path.encode(): new_path.encode(),
 }
