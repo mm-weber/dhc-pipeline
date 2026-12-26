@@ -3,7 +3,7 @@
 **Track ID:** catalogue-name_20261225
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-25
-**Status:** [~] in progress (phase 0 in this pull request)
+**Status:** [~] in progress (phase 0 merged as #603, 6a1e17e3; phase 1 in its pull request)
 
 ## Overview
 
@@ -13,7 +13,7 @@ Three phases, three pull requests, and two drill pull requests that are never me
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`
 - [x] **0.2** Req 7.18, 7.19 and 7.20 with their note; the design's policy-file paragraph and two error-handling rows; task group 29 with its coverage; ledger rows 7.18 to 7.20, each `awaiting:`; RFC 0003's open question 4 marked as drafted
-- [ ] **0.3** The pull request; the owner merges (checkpoint)
+- [x] **0.3** The pull request; the owner merges (checkpoint): #603, merged 2026-12-25 as 6a1e17e3 with no review comment, so the three drafted answers stand
 
 ## Phase 1: the places nothing held (task 29.2, one pull request)
 
@@ -21,7 +21,7 @@ Dependency: phase 0 merged. Written for the drafted answers.
 
 ### Tasks
 
-- [ ] **1.1 RED and GREEN, one slice per place:** a role's identity, the builder identity, the control, a definition's `home-url`, its `bug-report-url`, its `org.opencontainers.image.source` (FR-1)
+- [~] **1.1 RED and GREEN, one slice per place:** a role's identity, the builder identity, the control, a definition's `home-url`, its `bug-report-url`, its `org.opencontainers.image.source` (FR-1)
 - [ ] **1.2 RED and GREEN:** the third exit, could not judge: a policy file without its source repository or its namespace (FR-1)
 - [ ] **1.3** Two validate steps, the lint and its suite; the lint against this repository
 - [ ] **1.4** The drill: a draft pull request that spoils one identity line, red naming the file and the line, green after the restore; closed without a merge with a comment, its branch kept (FR-6)

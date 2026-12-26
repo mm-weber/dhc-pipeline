@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# Tests for scripts/lint-catalogue-name.sh, the check that holds the places no
+# other check held to the two names the policy file declares (Req 7.18;
+# task 29.2).
+# Contract: lint-catalogue-name.sh [root] reads <root>/catalogue-policy.yaml,
+# root defaulting to the repository the script sits in, and takes the two
+# declared names from it: the source repository,
+# verification.provenance.expectations.source_repository, an address such as
+# https://github.com/acme/catalogue, and the registry namespace,
+# verification.registry, such as ghcr.io/acme/dhc. The places it judges:
+#   in the policy file, every verification.roles.<role>.identity (a signer
+#     identity), verification.provenance.expectations.builder_identity (a
+#     provenance expectation) and verification.control (the unsigned control
+#     digest);
+#   in every <root>/image/*/image.yaml, a definition outside the active set
+#     too, os-release.home-url (the home address), os-release.bug-report-url
+#     (the bug-report address) and annotations."org.opencontainers.image.source"
+#     (the source annotation).
+# The control is held to the namespace: it is inside when it starts with the
+# namespace and one slash. Every other place is held to the source repository:
+# it agrees when its value is the source repository itself or starts with the
+# source repository and one slash. So under https://github.com/acme/catalogue
+# the value https://github.com/acme/catalogue-fork/issues does not agree (the
+# repository's text, and no slash behind it). A place whose key is absent is
+# not judged, and no key but these is a place: an issuer, a build type, a
+# package repository or an upstream source names another address and is no
+# fault.
+#   Exit 0: every place read agrees. One line on standard output that starts
+#     with 'lint-catalogue-name: ' and cites Req 7.18. No ::error line.
+#   Exit 1: one line per disagreeing place, on standard output, of the shape
+#     ::error file=<path relative to root>,line=<line of that value in the file>::lint-catalogue-name: <what and which key> '<value>' ... '<the declared name>' ... Req 7.18)
+#     For the policy file the path is catalogue-policy.yaml and the key is
+#     named dotted (verification.roles.releaser.identity); for a definition
+#     the path is image/<name>/image.yaml and the line names <name>, the
+#     definition's directory under image/, and the key. A place that agrees is
+#     not named.
+#   Exit 2: nothing could be judged. One line on standard error that starts
+#     with '::error::lint-catalogue-name: ', names the cause and cites
+#     Req 7.18, and no verdict line on standard output. The causes: no
+#     catalogue-policy.yaml under the root, one that does not parse, a source
+#     repository or a namespace that is missing, empty or no text.
+#
+# Every case builds its sandbox from nothing: a root that holds a fork's
+# policy file, declaring https://github.com/acme/catalogue and
+# ghcr.io/acme/dhc, and three definitions under image/, each file cut down to
+# what the script reads and a little of what stands around it. Neither name is
+# this repository's, so a script that carries a name of its own fails here.
+# Each file is written from one fixed text, so every judged key stands on a
+# line that is known and stated at its writer. A fault is one file written
+# again with another line in one place, or a part of the root taken away, and
+# the script runs with the sandbox's root as its root.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+LINT="$HERE/lint-catalogue-name.sh"
+SOURCE=https://github.com/acme/catalogue
+NAMESPACE=ghcr.io/acme/dhc
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+expect() { # name, expected rc, actual rc, output, needles...
+  local name="$1" want="$2" rc="$3" out="$4"; shift 4
+  if [ "$rc" -ne "$want" ]; then fail "$name" "exit=$rc, wanted $want" "$out"; return; fi
+  local n; for n in "$@"; do
+    if ! grep -qF -- "$n" <<<"$out"; then fail "$name" "missing '$n'" "$out"; return; fi
+  done
+  pass "$name"
+}
+# one_line: true when ONE line of the output starts with the given start and
+# holds every needle. A place on one line and its criterion on another is no
+# line that names the place, so needles spread over the output do not count.
+one_line() { # output, line start, needles...
+  local out="$1" start="$2" line n; shift 2
+  while IFS= read -r line; do
+    [[ "$line" == "$start"* ]] || continue
+    for n in "$@"; do [[ "$line" == *"$n"* ]] || continue 2; done
+    return 0
+  done <<<"$out"
+  return 1
+}
+
+# policy: the sandbox's policy file, written new from one fixed text of 34 lines, so each key the script reads stands on a known line:
+#   line 10  verification.registry, the declared namespace (place: registry)
+#   line 15  verification.roles.releaser.identity (place: releaser)
+#   line 18  verification.roles.re-attester.identity (place: re-attester)
+#   line 28  verification.provenance.expectations.builder_identity (place: builder)
+#   line 30  verification.provenance.expectations.source_repository, the declared source repository (place: source)
+#   line 34  verification.control (place: control)
+# With no argument every place agrees. A fault is a second call that names one place and gives the line written there behind its indent,
+# the key with another value, or a comment for a key that is not written: one line for one line, so no other line of the file moves and
+# no fault is an edit by a pattern that could stop matching. The file holds what a real one holds around those keys: an issuer, a log
+# address, a predicate type and a build type are addresses too and are no place, and the active set lists two of the three definitions
+policy() { # pairs, each a place and the line written there behind its indent
+  local registry="registry: $NAMESPACE"
+  local releaser="identity: $SOURCE/.github/workflows/build.yml@refs/heads/main"
+  local reattester="identity: $SOURCE/.github/workflows/rescan.yml@refs/heads/main"
+  local builder="builder_identity: $SOURCE/.github/workflows/build.yml@refs/heads/main"
+  local source="source_repository: $SOURCE"
+  local control="control: $NAMESPACE/alpha@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      registry) registry="$2" ;; releaser) releaser="$2" ;; re-attester) reattester="$2" ;;
+      builder) builder="$2" ;; source) source="$2" ;; control) control="$2" ;;
+      *) fail "policy: the sandbox's policy file has no place '$1'"; return 1 ;;
+    esac
+    shift 2
+  done
+  cat > "$SB/root/catalogue-policy.yaml" <<EOF
+# a fork's policy file of the sandbox, cut down to the section the lint reads and a little of what stands around it
+release:
+  public: true
+active_set:
+  - alpha
+  - beta
+
+verification:
+  # the registry namespace every definition publishes under
+  $registry
+  issuer: https://token.actions.githubusercontent.com
+  rekor: https://rekor.sigstore.dev
+  roles:
+    releaser:
+      $releaser
+      attests: [spdxjson, cyclonedx, vuln, openvex]
+    re-attester:
+      $reattester
+      attests: [openvex, vuln]
+  required:
+    signature: releaser
+    attestations:
+      spdxjson: [releaser]
+      openvex: [releaser, re-attester]
+  provenance:
+    predicate_type: https://slsa.dev/provenance/v1
+    expectations:
+      $builder
+      build_type: https://actions.github.io/buildtypes/workflow/v1
+      $source
+      workflow_path: .github/workflows/build.yml
+      ref: refs/heads/main
+  # the must-reject control of the daily proof: a digest under the namespace that carries no signature
+  $control
+EOF
+}
+# definition: one definition of the sandbox, written new from one fixed text of 21 lines, so each key the script reads stands on a known line:
+#   line 15  os-release.home-url (place: home)
+#   line 16  os-release.bug-report-url (place: bugs)
+#   line 20  annotations."org.opencontainers.image.source" (place: source)
+# With the directory alone every place agrees; a fault is a second call for the same directory, as for the policy file. The file holds
+# what a real one holds around those keys: its image under the namespace, a package repository, and an upstream source under the fork's
+# owner in another repository, which is no name of the catalogue and no place
+definition() { # the directory under image/, then pairs, each a place and the line written there behind its indent
+  local name="$1"; shift
+  local home="home-url: $SOURCE"
+  local bugs="bug-report-url: $SOURCE/issues"
+  local source="org.opencontainers.image.source: $SOURCE"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      home) home="$2" ;; bugs) bugs="$2" ;; source) source="$2" ;;
+      *) fail "definition: a definition of the sandbox has no place '$1'"; return 1 ;;
+    esac
+    shift 2
+  done
+  mkdir -p "$SB/root/image/$name"
+  cat > "$SB/root/image/$name/image.yaml" <<EOF
+# a definition of the sandbox, cut down to the keys the lint reads and a little of what stands around them
+name: $name
+image: $NAMESPACE/$name
+contents:
+  repositories:
+    - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+  builds:
+    - name: $name
+      contents:
+        files:
+          - url: git+https://github.com/acme/$name.git#1.0.0
+os-release:
+  name: acme hardened images (Alpine)
+  id: alpine
+  $home
+  $bugs
+work-dir: /data
+annotations:
+  org.opencontainers.image.description: Minimal $name image
+  $source
+  org.opencontainers.image.licenses: BSD-3-Clause
+EOF
+}
+# fresh: a sandbox whose root is a fork's repository as far as the script reads it: the policy file declaring the fork's two names, and three
+# definitions that agree with them. gamma is outside the active set the policy file lists, and its file is read all the same
+fresh() {
+  SB=$(mktemp -d)
+  mkdir -p "$SB/root"
+  policy
+  definition alpha
+  definition beta
+  definition gamma
+}
+# run: the script on the sandbox's root. out is its standard output alone, where the contract puts every verdict line asserted here. seen is
+# that with standard error behind it, each of its lines marked, and is what a failure shows: a script that is not there says so on standard
+# error alone
+run() {
+  out=$("$LINT" "$SB/root" 2>"$SB/stderr"); rc=$?
+  seen=$(printf '%s' "${out:+$out$'\n'}"; sed 's/^/stderr: /' "$SB/stderr")
+}
+# agrees: the shape of a root whose places all agree, the sandbox as the case left it: exit 0, exactly one line of standard output that
+# starts with the all-green start, that line citing Req 7.18, and no ::error line on either stream
+agrees() { # name
+  local name="$1" start="lint-catalogue-name: " green
+  run
+  green=$(grep -c "^$start" <<<"$out")
+  if grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line where every place agrees" "$seen"
+  elif [ "$green" -ne 1 ]; then fail "$name" "exit=$rc; $green lines of standard output start with '$start', wanted 1" "$seen"
+  elif ! one_line "$out" "$start" "Req 7.18"; then fail "$name" "exit=$rc; the line of standard output that starts with '$start' does not cite 'Req 7.18'" "$seen"
+  else expect "$name" 0 "$rc" "$seen"; fi
+}
+
+# 1: a tree whose places all agree with the declared names passes (Req 7.18).
+# the sandbox as fresh writes it: two signer identities and the builder identity under the source repository, the control under the
+# namespace, and three definitions whose home address is the source repository itself and whose bug-report address stands one slash behind it.
+# the names are the fork's, so a script that holds the tree to this repository's names calls every place a fault, and one that judges any
+# address it finds names the issuer, the build type or an upstream source
+fresh
+agrees "a tree whose places all agree with the declared names passes: the all-green line citing Req 7.18, no ::error line"
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
+echo "all lint-catalogue-name tests passed"
