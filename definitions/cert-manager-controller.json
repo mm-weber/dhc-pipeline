@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T14:22:40Z",
+  "generated_at": "2026-12-26T09:58:17Z",
   "definition": "cert-manager-controller",
   "repository": "ghcr.io/mm-weber/dhc/cert-manager-controller",
   "digests": [

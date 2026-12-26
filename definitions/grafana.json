@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T14:22:40Z",
+  "generated_at": "2026-12-26T09:58:17Z",
   "definition": "grafana",
   "repository": "ghcr.io/mm-weber/dhc/grafana",
   "digests": [
@@ -550,7 +550,7 @@
           }
         ]
       },
-      "age_days": 9,
+      "age_days": 10,
       "ceiling_days": 90,
       "over_ceiling": false
     },
@@ -576,7 +576,7 @@
           }
         ]
       },
-      "age_days": 9,
+      "age_days": 10,
       "ceiling_days": 90,
       "over_ceiling": false
     },
@@ -648,7 +648,7 @@
           }
         ]
       },
-      "age_days": 9,
+      "age_days": 10,
       "ceiling_days": 90,
       "over_ceiling": false
     },
@@ -674,7 +674,7 @@
           }
         ]
       },
-      "age_days": 9,
+      "age_days": 10,
       "ceiling_days": 90,
       "over_ceiling": false
     },
@@ -700,7 +700,7 @@
           }
         ]
       },
-      "age_days": 8,
+      "age_days": 9,
       "ceiling_days": 90,
       "over_ceiling": false
     },
@@ -726,7 +726,7 @@
           }
         ]
       },
-      "age_days": 9,
+      "age_days": 10,
       "ceiling_days": 90,
       "over_ceiling": false
     }

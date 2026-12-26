@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T14:22:40Z",
+  "generated_at": "2026-12-26T09:58:17Z",
   "month": "2026-12",
-  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/51796081106",
+  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/51929577560",
   "policy": {
     "aperture": [
       "CRITICAL",
@@ -20,7 +20,7 @@
     "over_ceiling": 0,
     "decided": 3,
     "fixed": 47,
-    "oldest_undecided_days": 9,
+    "oldest_undecided_days": 10,
     "median_days_to_decision": 5,
     "median_days_to_fix": 1
   },
