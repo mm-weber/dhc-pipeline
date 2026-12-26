@@ -27,7 +27,7 @@ type controlComponent struct {
 // packageCheck is what one document asks about one recorded package.
 type packageCheck struct {
 	controls []string        // package URLs of the recorded version, each once
-	found    []SBOMComponent // every occurrence in the manifest's SBOM
+	found    []SBOMComponent // every occurrence in the manifest's SBOM, its package URL as asked
 }
 
 // purlParts cuts a package URL into its identity, its version and what follows
@@ -41,12 +41,23 @@ func purlParts(purl string) (identity, version, rest string) {
 	return identity, strings.TrimPrefix(version, "@"), rest
 }
 
+// askedPURL is a package URL as a document asks it: the "+" of its version
+// written %2B, as syft writes it. One spelling, because asked both of one
+// package and version in one document the scanner answers for one alone: the
+// control could be reported and the version found beside it silent, which would
+// look like fixed.
+func askedPURL(purl string) string {
+	_, version, rest := purlParts(purl)
+	head := strings.TrimSuffix(strings.TrimSuffix(purl, rest), version)
+	return head + strings.ReplaceAll(version, "+", "%2B") + rest
+}
+
 // controlPURL is the found package URL at the recorded version: the control,
 // which tells a silence about the found version from a scanner that no longer
 // reports the finding at all.
 func controlPURL(found, recorded string) string {
 	identity, _, rest := purlParts(found)
-	return identity + "@" + url.PathEscape(recorded) + rest
+	return askedPURL(identity + "@" + url.PathEscape(recorded) + rest)
 }
 
 // The forms of a version the scanner is known to read, one per kind of package,
@@ -65,6 +76,7 @@ var (
 // type. A type without a form is not read.
 func readableVersion(purl string) bool {
 	identity, version, _ := purlParts(purl)
+	version = strings.ReplaceAll(version, "%2B", "+") // as asked; no other escape is read
 	switch {
 	case identity == "pkg:golang/stdlib":
 		return goStdlibForm.MatchString(version)
@@ -102,6 +114,7 @@ func controlDocument(is CVEIssue, manifest string, sbom []SBOMComponent) (doc []
 			if !strings.EqualFold(c.Name, p.Name) || c.Type == "operating-system" {
 				continue
 			}
+			c.PURL = askedPURL(c.PURL) // c is a copy: the SBOM keeps its own spelling
 			check.found = append(check.found, c)
 			if c.PURL == "" {
 				continue

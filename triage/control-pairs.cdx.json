@@ -76,10 +76,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:golang/github.com/quic-go/quic-go@v0.38.1+incompatible",
+      "bom-ref": "pkg:golang/github.com/quic-go/quic-go@v0.38.1%2Bincompatible",
       "name": "github.com/quic-go/quic-go",
       "version": "v0.38.1+incompatible",
-      "purl": "pkg:golang/github.com/quic-go/quic-go@v0.38.1+incompatible",
+      "purl": "pkg:golang/github.com/quic-go/quic-go@v0.38.1%2Bincompatible",
       "properties": [
         {
           "name": "dhc:control:expect",

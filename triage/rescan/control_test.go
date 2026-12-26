@@ -285,8 +285,10 @@ func TestReadableVersion_TheFormsRead(t *testing.T) {
 		{false, []string{std + "@1.27rc1", std + "@1.28beta1", std + "@go1.27.4", std + "@v1.27.4", std + "@1.27.4.1", std + "@(devel)", std}},
 		{true, []string{quic + "@v0.38.1", quic + "@v0.38.1-0.20230801000000-0123456789ab", quic + "@v0.38.2-rc.1", quic + "@v0.38.1+incompatible"}},
 		{false, []string{quic + "@0.38.1", quic + "@V0.38.1", quic + "@v0.38", quic + "@v0.38.x", quic + "@(devel)", quic + "@latest"}},
-		// The same "+" escaped: that spelling is not proved.
-		{false, []string{"pkg:golang/x/y@v1.0.0%2Bincompatible"}},
+		// syft writes the "+" of a version as %2B, the spelling a document asks.
+		// Another escape is not proved.
+		{true, []string{"pkg:golang/x/y@v1.0.0%2Bincompatible", lodash + "@4.17.20%2Bbuild"}},
+		{false, []string{"pkg:golang/x/y@v1.0.0%2Dx"}},
 		{true, []string{"pkg:apk/alpine/libssl3@3.5.7-r1?arch=x86_64&distro=alpine-3.23.0", ssh + "@9.3_p2-r0", "pkg:apk/alpine/openssl@1.1.1w-r1", "pkg:apk/alpine/x@1.0_git20240101-r0"}},
 		{false, []string{ssh + "@9.3_p1", ssh + "@garbage", ssh + "@9.3_p1-R3", ssh + "@r3"}},
 		{true, []string{lodash + "@4.17.21", lodash + "@4.17.21-rc.1", lodash + "@4.17.20+build"}},
@@ -375,4 +377,102 @@ func TestLifecycle_AVersionNotReadShowsNothing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// -----------------------------------------------------------------------------
+// one spelling of "+" in a document (Req 6.78)
+// -----------------------------------------------------------------------------
+
+// syft writes the "+" of a version as %2B and the issue records a plain "+".
+// Asked both spellings of one package and version in one document, the scanner
+// answers for one alone, so a control beside the version found could be
+// reported while the other is silent: a wrong fixed. A document asks %2B only.
+func TestControlDocument_AsksAPlusInOneSpelling(t *testing.T) {
+	const (
+		quic     = "github.com/quic-go/quic-go"
+		recorded = "v0.38.1+incompatible"
+		fixed    = "v0.38.2+incompatible"
+		control  = "pkg:golang/" + quic + "@v0.38.1%2Bincompatible"
+		found    = "pkg:golang/" + quic + "@v0.38.2%2Bincompatible"
+		head     = "- `github.com/quic-go/quic-go` recorded v0.38.1+incompatible when filed; "
+	)
+	spelled := func(version, plus string) SBOMComponent {
+		c := comp(quic, version)
+		c.PURL = strings.ReplaceAll(c.PURL, "+", plus)
+		return c
+	}
+	issue := func(c SBOMComponent) LifecycleInputs {
+		in := baseLifecycle()
+		in.SBOMs[cmAmd] = []SBOMComponent{c}
+		in.Issues = []CVEIssue{{Number: 91, ID: "CVE-2023-49295", State: "open", Images: []string{cmRepo},
+			Packages: []Package{{Name: quic, Installed: recorded, Fixed: "0.38.2"}}}}
+		return in
+	}
+	asked := func(refAndVersion ...[2]string) []controlComponent {
+		components := []controlComponent{}
+		for _, r := range refAndVersion {
+			components = append(components, controlComponent{Type: "library", BOMRef: r[0], Name: quic, Version: r[1], PURL: r[0]})
+		}
+		return components
+	}
+
+	for _, tc := range []struct {
+		name, version string
+		components    []controlComponent
+		label, line   string
+	}{
+		{"the recorded version is found", recorded, asked([2]string{control, recorded}), "resolved:absent",
+			head + "no fix shown: the scanner still reports CVE-2023-49295 on v0.38.1+incompatible (sha256:42a9c93208a9…; HIGH, fixed in 0.38.2)"},
+		{"a fixed version is found", fixed, asked([2]string{control, recorded}, [2]string{found, fixed}), "resolved:fixed",
+			head + "the scanner still reports CVE-2023-49295 on it (HIGH, fixed in 0.38.2) and on no version found now: v0.38.2+incompatible (sha256:42a9c93208a9…)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var escaped []byte // the document for the SBOM in syft's spelling
+			for _, spelling := range []struct{ name, plus string }{{"%2B in the SBOM", "%2B"}, {"+ in the SBOM", "+"}} {
+				t.Run(spelling.name, func(t *testing.T) {
+					in := issue(spelled(tc.version, spelling.plus))
+					checks := Lifecycle(in).Checks
+					if len(checks) != 1 {
+						t.Fatalf("%d documents wanted, want 1: %+v", len(checks), checks)
+					}
+					doc := checks[0].Document
+					if got := documentComponents(checks[0]); !slices.Equal(got, tc.components) {
+						t.Errorf("the document asks %+v, want %+v:\n%s", got, tc.components, doc)
+					}
+					if spelling.plus == "%2B" {
+						escaped = doc
+					} else if !bytes.Equal(doc, escaped) {
+						t.Errorf("document:\n%s\nwant the one for %%2B:\n%s", doc, escaped)
+					}
+
+					// The answer is by the bom-ref asked, so the grade has to
+					// look there, whatever the SBOM's own spelling.
+					c := closeFor(t, decide(in), 91)
+					if c.Label != tc.label {
+						t.Errorf("label = %s, want %s:\n%s", c.Label, tc.label, c.Comment)
+					}
+					if !slices.Contains(strings.Split(c.Comment, "\n"), tc.line) {
+						t.Errorf("the comment lacks the line %q:\n%s", tc.line, c.Comment)
+					}
+				})
+			}
+		})
+	}
+
+	// Only the version's "+" is rewritten: one in a qualifier is not of it.
+	t.Run("a + outside the version", func(t *testing.T) {
+		for _, plus := range []string{"%2B", "+"} {
+			c := spelled(fixed, plus)
+			c.PURL += "?x=a+b"
+			in := issue(c)
+			doc, _, ok := controlDocument(in.Issues[0], cmAmd, in.SBOMs[cmAmd])
+			if !ok {
+				t.Fatalf("SBOM spelled %s: ok is false, want a document", plus)
+			}
+			want := asked([2]string{control + "?x=a+b", recorded}, [2]string{found + "?x=a+b", fixed})
+			if got := documentComponents(ControlCheck{Document: doc}); !slices.Equal(got, want) {
+				t.Errorf("SBOM spelled %s: the document asks %+v, want %+v:\n%s", plus, got, want, doc)
+			}
+		}
+	})
 }
