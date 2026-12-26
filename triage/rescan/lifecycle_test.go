@@ -1878,7 +1878,7 @@ func TestLifecycle_ACutListWithNoNameReadsNoSBOM(t *testing.T) {
 // leaves out the other counts (FR-2, FR-4).
 func TestBuildIssues_ACutBodyIsReadBackByTheLifecycle(t *testing.T) {
 	L := len(onlyIssue(t, threeImages()).Body)
-	repos := []string{"ghcr.io/mm-weber/dhc/alpha", "ghcr.io/mm-weber/dhc/bravo", "ghcr.io/mm-weber/dhc/charlie"}
+	repos := []string{"ghcr.io/fixtures/dhc/alpha", "ghcr.io/fixtures/dhc/bravo", "ghcr.io/fixtures/dhc/charlie"}
 
 	for _, tc := range []struct {
 		name                      string
