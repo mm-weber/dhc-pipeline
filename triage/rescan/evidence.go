@@ -1,6 +1,7 @@
 package rescan
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -90,30 +91,63 @@ type SBOMEvidence struct {
 	Read     []string          `json:"read"`    // the manifests whose attested SBOM graded the close
 	Missing  []string          `json:"missing"` // the manifests examined for it without a verified SBOM with components
 	Packages []PackageEvidence `json:"packages"`
+	Checks   []CheckEvidence   `json:"checks"` // what the scanner was asked, empty where it was not (Req 6.78)
 }
 
-// PackageEvidence is one package the issue recorded and where the SBOMs
-// read hold it now.
+// CheckEvidence is one control document put to the scanner, whole, so a reader
+// can ask the same again.
+type CheckEvidence struct {
+	Manifest string          `json:"manifest"`
+	AskedAt  string          `json:"asked_at"` // RFC 3339, UTC
+	Document json.RawMessage `json:"document"`
+}
+
+// PackageEvidence is one package the issue recorded, where the SBOMs read
+// hold it now, and what the scanner's answers show of it.
 type PackageEvidence struct {
-	Name     string         `json:"name"`
-	Recorded string         `json:"recorded"` // the installed version when filed
-	Fixed    string         `json:"fixed"`    // the fixed versions when filed
-	Found    []PackageFound `json:"found"`
+	Name     string           `json:"name"`
+	Recorded string           `json:"recorded"` // the installed version when filed
+	Fixed    string           `json:"fixed"`    // the fixed versions when filed
+	Shown    string           `json:"shown"`    // fixed | removed | not shown | not asked
+	Controls []PackageControl `json:"controls"`
+	Found    []PackageFound   `json:"found"`
+}
+
+// PackageControl is the scanner's answer about the recorded version of a
+// package on one manifest. A purl here and in PackageFound is spelled as
+// asked, so one that was asked is found as written in the manifest's document.
+type PackageControl struct {
+	Manifest string `json:"manifest"`
+	PURL     string `json:"purl"`
+	Answer   string `json:"answer"` // reported | not reported
+	Severity string `json:"severity,omitempty"`
+	FixedNow string `json:"fixed_now,omitempty"` // the fixed versions the scanner names today
 }
 
 // PackageFound is one occurrence of a package in one manifest's SBOM.
 type PackageFound struct {
 	Manifest string `json:"manifest"`
 	Version  string `json:"version"`
-	Bumped   bool   `json:"bumped"`
+	PURL     string `json:"purl"`
+	Answer   string `json:"answer"` // reported | not reported | not read | not asked
+	Severity string `json:"severity,omitempty"`
+	FixedNow string `json:"fixed_now,omitempty"`
 }
+
+// The answers on a version put, or not put, to the scanner.
+const (
+	answerReported    = "reported"
+	answerNotReported = "not reported"
+	answerNotRead     = "not read" // no silence on it counts
+	answerNotAsked    = "not asked"
+)
 
 // baseEvidence is what every close and reopen have in common. The sightings
 // are the finding's own, one per platform manifest naming it; earlier holds
 // the digests whose earlier reports are listed.
 func baseEvidence(is CVEIssue, action, reason, label string, examined, earlier []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
 	e := Evidence{
-		SchemaVersion:       1,
+		SchemaVersion:       2,
 		Issue:               is.Number,
 		ID:                  is.ID,
 		Action:              action,
@@ -147,10 +181,17 @@ func baseEvidence(is CVEIssue, action, reason, label string, examined, earlier [
 	return e
 }
 
-// absentEvidence is the evidence of a close on absence (Req 6.52).
-func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
+// absentEvidence is the evidence of a close on absence (Req 6.52). Where the
+// scanner was asked, the packages are the ones the grade was decided on.
+func absentEvidence(is CVEIssue, label string, examined []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs, g grading) Evidence {
 	e := baseEvidence(is, "close", "absent", label, examined, examined, sightings, scanner, in)
 	e.SBOM = sbomEvidence(is, examined, in.SBOMs)
+	if g.packages != nil {
+		e.SBOM.Packages = g.packages
+	}
+	for _, c := range g.checks {
+		e.SBOM.Checks = append(e.SBOM.Checks, CheckEvidence{Manifest: c.Manifest, AskedAt: in.Control[c.Key()].AskedAt, Document: c.Document})
+	}
 	return e
 }
 
@@ -186,7 +227,7 @@ func reopenEvidence(is CVEIssue, again []sighting, examined, earlier []digestRef
 // it recorded (Req 6.56).
 func sbomEvidence(is CVEIssue, examined []digestRef, all map[string][]SBOMComponent) *SBOMEvidence {
 	manifests, sboms, _ := issueManifests(is, examined, all)
-	e := &SBOMEvidence{Read: []string{}, Missing: []string{}, Packages: []PackageEvidence{}}
+	e := &SBOMEvidence{Read: []string{}, Missing: []string{}, Packages: []PackageEvidence{}, Checks: []CheckEvidence{}}
 	for m, components := range sboms {
 		if len(components) > 0 {
 			e.Read = append(e.Read, m)
@@ -199,13 +240,14 @@ func sbomEvidence(is CVEIssue, examined []digestRef, all map[string][]SBOMCompon
 		}
 	}
 	for _, p := range is.Packages {
-		e.Packages = append(e.Packages, PackageEvidence{Name: p.Name, Recorded: p.Installed, Fixed: p.Fixed, Found: foundIn(p, sboms)})
+		e.Packages = append(e.Packages, PackageEvidence{Name: p.Name, Recorded: p.Installed, Fixed: p.Fixed, Shown: "not asked",
+			Controls: []PackageControl{}, Found: foundIn(p, sboms)})
 	}
 	return e
 }
 
 // foundIn lists every occurrence of a recorded package in the SBOMs, by
-// manifest digest. Without a recorded installed version no bump is shown.
+// manifest digest, where the scanner was not asked about it.
 func foundIn(p Package, sboms map[string][]SBOMComponent) []PackageFound {
 	manifests := make([]string, 0, len(sboms))
 	for m := range sboms {
@@ -216,7 +258,7 @@ func foundIn(p Package, sboms map[string][]SBOMComponent) []PackageFound {
 	for _, m := range manifests {
 		for _, c := range sboms[m] {
 			if strings.EqualFold(c.Name, p.Name) {
-				found = append(found, PackageFound{Manifest: m, Version: c.Version, Bumped: p.Installed != "" && bumpedTo(p, c.Version)})
+				found = append(found, PackageFound{Manifest: m, Version: c.Version, PURL: askedPURL(c.PURL), Answer: answerNotAsked})
 			}
 		}
 	}

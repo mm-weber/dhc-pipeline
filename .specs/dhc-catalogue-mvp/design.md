@@ -605,10 +605,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      the scan, before the compiler's open-issue map, so a day's documents link only to
      issues still open; a digest with a platform manifest unscanned or scanned without
      its VEX blocks every close and gives no reopen evidence; `resolved:fixed` needs the
-     SBOM version at or above the fix on the installed version's release line (as built;
-     Req 6.78, specified 2026-12-26 and not built yet, compares no version and asks the
-     scanner instead: the bullet "Specified 2026-12-26" below), and no
-     bump is claimed without every examined manifest's SBOM. The first status run
+     scanner's own answer about the versions found (Req 6.78, since 2026-12-26: the bullet
+     "As built 2026-12-26 (task 26.7" below; until then an SBOM version at or above the fix
+     on the installed version's release line), and no
+     fix is claimed without every examined manifest's SBOM. The first status run
      inherits the current statements' first-seen times (a rebuilt digest compiles
      fresh); from then on first seen is carried forward and never moves later, on a month's
      first run too, where a fixed row stays in its month's issue and only its first seen is
@@ -815,16 +815,16 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      does not compress and a cut one names nothing. The tests are in `triage/rescan/report_test.go`,
      `triage/rescan/lifecycle_test.go` and `scripts/file-cve-issues_test.sh`, named slice by
      slice in the track's plan.
-   - **Specified 2026-12-26, not built yet (task 26.7, track fix-line_20261226; Req 6.56, 6.78)**:
-     what shows a fix when a close is graded, called the control check. Today `bumpedTo` in
-     `triage/rescan/lifecycle.go` picks one fix for the whole issue, the recorded fix sharing the
-     longest run of leading numbers with the version recorded at filing (`fixForLine`), and holds
+   - **As built 2026-12-26 (task 26.7, track fix-line_20261226; Req 6.56, 6.78)**:
+     what shows a fix when a close is graded, called the control check. Until then `bumpedTo` in
+     `triage/rescan/lifecycle.go` picked one fix for the whole issue, the recorded fix sharing the
+     longest run of leading numbers with the version recorded at filing (`fixForLine`), and held
      every version found to it, comparing runs of digits (`compareVersions`). An issue records one
      installed version per package, the first the reporter saw (`Aggregate` in `report.go`), and its
-     images hold several, so that choice errs both ways. Recorded v1.27.4, fixed in 1.26.12 and
-     1.27.5: an image at go1.26.12 reads "still go1.26.12" and the close is `resolved:absent`.
-     Recorded v1.26.11, same fixes: go1.27.4 counts as bumped, being above 1.26.12, and the close is
-     `resolved:fixed`. What is specified: those three functions leave, nothing in the module orders
+     images hold several, so that choice erred both ways. Recorded v1.27.4, fixed in 1.26.12 and
+     1.27.5: an image at go1.26.12 read "still go1.26.12" and the close was `resolved:absent`.
+     Recorded v1.26.11, same fixes: go1.27.4 counted as bumped, being above 1.26.12, and the close was
+     `resolved:fixed`. Now those three functions are gone, nothing in the module orders
      two versions any more, and the scanner is asked. In nine points. (1) Two passes over one pure
      function. `Lifecycle` returns, beside its actions, the documents its closes on absence want
      asked (`Checks`), and takes the answers as an input (`Control`). The rescan runs the command
@@ -833,11 +833,14 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      and platform manifest, CycloneDX 1.5, written by the module with fixed key order: the SBOM's
      `operating-system` entry if it has one; for each recorded package that has a recorded installed
      version, every component of that SBOM named like it and carrying a package URL whose version is
-     in a form read (point 3), exactly as the SBOM writes it; and for each component named like it
+     in a form read (point 3), as the SBOM writes it but for a `+` in the version, always asked as `%2B`; and for each component named like it
      that carries a package URL, read or not, its control, the same package URL with the recorded
      version in place of its own. `bom-ref` is the package URL, each package URL appears once, and an
      answer is read by `PkgIdentifier.BOMRef`, never by the package URL the scanner echoes, which it
-     rewrites. An apk component also carries `aquasecurity:trivy:SrcName`, the `upstream` qualifier
+     rewrites. The one spelling of `+` matters: of two components that are the same package and
+     version in two spellings the scanner answers for one, so a control written with `+` beside the
+     same version written `%2B` in the SBOM would have read as fixed (syft writes `%2B`: 8 of 757
+     package URLs of ten SBOMs). An apk component also carries `aquasecurity:trivy:SrcName`, the `upstream` qualifier
      of its package URL or else its name, and `aquasecurity:trivy:SrcVersion`, its version. (3) The
      forms read, in `readableVersion`, decided by the package URL's type and compared by pattern,
      never by order: `pkg:golang/stdlib` as `1.27.4` or `1.27`; any other `pkg:golang/` as `v1.2.3`
@@ -867,9 +870,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      and `document`, the document as asked; and per package `shown` (`fixed`, `removed`, `not shown`,
      `not asked`), `controls` (manifest, purl, `answer`, and for a reported one `severity` and
      `fixed_now`) and `found` (manifest, version, purl, `answer`, the same two keys); `answer` is
-     `reported`, `not reported`, `not read` or `not asked`. The `bumped` key leaves. No program reads
+     `reported`, `not reported`, `not read` or `not asked`. The `bumped` key is gone. No program reads
      the file's content (`lifecycle-apply.sh` reads path and checksum); people read it with the
-     manual's `jq` recipe, which gains the repeat: save `.sbom.checks[n].document` to a file and run
+     manual's `jq` recipe, which holds the repeat too: save `.sbom.checks[n].document` to a file and run
      the command of point 4 on it. The repeat asks the same question; its answer is that of the
      reader's database, since the pipeline keeps no database of a past day, and the file names the
      run's scanner version and database date. (8) The package line of the comment says its verdict
@@ -881,10 +884,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      list, an issue with no supported digest, an issue recording no package, a manifest without a
      verified SBOM and a package without a recorded installed version are graded as today, without
      the scanner; `resolved:removed`; every covered close and every reopen. An issue recording no fix
-     is asked like any other, where today any differing version counts. The module still requires
+     is asked like any other, where before any differing version counted. The module still requires
      nothing: the document is written and the answer read with the standard library. Measured on
      2026-12-26 with Trivy 0.77.0 and its database of 2026-12-26T07:15:28Z, on generated documents in
-     a scratch prototype, not on the catalogue's images. The scanner takes name and version from the
+     a scratch prototype before the code was written. The scanner takes name and version from the
      package URL; a component without one is silent. A fixed version has no witness (`stdlib` 1.27.5:
      no finding at all). Silent with a warning: `go1.27.4`, `(devel)`, `V0.38.1`, npm's `v4.17.20`;
      silent without one: apk's `garbage`. Misread in silence: CVE-2026-33818, fixed in 1.27.0-rc.3,
@@ -893,7 +896,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `SrcName` `openssl`. Every severity: CVE-2023-49295 is reported as MEDIUM. Eight cases through
      the prototype and the real scanner gave the grades expected, and the script's four paths
      (answered, a pair wrong, a malformed document, no database) gave exit 0, 1, 1, 1; one document
-     takes about 70 ms. Limits. A version in a form not read, and a finding the scanner has dropped
+     takes about 70 ms. The built command and script were then run on the ten SBOMs of the manifests
+     #550 names, with the bodies of #547 and #550, the day's scan reports made silent by hand: both
+     closes `resolved:absent` on the images as they are, #550 `resolved:fixed` with Go's versions
+     raised in the SBOMs, and #550 held with one answer taken away. No rescan has run it yet. Limits. A version in a form not read, and a finding the scanner has dropped
      for the recorded version, close `resolved:absent` though the image may be repaired. The forms
      were measured on one scanner version; the pairs document catches a scanner that stops reading
      one of its spellings, not every change. The check does not say that an image changed: where the
@@ -3057,11 +3063,11 @@ ports:
 | The body of a new cve issue is over 60,000 bytes with no repository named (from task 26.6) | the row names none, the second row states the count, and the issue is still handed to the filing step; a refusal there is the next row | 6.75 |
 | GitHub refuses one new cve issue, or the call that files it fails (from task 26.6) | the filing step names that finding's id in an `::error::` line, files every other issue of the day and is red; the finding has no marker on GitHub, so the next rescan that still reports it files it and none is filed twice | 6.76 |
 | The issue set handed to the filing step is missing, empty as a file, or no list of issues (from task 26.6) | the script refuses by name with exit 2 before `gh` is called, never as "nothing to file"; nothing is filed and the step is red | 6.76 |
-| A version found in an SBOM is not written in a form the scanner is known to read: Go's `go1.28rc1`, `(devel)`, a package type without a form, a component without a package URL (from task 26.7; specified 2026-12-26, not built yet) | it is not handed to the scanner and shows nothing: the package's line reads "no fix shown: the scanner is not known to read go1.28rc1 (sha256:…)", a close on absence is graded `resolved:absent`, and the evidence file's `answer` for it is `not read` | 6.78, 6.56 |
-| The scanner still reports the finding on a version found, for example re-rated below the policy's severities so the day's scan no longer lists it (from task 26.7; specified 2026-12-26, not built yet) | the close is graded `resolved:absent`; the package's line names that version, its manifest, the severity and the fixed versions of that day | 6.78, 6.56 |
-| The scanner no longer reports the finding on the version an issue recorded: the control is silent (from task 26.7; specified 2026-12-26, not built yet) | its silence on the versions found shows nothing: the close is graded `resolved:absent`, the line reads "the scanner no longer reports … on that version itself", and the control's `answer` is `not reported` | 6.78, 6.56 |
-| The control check gives no answer for a document: the scanner fails on it, the answer is not a scanner's answer, or the document on disk differs from the one the decision wants (from task 26.7; specified 2026-12-26, not built yet) | the close is held, not graded: the issue stays open, is listed in `held` and named in an `::error::` line; the check step is red; the next rescan decides again. Reopens and covered closes go on | 6.78 |
-| The scanner answers the known pairs of `triage/control-pairs.cdx.json` otherwise, or the check ran with another scanner version or database date than the run records (from task 26.7; specified 2026-12-26, not built yet) | no answer of that day is read and every close that needs the check is held, each named in an `::error::` line. A pair answered otherwise turns the check step red, naming the pair; another scanner version or database date is named by the decision step in an `::error::` line of its own | 6.78 |
+| A version found in an SBOM is not written in a form the scanner is known to read: Go's `go1.28rc1`, `(devel)`, a package type without a form, a component without a package URL (from task 26.7) | it is not handed to the scanner and shows nothing: the package's line reads "no fix shown: the scanner is not known to read go1.28rc1 (sha256:…)", a close on absence is graded `resolved:absent`, and the evidence file's `answer` for it is `not read` | 6.78, 6.56 |
+| The scanner still reports the finding on a version found, for example re-rated below the policy's severities so the day's scan no longer lists it (from task 26.7) | the close is graded `resolved:absent`; the package's line names that version, its manifest, the severity and the fixed versions of that day | 6.78, 6.56 |
+| The scanner no longer reports the finding on the version an issue recorded: the control is silent (from task 26.7) | its silence on the versions found shows nothing: the close is graded `resolved:absent`, the line reads "the scanner no longer reports … on that version itself", and the control's `answer` is `not reported` | 6.78, 6.56 |
+| The control check gives no answer for a document: the scanner fails on it, the answer is not a scanner's answer, or the document on disk differs from the one the decision wants (from task 26.7) | the close is held, not graded: the issue stays open, is listed in `held` and named in an `::error::` line; the check step is red; the next rescan decides again. Reopens and covered closes go on | 6.78 |
+| The scanner answers the known pairs of `triage/control-pairs.cdx.json` otherwise, or the check ran with another scanner version or database date than the run records (from task 26.7) | no answer of that day is read and every close that needs the check is held, each named in an `::error::` line. A pair answered otherwise turns the check step red, naming the pair; another scanner version or database date is named by the decision step in an `::error::` line of its own | 6.78 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, a reason of more than one line, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A start of an image does not print its definition's smoke text within 60 seconds | the build fails at the start naming the definition and the platform, the start's first and last lines under it, each behind a mark so none opens a workflow command; on main nothing is scanned, signed or tagged and the pushed digest stays untagged | 5.11, 5.12 |

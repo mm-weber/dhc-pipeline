@@ -10,7 +10,8 @@
 //	rescan-lifecycle --enumeration <tsv> --reports <dir> --sboms <dir> --issues <json> \
 //	  --aperture CRITICAL,HIGH [--scanner trivy-version.json] [--vex-dir triage/vex] \
 //	  --reattest-record reattest.jsonl [--earlier <dir>] --evidence-lines <n> \
-//	  --evidence-dir <dir> --out actions.json
+//	  [--control-dir <dir>] --evidence-dir <dir> --out actions.json
+//	rescan-lifecycle <the same inputs> --control-dir <dir> --control-plan
 //
 // --issues is `gh issue list --state all --label cve --json number,state,body,labels`.
 // --sboms holds fetch-sboms.sh's output, sha256-<manifest hex>.cdx.json.
@@ -32,6 +33,14 @@
 // <reason>` line, naming the manifests, so the GitHub log shows it as an
 // annotation (Req 6.63). The exit stays 0: on such a day the run is already
 // failed by the re-attestation step.
+//
+// A close on absence rests on the scanner's answers (Req 6.78), so a rescan
+// runs this twice. With --control-plan it only writes the documents it wants
+// asked, to --control-dir as <issue>/<manifest hex>.cdx.json, and decides
+// nothing; --evidence-dir and --out are not needed. scripts/control-check.sh
+// puts the answers beside them. The second run, without --control-plan, reads
+// them and decides: a close without its answer is held, and an answer that
+// cannot count is named in an '::error::control check:' line.
 package main
 
 import (
@@ -41,6 +50,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/mm-weber/dhc-pipeline/triage/rescan"
@@ -61,16 +71,31 @@ func main() {
 	evidenceLines := flag.Int("evidence-lines", 0, "the most evidence lines a comment shows, at least 1 (triage-policy.sh comment-evidence-lines) (required; Req 6.72)")
 	evidenceDir := flag.String("evidence-dir", "", "where to write evidence/<issue number>.json for each close and reopen (required; Req 6.72)")
 	outFile := flag.String("out", "", "where to write actions.json (required)")
+	controlDir := flag.String("control-dir", "", "where the control documents and the scanner's answers to them lie (optional; without it every close that needs an answer is held; Req 6.78)")
+	controlPlan := flag.Bool("control-plan", false, "only write the documents to be asked to --control-dir and decide nothing (Req 6.78)")
 	flag.Parse()
-	for _, req := range []struct{ name, value string }{{"--enumeration", *enumeration}, {"--reports", *reportsDir}, {"--sboms", *sbomsDir},
+	type required struct{ name, value string }
+	needed := []required{{"--enumeration", *enumeration}, {"--reports", *reportsDir}, {"--sboms", *sbomsDir},
 		{"--issues", *issuesFile}, {"--scanner", *scannerFile}, {"--vex-dir", *vexDir}, {"--aperture", *apertureFlag},
-		{"--reattest-record", *reattestRecord}, {"--evidence-dir", *evidenceDir}, {"--out", *outFile}} {
+		{"--reattest-record", *reattestRecord}}
+	if *controlPlan {
+		needed = append(needed, required{"--control-dir", *controlDir})
+	} else {
+		needed = append(needed, required{"--evidence-dir", *evidenceDir}, required{"--out", *outFile})
+	}
+	for _, req := range needed {
 		if req.value == "" {
 			fatal(req.name + " is required")
 		}
 	}
 	if *evidenceLines < 1 {
 		fatal("--evidence-lines is required, a whole number of at least 1")
+	}
+	// Before anything can fail: what an earlier run left is never read as today's.
+	if *controlPlan {
+		if err := clearControl(*controlDir); err != nil {
+			fatal("control-dir: " + err.Error())
+		}
 	}
 
 	digests, err := inputs.LoadSupported(*enumeration, *reportsDir)
@@ -162,7 +187,25 @@ func main() {
 		}
 	}
 
+	if !*controlPlan && *controlDir != "" {
+		var notes []string
+		if in.Control, notes, err = inputs.LoadControl(*controlDir, in.Scanner); err != nil {
+			fatal("control-dir: " + err.Error())
+		}
+		for _, note := range notes {
+			// A workflow command ends at the newline.
+			fmt.Printf("::error::control check: %s\n", strings.ReplaceAll(note, "\n", " "))
+		}
+	}
+
 	actions := rescan.Lifecycle(in)
+	if *controlPlan {
+		if err := writeDocuments(*controlDir, actions.Checks); err != nil {
+			fatal("control-dir: " + err.Error())
+		}
+		fmt.Printf("rescan-lifecycle: %d control document(s) written under %s\n", len(actions.Checks), *controlDir)
+		return
+	}
 	for i := range actions.Close {
 		a := &actions.Close[i]
 		if a.EvidenceFile, err = writeEvidence(*evidenceDir, a.Evidence); err != nil {
@@ -187,6 +230,74 @@ func main() {
 	for _, h := range actions.Held {
 		fmt.Printf("::error::issue lifecycle: #%d (%s) held: %s\n", h.Number, h.ID, h.Reason)
 	}
+}
+
+// ownControlFile is a file the control check leaves under --control-dir, by its
+// path from there: the documents, and scripts/control-check.sh's answers, whole
+// or half written.
+var ownControlFile = regexp.MustCompile(`^(scanner\.json|pairs\.answer\.json(\.part)?|[0-9]+/[0-9a-f]+\.(cdx\.json|answer\.json(\.part)?))$`)
+
+// clearControl makes dir and removes what an earlier run left in it: an old
+// answer beside a document written now would be read as given on it. Only our
+// own files go, and a folder only when that emptied it, so a mistyped path
+// costs no other file.
+func clearControl(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			if ownControlFile.MatchString(e.Name()) {
+				if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if strings.Trim(e.Name(), "0123456789") != "" {
+			continue // no issue's folder
+		}
+		folder := filepath.Join(dir, e.Name())
+		files, err := os.ReadDir(folder)
+		if err != nil {
+			return err
+		}
+		removed := 0
+		for _, f := range files {
+			if f.IsDir() || !ownControlFile.MatchString(e.Name()+"/"+f.Name()) {
+				continue
+			}
+			if err := os.Remove(filepath.Join(folder, f.Name())); err != nil {
+				return err
+			}
+			removed++
+		}
+		if removed > 0 && removed == len(files) {
+			if err := os.Remove(folder); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// writeDocuments writes each document to be asked where its answer is looked
+// for, <dir>/<issue>/<manifest hex>.cdx.json.
+func writeDocuments(dir string, checks []rescan.ControlCheck) error {
+	for _, c := range checks {
+		file := filepath.Join(dir, c.Key()+".cdx.json")
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, c.Document, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeEvidence writes one action's evidence to evidence/<issue number>.json

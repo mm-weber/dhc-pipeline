@@ -278,6 +278,24 @@ LIFECYCLE_PLACE=after-reattest   # after-reattest | before-reattest: where the l
 # default; case 65d drops createdAt for one variant and restores it.
 LIFECYCLE_ISSUES_GOOD='gh issue list --state all --label cve --limit 2000 --json number,state,body,labels,createdAt > "$OUT/lifecycle/issues.json"'
 LIFECYCLE_ISSUES="$LIFECYCLE_ISSUES_GOOD"  # the lifecycle_evidence step's line listing every cve issue, open and closed
+# The control check before the decision (Req 6.78; R13; task 26.7). As in the
+# real rescan.yml, step lifecycle_control, after step lifecycle_earlier and
+# before step lifecycle, runs cmd/rescan-lifecycle with --control-plan, which
+# writes into the control directory the documents to ask about, and then
+# scripts/control-check.sh, which asks them; step lifecycle reads the answers
+# from the same directory and runs also after a red check, to hold what got no
+# answer. reads_wf writes all of it by default; case 104 overrides one
+# variable for one variant each and restores it.
+CONTROL_DIR_GOOD='--control-dir "$OUT/lifecycle/control"'
+CONTROL_PLAN_GOOD='--control-plan'
+CONTROL_CHECK_GOOD='scripts/control-check.sh . "$OUT/lifecycle/control" triage/control-pairs.cdx.json'
+LIFECYCLE_IF_GOOD="always() && steps.lifecycle_evidence.outcome == 'success'"
+CONTROL_DIR="$CONTROL_DIR_GOOD"      # step lifecycle's argument naming the folder of the answers
+CONTROL_PLAN="$CONTROL_PLAN_GOOD"    # the asking call's argument that writes the documents
+CONTROL_CHECK="$CONTROL_CHECK_GOOD"  # step lifecycle_control's line calling the script
+CONTROL_ORDER=plan-first             # plan-first | check-first: the two calls of step lifecycle_control
+CONTROL_PLACE=before-lifecycle       # before-earlier | before-lifecycle | after-lifecycle | removed: where step lifecycle_control sits
+LIFECYCLE_IF="$LIFECYCLE_IF_GOOD"    # step lifecycle's if:
 # The step that files the new cve issues (Req 6.76; R12): as in the real
 # rescan.yml, step file_issues, after step report, reads the aperture and
 # calls scripts/file-cve-issues.sh, keeping its exit code in rc, hands its two
@@ -300,8 +318,22 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     not-last) tail=("${check[@]}" "${upload[@]}") ;;
     removed)  tail=("${upload[@]}") ;;
   esac
-  local decide=('      - name: issue lifecycle, decided on evidence' '        id: lifecycle' '        if: always()' \
-                '        run: |' '          set -euo pipefail' "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"'" $EVIDENCE_DIR")
+  local decide=('      - name: issue lifecycle, decided on evidence' '        id: lifecycle' "        if: $LIFECYCLE_IF" \
+                '        run: |' '          set -euo pipefail' "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"'" $EVIDENCE_DIR $CONTROL_DIR")
+  local asks=("          $LIFECYCLE_CALL_GOOD \\" "            $LIFECYCLE_RECORD_GOOD"' --earlier "$OUT/lifecycle/earlier" \' "            $CONTROL_DIR_GOOD $CONTROL_PLAN")
+  local control=('      - name: issue lifecycle, the scanner asked about the versions a close rests on (Req 6.78)' '        id: lifecycle_control' \
+                 "        if: $LIFECYCLE_IF_GOOD" '        run: |' '          set -euo pipefail')
+  case "$CONTROL_ORDER" in
+    plan-first)  control+=("${asks[@]}" "          $CONTROL_CHECK") ;;
+    check-first) control+=("          $CONTROL_CHECK" "${asks[@]}") ;;
+  esac
+  local control_early=() control_before=() control_after=()
+  case "$CONTROL_PLACE" in
+    before-earlier)   control_early=("${control[@]}") ;;
+    before-lifecycle) control_before=("${control[@]}") ;;
+    after-lifecycle)  control_after=("${control[@]}") ;;
+    removed)          ;;
+  esac
   local decide_before=() decide_after=()
   case "$LIFECYCLE_PLACE" in
     after-reattest)  decide_after=("${decide[@]}") ;;
@@ -315,9 +347,10 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '        run: |' '          set -euo pipefail' "          $1" \
      "${decide_before[@]}" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
+     "${control_early[@]}" \
      '      - name: issue lifecycle, the earlier attested reports' '        id: lifecycle_earlier' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
      '        run: |' '          set -euo pipefail' '          scripts/read-earlier-reports.sh . "$OUT/enumeration.tsv" "$OUT/reattest.jsonl" "$OUT/lifecycle/earlier"' \
-     "${UPLOAD_EARLY[@]}" "${decide_after[@]}" "${UPLOAD[@]}" \
+     "${UPLOAD_EARLY[@]}" "${control_before[@]}" "${decide_after[@]}" "${control_after[@]}" "${UPLOAD[@]}" \
      "${RESCAN_APPLY[@]}" \
      '      - name: enrich' '        id: enrich' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' '          rc=0' "          $ENRICH_LOOKUP" \
@@ -2845,6 +2878,43 @@ reads_wf_good
 grep -vxF '        id: file_issues' "$SB/rescan.yml" > "$SB/no-file-issues.yml"
 out=$("$LINT" "$SB/no-file-issues.yml" 2>&1); rc=$?
 expect "a workflow without the step id file_issues is refused by name" 1 "$rc" "$out" "::error file=$SB/no-file-issues.yml::" 'no step with `id: file_issues`'
+
+# 104: the scanner is asked before the decision (Req 6.78; R13; task 26.7).
+#      A close on absence is graded only on the scanner's own answers, and a
+#      close without one is held, so a workflow that stops asking closes
+#      nothing as fixed and only an '::error::' line per held issue says so.
+#      Step lifecycle_control, after step lifecycle_earlier and before step
+#      lifecycle, runs cmd/rescan-lifecycle with --control-plan and then
+#      scripts/control-check.sh with no '||'; step lifecycle reads the answers
+#      with --control-dir naming the directory the check wrote into, and its
+#      if: does not wait for the check to succeed: a red check is what it has
+#      to hold on. (An if: without always() is refused by
+#      scripts/lint-rescan-steps.sh, D1; one with always() beside a term about
+#      the check passes that lint.) Each variant breaks one of these in the
+#      good workflow, which passes
+reads_wf_good
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R13: step lifecycle_control asking before step lifecycle, which reads the answers from the same directory, passes" 0 "$rc" "$out"
+CONTROL_PLACE=removed; reads_wf_good; CONTROL_PLACE=before-lifecycle
+store_refused "R13: a workflow without the step lifecycle_control fails naming it" "lifecycle_control" "6.78" "R13"
+CONTROL_PLACE=after-lifecycle; reads_wf_good; CONTROL_PLACE=before-lifecycle
+store_refused "R13: step lifecycle_control behind step lifecycle (the decision reads no answer of the day) fails naming both steps" "step 'lifecycle_control'" "step 'lifecycle'" "6.78" "R13"
+CONTROL_PLACE=before-earlier; reads_wf_good; CONTROL_PLACE=before-lifecycle
+store_refused "R13: step lifecycle_control before step lifecycle_earlier (the documents are planned without the earlier attested reports) fails naming both steps" "step 'lifecycle_control'" "step 'lifecycle_earlier'" "6.78" "R13"
+CONTROL_DIR=''; reads_wf_good; CONTROL_DIR="$CONTROL_DIR_GOOD"
+store_refused "R13: step lifecycle without --control-dir fails naming the step and the argument" "step 'lifecycle'" "--control-dir" "6.78" "R13"
+CONTROL_DIR='--control-dir "$OUT/lifecycle/answers"'; reads_wf_good; CONTROL_DIR="$CONTROL_DIR_GOOD"
+store_refused "R13: step lifecycle reading another directory than the check writes into fails naming the step and the argument" "step 'lifecycle'" "--control-dir" "6.78" "R13"
+CONTROL_CHECK="$CONTROL_CHECK_GOOD || true"; reads_wf_good; CONTROL_CHECK="$CONTROL_CHECK_GOOD"
+store_refused "R13: the script's call with '|| true' behind it (a red check reads green) fails naming the step and the '||'" "step 'lifecycle_control'" "scripts/control-check.sh" "||" "6.78" "R13"
+CONTROL_PLAN=''; reads_wf_good; CONTROL_PLAN="$CONTROL_PLAN_GOOD"
+store_refused "R13: an asking step without --control-plan (no document is written to ask about) fails naming the step and the argument" "step 'lifecycle_control'" "--control-plan" "6.78" "R13"
+CONTROL_ORDER=check-first; reads_wf_good; CONTROL_ORDER=plan-first
+store_refused "R13: the documents written only after the script has asked fails naming the step, the argument and the script" "step 'lifecycle_control'" "--control-plan" "scripts/control-check.sh" "6.78" "R13"
+for cond in "always() && steps.lifecycle_control.outcome == 'success'" 'always() && !failure()'; do
+  LIFECYCLE_IF="$cond"; reads_wf_good; LIFECYCLE_IF="$LIFECYCLE_IF_GOOD"
+  store_refused "R13: step lifecycle with if: $cond (skipped after a red check, so nothing is held or decided) fails naming the step and the condition" "step 'lifecycle'" "if:" "6.78" "R13"
+done
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

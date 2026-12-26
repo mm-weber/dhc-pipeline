@@ -451,6 +451,29 @@ jobs:
           set -euo pipefail
           scripts/read-earlier-reports.sh . "$OUT/enumeration.tsv" "$OUT/reattest.jsonl" "$OUT/lifecycle/earlier"
 
+      # Req 6.78: a close on absence rests on the scanner's answers, never on
+      # a comparison of versions, so the scanner is asked before the decision.
+      # The command writes the documents it wants asked (--control-plan, from
+      # the inputs of the decision below) and scripts/control-check.sh asks
+      # them, after the known pairs that show the scanner answers at all. A
+      # red step here does not skip the decision: a close that got no answer
+      # is held there and named in an '::error::' line, and everything that
+      # needs none is still decided.
+      - name: issue lifecycle, the scanner asked about the versions a close rests on (Req 6.78)
+        id: lifecycle_control
+        if: always() && steps.lifecycle_evidence.outcome == 'success'
+        run: |
+          set -euo pipefail
+          go -C triage/rescan run ./cmd/rescan-lifecycle \
+            --enumeration "$OUT/enumeration.tsv" --reports "$OUT/trivy" --sboms "$OUT/lifecycle/sbom" \
+            --issues "$OUT/lifecycle/issues.json" --scanner "$OUT/lifecycle/scanner.json" \
+            --vex-dir "${GITHUB_WORKSPACE}/triage/vex" --labels "$OUT/lifecycle/labels.json" \
+            --aperture "$(scripts/triage-policy.sh . aperture)" \
+            --reattest-record "$OUT/reattest.jsonl" --earlier "$OUT/lifecycle/earlier" \
+            --evidence-lines "$(scripts/triage-policy.sh . comment-evidence-lines)" \
+            --control-dir "$OUT/lifecycle/control" --control-plan
+          scripts/control-check.sh . "$OUT/lifecycle/control" triage/control-pairs.cdx.json
+
       # The decision (Req 6.52 to 6.57; FR-2 to FR-4), after the
       # re-attestation: cmd/rescan-lifecycle reads the record itself
       # (--reattest-record; a line cut off is refused by file and line, and
@@ -474,6 +497,7 @@ jobs:
             --aperture "$(scripts/triage-policy.sh . aperture)" \
             --reattest-record "$OUT/reattest.jsonl" --earlier "$OUT/lifecycle/earlier" \
             --evidence-lines "$(scripts/triage-policy.sh . comment-evidence-lines)" --evidence-dir "$OUT/status/data" \
+            --control-dir "$OUT/lifecycle/control" \
             --out "$OUT/lifecycle/actions.json"
           for k in close reopen relabel kept held; do
             echo "${k}=$(jq ".${k} | length" "$OUT/lifecycle/actions.json")" >> "$GITHUB_OUTPUT"

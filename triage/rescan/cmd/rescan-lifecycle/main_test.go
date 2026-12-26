@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,7 +62,7 @@ func lifecycleFixture(t *testing.T, record, earlier bool) (dir string, args []st
 		`{"CreatedAt":"2026-12-18T06:00:00Z","ArtifactName":"`+grafana+"@"+manifest+`","Trivy":{"Version":"0.77.0"},`+
 			`"Results":[{"Target":"usr/share/grafana/bin/grafana","Vulnerabilities":[]}]}`)
 	write(filepath.Join("sboms", "sha256-"+manifestHex+".cdx.json"),
-		`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"name":"stdlib","version":"v1.26.4","purl":"pkg:golang/stdlib@v1.26.4"}]}`)
+		`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"stdlib","version":"go1.26.4","purl":"pkg:golang/stdlib@1.26.4"}]}`)
 	body := "## " + cve + ", HIGH\n\n<!-- rescan-cve: " + cve + " -->\n\n| Field | Value |\n|---|---|\n" +
 		"| Affected images | " + grafana + ":13.1.5-alpine3.23 |\n\n### Package(s)\n\n" +
 		"- `stdlib` v1.26.3 → fixed in 1.25.11, 1.26.4\n\n### Details\n"
@@ -113,6 +115,318 @@ func runLifecycle(bin string, args []string) (stdout, stderr string, err error) 
 	return so.String(), se.String(), err
 }
 
+// The control check of the fixture (Req 6.78): #22 records stdlib v1.26.3 and
+// its image holds go1.26.4, so the one document asks about both.
+const (
+	controlRef = "pkg:golang/stdlib@v1.26.3"
+	foundRef   = "pkg:golang/stdlib@1.26.4"
+	askedAt    = "2026-12-18T06:05:00Z"
+	// wantedDocument is where that document lies under --control-dir, and
+	// answerName where scripts/control-check.sh writes the answer to it.
+	wantedDocument = "22/" + manifestHex + ".cdx.json"
+	answerName     = "22/" + manifestHex + ".answer.json"
+	// onTheControlAlone is the scanner's answer that shows a fix: the finding
+	// on the recorded version and not on the version found.
+	onTheControlAlone = `{"SchemaVersion":2,"CreatedAt":"` + askedAt + `","ArtifactType":"cyclonedx","Trivy":{"Version":"0.77.0"},` +
+		`"Results":[{"Class":"lang-pkgs","Type":"gobinary","Vulnerabilities":[{"VulnerabilityID":"` + cve + `","PkgName":"stdlib",` +
+		`"PkgIdentifier":{"BOMRef":"` + controlRef + `"},"InstalledVersion":"v1.26.3","FixedVersion":"1.25.11, 1.26.4","Severity":"HIGH"}]}]}`
+)
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// filesUnder lists the files below dir, by their path from it, in order.
+func filesUnder(t *testing.T, dir string) []string {
+	t.Helper()
+	files := []string{}
+	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		files = append(files, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// planControl runs the command's plan mode, which writes the documents it
+// wants asked under <dir>/control, and returns that directory and the output.
+func planControl(t *testing.T, bin, dir string, args []string) (control, stdout string) {
+	t.Helper()
+	control = filepath.Join(dir, "control")
+	stdout, stderr, err := runLifecycle(bin, append(slices.Clone(args), "--control-dir", control, "--control-plan"))
+	if err != nil {
+		t.Fatalf("--control-plan: %v; want exit 0 (stderr: %q)", err, stderr)
+	}
+	return control, stdout
+}
+
+// askedAndAnswered does what the rescan does between its two runs of the
+// command: the documents are planned, then what scripts/control-check.sh writes
+// is put beside them, the answer showing a fix and the fixture's scanner. The
+// flags returned are those of the deciding run.
+func askedAndAnswered(t *testing.T, bin, dir string, args []string) (control string, decide []string) {
+	t.Helper()
+	control, _ = planControl(t, bin, dir, args)
+	writeFile(t, filepath.Join(control, answerName), onTheControlAlone)
+	writeFile(t, filepath.Join(control, "scanner.json"), readFile(t, filepath.Join(dir, "trivy-version.json")))
+	return control, append(slices.Clone(args), "--control-dir", control)
+}
+
+// errorLine says whether one line of out starts with prefix and holds every part.
+func errorLine(out, prefix string, parts ...string) bool {
+	return slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
+		return strings.HasPrefix(line, prefix) &&
+			!slices.ContainsFunc(parts, func(part string) bool { return !strings.Contains(line, part) })
+	})
+}
+
+// wantHeld runs the decision and checks that #22 waits: exit 0, no close, no
+// evidence file, #22 held and named in an error line. It returns the output.
+func wantHeld(t *testing.T, bin, dir string, args []string) string {
+	t.Helper()
+	stdout, stderr, err := runLifecycle(bin, args)
+	if err != nil {
+		t.Fatalf("%v; want exit 0, a held close fails no run here (stderr: %q)", err, stderr)
+	}
+	var a rescan.LifecycleActions
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(dir, "actions.json"))), &a); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Close) != 0 {
+		t.Errorf("closed %+v; want no close without the scanner's answer to the document wanted", a.Close)
+	}
+	if !slices.ContainsFunc(a.Held, func(h rescan.KeptIssue) bool { return h.Number == 22 }) {
+		t.Errorf("#22 (%s) is not in held: %+v", cve, a.Held)
+	}
+	line := "::error::issue lifecycle: #22 (" + cve + ") held: the control check gave no answer for manifest(s) " + manifest[:19] + "…"
+	if !errorLine(stdout, line) {
+		t.Errorf("standard output has no line %q\nstdout:\n%s", line, stdout)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "status", "evidence")); !os.IsNotExist(err) {
+		t.Errorf("an evidence directory was written for a held close (stat: %v)", err)
+	}
+	return stdout
+}
+
+// Req 6.78, FR-3 (track fix-line_20261226, slice S8): the command runs twice on
+// a rescan. With --control-plan it writes the documents it wants asked to
+// --control-dir and decides nothing; scripts/control-check.sh puts the scanner's
+// answers beside them; without --control-plan it reads them and decides.
+//
+// The example, the fixture with the earlier report: #22 (CVE-2026-27145)
+// records stdlib v1.26.3 and grafana's manifest sha256:b2ce... holds go1.26.4.
+// The scanner reports the finding on v1.26.3 and not on 1.26.4, so #22 closes
+// resolved:fixed, its evidence file holding the document asked.
+func TestRescanLifecycle_WritesTheDocumentsItWantsAsked(t *testing.T) {
+	bin := buildLifecycle(t)
+	// bomRefs are the components the planned document asks about, in order.
+	bomRefs := func(t *testing.T, control string) []string {
+		t.Helper()
+		var doc struct {
+			Components []struct {
+				BOMRef string `json:"bom-ref"`
+				PURL   string `json:"purl"`
+			} `json:"components"`
+		}
+		if err := json.Unmarshal([]byte(readFile(t, filepath.Join(control, wantedDocument))), &doc); err != nil {
+			t.Fatal(err)
+		}
+		refs := []string{}
+		for _, c := range doc.Components {
+			if c.PURL != c.BOMRef {
+				t.Errorf("component %q has the package URL %q; want the same", c.BOMRef, c.PURL)
+			}
+			refs = append(refs, c.BOMRef)
+		}
+		return refs
+	}
+
+	t.Run("1 plan mode writes the document and decides nothing", func(t *testing.T) {
+		dir, args := lifecycleFixture(t, true, true)
+		control, stdout := planControl(t, bin, dir, args)
+		if got, want := filesUnder(t, control), []string{wantedDocument}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("files under --control-dir: got %v, want %v", got, want)
+		}
+		if got, want := bomRefs(t, control), []string{controlRef, foundRef}; !reflect.DeepEqual(got, want) {
+			t.Errorf("the document asks about %v, want %v, the control and the version found", got, want)
+		}
+		for _, rel := range []string{"actions.json", filepath.Join("status", "evidence")} {
+			if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+				t.Errorf("plan mode wrote %s (stat: %v); want nothing decided", rel, err)
+			}
+		}
+		// Nothing is held yet: the question has only just been written.
+		if strings.Contains(stdout, "::error::") {
+			t.Errorf("plan mode printed an error line:\n%s", stdout)
+		}
+	})
+
+	// The rescan's plan step passes the decision's flags but the two that name
+	// what a decision writes.
+	t.Run("2 plan mode needs neither --out nor --evidence-dir", func(t *testing.T) {
+		dir, args := lifecycleFixture(t, true, true)
+		for _, name := range []string{"--out", "--evidence-dir"} {
+			i := slices.Index(args, name)
+			args = slices.Delete(args, i, i+2)
+		}
+		control, _ := planControl(t, bin, dir, args)
+		if got, want := filesUnder(t, control), []string{wantedDocument}; !reflect.DeepEqual(got, want) {
+			t.Errorf("files under --control-dir: got %v, want %v", got, want)
+		}
+	})
+
+	t.Run("3 with the answers the issue closes as fixed", func(t *testing.T) {
+		dir, args := lifecycleFixture(t, true, true)
+		control, decide := askedAndAnswered(t, bin, dir, args)
+		if stdout, stderr, err := runLifecycle(bin, decide); err != nil {
+			t.Fatalf("%v; want exit 0 (stderr: %q)", err, stderr)
+		} else if strings.Contains(stdout, "::error::") {
+			t.Errorf("an error line beside a full answer:\n%s", stdout)
+		}
+		var a rescan.LifecycleActions
+		if err := json.Unmarshal([]byte(readFile(t, filepath.Join(dir, "actions.json"))), &a); err != nil {
+			t.Fatal(err)
+		}
+		if len(a.Close) != 1 || a.Close[0].Number != 22 || a.Close[0].Label != "resolved:fixed" || len(a.Held) != 0 {
+			t.Fatalf("want #22 closed as resolved:fixed and nothing held; got close %+v, held %+v", a.Close, a.Held)
+		}
+		var e rescan.Evidence
+		if err := json.Unmarshal([]byte(readFile(t, filepath.Join(dir, "status", "evidence", "22.json"))), &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.SchemaVersion != 2 {
+			t.Errorf("evidence/22.json: schema_version %d, want 2", e.SchemaVersion)
+		}
+		if e.SBOM == nil || len(e.SBOM.Checks) != 1 {
+			t.Fatalf("evidence/22.json: want one entry under sbom.checks; got %+v", e.SBOM)
+		}
+		check := e.SBOM.Checks[0]
+		if check.Manifest != manifest || check.AskedAt != askedAt {
+			t.Errorf("the check names manifest %q asked at %q; want %q at %q, the answer's time", check.Manifest, check.AskedAt, manifest, askedAt)
+		}
+		var written, held any
+		if err := json.Unmarshal([]byte(readFile(t, filepath.Join(control, wantedDocument))), &written); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(check.Document, &held); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(held, written) {
+			t.Errorf("the evidence file holds another document than the one asked:\n%s", check.Document)
+		}
+	})
+
+	// An answer left beside a document would be read as given on the document
+	// written now, and a folder left would be asked again.
+	t.Run("4 plan mode leaves nothing of an earlier run", func(t *testing.T) {
+		dir, args := lifecycleFixture(t, true, true)
+		for _, rel := range []string{"548/" + manifestHex + ".cdx.json", "548/" + manifestHex + ".answer.json", answerName} {
+			writeFile(t, filepath.Join(dir, "control", rel), onTheControlAlone)
+		}
+		control, _ := planControl(t, bin, dir, args)
+		if got, want := filesUnder(t, control), []string{wantedDocument}; !reflect.DeepEqual(got, want) {
+			t.Errorf("files under --control-dir: got %v, want %v, the documents wanted now alone", got, want)
+		}
+	})
+
+	t.Run("5 plan mode with nothing to ask leaves an empty directory", func(t *testing.T) {
+		dir, args := lifecycleFixture(t, true, true)
+		// The image holds no package #22 records.
+		writeFile(t, filepath.Join(dir, "sboms", "sha256-"+manifestHex+".cdx.json"),
+			`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"google.golang.org/grpc","version":"v1.83.1","purl":"pkg:golang/google.golang.org/grpc@v1.83.1"}]}`)
+		control, _ := planControl(t, bin, dir, args)
+		if info, err := os.Stat(control); err != nil || !info.IsDir() {
+			t.Fatalf("--control-dir is no directory after plan mode: %v", err)
+		}
+		if got := filesUnder(t, control); len(got) != 0 {
+			t.Errorf("files under --control-dir: got %v, want none", got)
+		}
+	})
+}
+
+// Req 6.78, FR-3 (track fix-line_20261226, slice S8): a close whose document has
+// no answer is held, however the answer went missing, and a check that cannot
+// count is named in an "::error::control check:" line.
+//
+// The example: the fixture's #22, asked and answered as in
+// TestRescanLifecycle_WritesTheDocumentsItWantsAsked, then one thing under
+// --control-dir spoiled. Unspoiled it closes, so each case holds for its own
+// reason.
+func TestRescanLifecycle_HoldsWithoutAnAnswer(t *testing.T) {
+	bin := buildLifecycle(t)
+	const scanner = `{"Version":"0.77.0","VulnerabilityDB":{"Version":2,"UpdatedAt":"2026-12-18T01:02:03Z"}}`
+	remove := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		spoil func(t *testing.T, control string)
+		line  []string // what the "::error::control check:" line holds; nil where the held line says it all
+	}{
+		{"1 no answer file", func(t *testing.T, control string) {
+			remove(t, filepath.Join(control, answerName))
+		}, nil},
+		{"2 an answer cut off", func(t *testing.T, control string) {
+			writeFile(t, filepath.Join(control, answerName), onTheControlAlone[:len(onTheControlAlone)/2])
+		}, []string{answerName}},
+		{"3 an answer about an image, not about a CycloneDX document", func(t *testing.T, control string) {
+			writeFile(t, filepath.Join(control, answerName), strings.Replace(onTheControlAlone, `"cyclonedx"`, `"container_image"`, 1))
+		}, []string{answerName}},
+		{"4 a document other than the one wanted, its answer beside it", func(t *testing.T, control string) {
+			path := filepath.Join(control, wantedDocument)
+			writeFile(t, path, strings.ReplaceAll(readFile(t, path), "1.26.4", "1.26.2"))
+		}, nil},
+		{"5 no scanner.json", func(t *testing.T, control string) {
+			remove(t, filepath.Join(control, "scanner.json"))
+		}, []string{"scanner.json"}},
+		{"6 another database than the run records", func(t *testing.T, control string) {
+			writeFile(t, filepath.Join(control, "scanner.json"), strings.Replace(scanner, "2026-12-18T01:02:03Z", "2026-12-17T01:02:03Z", 1))
+		}, []string{"2026-12-17T01:02:03Z", "2026-12-18T01:02:03Z"}},
+		{"7 another scanner version than the run records", func(t *testing.T, control string) {
+			writeFile(t, filepath.Join(control, "scanner.json"), strings.Replace(scanner, "0.77.0", "0.78.0", 1))
+		}, []string{"0.78.0", "0.77.0"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir, args := lifecycleFixture(t, true, true)
+			control, decide := askedAndAnswered(t, bin, dir, args)
+			c.spoil(t, control)
+			stdout := wantHeld(t, bin, dir, decide)
+			if c.line != nil && !errorLine(stdout, "::error::control check:", c.line...) {
+				t.Errorf("standard output has no line starting \"::error::control check:\" holding %q\nstdout:\n%s", c.line, stdout)
+			}
+		})
+	}
+
+	t.Run("8 without --control-dir", func(t *testing.T) {
+		dir, args := lifecycleFixture(t, true, true)
+		wantHeld(t, bin, dir, args)
+	})
+}
+
 // Req 6.54, FR-2, FR-3 (track per-digest-lifecycle_20261218, slice 1.5d): the
 // command reads the re-attestation record, --reattest-record, and the scan
 // reports attested before today, --earlier, so that the lifecycle decides on
@@ -126,7 +440,9 @@ func runLifecycle(bin string, args []string) (stdout, stderr string, err error) 
 // reports nothing, and so does the scan report attested to the manifest on
 // 2026-12-15T02:13:36Z, made with a database updated 2026-12-15, after the
 // issue was filed on 2026-12-01. The two agree, so #22 (CVE-2026-27145)
-// closes, its comment naming when the earlier report was attested.
+// closes, its comment naming when the earlier report was attested. The close
+// rests on the scanner's answer too (Req 6.78), given here as the rescan's
+// check step leaves it.
 func TestRescanLifecycle_ReadsTheRecordAndTheEarlierReports(t *testing.T) {
 	must := func(err error) {
 		t.Helper()
@@ -146,6 +462,7 @@ func TestRescanLifecycle_ReadsTheRecordAndTheEarlierReports(t *testing.T) {
 
 	t.Run("1 with the record and the earlier reports the issue closes on the earlier attested report", func(t *testing.T) {
 		dir, args := fixture(t, true)
+		_, args = askedAndAnswered(t, bin, dir, args)
 		if stderr, err := run(args); err != nil {
 			t.Fatalf("%v; want exit 0 (stderr: %q)", err, stderr)
 		}

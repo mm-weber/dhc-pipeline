@@ -43,8 +43,8 @@ var (
 
 // ParseCVEIssue reads an issue the reporter filed: the marker is the finding
 // identity, the images row, the row counting the images left out of it and the
-// package lines are what it recorded at filing time (the versions a bump is
-// measured against). An issue without the marker is not ours.
+// package lines are what it recorded at filing time (the versions the scanner is
+// asked about at the close). An issue without the marker is not ours.
 func ParseCVEIssue(number int, state string, labels []string, body string) (CVEIssue, bool) {
 	m := markerRe.FindStringSubmatch(body)
 	if m == nil {
@@ -101,6 +101,7 @@ func ParseIssuesJSON(data []byte) ([]CVEIssue, error) {
 // ---- attested SBOMs and the scanner ----
 
 type SBOMComponent struct {
+	Type    string `json:"type"`
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	PURL    string `json:"purl"`
@@ -165,6 +166,22 @@ type LifecycleInputs struct {
 	Earlier    map[string]EarlierReport // platform manifest digest -> the scan report attested to it before today, read through verification (FR-3); absent: none was read
 
 	EvidenceLines int // the most evidence lines a comment shows (catalogue-policy.yaml, triage.comment_evidence_lines)
+
+	Control map[string]ControlAnswer // the scanner's answers to the control documents, by ControlCheck.Key (Req 6.78)
+}
+
+// ControlCheck is one control document the decision wants asked: one issue on
+// one platform manifest.
+type ControlCheck struct {
+	Issue    int
+	ID       string
+	Manifest string
+	Document []byte
+}
+
+// Key names the check's answer in LifecycleInputs.Control.
+func (c ControlCheck) Key() string {
+	return fmt.Sprintf("%d/%s", c.Issue, strings.TrimPrefix(c.Manifest, "sha256:"))
 }
 
 // EarlierReport is a scan report attested before today: a failed
@@ -214,6 +231,7 @@ type LifecycleActions struct {
 	Relabel []RelabelAction `json:"relabel"`
 	Kept    []KeptIssue     `json:"kept"`
 	Held    []KeptIssue     `json:"held"` // the actions kept because evidence on a manifest was missing today (FR-4)
+	Checks  []ControlCheck  `json:"-"`    // what the closes on absence ask the scanner (Req 6.78)
 }
 
 const grades = "fixed removed not_affected accepted absent"
@@ -533,7 +551,14 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		if slices.ContainsFunc(sightings[is.ID], func(s sighting) bool { return len(s.coverage) > 0 }) {
 			conclude = closeCovered
 		}
-		evidence, comment := conclude(is, sightings[is.ID], examined, scanner, in)
+		evidence, comment, g := conclude(is, sightings[is.ID], examined, scanner, in)
+		out.Checks = append(out.Checks, g.checks...) // held or not: they are what gets asked
+		// Req 6.78: a closed issue is not graded again, so a grade on a missing
+		// answer would stay.
+		if len(g.waiting) > 0 {
+			hold("the control check gave no answer for manifest(s) " + strings.Join(g.waiting, ", ") + ", so nothing is graded and the close waits for the next run (Req 6.78)")
+			continue
+		}
 		out.Close = append(out.Close, CloseAction{Number: is.Number, ID: is.ID, Label: evidence.Label,
 			RemoveLabels: without(in.resolvedLabels(is.Labels), evidence.Label), Comment: comment, Evidence: evidence})
 	}
@@ -607,6 +632,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sort.Slice(out.Relabel, func(i, j int) bool { return out.Relabel[i].Number < out.Relabel[j].Number })
 	sort.Slice(out.Kept, func(i, j int) bool { return out.Kept[i].Number < out.Kept[j].Number })
 	sort.Slice(out.Held, func(i, j int) bool { return out.Held[i].Number < out.Held[j].Number })
+	sort.SliceStable(out.Checks, func(i, j int) bool { return out.Checks[i].Issue < out.Checks[j].Issue })
 	return out
 }
 
@@ -662,7 +688,7 @@ func cutLine(line string) string {
 // closeCovered: Req 6.53, graded by the covering artifacts (Req 6.56). The
 // weakest grade wins: an exception anywhere is `accepted`, else a
 // not_affected statement anywhere, else every cover is a fixed statement.
-func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string) {
+func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string, grading) {
 	grade := "fixed"
 	for _, s := range sightings {
 		for _, c := range s.coverage {
@@ -694,34 +720,35 @@ func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scann
 		lines = append(lines, line)
 	}
 	reason := fmt.Sprintf("Closed by the rescan on evidence, not a decision (Req 6.53, 6.54): every supported digest whose attested scan report lists %s lists it as covered.", is.ID)
-	return e, commentOf(reason, lines, e, in.EvidenceLines)
+	return e, commentOf(reason, lines, e, in.EvidenceLines), grading{} // coverage asks the scanner nothing
 }
 
-// closeAbsent: Req 6.52, graded by the attested SBOMs (Req 6.56): `fixed`
-// only when every occurrence of every recorded package moved to a fixed
-// version, `removed` when the packages left every SBOM, `absent` otherwise,
-// and never a claim without every examined manifest's SBOM in hand. The
+// closeAbsent: Req 6.52, graded by the attested SBOMs (Req 6.56) and the
+// scanner's answers about them (Req 6.78): `fixed` only when the scanner still
+// reports the finding on every recorded version and on no version found,
+// `removed` when the packages left every SBOM, `absent` otherwise, and never a
+// claim without every examined manifest's SBOM in hand. A document without an
+// answer is named in the grading, and Lifecycle then holds the close. The
 // SBOMs read are those of the images the issue names; an issue naming none
 // is read over every supported digest's (Req 6.56). An issue whose images row
 // was cut when it was filed (Req 6.75) is `absent` whatever the SBOMs say: the
 // repositories left out are not named, so their SBOMs are not read.
-func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string) {
+func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string, grading) {
 	manifests, sboms, named := issueManifests(is, examined, in.SBOMs)
-	var grade string
-	var lines []string
+	var g grading
 	switch {
 	case is.LeftOut > 0:
-		grade = "absent"
-		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, %d of %d left out, and the SBOMs of the images left out are not read", is.LeftOut, is.Affected)}
+		g.grade = "absent"
+		g.lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, %d of %d left out, and the SBOMs of the images left out are not read", is.LeftOut, is.Affected)}
 	case len(is.Images) > 0 && len(manifests) == 0:
-		grade = "absent"
-		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (%s)", strings.Join(named, ", "))}
+		g.grade = "absent"
+		g.lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (%s)", strings.Join(named, ", "))}
 	default:
-		grade, lines = sbomGrade(is, manifests, sboms)
+		g = sbomGrade(is, manifests, sboms, in.Control)
 	}
-	e := absentEvidence(is, in.labelFor(grade), examined, sightings, scanner, in)
+	e := absentEvidence(is, in.labelFor(g.grade), examined, sightings, scanner, in, g)
 	reason := fmt.Sprintf("Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today.", is.ID)
-	return e, commentOf(reason, lines, e, in.EvidenceLines)
+	return e, commentOf(reason, g.lines, e, in.EvidenceLines), g
 }
 
 // issueManifests picks the manifests whose SBOMs grade the issue: those of
@@ -770,11 +797,13 @@ func imageRepo(image string) string {
 	return repo
 }
 
-// sbomGrade is the grade the SBOMs give and its evidence lines. A line says
-// its verdict before any list, so shortening it cuts the list, not the verdict.
-func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent) (string, []string) {
+// sbomGrade is the grade of a close on absence and its evidence lines: what the
+// issue and the SBOMs settle alone, else what the scanner's answers give. A line
+// says its verdict before any list, so shortening it cuts the list, not the
+// verdict.
+func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) grading {
 	if len(is.Packages) == 0 {
-		return "absent", []string{"- the issue records no package, so no version bump can be shown; the finding is absent from every report"}
+		return grading{grade: "absent", lines: []string{"- the issue records no package, so no version bump can be shown; the finding is absent from every report"}}
 	}
 	var missing []string
 	for _, m := range manifests {
@@ -783,127 +812,7 @@ func sbomGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent
 		}
 	}
 	if len(missing) > 0 {
-		return "absent", []string{"- no bump is claimed, the finding is absent from every report: no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ")}
+		return grading{grade: "absent", lines: []string{"- no bump is claimed, the finding is absent from every report: no verified SBOM with components for manifest(s) " + strings.Join(missing, ", ")}}
 	}
-	bumped, removed, same := 0, 0, 0
-	var lines []string
-	for _, p := range is.Packages {
-		if p.Installed == "" {
-			same++
-			lines = append(lines, fmt.Sprintf("- `%s`: the issue recorded no installed version, so no bump can be shown", p.Name))
-			continue
-		}
-		var now, still []string
-		for _, f := range foundIn(p, sboms) {
-			at := fmt.Sprintf("%s (%s)", f.Version, short(f.Manifest))
-			if f.Bumped {
-				now = append(now, at)
-			} else {
-				still = append(still, at)
-			}
-		}
-		fixedNote := ""
-		if p.Fixed != "" {
-			fixedNote = "; fixed in " + p.Fixed
-		}
-		switch {
-		case len(now) == 0 && len(still) == 0:
-			removed++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; in no supported manifest's SBOM now%s", p.Name, p.Installed, fixedNote))
-		case len(still) == 0:
-			bumped++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; every occurrence bumped%s; now %s", p.Name, p.Installed, fixedNote, strings.Join(now, ", ")))
-		default:
-			same++
-			lines = append(lines, fmt.Sprintf("- `%s` recorded %s when filed; not shown as bumped, the scanner stopped reporting it%s; still %s", p.Name, p.Installed, fixedNote, strings.Join(still, ", ")))
-		}
-	}
-	switch {
-	case same > 0:
-		return "absent", lines
-	case bumped > 0:
-		return "fixed", lines
-	default:
-		return "removed", lines
-	}
-}
-
-// bumpedTo says whether a version now in an SBOM shows the recorded package
-// bumped: different from what the issue recorded and, when the issue
-// recorded fixed versions, at or above the fix on the installed version's
-// own release line (the scanner lists one fix per line: 1.25.11, 1.26.4). A
-// version that cannot be compared shows nothing.
-func bumpedTo(p Package, version string) bool {
-	if sameVersion(p.Installed, version) {
-		return false
-	}
-	if strings.TrimSpace(p.Fixed) == "" {
-		return true
-	}
-	fix, ok := fixForLine(p.Installed, strings.Split(p.Fixed, ","))
-	if !ok {
-		return false
-	}
-	cmp, ok := compareVersions(version, fix)
-	return ok && cmp >= 0
-}
-
-// fixForLine picks, among the fixed versions, the one sharing the longest
-// numeric prefix with the installed version: the fix for its release line.
-func fixForLine(installed string, fixes []string) (string, bool) {
-	inst := digitsRe.FindAllString(normVersion(installed), -1)
-	best, bestLen := "", -1
-	for _, f := range fixes {
-		f = strings.TrimSpace(f)
-		fd := digitsRe.FindAllString(normVersion(f), -1)
-		if len(fd) == 0 {
-			continue
-		}
-		n := 0
-		for n < len(inst) && n < len(fd) && inst[n] == fd[n] {
-			n++
-		}
-		if n > bestLen {
-			best, bestLen = f, n
-		}
-	}
-	return best, bestLen >= 0
-}
-
-// sameVersion compares as the scanner and the SBOM tool spell versions:
-// trivy writes Go versions with a v, syft writes the standard library as goN.
-func sameVersion(a, b string) bool { return normVersion(a) == normVersion(b) }
-func normVersion(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.TrimPrefix(s, "go")
-	return strings.TrimPrefix(s, "v")
-}
-
-var digitsRe = regexp.MustCompile(`\d+`)
-
-// compareVersions compares the numeric runs of two versions in order
-// (1.26.4 against 1.26.4, 3.5.8-r1 against 3.5.8-r0); versions without a
-// number cannot be compared.
-func compareVersions(a, b string) (int, bool) {
-	na, nb := digitsRe.FindAllString(normVersion(a), -1), digitsRe.FindAllString(normVersion(b), -1)
-	if len(na) == 0 || len(nb) == 0 {
-		return 0, false
-	}
-	for i := 0; i < len(na) && i < len(nb); i++ {
-		x, _ := strconv.Atoi(na[i])
-		y, _ := strconv.Atoi(nb[i])
-		if x != y {
-			if x < y {
-				return -1, true
-			}
-			return 1, true
-		}
-	}
-	switch {
-	case len(na) < len(nb):
-		return -1, true
-	case len(na) > len(nb):
-		return 1, true
-	}
-	return 0, true
+	return controlGrade(is, manifests, sboms, answers)
 }
