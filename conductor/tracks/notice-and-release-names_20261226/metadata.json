@@ -1,0 +1,10 @@
+{
+  "id": "notice-and-release-names_20261226",
+  "type": "feature",
+  "status": "in_progress",
+  "created_at": "2026-12-26T10:30:00Z",
+  "updated_at": "2026-12-26T10:30:00Z",
+  "description": "Two texts supply-chain-agent reads say less than the pipeline knows. The notice on each Go binary of a published image counts its answers and names hand-written advisories alone: it names every advisory of its report with identifier, aliases and answer, in at most 4,000 bytes, what does not fit counted. The row of affected images in a new cve issue names a repository without its release: it names the full release tag too (the owner's request of 2026-12-26; Req 6.77 added, 6.75 and one phrase of 6.56 reworded; task group 30)",
+  "spec_path": "conductor/tracks/notice-and-release-names_20261226/spec.md",
+  "plan_path": "conductor/tracks/notice-and-release-names_20261226/plan.md"
+}

@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] notice-and-release-names_20261226: The notice names each advisory, the cve issue names the release
+
+**Description:** Two texts supply-chain-agent reads say less than the pipeline knows. The notice on each Go binary of a published image counts its answers (`6 listed functions present`) and names hand-written advisories alone; it will name every advisory of its report with identifier, aliases and answer, in at most 4,000 bytes, below the 4,096 characters at which GitHub's runner cuts it. The row "Affected images" of a new cve issue names a repository alone; it will name the full release tag too, `ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23` (Req 6.77 added, 6.75 and one phrase of 6.56 reworded; task group 30)
+**Priority:** medium (no clock; supply-chain-agent's phase 3 waits for the notice)
+**Folder:** [./tracks/notice-and-release-names_20261226/](./tracks/notice-and-release-names_20261226/)
+
+---
+
 ### [~] catalogue-name_20261225: A copy under its own name, renamed by one command
 
 **Description:** `catalogue-policy.yaml` declares the catalogue's two names, its source repository (`mm-weber/dhc-pipeline`) and its registry namespace (`ghcr.io/mm-weber/dhc`), and 54 other files that a tool or a consumer reads repeat one of them, the namespace in four spellings. One command renames a copy in one run and fails by file and line where a former name is left; records of past events, tests' own fixtures, addresses of past events and the names of people stay as written. One lint holds the places nothing held: the policy file's signer identities, provenance expectations and control, and each definition's home address, bug-report address and source annotation (Req 7.18 to 7.20 added; task group 29; step 5 of RFC 0003's proposal)
