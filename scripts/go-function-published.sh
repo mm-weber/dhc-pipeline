@@ -34,8 +34,9 @@
 # work directory and removed as soon as the scan is done. scripts/go-function-scan.sh reads its Go
 # binaries against govulncheck's own database and then that one, and scripts/go-function-report.sh
 # writes the report from what the scan wrote. On standard output, in this order:
-#   ::notice::<repository>@<digest>: <binary>: ...   one line per Go binary, its answers counted,
-#                                                    as the build's step prints it
+#   ::notice::<repository>@<digest>: <binary>: ...   one line per Go binary, its answers counted
+#                                                    and every advisory named (Req 6.77), as
+#                                                    scripts/go-function-notice.sh writes it
 #   ### Go functions: <repository>:<tags> (<platform>, <digest>)
 #                                                    the heading, an empty line, then the report
 #                                                    as scripts/go-function-report.sh wrote it
@@ -82,9 +83,13 @@
 #     above name what broke), so nothing of this manifest is reported: a partial report would read
 #     as measured (Req 6.73, finding F21)
 # standard output stays empty, and nothing is appended to GITHUB_STEP_SUMMARY.
+# A notice that cannot be written ends the read before the section: scripts/go-function-notice.sh
+# prints its own ::error:: line, standard output stays empty, nothing is appended to
+# GITHUB_STEP_SUMMARY, and the guard below adds the line that names the manifest (Req 6.77).
 # The read never ends red without naming its manifest. Whatever else fails, the build of
-# gofunc-address and advisory-functions, scripts/go-advisories-db.sh, the report, a full disk, is
-# caught by one guard on the way out, which adds one more line on standard error, the last,
+# gofunc-address and advisory-functions, scripts/go-advisories-db.sh, the report, the notices, a
+# full disk, is caught by one guard on the way out, which adds one more line on standard error,
+# the last,
 #   ::error::<repository>@<digest> (<platform>): the read ended early with exit <code> (the lines
 #     above say where), so nothing more of this manifest is reported (Req 6.73, finding F21)
 # <code> being the failing command's. A failure that has a line of its own gets no second one.
@@ -251,17 +256,11 @@ if [ "${#args[@]}" -gt 0 ]; then
   # The report is kept outside the scan's directory, where a binary's directory could take its name.
   "$HERE/go-function-report.sh" "${args[@]}" >"$work/report.md"
 
-  # One notice per Go binary with its answers counted, so the evidence can be read through the API
-  # as annotations as well as in the section. The hand-written entries' rows are named.
-  awk -v ref="${ref}" '
-    function flush() { if (label != "") printf "::notice::%s: %s: %d listed functions present, %d package present without a listed function, %d no listed package present, %d not measured%s\n", ref, label, p, k, a, n, own; }
-    /^#### / { flush(); label = $0; sub(/^#### `/, "", label); sub(/`$/, "", label); p = k = a = n = 0; own = ""; next }
-    /^\| listed functions present \|/ { p++ }
-    /^\| package present, no listed function \|/ { k++ }
-    /^\| no listed package present \|/ { a++ }
-    /^\| not measured/ || /^not measured: / { n++ }
-    /^\| [^|]*\| x_/ { split($0, c, "|"); gsub(/^ +| +$/, "", c[2]); gsub(/^ +| +$/, "", c[3]); own = own "; " c[3] ": " c[2] }
-    END { flush() }' "$work/report.md"
+  # One notice per Go binary with its answers counted and every advisory named (Req 6.77), so the
+  # evidence can be read through the API as annotations as well as in the section.
+  # scripts/go-function-notice.sh writes them. Where it cannot, the read ends here, before the
+  # section is printed, and the guard on the way out names the manifest.
+  "$HERE/go-function-notice.sh" "$ref" "$work/report.md"
 fi
 
 # The section goes to standard output and, where GITHUB_STEP_SUMMARY names a file, is appended to
