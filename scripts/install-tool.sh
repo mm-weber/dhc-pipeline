@@ -91,7 +91,7 @@ VEXCTL_SHA256="d315e2778af88b999ad4bba30a08aa2677ed701638e16c341b6d57b43c1e064d"
 # sigstore/root-signing with the identity
 # keyless@projectsigstore.iam.gserviceaccount.com, issued 2026-08-06.
 # renovate: datasource=github-releases depName=sigstore/cosign
-COSIGN_VERSION="2.6.5"
+COSIGN_VERSION="2.6.6"
 COSIGN_SHA256="c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644"
 
 # renovate: datasource=github-releases depName=lycheeverse/lychee
