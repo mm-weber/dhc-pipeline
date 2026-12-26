@@ -2,38 +2,56 @@
 # rename-catalogue.sh <owner>/<repository> <registry namespace> [root]
 #
 # The command a copy of this repository runs once to take its own name
-# (Req 7.19; task 29.3). Today it writes one of the copy's two names, its
-# registry namespace. The first argument, the copy's repository, is taken and
-# not used yet. Root defaults to the repository this script sits in, so a call
-# without a root rewrites that repository.
+# (Req 7.19; task 29.3). The two arguments are the copy's new names: its
+# repository, such as globex/images, and its registry namespace, such as
+# ghcr.io/globex/hardened. Root defaults to the repository this script sits
+# in, so a call without a root rewrites that repository.
 #
-# The former namespace is read from <root>/catalogue-policy.yaml,
-# verification.registry, with python3 + PyYAML as lint-catalogue-name.sh reads
-# it. In every file git tracks under the root (git -C <root> ls-files) the
-# former namespace, as the policy file declares it, is replaced with the new
-# one, the policy file's own registry line too. The files are read and written
-# as bytes, not as text, and a file is written only when its bytes change. A
-# file git does not track is never opened.
+# The two former names are read from <root>/catalogue-policy.yaml, with
+# python3 + PyYAML as lint-catalogue-name.sh reads it: the namespace from
+# verification.registry, and the repository from
+# verification.provenance.expectations.source_repository, an address such as
+# https://github.com/acme/catalogue, of which the text behind
+# https://github.com/ is the repository, acme/catalogue. In every file git
+# tracks under the root (git -C <root> ls-files) the text of each former name
+# is replaced with the new name wherever it stands, in the policy file's two
+# declaring lines too: the namespace as the policy file declares it, and the
+# repository in an address, in a Go module path such as
+# github.com/acme/catalogue/test, and bare. Both names are replaced in one
+# pass over a file's bytes, so what one replacement wrote is never read as the
+# other name. The files are read and written as bytes, not as text, and a file
+# is written only when its bytes change. A file git does not track is never
+# opened.
 #
 # Exit 0 with a last line on standard output that starts with
 # 'rename-catalogue: wrote <N> file(s)', <N> the number of files written, and
-# holds the former and the new namespace, each in single quotes, and the
-# criterion. No argument and no file is checked yet: a call that cannot be
-# carried out ends in bash's, git's or python3's own error and a status that
-# is not 0, and a file written before the error stays written.
+# holds the two former and the two new names, each in single quotes, the
+# repository as <owner>/<repository>, and the criterion. No argument, no
+# declared name and no file is checked yet: a call that cannot be carried out
+# ends in bash's, git's or python3's own error and a status that is not 0, and
+# a file written before the error stays written.
 set -euo pipefail
 
 ROOT="${3:-$(cd "$(dirname "$0")/.." && pwd)}"
 
 exec python3 - "$1" "$2" "$ROOT" <<'PY'
-import os, subprocess, sys
+import os, re, subprocess, sys
 import yaml
 
-# sys.argv[1], the copy's repository, is not read yet.
-new, root = sys.argv[2], sys.argv[3]
+new_repository, new_namespace, root = sys.argv[1:4]
 
 with open(os.path.join(root, "catalogue-policy.yaml"), "rb") as f:
-    former = yaml.safe_load(f)["verification"]["registry"]
+    verification = yaml.safe_load(f)["verification"]
+namespace = verification["registry"]
+# The repository is declared as an address. Its name is the address without
+# the host, the text that stands in a Go module path and bare too.
+repository = verification["provenance"]["expectations"]["source_repository"].removeprefix("https://github.com/")
+
+# The bytes of each former name with the bytes written in their place. One
+# pattern, an alternative per former name, replaces both in one pass over a
+# file's bytes: what one replacement wrote is never read as the other name.
+new = {repository.encode(): new_repository.encode(), namespace.encode(): new_namespace.encode()}
+former = re.compile(b"|".join(re.escape(text) for text in new))
 
 # git names the files, so a file it does not track is never opened. The names
 # and the files' contents stay bytes: neither has to be UTF-8 text.
@@ -44,11 +62,11 @@ for name in subprocess.check_output(["git", "-C", root, "ls-files", "-z"]).split
     path = os.path.join(os.fsencode(root), name)
     with open(path, "rb") as f:
         held = f.read()
-    renamed = held.replace(former.encode(), new.encode())
+    renamed = former.sub(lambda found: new[found.group()], held)
     if renamed != held:
         with open(path, "wb") as f:
             f.write(renamed)
         wrote += 1
 
-print("rename-catalogue: wrote %d file(s), the registry namespace '%s' is now '%s' in every file git tracks under %s (Req 7.19)" % (wrote, former, new, root))
+print("rename-catalogue: wrote %d file(s), the repository '%s' is now '%s' and the registry namespace '%s' is now '%s' in every file git tracks (Req 7.19)" % (wrote, repository, new_repository, namespace, new_namespace))
 PY
