@@ -1,24 +1,24 @@
 # syntax=dhi.io/build:2-alpine3.23@sha256:e77958ff2034fcce71cfc4716e0300a0264a1ad87a0e0381fbb15ba565812905
 
-name: cert-manager webhook 1.21.x
+name: cert-manager webhook 1.22.x
 image: ghcr.io/mm-weber/dhc/cert-manager-webhook
 variant: runtime
 tags:
   - 1-alpine3.23
-  - 1.21-alpine3.23
-  - 1.21.3-alpine3.23
+  - 1.22-alpine3.23
+  - 1.22.0-alpine3.23
 platforms:
   - linux/amd64
   - linux/arm64
 dates:
   release: "2026-06-25"
 vars:
-  COMMIT_SHA: 925c22283de556172d48d96a165dc2fa27f7a6ff
+  COMMIT_SHA: 33474b711d73750e9b912e0a4f5daf22cb9aff4d
   GOLANG_REFERENCE: dhi.io/golang:1.27.5-alpine3.23-dev@sha256:e01e5cd7cc00a180e4ffe5db4be0c3c4b5a537e255ed6d4964e27951dd823786
-  SEMVER_MAJOR_MINOR_VERSION: "1.21"
+  SEMVER_MAJOR_MINOR_VERSION: "1.22"
   SEMVER_MAJOR_VERSION: "1"
-  SEMVER_VERSION: 1.21.3
-  VERSION: 1.21.3
+  SEMVER_VERSION: 1.22.0
+  VERSION: 1.22.0
 contents:
   repositories:
     - https://dhi.io/apk/alpine/v3.23/main
@@ -40,16 +40,16 @@ contents:
         packages:
           - ca-certificates-bundle
         files:
-          - url: git+https://github.com/cert-manager/cert-manager.git#v1.21.3
-            # authenticity: signed-tag, verified v1.21.3 (GitHub verification: valid), 2026-11-10
-            checksum: 925c22283de556172d48d96a165dc2fa27f7a6ff
+          - url: git+https://github.com/cert-manager/cert-manager.git#v1.22.0
+            # authenticity: signed-tag, verified v1.22.0 (GitHub verification: valid), 2026-12-26
+            checksum: 33474b711d73750e9b912e0a4f5daf22cb9aff4d
             path: /go/src/github.com/cert-manager/cert-manager
             spdx:
               name: cert-manager-webhook
-              version: 1.21.3
+              version: 1.22.0
               packages:
                 - name: cert-manager-webhook
-                  purl: pkg:golang/github.com/cert-manager/cert-manager@1.21.3
+                  purl: pkg:golang/github.com/cert-manager/cert-manager@1.22.0
                   license: Apache-2.0
             uid: 0
             gid: 0
@@ -115,8 +115,8 @@ contents:
             ldflags:
               - -w
               - -s
-              - -X github.com/cert-manager/cert-manager/pkg/util.AppVersion=v1.21.3
-              - -X github.com/cert-manager/cert-manager/pkg/util.AppGitCommit=925c22283de556172d48d96a165dc2fa27f7a6ff
+              - -X github.com/cert-manager/cert-manager/pkg/util.AppVersion=v1.22.0
+              - -X github.com/cert-manager/cert-manager/pkg/util.AppGitCommit=33474b711d73750e9b912e0a4f5daf22cb9aff4d
             output: ${target.dir}/usr/local/bin/cert-manager-webhook
             packages: .
       outputs:
