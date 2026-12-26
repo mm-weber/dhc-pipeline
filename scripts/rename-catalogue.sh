@@ -59,16 +59,36 @@
 # one pass over a file's bytes, so what one replacement wrote is never read as
 # another former text, and where one former text is the start of another, the
 # longer one is taken. The files are read and written as bytes, not as text,
-# and a file is written only when its bytes change. A file git does not track
-# is never opened.
+# and a file is written only when its bytes change. Beside the policy file and
+# the list below, which are read at their paths, no file is opened that git
+# does not track.
+#
+# The files that are left: <root>/records-and-fixtures.yaml, where the root
+# holds it, is the list of the records of past events and of the tests' own
+# fixtures, read with PyYAML too. Under its key leave stand entries with a
+# path and a reason each, and the path is what the command reads. A path is
+# of one of three kinds:
+#   a file, by its whole path: triage/LOG.md names that file and not
+#     triage/LOG.md.txt;
+#   a directory, written with a closing slash: data/ names every tracked file
+#     under it at any depth, and not database/note.md;
+#   a pattern with *, where * stands for any run of characters that holds no
+#     slash: scripts/*_test.sh names scripts/check_test.sh and not
+#     scripts/deep/check_test.sh. No other sign has a meaning.
+# The paths are held against the names git gives, never against a walk of the
+# directories. A tracked file an entry names is not opened, whatever it holds,
+# and is not counted as written. A root without the list leaves no file.
 #
 # Exit 0 with a last line on standard output that starts with
 # 'rename-catalogue: wrote <N> file(s)', <N> the number of files written, and
 # holds the two former and the two new names, each in single quotes, the
-# repository as <owner>/<repository>, and the criterion. No argument, no
-# declared name and no file is checked yet: a call that cannot be carried out
-# ends in bash's, git's or python3's own error and a status that is not 0, and
-# a file written before the error stays written.
+# repository as <owner>/<repository>, and the criterion. Where the root holds
+# the list, one line before it starts with
+# 'rename-catalogue: left as written: <K> file(s)', <K> the number of tracked
+# files the list names, and names the list. No argument, no declared name, no
+# entry of the list and no file is checked yet: a call that cannot be carried
+# out ends in bash's, git's or python3's own error and a status that is not 0,
+# and a file written before the error stays written.
 set -euo pipefail
 
 ROOT="${3:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -136,11 +156,34 @@ former = re.compile(b"|".join(
     for before, text, behind in sorted(places, key=lambda place: len(place[1]), reverse=True)
 ))
 
+# The list of the files that are left as they are written, records of past
+# events and the tests' own fixtures: under leave, entries with a path and a
+# reason each. A root without the list leaves no file.
+LIST = "records-and-fixtures.yaml"
+
+def names(path):
+    # An entry's path as a pattern held against the start of a tracked file's
+    # name. A star is any run of characters that holds no slash, and no other
+    # sign has a meaning. A path with a closing slash is a directory and names
+    # every file under it, at any depth. Any other path is the whole name.
+    pattern = re.escape(path.encode()).replace(rb"\*", b"[^/]*")
+    return re.compile(pattern if path.endswith("/") else pattern + rb"\Z")
+
+listed = os.path.isfile(os.path.join(root, LIST))
+leave = []
+if listed:
+    with open(os.path.join(root, LIST), "rb") as f:
+        leave = [names(entry["path"]) for entry in yaml.safe_load(f)["leave"]]
+
 # git names the files, so a file it does not track is never opened. The names
-# and the files' contents stay bytes: neither has to be UTF-8 text.
-wrote = 0
+# and the files' contents stay bytes: neither has to be UTF-8 text. A file the
+# list names is counted and not opened.
+wrote = left = 0
 for name in subprocess.check_output(["git", "-C", root, "ls-files", "-z"]).split(b"\0"):
     if not name:
+        continue
+    if any(entry.match(name) for entry in leave):
+        left += 1
         continue
     path = os.path.join(os.fsencode(root), name)
     with open(path, "rb") as f:
@@ -151,5 +194,7 @@ for name in subprocess.check_output(["git", "-C", root, "ls-files", "-z"]).split
             f.write(renamed)
         wrote += 1
 
-print("rename-catalogue: wrote %d file(s), the repository '%s' is now '%s' and the registry namespace '%s' is now '%s' in every file git tracks (Req 7.19)" % (wrote, repository, new_repository, namespace, new_namespace))
+if listed:
+    print("rename-catalogue: left as written: %d file(s) git tracks and %s names, records of past events and fixtures (Req 7.19)" % (left, LIST))
+print("rename-catalogue: wrote %d file(s), the repository '%s' is now '%s' and the registry namespace '%s' is now '%s' (Req 7.19)" % (wrote, repository, new_repository, namespace, new_namespace))
 PY
