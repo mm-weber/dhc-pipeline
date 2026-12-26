@@ -387,8 +387,25 @@
 #      block holds no other "||", its last command is exit "$rc", so a refused
 #      issue makes the job red after the counts are handed on, and it holds no
 #      'gh issue create' and no 'gh label create' of its own.
+#   R13 (Req 6.78) the scanner is asked before the decision: a close on
+#      absence is graded only on its answers, and a close without one is
+#      held. A step lifecycle_control comes after step lifecycle_earlier and
+#      before step lifecycle in the job of step lifecycle. In its run block a
+#      command calls cmd/rescan-lifecycle with --control-plan, which writes
+#      the documents to ask about, before the commands calling
+#      scripts/control-check.sh, which asks them, and none of those carries a
+#      "||". Step lifecycle reads the answers: every command of it calling
+#      cmd/rescan-lifecycle carries --control-dir once, naming the same
+#      directory, as the same text, as the --control-dir of each
+#      --control-plan call and the second argument of each call of the
+#      script. And the if: of step lifecycle is exactly
+#      always() && steps.lifecycle_evidence.outcome == 'success': one that
+#      skips it after a red check would leave the held closes unnamed, and
+#      nothing decided. Example: the check's directory renamed in step
+#      lifecycle_control alone; the decision finds no answer, holds every
+#      close on absence, day after day, and the job stays green.
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2, R5, R6, R7, R8, R9, R10, R11 and R12 is the whole command and a "||" counts wherever it sits
+# R2, R5, R6, R7, R8, R9, R10, R11, R12 and R13 is the whole command and a "||" counts wherever it sits
 # in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
@@ -516,6 +533,12 @@
 #   the counts handed to GITHUB_OUTPUT, an exit or a second write of rc before
 #   the last command, an issue or label created another way (gh api) or in
 #   another step, are not found.
+#   For R13 also: the if: of step lifecycle_control, its 'set -e...' line, a
+#   command after the script's call that swallows its exit code, the script's
+#   first and third argument, that the two calls of cmd/rescan-lifecycle pass
+#   the same inputs (where they differ the documents differ, and each such
+#   close is held by name), a --control-plan on the deciding call, and a
+#   directory written over between the two steps are not found.
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
@@ -698,6 +721,13 @@ FILING = "file_issues"                                 # step id filing the new 
 FILING_CALL = 'scripts/file-cve-issues.sh "$OUT/issues.json"'  # the tested script, handed the reporter's list (R12)
 FILING_KEPT = '|| rc=$?'                               # how that command ends, the step's one "||" (R12)
 FILING_OWN = re.compile(r'(?<![\w-])gh\s+(issue|label)\s+create(?![\w-])')  # a create of the step's own (R12)
+CONTROL = "lifecycle_control"                          # step id asking the scanner before step lifecycle decides (R13)
+EARLIER = "lifecycle_earlier"                          # the step it comes after (R13)
+CONTROL_SCRIPT = "scripts/control-check.sh"
+CONTROL_PLAN = re.compile(r'(?<!\S)--?control-plan(?=[\s;&|]|$)')  # the call writing the documents to be asked (R13)
+CONTROL_DIR = re.compile(r'(?<!\S)--?control-dir(?:\s+|=)([^\s;&|>]+)')  # the folder of a call of LIFECYCLE_TOOL (R13)
+CONTROL_ASKS = re.compile(re.escape(CONTROL_SCRIPT) + r'\s+[^\s;&|>]+\s+([^\s;&|>]+)')  # the script's second argument, the folder (R13)
+CONTROL_IF = f"always() && steps.{LIFECYCLE_EVIDENCE}.outcome == 'success'"  # the whole if: of step lifecycle (R13)
 # 'if ! ', then any env assignments, then the script path (R8)
 COMPILE_IF = re.compile(r'''\s*if ! (?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*''' + re.escape(COMPILE) + r'(?:\s|;|$)')
 try:
@@ -1351,8 +1381,45 @@ for l in filing_lines:
 last_line = filing_lines[-1] if filing_lines else ""
 if last_line != APPLY_EXIT:
     err(f"step '{FILING}' ends with '{last_line}', without '{APPLY_EXIT}' as its last command; only that command makes the job red when an issue was not filed (Req 6.76, R12)")
+# the scanner is asked before the decision, which reads its answers and runs
+# whether or not it got them (R13, Req 6.78)
+control = by_id.get(CONTROL)
+plans, asks, control_lines = [], [], []
+if control is None:
+    err(f"no step with `id: {CONTROL}` in any job; it asks the scanner about the versions a close rests on before step '{LIFECYCLE}' decides, and without its answers every close on absence is held (Req 6.78, R13)")
+else:
+    job_steps = steps_of[LIFECYCLE]
+    place = {s.get("id"): n for n, s in enumerate(job_steps)}
+    if not (EARLIER in place and CONTROL in place and place[EARLIER] < place[CONTROL]):
+        err(f"step '{CONTROL}' does not come after step '{EARLIER}' in the job of step '{LIFECYCLE}'; the documents to ask about are planned from the earlier attested reports that step reads (Req 6.78, R13)")
+    if not (CONTROL in place and place[CONTROL] < place[LIFECYCLE]):
+        err(f"step '{CONTROL}' does not come before step '{LIFECYCLE}' in the job of step '{LIFECYCLE}'; the decision reads the answers of the day, and finds none when they are asked for later (Req 6.78, R13)")
+    control_lines = run_lines(control)
+    plans = [i for i, l in enumerate(control_lines) if LIFECYCLE_TOOL in l and CONTROL_PLAN.search(l)]
+    asks = [i for i, l in enumerate(control_lines) if CONTROL_SCRIPT in l]
+    if not plans:
+        err(f"step '{CONTROL}' has no call of {LIFECYCLE_TOOL} with --control-plan; that call writes the documents {CONTROL_SCRIPT} asks, and without it none is asked (Req 6.78, R13)")
+    if not asks:
+        err(f"step '{CONTROL}' does not call {CONTROL_SCRIPT}; it asks the scanner the documents the --control-plan call writes (Req 6.78, R13)")
+    elif plans and asks[0] < plans[0]:
+        err(f"step '{CONTROL}' calls {CONTROL_SCRIPT} before its call of {LIFECYCLE_TOOL} with --control-plan; the script then asks before the documents are written (Req 6.78, R13)")
+    for i in asks:
+        if "||" in control_lines[i]:
+            err(f"step '{CONTROL}' calls {CONTROL_SCRIPT} with a fallback ('||') in the command '{control_lines[i].strip()}'; a check that got no answer makes the step red, it never reads green (Req 6.78, R13)")
+for l in decides:
+    given = CONTROL_DIR.findall(l)
+    if len(given) != 1:
+        err(f"step '{LIFECYCLE}' calls {LIFECYCLE_TOOL} in the command '{l.strip()}', which does not carry --control-dir exactly once; the scanner's answers are read from that folder, and without them every close on absence is held (Req 6.78, R13)")
+        continue
+    for i, pattern, what in [(i, CONTROL_DIR, "--control-plan call") for i in plans] + [(i, CONTROL_ASKS, f"call of {CONTROL_SCRIPT}") for i in asks]:
+        if pattern.findall(control_lines[i]) != given:
+            err(f"step '{LIFECYCLE}' reads the answers with --control-dir {given[0]}, which is not the directory of the {what} of step '{CONTROL}', the command '{control_lines[i].strip()}'; the documents, the answers and the decision share one folder, else every close on absence is held (Req 6.78, R13)")
+cond = str(by_id[LIFECYCLE].get("if") or "")
+if cond != CONTROL_IF:
+    what = "declares no if:" if not cond else f"has if: '{cond}'"
+    err(f"step '{LIFECYCLE}' {what}, which is not exactly '{CONTROL_IF}'; it runs also after a red step '{CONTROL}', to hold and name each close that got no answer and to decide the rest (Req 6.78, R13)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, the decided closes and reopens, their evidence written with {EVIDENCE_ARG}, are applied by the job '{APPLY_JOB}' alone, through {APPLY_SCRIPT} with the commit '{DATA_JOB}' made, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment, and step '{FILING}' files the new cve issues through {FILING_CALL}, its exit code kept and ending the step, with no gh create of its own")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, the decided closes and reopens, their evidence written with {EVIDENCE_ARG}, are applied by the job '{APPLY_JOB}' alone, through {APPLY_SCRIPT} with the commit '{DATA_JOB}' made, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment, and step '{FILING}' files the new cve issues through {FILING_CALL}, its exit code kept and ending the step, with no gh create of its own, and step '{CONTROL}', after step '{EARLIER}' and before step '{LIFECYCLE}', plans with --control-plan and then calls {CONTROL_SCRIPT} with no fallback, on the folder step '{LIFECYCLE}' reads as --control-dir, whose if: is exactly '{CONTROL_IF}'")
 PY
