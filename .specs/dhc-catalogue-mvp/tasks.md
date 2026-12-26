@@ -747,6 +747,14 @@
     - 2026-12-26 built (#614): comments only in `catalogue-policy.yaml`, its parsed content equal to main's; the manual's fifth item; the two suites pass 15 and 65 cases with the live gating switch off and on, where 1 and 8 failed with it on; a copy with all three switches strict runs 143 of 145 validate steps to exit 0 and 2 need a pull request's context. LOG 2026-12-26 (the entry on the positions a new catalogue starts with)
     - _Requirements: Req 7.7, Req 7.11, Req 2.28, Req 9.19, Req 9.12, Req 9.13_
 
+- [ ] 32. What a copy needs outside its files (step 7 of RFC 0003's proposal, "a preflight for the secrets and the settings GitHub keeps", and item 8 of its list; the owner's go of 2026-12-25 for steps 5 to 7 of that proposal). GitHub keeps three secrets of the repository, two environments, one secret of an environment, one deploy key, three rulesets and five settings that no file holds; they stand in prose in the manual and in register rows M15, M23, M33 and M36, and a missing one shows when a run fails on it (rescan run 41748083578 of 2026-11-04, 19 minutes in). Conductor track preflight_20261226, three pull requests
+  - [ ] 32.1 The track: its spec and its plan; Req 7.7 and 7.10 amended, Req 7.21, 7.22 and 7.23 added with their note; design.md's policy-file paragraph and three error-handling rows; this group; ledger rows 7.21 to 7.23, awaiting the pull requests below; RFC 0003's step 7 marked as drafted; five open questions put to the owner, each drafted to its recommendation (a command on a person's machine; the secrets and environments declared in the policy file; a refused read as a result of its own; the live run with the token as it is; the settings fixed in the command)
+    - _Requirements: Req 7.7, Req 7.10, Req 7.21, Req 7.22, Req 7.23_
+  - [ ] 32.2 Secrets and environments declared, test-first: a workflow's `secrets`, a job's `environment` and that job's `secrets` in the policy file's `workflows` map and its schema; `scripts/lint-workflow-policy.sh` holds them to the workflow files in both directions, each mismatch by workflow and name; a drill pull request that names an undeclared secret, never merged
+    - _Requirements: Req 7.7, Req 7.10, Req 7.12, Req 7.11_
+  - [ ] 32.3 The preflight command, test-first: one read-only run that says for each declared secret, each declared environment and each setting whether GitHub holds it, fails naming each missing one, and reports a refused read as not read with the permission GitHub's answer names; the manual's "Operator setup" as one numbered list; one run against this repository and one from a scratch copy that declares an environment GitHub does not hold
+    - _Requirements: Req 7.21, Req 7.22, Req 7.23, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -757,7 +765,7 @@
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.9, 27.1 to 27.4, 30.1 to 30.4 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1, 31.1, 31.2 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -788,6 +796,8 @@ Task group 29 (a copy under its own name) adds 7.18, 7.19 and 7.20 with its firs
 Task group 30 (two texts a program outside reads) adds 6.77 and rewords 6.75 and one phrase of 6.56 with its first step: 6.73 asks for the report and not for what its notice says, 6.75 gains the full release tag, and 6.56 speaks of an entry left out where it spoke of a repository, because one repository can stand in the row once per release.
 
 Task group 31 (the positions a new catalogue starts with) adds no criterion and rewords none: 7.7 already has every declared value in the policy file, 2.28 and 9.19 already say what the mode `required` demands and what may be claimed under it, and 9.12 and 9.13 already ask for the portability block and the smoke test whose suites it makes independent of the live gating switch.
+
+Task group 32 (what a copy needs outside its files) adds 7.21, 7.22 and 7.23 and adds a job's secrets and a job's named environment to 7.7 and 7.10; all are specified with its first task and built by tasks 32.2 and 32.3.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
