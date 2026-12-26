@@ -430,6 +430,87 @@ func TestBuildIssues_TitleAndLabels(t *testing.T) {
 	}
 }
 
+// The rescan scans images by digest (repo@sha256:...), one report per platform
+// manifest. The title names each repository once, in the order of the
+// repository names, and never any part of a tag or digest (Req 6.3, example
+// #547).
+func TestBuildIssues_TheTitleNamesEachRepositoryOnce(t *testing.T) {
+	const cve = "CVE-2024-7777"
+	byDigest := func(repo string, n int) string {
+		return fmt.Sprintf("%s@sha256:%064x", repo, n)
+	}
+
+	cases := []struct {
+		name   string
+		images []string
+		want   string
+	}{
+		{
+			name: "two platform manifests of one repository",
+			images: []string{
+				byDigest("ghcr.io/mm-weber/dhc/grafana", 1),
+				byDigest("ghcr.io/mm-weber/dhc/grafana", 2),
+				byDigest("ghcr.io/mm-weber/dhc/valkey", 3),
+			},
+			want: "CVE-2024-7777: HIGH in grafana, valkey",
+		},
+		{
+			name: "the order of the repository names",
+			images: []string{
+				byDigest("ghcr.io/mm-weber/dhc/app-b", 1),
+				byDigest("ghcr.io/mm-weber/dhc/app", 2),
+				byDigest("ghcr.io/mm-weber/dhc/app", 3),
+				byDigest("localhost:5000/dhc/zed:1.0.0", 4),
+			},
+			want: "CVE-2024-7777: HIGH in app, app-b, zed",
+		},
+		{
+			name: "a tag and a digest of one repository",
+			images: []string{
+				grafanaRef,
+				byDigest("ghcr.io/mm-weber/dhc/grafana", 1),
+			},
+			want: "CVE-2024-7777: HIGH in grafana",
+		},
+		{
+			name: "more than three repositories",
+			images: []string{
+				byDigest("ghcr.io/mm-weber/dhc/alpha", 1),
+				byDigest("ghcr.io/mm-weber/dhc/bravo", 2),
+				byDigest("ghcr.io/mm-weber/dhc/charlie", 3),
+				byDigest("ghcr.io/mm-weber/dhc/delta", 4),
+				byDigest("ghcr.io/mm-weber/dhc/echo", 5),
+			},
+			want: "CVE-2024-7777: HIGH in alpha, bravo, charlie, +2 more",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reports := make([]TrivyReport, 0, len(tc.images))
+			for _, image := range tc.images {
+				reports = append(reports, rep(image, vuln(cve, "p", "1", "2", "HIGH", "t", "https://x/7777")))
+			}
+
+			got := BuildIssues(Inputs{
+				Aperture: defaultAperture,
+				Reports:  reports,
+				EPSS:     map[string]EPSSScore{},
+				KEV:      map[string]bool{},
+				Existing: map[string]bool{},
+			})
+
+			iss, ok := findIssue(got, cve)
+			if !ok {
+				t.Fatalf("expected issue for %s, got %v", cve, issueCVEs(got))
+			}
+			if iss.Title != tc.want {
+				t.Errorf("title = %q, want %q", iss.Title, tc.want)
+			}
+		})
+	}
+}
+
 func TestBuildIssues_OrderByCritThenEPSSThenID(t *testing.T) {
 	in := Inputs{
 		Aperture: defaultAperture,
