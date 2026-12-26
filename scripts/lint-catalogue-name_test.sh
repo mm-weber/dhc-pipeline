@@ -38,7 +38,9 @@
 #     (verification.roles.re-attester.identity); for a definition the path is
 #     image/<name>/image.yaml and the message names <name>, the definition's
 #     directory under image/, and a colon before the key, which is dotted
-#     from the top of its file (beta: os-release.home-url). A place that
+#     from the top of its file (beta: os-release.home-url), a key whose own
+#     name holds dots in double quotes
+#     (alpha: annotations."org.opencontainers.image.source"). A place that
 #     agrees is not named, nor a definition whose places all agree, and no
 #     line of the exit 0 shape stands beside a fault.
 #   Exit 2: nothing could be judged. One line on standard error that starts
@@ -305,6 +307,17 @@ disagrees "a definition's home address on another repository fails by file and l
 value=https://github.com/acme/catalogue-fork/issues
 fresh; definition gamma bugs "bug-report-url: $value"
 disagrees "a definition's bug-report address that begins with the repository's text, but not at a slash, fails by file and line, in a definition outside the active set: one annotation at image/gamma/image.yaml line 16 with its name and key, its value, the declared source repository and Req 7.18, no other place named, no all-green line" image/gamma/image.yaml 16 "gamma: os-release.bug-report-url" "$value" "$SOURCE"
+
+# 7: a definition's source annotation that names another repository fails, by file and line (Req 7.18).
+# org.opencontainers.image.source is the annotation an image carries for the repository its source lies in: left on another repository, the
+# image names that repository as its source
+# alpha's alone, the repository under another owner: line 20 of image/alpha/image.yaml. The key's own name holds dots, so the message writes it
+# in double quotes behind its block, annotations."org.opencontainers.image.source": with dots alone it would read as a path of five keys.
+# the description on line 19 and the licences on line 21 are annotations too and are no place, and alpha's home and bug-report addresses agree
+# and are not named, so a script that reads the os-release block alone passes the tree
+value=https://github.com/elsewhere/catalogue
+fresh; definition alpha source "org.opencontainers.image.source: $value"
+disagrees "a definition's source annotation on another repository fails by file and line: one annotation at image/alpha/image.yaml line 20 with its name and key, the key's own name in double quotes, its value, the declared source repository and Req 7.18, no other place named, no all-green line" image/alpha/image.yaml 20 'alpha: annotations."org.opencontainers.image.source"' "$value" "$SOURCE"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
