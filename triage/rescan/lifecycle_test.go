@@ -13,7 +13,7 @@ import (
 // ---- builders for the lifecycle tests ----
 
 const (
-	cmRepo     = "ghcr.io/mm-weber/dhc/cert-manager-controller"
+	cmRepo     = "ghcr.io/mm-weber/dhc-copy/cert-manager-controller"
 	cmIdx      = "sha256:e613128f45259adc0e192367fce5a76c2a39a704b33fe745332f21c6e6775707"
 	cmAmd      = "sha256:42a9c93208a95fab3c78dbecf68b4f4a505da1ef05fc4deb2d0aaaaaaaaaaaaa"
 	grafanaAmd = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
@@ -100,14 +100,14 @@ func closeFor(t *testing.T, a LifecycleActions, number int) CloseAction {
 // -----------------------------------------------------------------------------
 
 func TestParseCVEIssue(t *testing.T) {
-	body := issueBody("CVE-2026-27145", []string{"ghcr.io/mm-weber/dhc/grafana:13-alpine3.23"},
+	body := issueBody("CVE-2026-27145", []string{"ghcr.io/mm-weber/dhc-copy/grafana:13-alpine3.23"},
 		"`stdlib` v1.26.3 → fixed in 1.25.11, 1.26.4", "`libssl3` 3.5.7-r1 → no fix available")
 	is, ok := ParseCVEIssue(22, "OPEN", []string{"cve", "security"}, body)
 	if !ok || is.Number != 22 || is.ID != "CVE-2026-27145" || is.State != "open" {
 		t.Fatalf("parse: %v %+v", ok, is)
 	}
 	want := []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.25.11, 1.26.4"}, {Name: "libssl3", Installed: "3.5.7-r1"}}
-	if !reflect.DeepEqual(is.Packages, want) || !reflect.DeepEqual(is.Images, []string{"ghcr.io/mm-weber/dhc/grafana:13-alpine3.23"}) {
+	if !reflect.DeepEqual(is.Packages, want) || !reflect.DeepEqual(is.Images, []string{"ghcr.io/mm-weber/dhc-copy/grafana:13-alpine3.23"}) {
 		t.Errorf("packages/images: %+v", is)
 	}
 	if _, ok := ParseCVEIssue(1, "OPEN", nil, "no marker here"); ok {
@@ -176,14 +176,14 @@ func TestLifecycle_AbsentEverywhere_FixedWhenThePackageBumped(t *testing.T) {
 func TestLifecycle_GradeReadsOnlyTheIssuesImages_NoSupportedDigest(t *testing.T) {
 	in := baseLifecycle()
 	in.Issues = []CVEIssue{{Number: 50, ID: "CVE-2026-50001", State: "open",
-		Images:   []string{"ghcr.io/mm-weber/dhc/drill-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		Images:   []string{"ghcr.io/mm-weber/dhc-copy/drill-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 		Packages: []Package{{Name: "stdlib", Installed: "v1.26.3", Fixed: "1.26.4"}}}}
 	a := Lifecycle(in)
 	c := closeFor(t, a, 50)
 	if c.Label != "resolved:absent" {
 		t.Errorf("the issue names drill-app only, which holds no supported digest today, so the stdlib bumps in grafana's and cert-manager's SBOMs are not its evidence: absent; got %+v", c)
 	}
-	for _, want := range []string{"ghcr.io/mm-weber/dhc/drill-app", "holds a supported digest today"} {
+	for _, want := range []string{"ghcr.io/mm-weber/dhc-copy/drill-app", "holds a supported digest today"} {
 		if !strings.Contains(c.Comment, want) {
 			t.Errorf("comment lacks %q:\n%s", want, c.Comment)
 		}
@@ -296,7 +296,7 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
 		{Number: 73, ID: "CVE-2026-00073", State: "open", Images: []string{grafana}, Packages: []Package{{Name: "stdlib", Fixed: "1.26.4"}}},
 		{Number: 74, ID: "CVE-2026-00074", State: "open", Images: []string{grafana}},
 		{Number: 75, ID: "CVE-2026-00075", State: "open", Images: []string{cm, valkey}, Packages: []Package{stdlib}},
-		{Number: 76, ID: "CVE-2026-00076", State: "open", Images: []string{"ghcr.io/mm-weber/dhc/drill-app:1"}, Packages: []Package{stdlib}}, // no supported digest
+		{Number: 76, ID: "CVE-2026-00076", State: "open", Images: []string{"ghcr.io/mm-weber/dhc-copy/drill-app:1"}, Packages: []Package{stdlib}}, // no supported digest
 	}
 	a := Lifecycle(in)
 	got := map[int]*SBOMEvidence{}
@@ -524,7 +524,7 @@ func TestLifecycle_Reopen(t *testing.T) {
 func TestLifecycle_AReopenCarriesTheReportsThatNameItsFinding(t *testing.T) {
 	in := baseLifecycle()
 	grafanaArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
-	appRepo := "ghcr.io/mm-weber/dhc/hardened-app"
+	appRepo := "ghcr.io/mm-weber/dhc-copy/hardened-app"
 	appIdx := "sha256:5555555555555555555555555555555555555555555555555555555555555555"
 	appAmd := "sha256:6666666666666666666666666666666666666666666666666666666666666666"
 	medium := TrivyVuln{VulnerabilityID: "CVE-2026-00040", PkgName: "x", Severity: "MEDIUM"}
@@ -600,7 +600,7 @@ func TestLifecycle_AReopenListsOnlyTheReportsThatCount(t *testing.T) {
 	in := baseLifecycle()
 	cmArm := "sha256:ad5b94b49f42818db187722f90bf39396f8310a28084ecd299dbbbbbbbbbbbbb"
 	valkeyArm := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
-	appRepo := "ghcr.io/mm-weber/dhc/hardened-app"
+	appRepo := "ghcr.io/mm-weber/dhc-copy/hardened-app"
 	appIdx := "sha256:5555555555555555555555555555555555555555555555555555555555555555"
 	appAmd := "sha256:6666666666666666666666666666666666666666666666666666666666666666"
 	found := []TrivyVuln{high("CVE-2026-56852")}
@@ -1545,7 +1545,7 @@ func TestLifecycle_ACommentStaysShortForAThousandDigests(t *testing.T) {
 		}
 		var images []string
 		for n := range 1000 {
-			repo := fmt.Sprintf("ghcr.io/mm-weber/dhc/app-%04d", n)
+			repo := fmt.Sprintf("ghcr.io/mm-weber/dhc-copy/app-%04d", n)
 			d := SupportedDigest{Repository: repo, Digest: fmt.Sprintf("sha256:%012x%052x", n, 0), Tags: []string{"1.0"}}
 			for p := range 2 {
 				m := fmt.Sprintf("sha256:%012x%052x", 10000+2*n+p, 0)
@@ -1925,7 +1925,7 @@ func TestLifecycle_ACutListsEvidenceCarriesTheCount(t *testing.T) {
 		return string(data)
 	}
 
-	const want = `"filed_against":["ghcr.io/mm-weber/dhc/grafana"],"filed_against_left_out":1,"filed_against_total":2`
+	const want = `"filed_against":["ghcr.io/mm-weber/dhc-copy/grafana"],"filed_against_left_out":1,"filed_against_total":2`
 	if got := evidenceOf(80); !strings.Contains(got, want) {
 		t.Errorf("#80: evidence lacks %s:\n%s", want, got)
 	}

@@ -10,7 +10,7 @@ metadata:
     policies.kyverno.io/category: dhc-supply-chain
     policies.kyverno.io/description: >-
       Workloads run only images from this catalogue's declared registry
-      namespace ghcr.io/mm-weber/dhc (Req 4.2). Anything else (upstream defaults,
+      namespace ghcr.io/mm-weber/dhc-copy (Req 4.2). Anything else (upstream defaults,
       docker.io, unqualified references) is rejected at the gate.
 spec:
   validationActions: [Deny]
@@ -31,6 +31,6 @@ spec:
         object.spec.?ephemeralContainers.orValue([])
   validations:
     - expression: >-
-        variables.containers.all(c, c.image.startsWith('ghcr.io/mm-weber/dhc/'))
+        variables.containers.all(c, c.image.startsWith('ghcr.io/mm-weber/dhc-copy/'))
       message: >-
-        Only images from ghcr.io/mm-weber/dhc are allowed (Req 4.2).
+        Only images from ghcr.io/mm-weber/dhc-copy are allowed (Req 4.2).

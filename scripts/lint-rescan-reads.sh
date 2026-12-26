@@ -623,8 +623,8 @@ NOT_REATTESTED = "not re-attested today"               # the summary's words for
 # A re-attestation record whose last line is cut off, with no final new line
 # (the re-attestation killed while writing): one complete failed line, then
 # half of the next. Step summary is run with it (R6, F71).
-SUMMARY_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:64cbb1870ae42729c1ed2db42256edba17c6a1147271d8eae5df7281adc98078","failed":"compile"}\n'
-                  '{"repository":"ghcr.io/mm-weber/dhc/grafana","dig')
+SUMMARY_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc-copy/valkey","digest":"sha256:64cbb1870ae42729c1ed2db42256edba17c6a1147271d8eae5df7281adc98078","failed":"compile"}\n'
+                  '{"repository":"ghcr.io/mm-weber/dhc-copy/grafana","dig')
 RECORD_CUT = "the re-attestation record could not be read whole"  # what step summary says, on its line naming the failed digest, when jq fails on a line of the record (R6, F71)
 # The name step summary prints, on a line with NOT_REATTESTED, for the failed
 # digest of SUMMARY_RECORD's complete line: the repository's last path part,
@@ -648,21 +648,21 @@ SUMMARY_FAILED = FAILED_LINE["repository"].rsplit("/", 1)[-1] + "@" + FAILED_LIN
 # is neither skipped nor failed; such a line without rekor_retained makes
 # that jq fail ("Cannot iterate over null") and print RECORD_CUT, which
 # would be this lint's fault. Step summary is run with it too (R6, F71).
-SUMMARY_WHOLE_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc/grafana","digest":"sha256:03d315ad717961a6ecfea757d72d1a8ef33a9d15a23f3564e655628e8feba17b",'
+SUMMARY_WHOLE_RECORD = ('{"repository":"ghcr.io/mm-weber/dhc-copy/grafana","digest":"sha256:03d315ad717961a6ecfea757d72d1a8ef33a9d15a23f3564e655628e8feba17b",'
                         '"status":"supported","tags":["12.3.1"],"manifests":["sha256:18cf284f9205657a111b17febf3d7c974ef8dffae8ef128a9ea5d7385784e06b"],'
                         '"reports_attested":1,"previous_documents":1,"retries":0,'
                         '"openvex_before":{"index":{"openvex":1,"rekor":[512345678]},"manifests":{"sha256:18cf284f9205657a111b17febf3d7c974ef8dffae8ef128a9ea5d7385784e06b":{"openvex":1,"rekor":[512345679]}}},'
                         '"differs":true,"wrong_count":false,"reattested":true,"dry_run":false,'
                         '"openvex_after":{"index":{"openvex":1,"rekor":[512399999]}},"rekor_retained":[{"logIndex":512345678,"retained":true}],'
                         '"compiled":{"statements":14,"affected":1,"under_investigation":0,"lapsed":0}}\n'
-                        '{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:2c386242c61e807b1edd0408a6813d0070b7507faae4910e379194c1c4d1b402",'
+                        '{"repository":"ghcr.io/mm-weber/dhc-copy/valkey","digest":"sha256:2c386242c61e807b1edd0408a6813d0070b7507faae4910e379194c1c4d1b402",'
                         '"status":"supported","tags":["9.1.2"],"manifests":["sha256:a24463ae961675dc01f507086c43088c87dffaab9b2de2ea941f97c601ff5b46"],'
                         '"reports_attested":1,"previous_documents":1,"retries":0,'
                         '"openvex_before":{"index":{"openvex":1,"rekor":[512345680]},"manifests":{"sha256:a24463ae961675dc01f507086c43088c87dffaab9b2de2ea941f97c601ff5b46":{"openvex":1,"rekor":[512345681]}}},'
                         '"differs":false,"wrong_count":false,"reattested":false,"dry_run":false,'
                         '"openvex_after":{"index":{"openvex":1,"rekor":[512345680]}},"rekor_retained":[],'
                         '"compiled":{"statements":9,"affected":0,"under_investigation":0,"lapsed":0}}\n'
-                        '{"repository":"ghcr.io/mm-weber/dhc/cert-manager-controller","digest":"sha256:b7d78028f684b773d34e9199a52da8c6d2c4f20686f4f13f6350b595e9c82f90",'
+                        '{"repository":"ghcr.io/mm-weber/dhc-copy/cert-manager-controller","digest":"sha256:b7d78028f684b773d34e9199a52da8c6d2c4f20686f4f13f6350b595e9c82f90",'
                         '"skipped":"missing report: sha256:98c73f3aaea2ec7fce9cd38b0382819856774904e00c71973314631a489adf60 (linux/amd64)",'
                         '"openvex_before":{"index":{"openvex":1,"rekor":[512345682]}}}\n')
 LIFECYCLE = "lifecycle"                                # step id deciding the issue lifecycle, after the re-attestation (R6, Req 6.54)

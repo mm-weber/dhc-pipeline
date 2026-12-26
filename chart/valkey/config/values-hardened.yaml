@@ -26,7 +26,7 @@
 # one (found re-pinning for issue #64).
 image:
   registry: ghcr.io
-  repository: mm-weber/dhc/valkey
+  repository: mm-weber/dhc-copy/valkey
   tag: 9.1.3-alpine3.23-compat@sha256:b97a59f74c71011407a4fdc7ea6aef142f48506ad2d967905cccbecf97791a44
 
 # UID/GID 65532 (Req 4.3); the chart defaults to 1000, which no catalogue image

@@ -2,7 +2,7 @@ name: e2e
 
 # Phase-6 integration suite (Req 5.2). For each chart-backed component
 # a PR touches, provision an ephemeral kind cluster whose pods pull the
-# component's digest-pinned ghcr.io/mm-weber/dhc images straight from the
+# component's digest-pinned ghcr.io/mm-weber/dhc-copy images straight from the
 # registry (pulled, not kind-loaded — the credentials step below says why),
 # install the hardened chart, and run
 # the Ginkgo suite — which asserts readiness (Req 5.3), the restricted
@@ -24,7 +24,7 @@ on:
 
 permissions:
   contents: read
-  packages: read # pull the ghcr.io/mm-weber/dhc images
+  packages: read # pull the ghcr.io/mm-weber/dhc-copy images
 
 jobs:
   # Which chart-backed components does this PR touch? Emits a JSON array for the
@@ -175,7 +175,7 @@ jobs:
           kind export kubeconfig --name "$CLUSTER"
           echo "E2E_KUBECONFIG=$HOME/.kube/config" >> "$GITHUB_ENV"
 
-      # Pods pull the ghcr.io/mm-weber/dhc images from the registry. Loading
+      # Pods pull the ghcr.io/mm-weber/dhc-copy images from the registry. Loading
       # them with `kind load` does not work: the charts pin the multi-arch
       # INDEX digest (from `imagetools inspect`), but a loaded image carries a
       # single-arch manifest digest, so containerd never matches

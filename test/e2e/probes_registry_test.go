@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mm-weber/dhc-pipeline/test/install"
+	"github.com/mm-weber/dhc-pipeline-copy/test/install"
 )
 
 // TestProbeDeclarations holds the chart declarations and the probes registry

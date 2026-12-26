@@ -28,7 +28,7 @@ whichever of the two drifted.
 ### What this is
 
 dhc-pipeline publishes hardened, non-root, digest-pinned container images to
-`ghcr.io/mm-weber/dhc`, plus Helm chart adaptations that deploy them under a
+`ghcr.io/mm-weber/dhc-copy`, plus Helm chart adaptations that deploy them under a
 restricted Pod Security profile. Every image is built from a reviewable YAML
 definition, signed with cosign (keyless, GitHub OIDC), and shipped with an
 SPDX SBOM, BuildKit provenance, a signed SLSA provenance statement (unless
@@ -101,12 +101,12 @@ design document's Development Process section.)
 
 ### Images and naming
 
-All images publish under `ghcr.io/mm-weber/dhc`. References follow the DHI
+All images publish under `ghcr.io/mm-weber/dhc-copy`. References follow the DHI
 naming convention (Req 2.3):
 
 ```
-ghcr.io/mm-weber/dhc/<name>:<semver>-<os><osver>[-<variant>]
-# e.g.  ghcr.io/mm-weber/dhc/grafana:13.1.3-alpine3.23
+ghcr.io/mm-weber/dhc-copy/<name>:<semver>-<os><osver>[-<variant>]
+# e.g.  ghcr.io/mm-weber/dhc-copy/grafana:13.1.3-alpine3.23
 ```
 
 Each release also carries **major** and **major.minor** alias tags
@@ -170,10 +170,10 @@ recipe as a file and run it with bash:
 set -euo pipefail
 # Save this block as a file and run it with bash: the line above stops the run at the first failed check.
 # Pasted into a terminal instead, a failed check would end that shell session.
-REF=ghcr.io/mm-weber/dhc/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
+REF=ghcr.io/mm-weber/dhc-copy/IMAGE:TAG        # any catalogue tag, e.g. grafana:13.1.3-alpine3.23
 ISSUER='--certificate-oidc-issuer https://token.actions.githubusercontent.com'
-BUILD='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main'
-RESCAN='--certificate-identity https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main'
+BUILD='--certificate-identity https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/build.yml@refs/heads/main'
+RESCAN='--certificate-identity https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/rescan.yml@refs/heads/main'
 
 cosign verify $ISSUER $BUILD "$REF"                          # signature: the release workflow on main
 cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
@@ -192,7 +192,7 @@ docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}'
 # For a digest that carries none, the recipe stops at this step, the last one.
 cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
   | jq -r '.payload | @base64d' \
-  | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main" and .predicate.buildDefinition.buildType == "https://actions.github.io/buildtypes/workflow/v1" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/mm-weber/dhc-pipeline" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/build.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/main")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
+  | jq -es 'any(.[]; .predicate.runDetails.builder.id == "https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/build.yml@refs/heads/main" and .predicate.buildDefinition.buildType == "https://actions.github.io/buildtypes/workflow/v1" and .predicate.buildDefinition.externalParameters.workflow.repository == "https://github.com/mm-weber/dhc-pipeline-copy" and .predicate.buildDefinition.externalParameters.workflow.path == ".github/workflows/build.yml" and .predicate.buildDefinition.externalParameters.workflow.ref == "refs/heads/main")'   # SLSA provenance: signed by the release workflow, and built from this repository, workflow file and ref
 ```
 <!-- render-verification:end -->
 
@@ -715,7 +715,7 @@ Red, each by name:
 
 For example, the second run of that drill, 51621389472, gave the arm64 leg a
 time limit no restore can meet. The leg failed with
-`::error::ghcr.io/mm-weber/dhc/cert-manager-webhook@sha256:0e42f758f8be8c0db327af47edde5173360e4ba949d3e813715e896cb1b73cc9 (linux/arm64): usr/local/bin/cert-manager-webhook (go1.27.5): not read, gofunc-address reached its time limit of 0.001 s (Req 6.73, 6.16)`,
+`::error::ghcr.io/mm-weber/dhc-copy/cert-manager-webhook@sha256:0e42f758f8be8c0db327af47edde5173360e4ba949d3e813715e896cb1b73cc9 (linux/arm64): usr/local/bin/cert-manager-webhook (go1.27.5): not read, gofunc-address reached its time limit of 0.001 s (Req 6.73, 6.16)`,
 the amd64 leg stayed green, and the build gate said
 `function-read-arm64: failure`.
 
@@ -1467,9 +1467,9 @@ action's file. With crane logged in to the registry with write access to the
 package:
 
 ```bash
-gh api "repos/mm-weber/dhc-pipeline/attestations/sha256:<hex>" > answer.json
-scripts/unpack-provenance.sh store answer.json ghcr.io/mm-weber/dhc/<name> sha256:<hex>
-scripts/check-provenance.sh verify . "ghcr.io/mm-weber/dhc/<name>@sha256:<hex>"
+gh api "repos/mm-weber/dhc-pipeline-copy/attestations/sha256:<hex>" > answer.json
+scripts/unpack-provenance.sh store answer.json ghcr.io/mm-weber/dhc-copy/<name> sha256:<hex>
+scripts/check-provenance.sh verify . "ghcr.io/mm-weber/dhc-copy/<name>@sha256:<hex>"
 ```
 
 Once per digest that lost it: the index and each platform manifest
@@ -1639,10 +1639,10 @@ issue set instead of filing "no".
 "Affected images" names each affected repository once, sorted, without tag or
 digest, however many of its platform manifests report the finding. Example:
 for #547's five images as ten manifests it would read
-`ghcr.io/mm-weber/dhc/cert-manager-cainjector,
-ghcr.io/mm-weber/dhc/cert-manager-controller,
-ghcr.io/mm-weber/dhc/cert-manager-webhook, ghcr.io/mm-weber/dhc/grafana,
-ghcr.io/mm-weber/dhc/hardened-app`.
+`ghcr.io/mm-weber/dhc-copy/cert-manager-cainjector,
+ghcr.io/mm-weber/dhc-copy/cert-manager-controller,
+ghcr.io/mm-weber/dhc-copy/cert-manager-webhook, ghcr.io/mm-weber/dhc-copy/grafana,
+ghcr.io/mm-weber/dhc-copy/hardened-app`.
 
 - **The whole body is held to 60,000 bytes** (GitHub documents 65,536
   characters). Names that do not fit are left out from the end of the sorted
@@ -2068,7 +2068,7 @@ catalogue-wide counts.
 The files are the run's `catalogue-status` artifact. The job "commit the status
 data" commits them, one commit per run, to the branch `triage.status_branch`
 names, `status-data` here:
-https://github.com/mm-weber/dhc-pipeline/blob/status-data/index.json. That job
+https://github.com/mm-weber/dhc-pipeline-copy/blob/status-data/index.json. That job
 pushes with a deploy key, the secret `STATUS_DATA_DEPLOY_KEY` of the environment
 `status-data` ([operator setup](#operator-setup)), and no job of the workflow
 has `contents: write` (Req 6.71). It runs
@@ -2120,7 +2120,7 @@ status tool reads the re-attestation's record, `rescan-out/reattest.jsonl`
 says `failed` has its document not read: the step that failed may have left
 it cut off. Example: valkey@sha256:1a2b... fails with `compile`, and its
 line in the record is
-`{"repository":"ghcr.io/mm-weber/dhc/valkey","digest":"sha256:1a2b...","failed":"compile","retries":0}`.
+`{"repository":"ghcr.io/mm-weber/dhc-copy/valkey","digest":"sha256:1a2b...","failed":"compile","retries":0}`.
 That day:
 
 - the status issue, the page and the `catalogue-status` artifact are still
@@ -2159,7 +2159,7 @@ That day:
 - the digest's card on the page reads `not re-attested today (compile)`
   ([the catalogue page](#the-catalogue-page));
 - the re-attestation step is red with the line
-  `::error::reattest: compile-vex failed for ghcr.io/mm-weber/dhc/valkey@sha256:1a2b...`,
+  `::error::reattest: compile-vex failed for ghcr.io/mm-weber/dhc-copy/valkey@sha256:1a2b...`,
   so the run is red naming the digest, and the summary's line "catalogue
   status" ends with
   `; 1 digest(s) not re-attested today: valkey@sha256:1a2b3c4d5e6f (Req 6.63)`;
@@ -2622,7 +2622,7 @@ attested after the fact.
 ### The catalogue page
 
 The picture of the catalogue (Req 6.61, 6.62; design Decision 12):
-https://mm-weber.github.io/dhc-pipeline/. The status tool renders it in the
+https://mm-weber.github.io/dhc-pipeline-copy/. The status tool renders it in the
 same step as the issue, from the same data through a second template, plus
 three inputs the issue does not need: the definitions list (name, active or
 inactive, published repository, declared tags, derived through
@@ -2755,7 +2755,7 @@ around it is not. Author with `vexctl` into `triage/vex/CVE-….openvex.json`:
 
 ```sh
 vexctl create \
-  --product="pkg:oci/<image>?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2F<image>" \
+  --product="pkg:oci/<image>?repository_url=ghcr.io%2Fmm-weber%2Fdhc-copy%2F<image>" \
   --subcomponents="pkg:golang/<vulnerable/module>" \
   --vuln="CVE-…" --status="not_affected" \
   --justification="vulnerable_code_not_in_execute_path" \
@@ -2858,7 +2858,7 @@ Example: the `not_affected` of 2026-10-21 for CVE-2026-100349 on grafana
    falls.
 2. Append to `triage/vex/CVE-2026-100349.openvex.json` one statement: status
    `under_investigation`; the product @id copied from the claim exactly
-   (`pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana`);
+   (`pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc-copy%2Fgrafana`);
    the same subcomponents (`pkg:golang/github.com/getkin/kin-openapi`);
    its own timestamp, `2026-12-01T00:00:00Z`, later than the claim's own
    (a statement without one is refused, the document's never counts);
@@ -3022,7 +3022,7 @@ The reports are those of
 [the pull request's own read legs](#build-the-published-images-of-an-added-statement).
 A cited report is one line of `LOG.md` with the run's number and the leg's
 heading, for example
-`run 51615086375, Go functions: ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23 (linux/arm64, sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da)`:
+`run 51615086375, Go functions: ghcr.io/mm-weber/dhc-copy/grafana:13.1.11-alpine3.23 (linux/arm64, sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da)`:
 
 - one line per product and platform, the platforms being those under
   `platforms:` in the image's definition;
@@ -3149,7 +3149,7 @@ When no fixed upstream exists and the definition cannot ship at all. Record
 
 - **The advisory** is a GitHub repository security advisory on this
   repository (Security tab, Advisories, New draft advisory): the affected
-  package is the catalogue repository (`ghcr.io/mm-weber/dhc/<name>`), the
+  package is the catalogue repository (`ghcr.io/mm-weber/dhc-copy/<name>`), the
   affected version the revoked digest, the patched version the replacement
   digest or "withdrawn", the description the reason. Its URL goes into the
   entry; publish it when the entry merges. GHSA is the catalogue's advisory
@@ -3176,7 +3176,7 @@ way, but refuses `tags: [...]` and `vars: {...}`):
 ```yaml
 # syntax=dhi.io/build:2-alpine3.23@sha256:<digest>   ← frontend pin, digest-pinned
 name: Hardened App 0.1.x        # display name carries <major.minor>.x
-image: ghcr.io/mm-weber/dhc/hardened-app   # publish repo, bare, no digest
+image: ghcr.io/mm-weber/dhc-copy/hardened-app   # publish repo, bare, no digest
 variant: runtime
 tags:                           # the alias fan, block style: tags: [...] is refused
   - 0-alpine3.23
@@ -3417,7 +3417,7 @@ line each take a pair out of the tree. Each needs an entry in the
 ```yaml
 removed:
   - definition: drill-app                    # the directory's name
-    repository: ghcr.io/mm-weber/dhc/drill-app  # host and path, no tag, no digest
+    repository: ghcr.io/mm-weber/dhc-copy/drill-app  # host and path, no tag, no digest
     date: 2026-11-08                         # the day it left, YYYY-MM-DD
     reason: the live-drill fixture, retired with pull request 378 (task 16.16)
 ```
@@ -3486,7 +3486,7 @@ the key's one value, and so does the `drill-app` entry the fork inherits:
 
 ```yaml
   - definition: valkey
-    repository: ghcr.io/mm-weber/dhc/valkey
+    repository: ghcr.io/mm-weber/dhc-copy/valkey
     date: 2026-12-01
     reason: this fork publishes to its own registry
     served_by: upstream
@@ -4092,7 +4092,7 @@ documentation — each states what it enforces and why it exists.
 | `check-revocations.sh` | `<revocations.yaml> <enumeration.tsv> <out.json>` | No catalogue tag references a revoked digest (Req 9.7) |
 | `check-inactive-digests.sh` | `<root> <enumeration.tsv> <previous-status> <out.json>` | No inactive definition gained a digest or a tag since the last published status (Req 1.15, the detective half). `<previous-status>` is the directory with the status branch's files, `index.json` and the files it names, or, while there is no branch, the status issue's body as a file; an index that does not parse, or a file it names that is missing or does not parse, fails by name |
 | `fetch-sboms.sh` | `<root> <enumeration.tsv> <out-dir>` | The attested CycloneDX SBOMs of the supported set, read through verification against the declared identities (Req 6.58) |
-| `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests each platform manifest's scan report when it says something new, and re-attests each digest's OpenVEX document on change, both replacing. The attested scan report is read once, through `cosign verify-attestation --offline`, and kept when it is the only one, `compare-scan-reports.sh` finds today's findings in it and it is younger than the policy file's `triage.report_max_age`; everything else, an unreadable report or a second one included, is signed, with one line saying why (Req 6.42 as amended 2026-12-21; until then every report was signed on every rescan). The record counts both, `reports_attested` and `reports_kept`. A previous OpenVEX document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested. The definition a digest is compiled under is asked of `definition-of.sh`, never cut from the repository's name, so the exception file is the one the scan step used; a digest whose definition cannot be read fails by name before anything is attested for it, recorded as `failed:"definition unreadable"`. The reports and the work directory `reattest/<name>__<12 hex>` stay keyed by the repository's short name. `REATTEST_DEFINITION_OF` names another helper (the test seam; the workflow never names it, `lint-rescan-reads.sh` rule R9), and a run with it set says so once, in one `::notice::reattest: REATTEST_DEFINITION_OF is set: …` line on stderr. Every failure writes one line in `reattest.jsonl` whose `failed` names the step: `definition unreadable`, `scan report attestation`, `previous document unreadable`, `previous documents merge`, `compile` or `openvex attestation` (the last three since finding F71, Req 6.63: before, they wrote no `failed` line, so the lifecycle did not withhold that day's closes). A digest skipped for a missing report has its `.att` tag read once first, and its skip line carries what the registry shows as `openvex_before.index`: `openvex` 1 or more; 0 only when the tag is not there (`MANIFEST_UNKNOWN`) or its manifest's `layers` array holds no OpenVEX layer; -1 when the read failed otherwise, or exited 0 with a body that is not a manifest (an empty body, `null`, `{}`, no `layers` array, or not JSON), with the line `::warning::reattest: the .att manifest of <repo>@<digest> is not a manifest (not readable JSON, or no layers array), its attestations are counted as unknown` on stderr (finding F69, Req 6.64; review of PR C finding 4). Step 2 counts a digest's layers with the same read, so such a body is one the registry cannot rule out, never "no previous document" (Req 6.40). An example skip line: `{"repository":"ghcr.io/mm-weber/dhc/grafana","digest":"sha256:9f8e…","skipped":"missing report: sha256:… (linux/arm64)","openvex_before":{"index":{"openvex":1,"rekor":[4242]}}}`. The log asked whether a replaced entry is still retained is the policy file's `verification.rekor`; without it, without `triage.report_max_age` or without a role that attests `vuln` the run ends with exit 2 naming what is missing, before anything is attested (Req 6.40, 6.42, 6.43, 6.58, 6.63, 6.64, 7.13; findings F25, F69, F71) |
+| `reattest.sh` | `<root> <enumeration.tsv> <out-dir>` | Attests each platform manifest's scan report when it says something new, and re-attests each digest's OpenVEX document on change, both replacing. The attested scan report is read once, through `cosign verify-attestation --offline`, and kept when it is the only one, `compare-scan-reports.sh` finds today's findings in it and it is younger than the policy file's `triage.report_max_age`; everything else, an unreadable report or a second one included, is signed, with one line saying why (Req 6.42 as amended 2026-12-21; until then every report was signed on every rescan). The record counts both, `reports_attested` and `reports_kept`. A previous OpenVEX document the registry shows, or cannot rule out, is read up to three times, and a digest whose previous document no attempt verifies fails by name, its document not re-attested. The definition a digest is compiled under is asked of `definition-of.sh`, never cut from the repository's name, so the exception file is the one the scan step used; a digest whose definition cannot be read fails by name before anything is attested for it, recorded as `failed:"definition unreadable"`. The reports and the work directory `reattest/<name>__<12 hex>` stay keyed by the repository's short name. `REATTEST_DEFINITION_OF` names another helper (the test seam; the workflow never names it, `lint-rescan-reads.sh` rule R9), and a run with it set says so once, in one `::notice::reattest: REATTEST_DEFINITION_OF is set: …` line on stderr. Every failure writes one line in `reattest.jsonl` whose `failed` names the step: `definition unreadable`, `scan report attestation`, `previous document unreadable`, `previous documents merge`, `compile` or `openvex attestation` (the last three since finding F71, Req 6.63: before, they wrote no `failed` line, so the lifecycle did not withhold that day's closes). A digest skipped for a missing report has its `.att` tag read once first, and its skip line carries what the registry shows as `openvex_before.index`: `openvex` 1 or more; 0 only when the tag is not there (`MANIFEST_UNKNOWN`) or its manifest's `layers` array holds no OpenVEX layer; -1 when the read failed otherwise, or exited 0 with a body that is not a manifest (an empty body, `null`, `{}`, no `layers` array, or not JSON), with the line `::warning::reattest: the .att manifest of <repo>@<digest> is not a manifest (not readable JSON, or no layers array), its attestations are counted as unknown` on stderr (finding F69, Req 6.64; review of PR C finding 4). Step 2 counts a digest's layers with the same read, so such a body is one the registry cannot rule out, never "no previous document" (Req 6.40). An example skip line: `{"repository":"ghcr.io/mm-weber/dhc-copy/grafana","digest":"sha256:9f8e…","skipped":"missing report: sha256:… (linux/arm64)","openvex_before":{"index":{"openvex":1,"rekor":[4242]}}}`. The log asked whether a replaced entry is still retained is the policy file's `verification.rekor`; without it, without `triage.report_max_age` or without a role that attests `vuln` the run ends with exit 2 naming what is missing, before anything is attested (Req 6.40, 6.42, 6.43, 6.58, 6.63, 6.64, 7.13; findings F25, F69, F71) |
 | `read-earlier-reports.sh` | `<root> <enumeration.tsv> <reattest.jsonl> <out-dir>` | The scan reports attested before today, for the issue lifecycle (track per-digest-lifecycle_20261218, task 26.3): for each supported digest whose `reattest.jsonl` line says `failed` at `definition unreadable` or `scan report attestation` (its scan reports not attested today), the report attested earlier to each of its platform manifests, read only through `cosign verify-attestation --type vuln --offline` against the identities of the roles `catalogue-policy.yaml` admits for `vuln` (offline: no call to the transparency log, measured 2026-12-18), the bare predicate written to `<out-dir>/sha256-<hex>.vuln.json` for `cmd/rescan-lifecycle --earlier`. Nothing is read for a digest that failed at its OpenVEX document or is not supported. A read that does not verify is tried three times (`READ_EARLIER_REPORTS_RETRY_DELAY` seconds apart, default 10), then named in one `::warning::read-earlier-reports: no verifiable earlier scan report on <repository>@<manifest> (<platform>): …` line and skipped, exit 0: the lifecycle holds the closes and reopens that manifest bears on. A missing enumeration or record, or a policy file naming no issuer or no role that attests `vuln`, is exit 2 by name (Req 6.58) |
 | `lifecycle-apply.sh` | `<dir> <commit>` | Applies what `cmd/rescan-lifecycle` decided: `<dir>` holds `actions.json` and `labels.json`, `<commit>` is the full sha of the status branch commit that holds the evidence files. It creates the declared labels, then closes, reopens and relabels with `gh`, each close and reopen comment ending with the link to its evidence file at that commit and the file's SHA-256. A failed `gh` call is named with its issue, the other issues are still applied, exit 1. With an empty `<commit>` it calls no `gh` and names each decision not applied, exit 1, or 0 when nothing was decided. Wrong arguments are exit 2. stdout is `closed=N`, `reopened=N` and `relabelled=N`, counting only issues applied whole (Req 6.52, 6.53, 6.56, 6.57, 6.72) |
 | `file-cve-issues.sh` | `<issues.json> <aperture>` | Opens one cve issue for each entry of the reporter's list, after it has created the labels, one `severity:<name>` per severity of `<aperture>` (the output of `triage-policy.sh . aperture`, such as `CRITICAL,HIGH`); a label that cannot be created is no error. Each body goes to `gh` as a file (`--body-file`). An issue that is not opened is named by its finding's id in one `::error::` line with gh's message, the others are still opened, exit 1. An empty list calls no `gh`, exit 0. A set that cannot be read (a file missing or empty, anything but one list, an entry whose `cve`, `title` or `body` is no string or whose `labels` is no list of strings) or a wrong call is exit 2 before `gh` is called. stdout is `filed=N` and `failed=N`; a refusal prints neither (Req 6.3, 6.49, 6.76) |
@@ -4344,14 +4344,14 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | `rescan` fails with *"::error::status-issue: #…, the issue of …, the month of the run, is closed; reopen it, or a second … issue would start without its history"* | The month's issue was closed by hand. Edited, it would stay closed; rolled over, a second issue for the month would start without the month's history. The step fails as above | Reopen the issue the line names, then re-dispatch rescan |
 | `rescan` fails with *"::error::catalogue status: the lookup answered '…' without an issue number; nothing is published on a guess (F72)"* or *"::error::catalogue status: the lookup's answer '…' is none of current, rollover, none (F72)"* | Two guards in the step "catalogue status, the previously published data (Req 6.46)" that should not be seen: `status-issue.sh` answers `current N`, `rollover M` or `none` and is tested on it. If one appears, the script or the step's reading of its answer changed. The step fails, so nothing is published that day | Compare `scripts/status-issue.sh` and that step with the last green run; correct the change by pull request, then re-dispatch rescan |
 | `rescan` fails with *"::error::catalogue status: …/rescan-out/reattest.jsonl is missing or empty (the re-attestation step reports why); no status published today (Req 6.63)"* | The step "catalogue status, the clocks over the supported set (Req 6.46)" found the re-attestation's work directory but no record, or an empty one: the re-attestation failed before it wrote a line for any digest. For example `reattest.sh`'s exit 2 when `catalogue-policy.yaml` names no issuer or no role that attests openvex (its line `::error::reattest: catalogue-policy.yaml names no issuer or no role that attests openvex …` is above): it empties the record and writes no line. A missing record is refused by name, never read as every digest missing: no status issue, no status upload and no catalogue page that day. On a day the record has lines, a digest whose re-attestation failed is held back alone and the status is published | Read the re-attestation step's error line and fix what it names; then dispatch the rescan |
-| `rescan` fails in the step "catalogue status, the clocks over the supported set (Req 6.46)" with `rescan-status: reattest-record: …/rescan-out/reattest.jsonl: no line for <repository>@<digest>, …`, or with `rescan-status: reattest-record: …/rescan-out/reattest.jsonl:<n>: <JSON error>` | The re-attestation record has no line for a digest the enumeration lists (each is named in full, `ghcr.io/mm-weber/dhc/valkey@sha256:…`), or its line `<n>` is not JSON. `reattest.sh` writes one line per digest on every path, re-attested, unchanged, skipped or failed, so a missing line means it stopped before that digest. The status reads each digest's attestation from its own line and does not guess one: no status issue, no status upload and no catalogue page that day | Read the re-attestation step's log for where it stopped; re-dispatch rescan |
+| `rescan` fails in the step "catalogue status, the clocks over the supported set (Req 6.46)" with `rescan-status: reattest-record: …/rescan-out/reattest.jsonl: no line for <repository>@<digest>, …`, or with `rescan-status: reattest-record: …/rescan-out/reattest.jsonl:<n>: <JSON error>` | The re-attestation record has no line for a digest the enumeration lists (each is named in full, `ghcr.io/mm-weber/dhc-copy/valkey@sha256:…`), or its line `<n>` is not JSON. `reattest.sh` writes one line per digest on every path, re-attested, unchanged, skipped or failed, so a missing line means it stopped before that digest. The status reads each digest's attestation from its own line and does not guess one: no status issue, no status upload and no catalogue page that day | Read the re-attestation step's log for where it stopped; re-dispatch rescan |
 | `rescan` fails in the step "catalogue status, the clocks over the supported set (Req 6.46)" with `::error file=catalogue-policy.yaml::removed_pairs: …`, with `::error::removed_unpublished: … cannot be read`, or with `rescan-status: removed: open …/rescan-out/status/removed.txt: no such file or directory` | The removed list of `catalogue-policy.yaml` is malformed (validate's `lint-removed.sh` refuses the same list on a pull request), an `image.yaml` cannot be read, or the file the step writes for the status tool is gone. The status reads which repositories left the catalogue from that list and does not guess it empty, which would count their rows among the open findings: no status issue, no status upload and no catalogue page that day (Req 6.68) | Fix the entry or the file the line names; re-dispatch rescan |
 | `validate` fails in the step "renovate validator signatures" with `::error::npm-audit-signatures: the registry could not be read in 4 attempts (code FETCH_ERROR, …); the signatures and attestations of test/renovate were not judged (Req 7.5)` | The npm registry could not be read four times over about two minutes, as on 2026-12-07 when it answered an attestation read with "OK" where JSON belongs. No signature was judged, good or bad; the lines `npm-audit-signatures: retrying …` above it show each retry | Re-run the job later. If the step fails with npm's own verdict instead (for example "1 package has an invalid registry signature"), that is a finding about the package, not a fault of the registry: do not re-run it away, look at the package named |
 | The page or the status issue shows findings that the image on the digest line does not carry, for example grafana 13.1.11 with findings of 13.1.7 | The rows are held: that day the repository was not looked at completely, so they keep the clocks of the day they name, `held since 2026-12-10, not re-attested today` ([held rows](#held-rows)); the issue's table does not carry that mark | Read the reason in the row and the digest line on the definition's page; the run is red and its log names the digest. The next run that looks at every supported digest computes the rows again |
 | The summary's line "catalogue status" ends with *"; N digest(s) not re-attested today: <name>@sha256:<12 hex>,… (Req 6.63)"*, and the run is red | The re-attestation of those digests failed today: each has a `failed` line in `rescan-out/reattest.jsonl`, and the re-attestation step printed an `::error::reattest:` line for each. The status, the status issue and the page were still published for every definition: those digests read `not re-attested today (<step>)` on their cards, their repositories' findings keep their last published clocks, each row marked `held since <day>, not re-attested today`, those repositories write no fix date today, and a finding new on such a digest today is `undecided, not re-attested today`, drawn from the report. The lifecycle held by name only the closes and reopens for which a supported digest's scan reports were not attested today and no earlier attested report counted, each in an `::error::issue lifecycle: #<n> (<id>) held:` line (a row below); a failure at the OpenVEX document held none (until 2026-12-18, task 26.3, the lifecycle withheld the day's closes and reopens) | Follow the row of each `::error::reattest:` line in the re-attestation step; once its cause is cleared, re-dispatch rescan or let the next scheduled run re-attest the digest |
 | The summary's line "catalogue status" ends with *"; the re-attestation record could not be read whole (jq failed on a line of it, …), so digests may be missing here"*, and the re-attestation table ends with a line saying the same | `jq` failed on a line of `rescan-out/reattest.jsonl`; the summary step's log names the line. A re-attestation killed while writing (a cancelled or timed-out run) leaves its last line cut off: `jq` stops there, the digests named are the ones whose `failed` lines came before it, and the digests after it have no line at all. A whole line `jq` cannot process is reported and passed over, so only its row is missing. The rest of the summary is printed as on any day. The status step refuses a record it cannot read (`.../reattest.jsonl:<line>: unexpected end of JSON input`), so no status is published on a day the last line is cut off | Read the re-attestation step's log for where it stopped, then re-dispatch rescan or let the next scheduled run write a whole record. If the step ended normally and the note still shows, a whole line has a shape the summary's `jq` cannot read: compare the line the log names with what `scripts/reattest.sh` writes |
 | `rescan` fails in the step "issue lifecycle, decided on evidence (tested)" with `rescan-lifecycle: reattest-record: open …/rescan-out/reattest.jsonl: no such file or directory`, `rescan-lifecycle: reattest-record: …/rescan-out/reattest.jsonl:<n>: <JSON error>` or `rescan-lifecycle: reattest-record: …/rescan-out/reattest.jsonl: no line for <repository>@<digest>, …` | The decision reads each supported digest's attestation from the re-attestation record and decides nothing without it: the record is missing (the re-attestation did not run, for example because the read of the open cve issues failed first), its line `<n>` is not JSON (usually `unexpected end of JSON input`, a last line cut off by a re-attestation killed while writing), or it has no line for a supported digest. No action is written and the job "apply the issue closes and reopens" is skipped: no issue is closed, reopened or relabelled today, and the summary's lifecycle counts read 0. A record cut off also gives the summary's note "the re-attestation record could not be read whole" (the row above). Until 2026-12-18 (task 26.3) the apply step read the record itself and failed with `::error::issue lifecycle: the re-attestation record could not be read whole …` | Read the re-attestation step's log for why it did not run or where it stopped; then re-dispatch rescan or let the next scheduled run decide again on a whole record |
-| `rescan`, step "issue lifecycle, decided on evidence (tested)", prints `::error::issue lifecycle: #<n> (<id>) held: <reason>` | A supported digest's re-attestation failed at `definition unreadable` or `scan report attestation`, so its scan reports were not attested today, and for this issue's finding no scan report attested earlier to one of its platform manifests counted: none could be read (the read step's warning, the row below), it disagrees with the day's scan on the finding, or, for a close, its vulnerability database is older than the day the issue was filed (or the issue's filing time is unknown). The reason names the manifests. The issue stays open, or its reopen waits; every other close and reopen of the day was decided, and the summary's line "issues decided on evidence" counts it under `held (evidence missing on a manifest)`. The step itself is green: the run is red by the re-attestation step's `::error::reattest:` line. From the drill of 2026-12-18 on the catalogue's live data (`data/per-digest-lifecycle-2026-12-18.md`, grafana's supported digest failed at its scan reports, no earlier report given): `::error::issue lifecycle: #460 (CVE-2026-137181) held: incomplete evidence today: ghcr.io/mm-weber/dhc/grafana@sha256:1c2e44bfa941… (scan reports of manifest(s) sha256:86773a174c5f…, sha256:04dc43e5381d… not attested today); absence cannot be read` ([rescan CVE issues](#rescan-cve-issues)) | Follow the row of the re-attestation step's `::error::reattest:` line. Close or reopen nothing by hand: the first run whose evidence counts decides the held issue |
+| `rescan`, step "issue lifecycle, decided on evidence (tested)", prints `::error::issue lifecycle: #<n> (<id>) held: <reason>` | A supported digest's re-attestation failed at `definition unreadable` or `scan report attestation`, so its scan reports were not attested today, and for this issue's finding no scan report attested earlier to one of its platform manifests counted: none could be read (the read step's warning, the row below), it disagrees with the day's scan on the finding, or, for a close, its vulnerability database is older than the day the issue was filed (or the issue's filing time is unknown). The reason names the manifests. The issue stays open, or its reopen waits; every other close and reopen of the day was decided, and the summary's line "issues decided on evidence" counts it under `held (evidence missing on a manifest)`. The step itself is green: the run is red by the re-attestation step's `::error::reattest:` line. From the drill of 2026-12-18 on the catalogue's live data (`data/per-digest-lifecycle-2026-12-18.md`, grafana's supported digest failed at its scan reports, no earlier report given): `::error::issue lifecycle: #460 (CVE-2026-137181) held: incomplete evidence today: ghcr.io/mm-weber/dhc-copy/grafana@sha256:1c2e44bfa941… (scan reports of manifest(s) sha256:86773a174c5f…, sha256:04dc43e5381d… not attested today); absence cannot be read` ([rescan CVE issues](#rescan-cve-issues)) | Follow the row of the re-attestation step's `::error::reattest:` line. Close or reopen nothing by hand: the first run whose evidence counts decides the held issue |
 | The step "issue lifecycle, the earlier attested reports (Req 6.58; FR-3)" prints `::warning::read-earlier-reports: no verifiable earlier scan report on <repository>@<manifest> (<platform>): <cosign's last error line>; the lifecycle tool keeps the closes it would have counted for it` | A supported digest's scan reports were not attested today, and the scan report attested earlier to that platform manifest did not verify, after three attempts, against any identity `catalogue-policy.yaml` admits for `vuln`: the manifest carries no such attestation, its signer is not admitted, or the registry did not answer. The read goes on with the next manifest and the step stays green; the decision has no earlier report for that manifest, so each close and reopen it bears on is held by name (the `held:` row above) | Read cosign's error at the end of the line. A registry outage clears with the next run; a report that does not verify on a day without an outage goes to the owner with the manifest's digest |
 | The job "apply the issue closes and reopens" fails with `::error::lifecycle-apply: #<n>: the close of <id> is not applied: its evidence was not committed; the next run decides again` (or `the reopen of`, `the relabel of`), one line per decision | The job "commit the status data" made no commit: it failed, or it was skipped because no status was built that day (a KEV feed outage, a failed lookup of the status issue). A comment links its evidence at that commit, so nothing was applied and no issue was touched (Req 6.72) | Follow the row of the step or job that failed first. Where the commit job failed, "Re-run failed jobs" on that run, before the next rescan, commits and then applies. Otherwise the next rescan decides again; close or reopen nothing by hand |
 | The same job: `::error::lifecycle-apply: #<n>: gh issue close failed; its labels are not touched`, `… gh issue reopen failed`, or `… gh issue edit --add-label <label> failed` (or `--remove-label`) | GitHub refused or did not answer one call; gh's own error stands above the line. The other issues were applied, and the summary's line "issue closes and reopens" counts only those applied whole (Req 6.72) | After a failed close or reopen, none: the next rescan decides that issue again. After a failed label on an issue that was closed, set it by hand, since no later run looks at a closed issue's labels: `gh issue edit <n> --add-label <label>`, the label being the comment's "Label:" line, or `--remove-label` for the old one. A failed `--remove-label` on an issue being reopened, or on one that stays open, is tried again by the next rescan |

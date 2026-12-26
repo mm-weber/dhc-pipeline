@@ -31,7 +31,7 @@ func TestLapseNote_TheCompilerWritesWhatNamesLapseReads(t *testing.T) {
 		}
 	}
 	const (
-		g7       = "pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana"
+		g7       = "pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc-copy%2Fgrafana"
 		digest   = "sha256:b6987eb3910fe3f4a05011f76f76c5d56728017a6db1afb491d7f4ba51ff182e"
 		server   = "usr/share/grafana/bin/grafana"
 		why      = "The not_affected claim of 2026-10-21 rested on the server linking no openapi3filter; a plugin was found that links it, so the claim no longer holds."
@@ -80,7 +80,7 @@ func TestLapseNote_TheCompilerWritesWhatNamesLapseReads(t *testing.T) {
 		statement("under_investigation", firstSeenDay, "pkg:oci/grafana@"+digest, kinOpenAPIAt,
 			"uncovered at release time")))
 	scan := write("scan.json", map[string]any{
-		"SchemaVersion": 2, "CreatedAt": reportAt, "ArtifactName": "ghcr.io/mm-weber/dhc/grafana",
+		"SchemaVersion": 2, "CreatedAt": reportAt, "ArtifactName": "ghcr.io/mm-weber/dhc-copy/grafana",
 		"Results": []any{map[string]any{"Target": server, "Class": "lang-pkgs", "Type": "gobinary",
 			"Vulnerabilities": []any{map[string]any{"VulnerabilityID": correctionCVE,
 				"PkgName": "github.com/getkin/kin-openapi", "Severity": "HIGH",

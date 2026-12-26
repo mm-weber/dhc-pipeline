@@ -13,7 +13,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -28,7 +28,7 @@ spec:
     runAsNonRoot: true
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app:1.0.0
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app:1.0.0
 ---
 apiVersion: v1
 kind: Pod
@@ -54,7 +54,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -74,7 +74,7 @@ metadata:
 spec:
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -94,14 +94,14 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: init
-          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
       containers:
         - name: app
-          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -118,7 +118,7 @@ spec:
     runAsNonRoot: true
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/valkey:9.1.1-alpine3.23-compat@sha256:PENDING-FIRST-MAIN-BUILD
+      image: ghcr.io/mm-weber/dhc-copy/valkey:9.1.1-alpine3.23-compat@sha256:PENDING-FIRST-MAIN-BUILD
 ---
 # Same hole on the initContainer path, which the chart gate reaches through
 # every compat variant (8.1).
@@ -131,10 +131,10 @@ spec:
     runAsNonRoot: true
   initContainers:
     - name: init
-      image: ghcr.io/mm-weber/dhc/valkey@sha256:TODO
+      image: ghcr.io/mm-weber/dhc-copy/valkey@sha256:TODO
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/valkey@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+      image: ghcr.io/mm-weber/dhc-copy/valkey@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 ---
 # Hex but truncated: a hand-copied digest that lost characters still names
 # no content.
@@ -147,7 +147,7 @@ spec:
     runAsNonRoot: true
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/grafana@sha256:abcdef0123456789
+      image: ghcr.io/mm-weber/dhc-copy/grafana@sha256:abcdef0123456789
 ---
 # Charts render controllers, not bare pods, so the rule as it reaches a pod
 # template is the one the gate actually runs: a passing controller alone
@@ -168,10 +168,10 @@ spec:
         runAsUser: 65532
       initContainers:
         - name: init
-          image: ghcr.io/mm-weber/dhc/valkey:9.1.1-alpine3.23-compat@sha256:PENDING-FIRST-MAIN-BUILD
+          image: ghcr.io/mm-weber/dhc-copy/valkey:9.1.1-alpine3.23-compat@sha256:PENDING-FIRST-MAIN-BUILD
       containers:
         - name: valkey
-          image: ghcr.io/mm-weber/dhc/valkey@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+          image: ghcr.io/mm-weber/dhc-copy/valkey@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 ---
 # FR-4: good-deployment with its container's image outside the namespace, digest-pinned: only the registry rule fails
 apiVersion: apps/v1
@@ -192,7 +192,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: init
-          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -226,14 +226,14 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: init
-          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
       containers:
         - name: app
-          image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           securityContext:
             allowPrivilegeEscalation: true
             capabilities:
@@ -253,7 +253,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         runAsNonRoot: false
         runAsUser: 0
@@ -273,7 +273,7 @@ spec:
     runAsUser: 65532
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         capabilities:
           drop: [ALL]
@@ -297,7 +297,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -317,7 +317,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: true
         capabilities:
@@ -338,7 +338,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -358,7 +358,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -377,7 +377,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -394,7 +394,7 @@ spec:
     runAsUser: 65532
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -413,7 +413,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -438,7 +438,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -459,7 +459,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -478,7 +478,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -501,7 +501,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       ports:
         - containerPort: 8080
           hostPort: 8080
@@ -523,7 +523,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       livenessProbe:
         httpGet:
           host: 10.0.0.1
@@ -547,7 +547,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -568,7 +568,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -589,7 +589,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -611,7 +611,7 @@ spec:
       type: spc_t
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -632,7 +632,7 @@ spec:
       type: Unconfined
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -652,7 +652,7 @@ spec:
       type: Unconfined
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -674,7 +674,7 @@ spec:
         value: "65536"
   containers:
     - name: app
-      image: ghcr.io/mm-weber/dhc/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/mm-weber/dhc-copy/hardened-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:

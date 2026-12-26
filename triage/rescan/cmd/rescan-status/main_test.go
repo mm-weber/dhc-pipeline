@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mm-weber/dhc-pipeline/triage/rescan"
+	"github.com/mm-weber/dhc-pipeline-copy/triage/rescan"
 )
 
 // F71, Req 6.63 (PR C item 18, follow-up of slice 19): a digest whose
@@ -50,8 +50,8 @@ func TestRescanStatus_AFailedDigestsDocumentIsNotRead(t *testing.T) {
 	}
 
 	const (
-		grafana       = "ghcr.io/mm-weber/dhc/grafana"
-		valkey        = "ghcr.io/mm-weber/dhc/valkey"
+		grafana       = "ghcr.io/mm-weber/dhc-copy/grafana"
+		valkey        = "ghcr.io/mm-weber/dhc-copy/valkey"
 		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
 		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
 		valkeyDigest  = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
@@ -261,7 +261,7 @@ func TestRescanStatus_ASkippedDigestKeepsItsRows(t *testing.T) {
 	}
 
 	const (
-		grafana = "ghcr.io/mm-weber/dhc/grafana"
+		grafana = "ghcr.io/mm-weber/dhc-copy/grafana"
 		digest  = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
 		amd64   = "sha256:e5bab32e4d4bdfed5fb310e9f5944c5199c093a33163cc67d1d4b13cc0134d76"
 		arm64   = "sha256:b38448ee2ee515828df30ef26f1401a6ce78bd7cb01cef74b862fb5074c1b715"
@@ -390,7 +390,7 @@ func TestRescanStatus_ASkippedDigestsDocumentIsNotRead(t *testing.T) {
 	}
 
 	const (
-		grafana = "ghcr.io/mm-weber/dhc/grafana"
+		grafana = "ghcr.io/mm-weber/dhc-copy/grafana"
 		digest  = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
 		amd64   = "sha256:e5bab32e4d4bdfed5fb310e9f5944c5199c093a33163cc67d1d4b13cc0134d76"
 		arm64   = "sha256:b38448ee2ee515828df30ef26f1401a6ce78bd7cb01cef74b862fb5074c1b715"
@@ -524,7 +524,7 @@ func TestRescanStatus_ASkippedDigestsDocumentIsNotRead(t *testing.T) {
 // The example: on 2026-12-06 the previous status shows drill-app's
 // CVE-2025-30204 (HIGH, golang-jwt) undecided since 2026-10-18; the
 // enumeration has no digest of drill-app, only grafana's. With --removed
-// naming a file whose one line is ghcr.io/mm-weber/dhc/drill-app the row
+// naming a file whose one line is ghcr.io/mm-weber/dhc-copy/drill-app the row
 // reads removed, the status counts 0 findings and 0 undecided, and the issue
 // body does not name it (Req 6.66, 6.68). With --removed naming an empty file
 // the row reads undecided, 49 days old, the status counts 1 and the body
@@ -543,8 +543,8 @@ func TestRescanStatus_TheRemovedListIsHandedToTheStatus(t *testing.T) {
 	}
 
 	const (
-		grafana       = "ghcr.io/mm-weber/dhc/grafana"
-		drill         = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
+		grafana       = "ghcr.io/mm-weber/dhc-copy/grafana"
+		drill         = "ghcr.io/mm-weber/dhc-copy/drill-app" // on the removed list, no definition publishes to it
 		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
 		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
 		drillIdx      = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
@@ -693,8 +693,8 @@ func TestRescanStatus_ARemovedListThatCannotBeReadIsNamed(t *testing.T) {
 	}
 
 	const (
-		grafana       = "ghcr.io/mm-weber/dhc/grafana"
-		drill         = "ghcr.io/mm-weber/dhc/drill-app" // on the removed list, no definition publishes to it
+		grafana       = "ghcr.io/mm-weber/dhc-copy/grafana"
+		drill         = "ghcr.io/mm-weber/dhc-copy/drill-app" // on the removed list, no definition publishes to it
 		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
 		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
 		drillIdx      = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
@@ -785,8 +785,8 @@ func TestRescanStatus_ADigestsKeptReportsAreRecorded(t *testing.T) {
 	}
 
 	const (
-		grafana       = "ghcr.io/mm-weber/dhc/grafana"
-		valkey        = "ghcr.io/mm-weber/dhc/valkey"
+		grafana       = "ghcr.io/mm-weber/dhc-copy/grafana"
+		valkey        = "ghcr.io/mm-weber/dhc-copy/valkey"
 		grafanaDigest = "sha256:9f8ebabb37c65b116004c1cce0c678894d647a1c4cf4a8e282fd5f42c381a65e"
 		grafanaAMD64  = "sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170"
 		grafanaARM64  = "sha256:3d1f0c5a7e92b8461d5ce07f9a3b28e4c61f7d0592ab4e83f6c9d1702b5e8a34"
@@ -892,7 +892,7 @@ func TestRescanStatus_TheStatusIsWrittenOneFilePerDefinition(t *testing.T) {
 	}
 
 	const (
-		registry   = "ghcr.io/mm-weber/dhc/"
+		registry   = "ghcr.io/mm-weber/dhc-copy/"
 		healthyDoc = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-21T06:05:00Z","version":1,"statements":[]}`
 	)
 
@@ -1124,7 +1124,7 @@ func previousStatusFixture(t *testing.T) (dir string, args []string) {
 		}
 	}
 	const (
-		registry     = "ghcr.io/mm-weber/dhc/"
+		registry     = "ghcr.io/mm-weber/dhc-copy/"
 		healthyDoc   = `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://openvex.dev/docs/dhc/x","author":"dhc-pipeline","timestamp":"2026-12-21T06:05:00Z","version":1,"statements":[]}`
 		drillDigest  = "sha256:7c2e9a41d0b35f86e1a4c7d92b06f358ae1d4c90b72e5f13a8c6d04e97b21f5a"
 		valkeyDigest = "sha256:1a2b763ad0621433f49624435906e42dbe146f3594d5b152e62d65134626d6a3"
@@ -1207,7 +1207,7 @@ func TestRescanStatus_AnEvidenceFileIsNeitherReadNorRemoved(t *testing.T) {
 	}
 
 	const (
-		registry = "ghcr.io/mm-weber/dhc/"
+		registry = "ghcr.io/mm-weber/dhc-copy/"
 		evidence = `{"schema_version":1,"issue":22,"id":"CVE-2026-31001","action":"close","reason":"absent"}` + "\n"
 	)
 	// run puts the evidence file in dir/<beside>, or nowhere when that is
@@ -1690,7 +1690,7 @@ func TestRescanStatus_TheSiteIsOnePagePerDefinition(t *testing.T) {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 
-	const registry = "ghcr.io/mm-weber/dhc/"
+	const registry = "ghcr.io/mm-weber/dhc-copy/"
 	defs := []rescan.Definition{
 		{Name: "grafana", Active: true, Repository: registry + "grafana", Tags: []string{"13.1.5-alpine3.23"}},
 		{Name: "valkey", Active: true, Repository: registry + "valkey", Tags: []string{"9-alpine3.23"}},

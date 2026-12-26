@@ -15,7 +15,7 @@ pkg:golang/github.com/golang-jwt/jwt/v4	pkg:golang/github.com/golang-jwt/jwt/v4
 pkg:golang/golang.org/x/net@v0.30.0#http2	pkg:golang/golang.org/x/net
 pkg:npm/@scope/name@1.2.3	pkg:npm/@scope/name
 pkg:npm/@scope/name	pkg:npm/@scope/name
-pkg:oci/grafana@sha256:b6987eb3910fe3f4a05011f76f76c5d56728017a6db1afb491d7f4ba51ff182e?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana	pkg:oci/grafana
+pkg:oci/grafana@sha256:b6987eb3910fe3f4a05011f76f76c5d56728017a6db1afb491d7f4ba51ff182e?repository_url=ghcr.io%2Fmm-weber%2Fdhc-copy%2Fgrafana	pkg:oci/grafana
 pkg:apk/alpine/openssl?arch=x86_64	pkg:apk/alpine/openssl
 pkg:golang/golang.org/x/net#idna	pkg:golang/golang.org/x/net
 pkg:npm/lodash?vcs_url=git@github.com:lodash/lodash.git	pkg:npm/lodash

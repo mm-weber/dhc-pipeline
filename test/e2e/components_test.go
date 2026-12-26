@@ -6,7 +6,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/mm-weber/dhc-pipeline/test/harness"
+	"github.com/mm-weber/dhc-pipeline-copy/test/harness"
 )
 
 // componentSpec is a per-component e2e case: the catalogue Component plus the

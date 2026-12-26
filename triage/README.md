@@ -552,7 +552,7 @@ getting it wrong means the statement simply never applies and nothing says so:
 
 ```bash
 vexctl create \
-  --product="pkg:oci/<image>?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2F<image>" \
+  --product="pkg:oci/<image>?repository_url=ghcr.io%2Fmm-weber%2Fdhc-copy%2F<image>" \
   --subcomponents="pkg:golang/<vulnerable/module>" \
   --vuln="CVE-…" --status="not_affected" \
   --justification="vulnerable_code_not_in_execute_path" \
@@ -624,8 +624,8 @@ report in their summary under a heading. A cited report is one line of the log
 that holds the run's number and that heading:
 
 ```text
-- run 51615086375, Go functions: ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23 (linux/amd64, sha256:86773a174c5f2623735b03364630f730353cd7d987595e0d075aed5910812698)
-- run 51615086375, Go functions: ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23 (linux/arm64, sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da)
+- run 51615086375, Go functions: ghcr.io/mm-weber/dhc-copy/grafana:13.1.11-alpine3.23 (linux/amd64, sha256:86773a174c5f2623735b03364630f730353cd7d987595e0d075aed5910812698)
+- run 51615086375, Go functions: ghcr.io/mm-weber/dhc-copy/grafana:13.1.11-alpine3.23 (linux/arm64, sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da)
 ```
 
 The order of work follows from that, since a run has no number before it ran:
@@ -817,7 +817,7 @@ correction is one more statement in the same file:
 {
   "vulnerability": {"name": "CVE-2026-100349"},
   "products": [{
-    "@id": "pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc%2Fgrafana",
+    "@id": "pkg:oci/grafana@13.1.7-alpine3.23?repository_url=ghcr.io%2Fmm-weber%2Fdhc-copy%2Fgrafana",
     "subcomponents": [{"@id": "pkg:golang/github.com/getkin/kin-openapi"}]
   }],
   "status": "under_investigation",
