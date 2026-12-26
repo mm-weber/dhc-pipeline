@@ -24,7 +24,7 @@ When a finding is gone from every scan report, the rescan closes its issue and g
 
 **What changes.** No version is compared any more. The scanner is asked, in what this track calls the control check:
 
-1. For each platform manifest of the issue's images, the pipeline writes a small CycloneDX document. It holds every occurrence of a recorded package, exactly as that manifest's SBOM names it, and beside each its **control**: the same package URL with the version the issue recorded in place of its own.
+1. For each platform manifest of the issue's images, the pipeline writes a small CycloneDX document. It holds every occurrence of a recorded package, as that manifest's SBOM names it (a `+` in the version always written `%2B`), and beside each its **control**: the same package URL with the version the issue recorded in place of its own.
 2. The scanner reads the document with the run's own database: no update, no configuration file, no ignore policy, no ignore file, no VEX, every severity.
 3. A package counts as fixed only when the scanner still reports the finding on every control and on no occurrence. Every other outcome shows nothing, and the close is `resolved:absent` with the reason.
 4. A check that cannot be made holds the close. The issue stays open and the next run decides.
@@ -54,6 +54,8 @@ When a finding is gone from every scan report, the rescan closes its issue and g
   | `pkg:apk/` | numbers with dots, a letter, `_p1` and its like, `-rN` | `3.5.7-r1`, `9.3_p2-r0`, `1.1.1w-r1` | `9.3_p1`, `garbage` |
   | `pkg:npm/` | `N.N.N`, then a pre-release, then a build part | `4.17.21`, `4.17.21-rc.1` | `v4.17.20`, `4.17` |
   | any other type, or no package URL | none | | everything |
+
+  A `+` is read written plainly or as `%2B`, and always asked as `%2B`: of the same version in both spellings the scanner answers for one (found while building, slice S4b).
 
   The forms are narrower than what the scanner accepts (it also reads `0.38.1` and `9.3_p1`): a form is listed only with a pair that proves it. A version not read is not handed to the scanner. Its package shows nothing.
 - **The known pairs.** `triage/control-pairs.cdx.json`: 13 components and an Alpine 3.18.3 entry. Each component carries the property `dhc:control:expect` with `reported <id>` or `silent <id>`: one affected and one fixed version per form (`stdlib` 1.27.4 and 1.27.5 for CVE-2026-97048; `quic-go` v0.38.1 and v0.38.2 for CVE-2023-49295; `libcrypto3` 3.1.3-r0 and 3.1.4-r0 under `openssl` for CVE-2023-5363; `lodash` 4.17.20 and 4.17.21 for CVE-2021-23337), and five spellings beside them (`stdlib` 1.27, a pseudo-version, `+incompatible`, `openssh` 9.3_p1-r3 and 9.3_p2-r3 for CVE-2024-6387). The scanner must answer every one as recorded before any document is asked.
@@ -104,53 +106,53 @@ On 2026-12-26, with Trivy 0.77.0 and its database of 2026-12-26T07:15:28Z, in a 
 WHEN THE Scan Pipeline grades a cve issue's close on SBOMs THE Scan Pipeline SHALL write, for each platform manifest whose SBOM holds a package that issue records, one CycloneDX document holding that SBOM's operating system entry, every occurrence written in a form its scanner is known to read, and each occurrence's control.
 
 **Acceptance criteria:**
-- [ ] `stdlib` recorded v1.27.4; the SBOM holds go1.26.12 and go1.27.5 (package URLs `pkg:golang/stdlib@1.26.12` and `@1.27.5`): the document holds three components in this order, `pkg:golang/stdlib@v1.27.4`, `@1.26.12`, `@1.27.5`, each with `bom-ref` equal to `purl`, byte for byte as the plan writes it (slice S1)
-- [ ] `libcrypto3` 3.1.4-r0 with `upstream=openssl` on Alpine 3.18.3, recorded 3.1.2-r0: the document starts with the `operating-system` entry, and both components carry `SrcName` `openssl` and their own `SrcVersion` (slice S5)
-- [ ] `go1.28rc1`, `(devel)`, a component without a package URL, a `pkg:pypi/` component: not in the document (slice S4)
-- [ ] The same inputs give the same bytes
+- [x] `stdlib` recorded v1.27.4; the SBOM holds go1.26.12 and go1.27.5 (package URLs `pkg:golang/stdlib@1.26.12` and `@1.27.5`): the document holds three components in this order, `pkg:golang/stdlib@v1.27.4`, `@1.26.12`, `@1.27.5`, each with `bom-ref` equal to `purl`, byte for byte as the plan writes it (slice S1)
+- [x] `libcrypto3` 3.1.4-r0 with `upstream=openssl` on Alpine 3.18.3, recorded 3.1.2-r0: the document starts with the `operating-system` entry, and both components carry `SrcName` `openssl` and their own `SrcVersion` (slice S5)
+- [x] `go1.28rc1`, `(devel)`, a component without a package URL, a `pkg:pypi/` component: not in the document (slice S4)
+- [x] The same inputs give the same bytes
 
 ### FR-2: The grade (Req 6.78, 6.56)
 
 WHEN its scanner has answered every such document THE Scan Pipeline SHALL take a recorded package as fixed solely on every answer reporting that issue's finding on every control and on no occurrence, with every occurrence asked, and SHALL compare no version itself.
 
 **Acceptance criteria:**
-- [ ] Two manifests at go1.27.5 and go1.26.12, the control reported in both: `resolved:fixed` (slice S3)
-- [ ] One manifest still reported at go1.26.11: `resolved:absent`, the line naming version, manifest, severity and the fixed versions of that day (slice S3)
-- [ ] A finding reported at MEDIUM where the policy scans HIGH and CRITICAL: `resolved:absent` (slice S3)
-- [ ] The control not reported in one manifest: `resolved:absent`, "the scanner no longer reports … on that version itself" (slice S3)
-- [ ] A version not read: `resolved:absent`, "the scanner is not known to read go1.28rc1" (slice S4)
-- [ ] An answer is matched by `PkgIdentifier.BOMRef`: the recorded answer for `v0.38.1+incompatible`, whose echoed package URL reads `%2Bincompatible`, is read (slice S2)
-- [ ] `bumpedTo`, `fixForLine`, `compareVersions` and `digitsRe` are gone, and no test names them
+- [x] Two manifests at go1.27.5 and go1.26.12, the control reported in both: `resolved:fixed` (slice S3)
+- [x] One manifest still reported at go1.26.11: `resolved:absent`, the line naming version, manifest, severity and the fixed versions of that day (slice S3)
+- [x] A finding reported at MEDIUM where the policy scans HIGH and CRITICAL: `resolved:absent` (slice S3)
+- [x] The control not reported in one manifest: `resolved:absent`, "the scanner no longer reports … on that version itself" (slice S3)
+- [x] A version not read: `resolved:absent`, "the scanner is not known to read go1.28rc1" (slice S4)
+- [x] An answer is matched by `PkgIdentifier.BOMRef`: the recorded answer for `v0.38.1+incompatible`, whose echoed package URL reads `%2Bincompatible`, is read (slice S2)
+- [x] `bumpedTo`, `fixForLine`, `compareVersions` and `digitsRe` are gone, and no test names them
 
 ### FR-3: A check that fails holds the close (Req 6.78)
 
 IF its scanner gives no answer to such a document, or answers its known pairs otherwise, or is not that run's scanner version with that run's database, THEN THE Scan Pipeline SHALL leave that issue open, SHALL name it as held with its reason in an error line and SHALL decide again at its next rescan, and its asking step SHALL end in failure on a missing answer and on a pair answered otherwise.
 
 **Acceptance criteria:**
-- [ ] No answer for one of two manifests: no close, the issue in `held` and in `kept` with "the control check gave no answer for manifest(s) sha256:42a9c93208a9…, so nothing is graded and the close waits for the next run (Req 6.78)" (slice S6)
-- [ ] A covered close and a reopen in the same run are decided as before (slice S6)
-- [ ] The script on a stub scanner: a pair answered otherwise, exit 1 and no document asked; one document failing, exit 1 and the others answered; all answered, exit 0 (slice S9)
-- [ ] The rescan's decision step runs after a red check step and holds what has no answer (slice S10)
+- [x] No answer for one of two manifests: no close, the issue in `held` and in `kept` with "the control check gave no answer for manifest(s) sha256:42a9c93208a9…, so nothing is graded and the close waits for the next run (Req 6.78)" (slice S6)
+- [x] A covered close and a reopen in the same run are decided as before (slice S6)
+- [x] The script on a stub scanner: a pair answered otherwise, exit 1 and no document asked; one document failing, exit 1 and the others answered; all answered, exit 0 (slice S9)
+- [x] The rescan's decision step runs after a red check step and holds what has no answer (slice S10)
 
 ### FR-4: The evidence file and the comment (Req 6.78, 6.72)
 
 WHEN THE Scan Pipeline closes a cve issue on such answers THE Scan Pipeline SHALL write to that close's evidence file every document as asked with its answer's time, and for every occurrence and every control its manifest, its package URL and its answer.
 
 **Acceptance criteria:**
-- [ ] `schema_version` is 2. Under `sbom`: `checks` (`manifest`, `asked_at`, `document`); per package `shown` (`fixed`, `removed`, `not shown`, `not asked`), `controls` and `found`, each entry with `manifest`, `purl`, `answer` (`reported`, `not reported`, `not read`, `not asked`) and, when reported, `severity` and `fixed_now`; `found` also with `version`. No `bumped` key. No list is null (slice S7)
-- [ ] The package line says its verdict before its list of versions, so a line cut at 400 characters still says it (slice S7)
-- [ ] The manual's recipe: `jq '.sbom.checks[0].document' evidence/<n>.json > check.cdx.json`, then the scanner command of the script on that file, and what its answer means (task T1)
-- [ ] Who reads the file: no program reads its content (`scripts/lifecycle-apply.sh` reads path and checksum); files of issues already closed stay at schema 1
+- [x] `schema_version` is 2. Under `sbom`: `checks` (`manifest`, `asked_at`, `document`); per package `shown` (`fixed`, `removed`, `not shown`, `not asked`), `controls` and `found`, each entry with `manifest`, `purl`, `answer` (`reported`, `not reported`, `not read`, `not asked`) and, when reported, `severity` and `fixed_now`; `found` also with `version`. No `bumped` key. No list is null (slice S7)
+- [x] The package line says its verdict before its list of versions, so a line cut at 400 characters still says it (slice S7)
+- [x] The manual's recipe: `jq '.sbom.checks[0].document' evidence/<n>.json > check.cdx.json`, then the scanner command of the script on that file, and what its answer means (task T1)
+- [x] Who reads the file: no program reads its content (`scripts/lifecycle-apply.sh` reads path and checksum); files of issues already closed stay at schema 1
 
 ### FR-5: What does not change (Req 6.56, 6.54)
 
 WHEN THE Scan Pipeline grades a close that criterion 6.56 settles without reading a package version THE Scan Pipeline SHALL grade it as before and SHALL ask its scanner nothing for it.
 
 **Acceptance criteria:**
-- [ ] A cut list, an issue with no supported digest, an issue recording no package, a manifest without a verified SBOM: `resolved:absent` with today's lines, no document written, nothing held (slice S6)
-- [ ] A package in no SBOM: `resolved:removed`, as today
-- [ ] A package without a recorded installed version: nothing shown, today's line
-- [ ] Every covered close and every reopen: unchanged but for `schema_version`
+- [x] A cut list, an issue with no supported digest, an issue recording no package, a manifest without a verified SBOM: `resolved:absent` with today's lines, no document written, nothing held (slice S6)
+- [x] A package in no SBOM: `resolved:removed`, as today
+- [x] A package without a recorded installed version: nothing shown, today's line
+- [x] Every covered close and every reopen: unchanged but for `schema_version`
 
 ### FR-6: Seen live and recorded (Req 7.11)
 

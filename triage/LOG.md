@@ -7483,3 +7483,62 @@ error before anything is written.
 
 **Next.** Task 12.1 reads this entry for a copy's first commit. Steps 6 and 7
 of RFC 0003's proposal are in no task yet.
+
+## 2026-12-26: the scanner decides what counts as repaired, no version is compared (task 26.7)
+
+*Images: none (the rescan's own record). Req 6.56 reworded, 6.78 new. Built and
+tested here, not yet run by a rescan.*
+
+**The fault.** When a finding is gone from every report, the rescan closes its
+issue and says whether the images were repaired. It compared version numbers
+itself, against one fix chosen by the version the issue recorded, and erred both
+ways. Recorded `stdlib` v1.27.4, fixed in 1.26.12 and 1.27.5: an image at
+go1.26.12 read as not repaired. Recorded v1.26.11, same fixes: an image at
+go1.27.4 read as **repaired while still affected**. No wrong label of the second
+kind is known among the closed issues.
+
+**What the rescan does now.**
+
+1. For each platform manifest of the issue's images it writes a small document:
+   the versions found, and beside them the control, the version the issue
+   recorded.
+2. The scanner answers 13 known questions first (`triage/control-pairs.cdx.json`).
+   One answer other than recorded, and nothing it says that day is read.
+3. It is then asked about each document, with the run's database, at every
+   severity.
+4. `resolved:fixed` only when the finding is still reported on every control and
+   on no version found. Otherwise `resolved:absent`, with the reason.
+5. A missing answer grades nothing: the issue stays open, held by name, and the
+   next run decides.
+6. The evidence file (`schema_version` 2) holds each document as asked, so anyone
+   can ask again ([the manual](../docs/user-manual.md#what-resolvedfixed-rests-on)).
+
+**Run on real data**, by hand, with Trivy 0.77.0 and its database of
+2026-12-26T07:15:28Z: the bodies of #547 and #550 and the ten SBOMs of #550's
+manifests, downloaded without a signature check. The day's scan reports were
+made silent by hand, so that both issues close.
+
+| Images | #547 (CVE-2026-97047) | #550 (CVE-2026-97053) |
+| --- | --- | --- |
+| as they are | `resolved:absent`, still reported on `stdlib` and `golang.org/x/net` | `resolved:absent`, still reported on go1.26.11, go1.27.3 and go1.27.4 |
+| Go's version raised in the SBOMs to 1.26.12 and 1.27.5 | `resolved:absent`, `golang.org/x/net` v0.62.0 and v0.63.0 still reported | `resolved:fixed` |
+| the same, one answer to #550 taken away | as above | held, the manifest named |
+
+**Found while building.** A `+` in a package URL can also be written `%2B`. Of
+two components that are the same version in the two spellings, the scanner
+answers for one and is silent on the other, which would have read as repaired.
+Eight of 757 package URLs in those SBOMs hold `%2B`. A version's `+` is now
+always asked as `%2B`.
+
+**Limits.**
+
+- Versions are read for Go, apk and npm. A package of another kind, or a version
+  in a spelling not proven by a known question, shows no fix.
+- The label does not say that every image was changed. If the database stops
+  listing one of several affected versions while an issue is open, an image that
+  always held it reads as not reported.
+- The answer is that day's database. None is kept, so a later reader asks theirs.
+
+**Not seen live.** The known questions on a scheduled rescan, and the first close
+graded this way (ledger row 6.78). A control gone silent, a version not read and
+a held close are proved by test, the held one also in the run above.
