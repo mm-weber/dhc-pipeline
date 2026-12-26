@@ -71,7 +71,7 @@ CT_VERSION="3.15.0"
 CT_SHA256="467561730f25fe09d5e6cd09a3e1f6aa759871c657a57602947c716d9be2c583"
 
 # renovate: datasource=github-releases depName=anchore/syft
-SYFT_VERSION="1.57.2"
+SYFT_VERSION="1.58.0"
 SYFT_SHA256="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
 
 # renovate: datasource=github-releases depName=google/go-containerregistry
