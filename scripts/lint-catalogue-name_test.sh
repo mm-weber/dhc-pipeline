@@ -254,6 +254,14 @@ value=https://github.com/acme/catalogue-fork/.github/workflows/rescan.yml@refs/h
 fresh; policy re-attester "identity: $value"
 disagrees "a signer identity that begins with the repository's text, but not at a slash, fails by file and line: https://github.com/acme/catalogue-fork is another repository, one annotation at catalogue-policy.yaml line 18 with its key, its value, the declared source repository and Req 7.18" catalogue-policy.yaml 18 verification.roles.re-attester.identity "$value" "$SOURCE"
 
+# 3: a provenance expectation, the builder identity, that names another repository fails, by file and line (Req 7.18).
+# the builder identity is the builder a provenance statement has to name, and it is the releaser's identity: a fork edits the two together.
+# left on another repository alone, both signer identities agree, so a script that reads the roles and stops there passes the tree.
+# line 28 of the policy file, the first of the expectations: the build type on the line behind it is an address too and is no place
+value=https://github.com/elsewhere/catalogue/.github/workflows/build.yml@refs/heads/main
+fresh; policy builder "builder_identity: $value"
+disagrees "a builder identity on another repository fails by file and line: one annotation at catalogue-policy.yaml line 28 with its key, its value, the declared source repository and Req 7.18, no other place named, no all-green line" catalogue-policy.yaml 28 verification.provenance.expectations.builder_identity "$value" "$SOURCE"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-catalogue-name tests passed"
