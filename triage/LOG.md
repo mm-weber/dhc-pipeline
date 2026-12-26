@@ -7483,3 +7483,16 @@ error before anything is written.
 
 **Next.** Task 12.1 reads this entry for a copy's first commit. Steps 6 and 7
 of RFC 0003's proposal are in no task yet.
+
+## 2026-12-26: DRILL, CVE-2026-999674, a made-up claim so that the notices are read live (Req 6.77)
+
+*Images: grafana, read only; no statement recorded. Req 6.77.*
+
+**This entry is a drill.** CVE-2026-999674 does not exist. The entry and its
+statement, `triage/vex/CVE-2026-999674.openvex.json`, stand on one pull request
+that is closed without a merge. They are there so that `build.yml` reads the
+published grafana image on both platforms and prints its notices.
+
+Evidence kind: function-table
+
+No report is cited, so validate is red by Req 6.74, as it should be.
