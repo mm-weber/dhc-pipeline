@@ -21,22 +21,24 @@
 # it agrees when its value is the source repository itself or starts with the
 # source repository and one slash. So under https://github.com/acme/catalogue
 # the value https://github.com/acme/catalogue-fork/issues does not agree (the
-# repository's text, and no slash behind it). A place whose key is absent is
-# not judged, and no key but these is a place: an issuer, a build type, a
-# package repository or an upstream source names another address and is no
-# fault.
+# repository's text, and no slash behind it), and under ghcr.io/acme/dhc a
+# control at ghcr.io/acme/dhc-fork/alpha is outside. A place whose key is
+# absent is not judged, and no key but these is a place: an issuer, a build
+# type, a package repository or an upstream source names another address and
+# is no fault.
 #   Exit 0: every place read agrees. One line on standard output that starts
 #     with 'lint-catalogue-name: ' and cites Req 7.18. No ::error line.
 #   Exit 1: one line per disagreeing place, on standard output, of the shape
 #     ::error file=<path relative to root>,line=<line of that value in the file>::lint-catalogue-name: <what and which key> '<value>' ... '<the declared name>' ... Req 7.18)
 #     The declared name is the one the place is held to: the namespace for the
-#     control, the source repository for every other place. For the policy
-#     file the path is catalogue-policy.yaml and the key is named dotted, a
-#     role by its name as written (verification.roles.re-attester.identity);
-#     for a definition the path is image/<name>/image.yaml and the line names
-#     <name>, the definition's directory under image/, and the key. A place
-#     that agrees is not named, and no line of the exit 0 shape stands beside
-#     a fault.
+#     control, the source repository for every other place. The control's
+#     line does not hold the source repository in single quotes. For the
+#     policy file the path is catalogue-policy.yaml and the key is named
+#     dotted, a role by its name as written
+#     (verification.roles.re-attester.identity); for a definition the path is
+#     image/<name>/image.yaml and the line names <name>, the definition's
+#     directory under image/, and the key. A place that agrees is not named,
+#     and no line of the exit 0 shape stands beside a fault.
 #   Exit 2: nothing could be judged. One line on standard error that starts
 #     with '::error::lint-catalogue-name: ', names the cause and cites
 #     Req 7.18, and no verdict line on standard output. The causes: no
@@ -57,6 +59,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-catalogue-name.sh"
 SOURCE=https://github.com/acme/catalogue
 NAMESPACE=ghcr.io/acme/dhc
+DIGEST=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 FAILURES=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
@@ -98,7 +101,7 @@ policy() { # pairs, each a place and the line written there behind its indent
   local reattester="identity: $SOURCE/.github/workflows/rescan.yml@refs/heads/main"
   local builder="builder_identity: $SOURCE/.github/workflows/build.yml@refs/heads/main"
   local source="source_repository: $SOURCE"
-  local control="control: $NAMESPACE/alpha@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  local control="control: $NAMESPACE/alpha@$DIGEST"
   while [ $# -gt 0 ]; do
     case "$1" in
       registry) registry="$2" ;; releaser) releaser="$2" ;; re-attester) reattester="$2" ;;
@@ -221,14 +224,17 @@ agrees() { # name
 # the value, the declared name the place is held to, the two each in the single quotes the message puts it in, and Req 7.18.
 # The quotes are part of the needles: a value that begins with the declared name's text holds that text, and would stand for it without them.
 # One ::error line on either stream and no more: every other place agrees and is not named. And no all-green line: a run that names a fault
-# does not say beside it that the tree passes
-disagrees() { # name, the file under the root, the line of the value in it, the key as the line names it, the value, the declared name
-  local name="$1" start="::error file=$2,line=$3::lint-catalogue-name: " key="$4" value="$5" declared="$6" errors green
+# does not say beside it that the tree passes. Where the case gives the other declared name too, the one the place is not held to, no line of
+# that start holds it in single quotes: a script that holds a place to the wrong name, or prints both, puts it there
+disagrees() { # name, the file under the root, the line of the value in it, the key as the line names it, the value, the declared name, the other declared name if the case gives it
+  local name="$1" start="::error file=$2,line=$3::lint-catalogue-name: " key="$4" value="$5" declared="$6" other="${7:-}" errors green
   run
   errors=$(grep -cF -- "::error" <<<"$seen")
   green=$(grep -c '^lint-catalogue-name: ' <<<"$out")
   if ! one_line "$out" "$start" "$key" "'$value'" "'$declared'" "Req 7.18"; then
     fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$key', '$value' and '$declared', the two each in single quotes, and 'Req 7.18'" "$seen"
+  elif [ -n "$other" ] && one_line "$out" "$start" "'$other'"; then
+    fail "$name" "exit=$rc; the line of standard output that starts with '$start' holds '$other' in single quotes, the declared name this place is not held to" "$seen"
   elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines hold '::error', wanted 1: one place disagrees, and the places that agree are not named" "$seen"
   elif [ "$green" -ne 0 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-catalogue-name: ', the all-green line beside a fault" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
@@ -261,6 +267,21 @@ disagrees "a signer identity that begins with the repository's text, but not at 
 value=https://github.com/elsewhere/catalogue/.github/workflows/build.yml@refs/heads/main
 fresh; policy builder "builder_identity: $value"
 disagrees "a builder identity on another repository fails by file and line: one annotation at catalogue-policy.yaml line 28 with its key, its value, the declared source repository and Req 7.18, no other place named, no all-green line" catalogue-policy.yaml 28 verification.provenance.expectations.builder_identity "$value" "$SOURCE"
+
+# 4: the unsigned control digest outside the registry namespace fails, by file and line (Req 7.18).
+# the control is a digest that carries no signature, under a catalogue repository so that the rendered image check matches it. It is held to
+# the namespace, verification.registry, and not to the source repository: its line names the namespace, in quotes, as the name it is held to
+# under another owner on the same host, the repository and the digest behind it as they were: line 34, the last of the policy file, with a
+# comment on the line before it that holds the key's word. Both signer identities and the builder identity agree, so a script that stops at
+# the source repository's places passes the tree, and one that prints the source repository as the control's declared name fails on that name
+value=ghcr.io/elsewhere/dhc/alpha@$DIGEST
+fresh; policy control "control: $value"
+disagrees "the control digest under another namespace fails by file and line: one annotation at catalogue-policy.yaml line 34 with its key, its value, the declared namespace and Req 7.18, the source repository not named in quotes, no other place named, no all-green line" catalogue-policy.yaml 34 verification.control "$value" "$NAMESPACE" "$SOURCE"
+# a namespace whose name begins with the declared one's text, and no slash behind that text: a script that asks only whether the control
+# begins with the namespace takes it for inside
+value=ghcr.io/acme/dhc-fork/alpha@$DIGEST
+fresh; policy control "control: $value"
+disagrees "a control digest that begins with the namespace's text, but not at a slash, fails by file and line: ghcr.io/acme/dhc-fork is another namespace, one annotation at catalogue-policy.yaml line 34 with its key, its value, the declared namespace and Req 7.18, the source repository not named in quotes" catalogue-policy.yaml 34 verification.control "$value" "$NAMESPACE" "$SOURCE"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
