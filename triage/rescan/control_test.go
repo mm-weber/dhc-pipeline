@@ -2,6 +2,8 @@ package rescan
 
 import (
 	"bytes"
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -473,6 +475,110 @@ func TestControlDocument_AsksAPlusInOneSpelling(t *testing.T) {
 			if got := documentComponents(ControlCheck{Document: doc}); !slices.Equal(got, want) {
 				t.Errorf("SBOM spelled %s: the document asks %+v, want %+v:\n%s", plus, got, want, doc)
 			}
+		}
+	})
+}
+
+// -----------------------------------------------------------------------------
+// an apk package, its operating system and its source package (Req 6.78)
+// -----------------------------------------------------------------------------
+
+// The scanner says nothing about an apk package asked without the image's
+// operating system or without the package's source. The components are read as
+// raw objects: a key that must not be there counts like one that must.
+func TestControlDocument_AnApkPackageNamesItsSourceAndItsSystem(t *testing.T) {
+	system := SBOMComponent{Type: "operating-system", Name: "alpine", Version: "3.18.3"}
+	libcrypto := SBOMComponent{Type: "library", Name: "libcrypto3", Version: "3.1.4-r0",
+		PURL: "pkg:apk/alpine/libcrypto3@3.1.4-r0?arch=x86_64&distro=alpine-3.18.3&upstream=openssl"}
+	// No upstream qualifier: the package is its own source.
+	openssh := SBOMComponent{Type: "library", Name: "openssh", Version: "9.3_p2-r3",
+		PURL: "pkg:apk/alpine/openssh@9.3_p2-r3?arch=x86_64&distro=alpine-3.18.3"}
+	// Named like the operating system, and no apk package.
+	npm := SBOMComponent{Type: "library", Name: "alpine", Version: "1.0", PURL: "pkg:npm/alpine@1.0.0"}
+	sbom := []SBOMComponent{system, libcrypto, npm}
+	issue := func(name, installed, fixed string) CVEIssue {
+		return CVEIssue{Number: 92, ID: "CVE-2023-5363", State: "open", Images: []string{grafanaRepo},
+			Packages: []Package{{Name: name, Installed: installed, Fixed: fixed}}}
+	}
+
+	const (
+		entry   = `{"type":"operating-system","bom-ref":"os","name":"alpine","version":"3.18.3"}`
+		control = "pkg:apk/alpine/libcrypto3@3.1.2-r0?arch=x86_64&distro=alpine-3.18.3&upstream=openssl"
+	)
+	components := func(t *testing.T, doc []byte) []map[string]any {
+		t.Helper()
+		var parsed struct {
+			Components []map[string]any `json:"components"`
+		}
+		if err := json.Unmarshal(doc, &parsed); err != nil {
+			t.Fatalf("%v:\n%s", err, doc)
+		}
+		return parsed.Components
+	}
+
+	for _, tc := range []struct {
+		name string
+		is   CVEIssue
+		sbom []SBOMComponent
+		want []string // the components asked, in their order
+	}{
+		{"with an upstream", issue("libcrypto3", "3.1.2-r0", "3.1.4-r0"), sbom, []string{
+			entry,
+			`{"type":"library","bom-ref":"` + control + `","name":"libcrypto3","version":"3.1.2-r0","purl":"` + control + `",
+				"properties":[{"name":"aquasecurity:trivy:SrcName","value":"openssl"},{"name":"aquasecurity:trivy:SrcVersion","value":"3.1.2-r0"}]}`,
+			`{"type":"library","bom-ref":"` + libcrypto.PURL + `","name":"libcrypto3","version":"3.1.4-r0","purl":"` + libcrypto.PURL + `",
+				"properties":[{"name":"aquasecurity:trivy:SrcName","value":"openssl"},{"name":"aquasecurity:trivy:SrcVersion","value":"3.1.4-r0"}]}`,
+		}},
+		{"without an upstream", issue("openssh", "9.3_p1-r3", "9.3_p2-r3"), []SBOMComponent{system, openssh}, []string{
+			entry,
+			`{"type":"library","bom-ref":"pkg:apk/alpine/openssh@9.3_p1-r3?arch=x86_64&distro=alpine-3.18.3","name":"openssh","version":"9.3_p1-r3",
+				"purl":"pkg:apk/alpine/openssh@9.3_p1-r3?arch=x86_64&distro=alpine-3.18.3",
+				"properties":[{"name":"aquasecurity:trivy:SrcName","value":"openssh"},{"name":"aquasecurity:trivy:SrcVersion","value":"9.3_p1-r3"}]}`,
+			`{"type":"library","bom-ref":"` + openssh.PURL + `","name":"openssh","version":"9.3_p2-r3","purl":"` + openssh.PURL + `",
+				"properties":[{"name":"aquasecurity:trivy:SrcName","value":"openssh"},{"name":"aquasecurity:trivy:SrcVersion","value":"9.3_p2-r3"}]}`,
+		}},
+		// The operating-system entry is no occurrence of a package named like it.
+		{"a package named like the system", issue("alpine", "0.9.0", ""), sbom, []string{
+			entry,
+			`{"type":"library","bom-ref":"pkg:npm/alpine@0.9.0","name":"alpine","version":"0.9.0","purl":"pkg:npm/alpine@0.9.0"}`,
+			`{"type":"library","bom-ref":"pkg:npm/alpine@1.0.0","name":"alpine","version":"1.0","purl":"pkg:npm/alpine@1.0.0"}`,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, _, ok := controlDocument(tc.is, grafanaAmd, tc.sbom)
+			if !ok {
+				t.Fatal("ok is false, want a document")
+			}
+			var want []map[string]any
+			if err := json.Unmarshal([]byte("["+strings.Join(tc.want, ",")+"]"), &want); err != nil {
+				t.Fatal(err)
+			}
+			if got := components(t, doc); !reflect.DeepEqual(got, want) {
+				t.Errorf("the document asks %d components, want %d:\n%s\nwant:\n%s", len(got), len(want), doc, strings.Join(tc.want, "\n"))
+			}
+			// The & of a package URL stays readable in the evidence.
+			if strings.Contains(string(doc), `\u0026`) {
+				t.Errorf("the document holds an escaped &:\n%s", doc)
+			}
+			if tc.name == "with an upstream" && !strings.Contains(string(doc), "&upstream=openssl") {
+				t.Errorf("the document lacks &upstream=openssl:\n%s", doc)
+			}
+		})
+	}
+
+	// The scanner is silent on apk without the entry, the control included, so
+	// the close is not graded fixed. The document is written all the same.
+	t.Run("no operating-system entry", func(t *testing.T) {
+		doc, _, ok := controlDocument(issue("libcrypto3", "3.1.2-r0", "3.1.4-r0"), grafanaAmd, []SBOMComponent{libcrypto})
+		if !ok {
+			t.Fatal("ok is false, want a document")
+		}
+		asked := components(t, doc)
+		if !slices.ContainsFunc(asked, func(c map[string]any) bool { return c["bom-ref"] == control }) {
+			t.Errorf("the document lacks the control %s:\n%s", control, doc)
+		}
+		if slices.ContainsFunc(asked, func(c map[string]any) bool { return c["type"] == "operating-system" || c["bom-ref"] == "os" }) {
+			t.Errorf("the document holds an operating-system entry the SBOM lacks:\n%s", doc)
 		}
 	})
 }

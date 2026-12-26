@@ -17,11 +17,17 @@ import (
 )
 
 type controlComponent struct {
-	Type    string `json:"type"`
-	BOMRef  string `json:"bom-ref"`
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	PURL    string `json:"purl"`
+	Type       string              `json:"type"`
+	BOMRef     string              `json:"bom-ref"`
+	Name       string              `json:"name"`
+	Version    string              `json:"version"`
+	PURL       string              `json:"purl,omitempty"`       // the operating system has none
+	Properties *[2]controlProperty `json:"properties,omitempty"` // a pointer keeps components comparable
+}
+
+type controlProperty struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // packageCheck is what one document asks about one recorded package.
@@ -90,6 +96,26 @@ func readableVersion(purl string) bool {
 	return false
 }
 
+// sourceProperties names the source package of an apk package and its version.
+// The scanner lists apk findings by source and is silent on a package asked
+// without it. Other kinds need neither.
+func sourceProperties(name, purl string) *[2]controlProperty {
+	if !strings.HasPrefix(purl, "pkg:apk/") {
+		return nil
+	}
+	_, version, rest := purlParts(purl)
+	if v, err := url.PathUnescape(version); err == nil {
+		version = v
+	}
+	qualifiers, _, _ := strings.Cut(strings.TrimPrefix(rest, "?"), "#")
+	// In a package URL a "+" is itself and no space, as in the source gtk+3.0.
+	q, err := url.ParseQuery(strings.ReplaceAll(qualifiers, "+", "%2B"))
+	if err == nil && q.Get("upstream") != "" {
+		name = q.Get("upstream")
+	}
+	return &[2]controlProperty{{"aquasecurity:trivy:SrcName", name}, {"aquasecurity:trivy:SrcVersion", version}}
+}
+
 // controlDocument is the CycloneDX document asked about one issue on one
 // manifest. ok is false when there is nothing to ask: no component is named
 // like a package with a recorded version. The same inputs give the same bytes,
@@ -100,7 +126,8 @@ func controlDocument(is CVEIssue, manifest string, sbom []SBOMComponent) (doc []
 	add := func(c SBOMComponent) {
 		if !added[c.PURL] {
 			added[c.PURL] = true
-			components = append(components, controlComponent{Type: c.Type, BOMRef: c.PURL, Name: c.Name, Version: c.Version, PURL: c.PURL})
+			components = append(components, controlComponent{Type: c.Type, BOMRef: c.PURL, Name: c.Name, Version: c.Version, PURL: c.PURL,
+				Properties: sourceProperties(c.Name, c.PURL)})
 		}
 	}
 	byPackage = map[string]packageCheck{}
@@ -135,6 +162,11 @@ func controlDocument(is CVEIssue, manifest string, sbom []SBOMComponent) (doc []
 	}
 	if len(byPackage) == 0 {
 		return nil, nil, false
+	}
+	// The image's operating system: without it the scanner is silent on apk.
+	if i := slices.IndexFunc(sbom, func(c SBOMComponent) bool { return c.Type == "operating-system" }); i >= 0 {
+		system := controlComponent{Type: sbom[i].Type, BOMRef: "os", Name: sbom[i].Name, Version: sbom[i].Version}
+		components = slices.Insert(components, 0, system)
 	}
 
 	var b bytes.Buffer
