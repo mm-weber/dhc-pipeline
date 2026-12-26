@@ -12,20 +12,24 @@ import (
 // Evidence is what one close or reopen of a cve issue rests on. Digests are
 // written in full and an empty list is a list, never null.
 type Evidence struct {
-	SchemaVersion int                `json:"schema_version"`
-	Issue         int                `json:"issue"`
-	ID            string             `json:"id"`
-	Action        string             `json:"action"` // close | reopen
-	Reason        string             `json:"reason"` // absent | covered | reported
-	Label         string             `json:"label,omitempty"`
-	Scanner       EvidenceScanner    `json:"scanner"`
-	FiledAgainst  []string           `json:"filed_against"`      // the images the issue named when filed
-	Examined      []ExaminedDigest   `json:"examined"`           // every supported digest examined
-	Outside       []OutsideFinding   `json:"outside_aperture"`   // the reports of the finding below the decision aperture
-	Earlier       []EarlierEvidence  `json:"earlier_reports"`    // the reports attested before today that were counted (FR-3)
-	SBOM          *SBOMEvidence      `json:"sbom,omitempty"`     // nil on evidence that reads no SBOM, never on a close on absence
-	Covering      []CoveringArtifact `json:"covering,omitempty"` // what covers the finding, on a close on coverage only
-	Reported      []ReportedFinding  `json:"reported,omitempty"` // the attested reports that name the finding, on a reopen only
+	SchemaVersion int             `json:"schema_version"`
+	Issue         int             `json:"issue"`
+	ID            string          `json:"id"`
+	Action        string          `json:"action"` // close | reopen
+	Reason        string          `json:"reason"` // absent | covered | reported
+	Label         string          `json:"label,omitempty"`
+	Scanner       EvidenceScanner `json:"scanner"`
+	FiledAgainst  []string        `json:"filed_against"` // the images the issue named when filed
+	// How many images that list left out when filed, and of how many (Req 6.75);
+	// both absent for a whole list.
+	FiledAgainstLeftOut int                `json:"filed_against_left_out,omitempty"`
+	FiledAgainstTotal   int                `json:"filed_against_total,omitempty"`
+	Examined            []ExaminedDigest   `json:"examined"`           // every supported digest examined
+	Outside             []OutsideFinding   `json:"outside_aperture"`   // the reports of the finding below the decision aperture
+	Earlier             []EarlierEvidence  `json:"earlier_reports"`    // the reports attested before today that were counted (FR-3)
+	SBOM                *SBOMEvidence      `json:"sbom,omitempty"`     // nil on evidence that reads no SBOM, never on a close on absence
+	Covering            []CoveringArtifact `json:"covering,omitempty"` // what covers the finding, on a close on coverage only
+	Reported            []ReportedFinding  `json:"reported,omitempty"` // the attested reports that name the finding, on a reopen only
 }
 
 // EvidenceScanner is the scanner and the vulnerability database of the run.
@@ -109,17 +113,19 @@ type PackageFound struct {
 // the digests whose earlier reports are listed.
 func baseEvidence(is CVEIssue, action, reason, label string, examined, earlier []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
 	e := Evidence{
-		SchemaVersion: 1,
-		Issue:         is.Number,
-		ID:            is.ID,
-		Action:        action,
-		Reason:        reason,
-		Label:         label,
-		Scanner:       EvidenceScanner{Version: scanner.Version, DBUpdatedAt: scanner.DBUpdatedAt},
-		FiledAgainst:  listOf(is.Images),
-		Examined:      []ExaminedDigest{},
-		Outside:       []OutsideFinding{},
-		Earlier:       []EarlierEvidence{},
+		SchemaVersion:       1,
+		Issue:               is.Number,
+		ID:                  is.ID,
+		Action:              action,
+		Reason:              reason,
+		Label:               label,
+		Scanner:             EvidenceScanner{Version: scanner.Version, DBUpdatedAt: scanner.DBUpdatedAt},
+		FiledAgainst:        listOf(is.Images),
+		FiledAgainstLeftOut: is.LeftOut,
+		FiledAgainstTotal:   is.Affected,
+		Examined:            []ExaminedDigest{},
+		Outside:             []OutsideFinding{},
+		Earlier:             []EarlierEvidence{},
 	}
 	for _, d := range examined {
 		e.Examined = append(e.Examined, ExaminedDigest{Repository: d.repo, Digest: d.index, Tags: listOf(d.tags), Manifests: listOf(d.manifests)})

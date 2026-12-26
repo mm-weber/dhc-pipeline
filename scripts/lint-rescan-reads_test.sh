@@ -278,6 +278,18 @@ LIFECYCLE_PLACE=after-reattest   # after-reattest | before-reattest: where the l
 # default; case 65d drops createdAt for one variant and restores it.
 LIFECYCLE_ISSUES_GOOD='gh issue list --state all --label cve --limit 2000 --json number,state,body,labels,createdAt > "$OUT/lifecycle/issues.json"'
 LIFECYCLE_ISSUES="$LIFECYCLE_ISSUES_GOOD"  # the lifecycle_evidence step's line listing every cve issue, open and closed
+# The step that files the new cve issues (Req 6.76; R12): as in the real
+# rescan.yml, step file_issues, after step report, reads the aperture and
+# calls scripts/file-cve-issues.sh, keeping its exit code in rc, hands its two
+# counts to GITHUB_OUTPUT and ends with exit "$rc". reads_wf writes it by
+# default; case 103 overrides one variable for one variant each and restores it.
+FILE_APERTURE_GOOD='aperture=$(scripts/triage-policy.sh . aperture)'
+FILE_CALL_GOOD='scripts/file-cve-issues.sh "$OUT/issues.json" "$aperture" > "${RUNNER_TEMP}/file-cve-issues.txt" || rc=$?'
+FILE_EXIT_GOOD='exit "$rc"'
+FILE_APERTURE="$FILE_APERTURE_GOOD"  # the file_issues step's line reading the aperture
+FILE_CALL="$FILE_CALL_GOOD"          # the file_issues step's call of the script
+FILE_EXIT="$FILE_EXIT_GOOD"          # the file_issues step's last line
+FILE_MORE=()                         # more lines of that step before the call; none in the good workflow
 reads_wf() { # map read line, ids read line, reattest if:, report if:
   local check=('      - name: every platform manifest was scanned' '        id: unscanned' "        if: always() && steps.scan.outcome == 'success'" \
                '        run: |' '          set -euo pipefail' "          $UNSCANNED_CHECK")
@@ -314,6 +326,10 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '      - name: fill in the EPSS and KEV cells of open cve issues' '        id: refresh' "        if: always() && steps.dedup.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $REFRESH_READ" '          mv "$RUNNER_TEMP/open-bodies.json" "$OUT/open-bodies.json"' "          $REFRESH_EPSS" \
      '      - name: build issue set' '        id: report' "        if: $4" '        run: true' \
+     '      - name: file new-CVE issues' '        id: file_issues' "        if: always() && steps.report.outcome == 'success' && steps.report.outputs.count != '0'" \
+     '        env:' '          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}' \
+     '        run: |' '          set -euo pipefail' "          $FILE_APERTURE" '          rc=0' "${FILE_MORE[@]}" "          $FILE_CALL" \
+     '          cat "${RUNNER_TEMP}/file-cve-issues.txt" >> "$GITHUB_OUTPUT"' "          $FILE_EXIT" \
      '      - name: previous status issue' '        id: status_previous' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
      '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" "          $STATUS_ANSWER" \
      "          $BRANCH_READ" "          $STORE_FETCH" "          $STATUS_HANDOFF" "            $STORE_OUT" "          $STATUS_OUT_CLOSE" \
@@ -2796,6 +2812,39 @@ DOWNLOAD=(); download_refused "a lifecycle-apply that never downloads the decide
 DOWNLOAD=("${DOWNLOAD_GOOD[@]/name: lifecycle-actions/name: lifecycle}"); download_refused "the download of an artifact with another name"
 DOWNLOAD=("${DOWNLOAD_GOOD[@]/path: lifecycle/path: actions}"); download_refused "the download into another folder"
 DOWNLOAD=(); APPLY_MORE=("${DOWNLOAD_GOOD[@]}"); download_refused "the download after the script's call"
+
+# 103: the new cve issues are filed by the tested script (Req 6.76; R12): a
+#      shell loop over gh in the workflow is run by no test, and one refused
+#      issue ended it with the rest unfiled. Step file_issues calls
+#      scripts/file-cve-issues.sh on a line that ends '|| rc=$?', the step
+#      holds no other '||', its run block ends with exit "$rc", and it holds
+#      no gh issue create and no gh label create of its own. Each variant
+#      breaks one of these; the loop and the label create stand beside the
+#      good call, so only the last rule can refuse them
+reads_wf_good
+out=$("$LINT" "$SB/rescan.yml" 2>&1); rc=$?
+expect "R12: step file_issues calling the script, keeping rc and ending with exit \"\$rc\" passes" 0 "$rc" "$out"
+FILE_MORE=('          gh label create cve --color B60205 --description "CVE tracked by the rescan cron" 2> /dev/null'
+  '          jq -c '"'"'.[]'"'"' "$OUT/issues.json" | while read -r issue; do'
+  '            gh issue create --title "$(jq -r .title <<<"$issue")" --body "$(jq -r .body <<<"$issue")"'
+  '          done')
+reads_wf_good; FILE_MORE=()
+store_refused "R12: a step file_issues that still loops over gh issue create fails naming the step and the command" "step 'file_issues'" "gh issue create" "R12"
+store_refused "R12: a step file_issues that creates a label itself fails naming the step and the command" "step 'file_issues'" "gh label create" "R12"
+FILE_CALL="$FILE_CALL_GOOD || true"; reads_wf_good; FILE_CALL="$FILE_CALL_GOOD"
+store_refused "R12: the script's call with '|| true' behind it fails naming the step and the '||'" "step 'file_issues'" "||" "R12"
+FILE_CALL="${FILE_CALL_GOOD/'rc=$?'/true}"; reads_wf_good; FILE_CALL="$FILE_CALL_GOOD"
+store_refused "R12: '|| true' in the place of '|| rc=\$?' (a refused issue ends green) fails naming the step and the '||'" "step 'file_issues'" "||" "R12"
+FILE_APERTURE="$FILE_APERTURE_GOOD || aperture=HIGH"; reads_wf_good; FILE_APERTURE="$FILE_APERTURE_GOOD"
+store_refused "R12: a second '||' in the step, on the read of the aperture, fails naming the step and the '||'" "step 'file_issues'" "||" "R12"
+for end in 'true' "$FILE_EXIT_GOOD${NL}${IND}echo filed"; do
+  FILE_EXIT="$end"; reads_wf_good; FILE_EXIT="$FILE_EXIT_GOOD"
+  store_refused "R12: a step file_issues that ends with '${end//"$NL$IND"/; }' fails naming the step and the last command" "step 'file_issues'" "$FILE_EXIT_GOOD" "R12"
+done
+reads_wf_good
+grep -vxF '        id: file_issues' "$SB/rescan.yml" > "$SB/no-file-issues.yml"
+out=$("$LINT" "$SB/no-file-issues.yml" 2>&1); rc=$?
+expect "a workflow without the step id file_issues is refused by name" 1 "$rc" "$out" "::error file=$SB/no-file-issues.yml::" 'no step with `id: file_issues`'
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

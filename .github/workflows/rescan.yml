@@ -966,6 +966,10 @@ jobs:
                 echo "::endgroup::"
               done
 
+      # A script files the issues, not a shell loop here: its suite runs it
+      # (scripts/file-cve-issues_test.sh), and one refused issue leaves the
+      # others still filed (Req 6.76). Its exit code is kept until the counts
+      # are handed on to the summary (rule R12 of scripts/lint-rescan-reads.sh).
       - name: file new-CVE issues (Req 6.3)
         id: file_issues
         if: always() && steps.report.outcome == 'success' && steps.report.outputs.count != '0'
@@ -973,22 +977,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Labels must exist before use; create idempotently.
-          gh label create cve               --color B60205 --description "CVE tracked by the rescan cron" 2>/dev/null || true
-          gh label create security          --color D93F0B --description "Security finding" 2>/dev/null || true
-          # One label per aperture severity (Req 6.49): a fork's wider
-          # aperture files issues under labels that exist.
-          for sev in $(scripts/triage-policy.sh . aperture | tr ',' ' '); do
-            case "$sev" in CRITICAL) color=B60205 ;; HIGH) color=FBCA04 ;; *) color=0E8A16 ;; esac
-            gh label create "severity:$(printf '%s' "$sev" | tr '[:upper:]' '[:lower:]')" --color "$color" --description "${sev} severity" 2>/dev/null || true
-          done
-          jq -c '.[]' "$OUT/issues.json" | while read -r issue; do
-            title=$(jq -r '.title'  <<<"$issue")
-            body=$(jq -r '.body'    <<<"$issue")
-            labels=$(jq -r '.labels | join(",")' <<<"$issue")
-            echo "opening: ${title}"
-            gh issue create --title "$title" --body "$body" --label "$labels"
-          done
+          aperture=$(scripts/triage-policy.sh . aperture)
+          rc=0
+          scripts/file-cve-issues.sh "$OUT/issues.json" "$aperture" > "${RUNNER_TEMP}/file-cve-issues.txt" || rc=$?
+          cat "${RUNNER_TEMP}/file-cve-issues.txt" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
       # Task 18.4 (Req 2.29, 2.30): which of the supported digests carry a SLSA
       # provenance attestation the verification policy would admit. Asked of
@@ -1342,7 +1335,7 @@ jobs:
               echo "- enumerated: $(wc -l < "$OUT/enumeration.tsv") platform manifest rows, $(cut -f1 "$OUT/enumeration.tsv" | sort -u | wc -l) repositories, $(cut -f1,2 "$OUT/enumeration.tsv" | sort -u | wc -l) tags ($(awk -F'\t' '$6=="superseded"' "$OUT/enumeration.tsv" | cut -f1,2 | sort -u | wc -l) superseded)"
             fi
             echo "- platform manifests scanned: ${{ steps.scan.outputs.scanned || 0 }} (failed: ${{ steps.scan.outputs.failed || 0 }})"
-            echo "- new CVE issues filed: ${{ steps.report.outputs.count || 0 }}"
+            echo "- new CVE issues filed: ${{ steps.file_issues.outputs.filed || 0 }} of ${{ steps.report.outputs.count || 0 }} built"
             # F18, F19: the fill-in step's count, from its outputs. They are
             # written after its last edit, so an empty one means the step
             # did not run or did not finish.

@@ -7218,3 +7218,43 @@ run logs cannot be opened from the devcontainer.
 push to main since 2026-12-01 ran it with none leaving. A base that cannot be
 read, and a main that was rewritten: `scripts/base-tree_test.sh` and the step's
 own lines hold those.
+
+## 2026-12-25: a cve issue's body within GitHub's limit, and a refused issue that stops nothing (task 26.6)
+
+*Images: none (the rescan's own record). Req 6.3, 6.56 reworded, 6.75, 6.76
+new. Built and tested here, not yet run on main.*
+
+**The fault.** The row "Affected images" of a new cve issue named every platform
+manifest in full. With one finding in every image the body passes the 65,536
+characters GitHub documents at about 285 images. The filing step looped over
+`gh issue create`, so the first issue that failed ended it: the later ones were
+not filed, and the next day met the same issue first. At today's seven
+definitions no body is near the limit (#547, five images: 1,896 characters).
+
+**What the rescan does now.**
+
+1. The row names each affected repository once, sorted, without tag or digest.
+2. The whole body is held to 60,000 bytes. Names that do not fit are left out
+   from the end, and a second row, `Images left out`, counts them.
+3. An issue with such a row that closes on absence is graded `resolved:absent`,
+   with the count in its comment and evidence file. The images left out are not
+   named, so their SBOMs cannot grade it.
+4. `scripts/file-cve-issues.sh` files the issues, each body as a file. One that
+   is not opened is named by its finding's id, the others are still opened and
+   the step is red. A later rescan that still reports the finding files it.
+5. The summary reads "new CVE issues filed: N of M built". It used to print how
+   many were built.
+
+**What does not change.** Which findings get an issue, its title and labels.
+The reporter's JSON keeps every platform manifest, which the Grype step scans.
+A close on coverage, and the grade of every issue filed before: its row of tags
+or digests is read as it was.
+
+**Measured on generated data**, two manifests per image and repository
+references of 44 characters: 1,000 images give a body of 46,600 bytes where it
+was 236,600. 1,291 images still fit, 59,986 bytes. At 1,500 images 1,290 are
+named and 210 left out, 59,974 bytes.
+
+**Not seen live.** An issue filed through the script, and the later close of one
+whose row holds names only. Ledger rows 6.75 and 6.76 wait for them. A cut list
+and an issue GitHub refuses are proved by test alone.

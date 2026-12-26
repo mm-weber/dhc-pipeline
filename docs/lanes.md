@@ -984,7 +984,7 @@ flowchart TB
     REP["Build the issue set, the tested reporter:<br/>new findings within the aperture<br/>Req 6.3 · Decision 7"]
     ANY{"Any new finding?"}
     GRY["Grype second opinion on each CRITICAL,<br/>in the log · a convention, Req 9.11 to 9.13"]
-    FILE["File one issue per new finding: severity,<br/>EPSS score or why there is none,<br/>KEV with the day of listing,<br/>affected images · Req 6.3"]
+    FILE["File one issue per new finding: severity,<br/>EPSS score or why there is none,<br/>KEV with the day of listing,<br/>affected repositories, each once,<br/>in a body of at most 60,000 bytes;<br/>one not opened is named and stops<br/>none of the others · Req 6.3, 6.75, 6.76"]
     NEW(["New cve issues: a person decides<br/>by pull request, a statement,<br/>an exception or a fix · Req 6.4, 6.5, 6.7"])
     NONE(["Nothing filed"])
     NOSET(["No issue set today, named · Req 6.60"])
@@ -1007,7 +1007,7 @@ flowchart TB
 | Dedup | `rescan.yml`, step "dedup, already-filed CVE issues (open or closed)"; [`open-cve-issues.sh`](../scripts/open-cve-issues.sh) `filed` | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3, 6.65; the marker carries the scanner's id, a CVE or a GHSA advisory, never the title. Every cve issue counts, open or closed, read from every page of GitHub's plain list (finding F76): CVE-2026-100349 on kin-openapi in grafana, its issue closed and reported again on a day its reopen is held for missing evidence, is not filed a second time, and the next day its evidence counts the lifecycle reopens the closed issue (Req 6.57). A read that still fails after its retries fails this step by name and leaves no list, never an empty one, so no issue is filed that day |
 | Issue set | `rescan.yml`, step "build issue set (tested reporter)"; `cmd/rescan-report` in [`triage/rescan`](../triage/rescan/), reading the supported reports only | [rescan CVE issues](user-manual.md#rescan-cve-issues) | Req 6.3, 6.49, 6.60; Decision 7: the supported set only. A KEV file that cannot be read, or that parses without its list or with a `count` that differs from the list's length, ends the reporter with no issue printed (finding F19, F26); it once warned and filed issues saying "no" |
 | Grype | `rescan.yml`, step "Grype second opinion on CRITICAL (convention; Req 9.11 to 9.13)" | [rescan CVE issues](user-manual.md#rescan-cve-issues) | A convention beside the declared consumers of Req 9.11 to 9.13: a second scanner's reading of what is about to be filed, never a gate |
-| File | `rescan.yml`, step "file new-CVE issues (Req 6.3)" | [rescan CVE issues](user-manual.md#rescan-cve-issues), [the four treatments](user-manual.md#clearing-a-red-gate--the-four-treatments) | Req 6.3; the decision after it is Req 6.4, 6.5, 6.7 |
+| File | `rescan.yml`, step "file new-CVE issues (Req 6.3)"; [`file-cve-issues.sh`](../scripts/file-cve-issues.sh) | [rescan CVE issues](user-manual.md#rescan-cve-issues), [the four treatments](user-manual.md#clearing-a-red-gate--the-four-treatments) | Req 6.3, 6.75, 6.76; Decision 7: each body goes to `gh` as a file and names each repository once; an issue that is not opened is named by its finding's id, the others are still opened, the step is red, and a later rescan that still reports the finding files it (Req 6.65). The decision after it is Req 6.4, 6.5, 6.7 |
 
 ### The status issue and the page
 

@@ -28,18 +28,23 @@ type CVEIssue struct {
 	Images   []string  // what the issue named when filed
 	Packages []Package // name, installed version and fixed versions when filed
 	Filed    string    // when the issue was filed, RFC 3339 (gh's createdAt)
+	// LeftOut is how many repositories the images row left out when filed,
+	// Affected of how many (Req 6.75); both 0 for a body without that row.
+	LeftOut  int
+	Affected int
 }
 
 var (
 	markerRe  = regexp.MustCompile(`<!--\s*rescan-cve:\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*-->`)
 	imagesRe  = regexp.MustCompile(`(?m)^\|\s*Affected images\s*\|\s*(.*?)\s*\|\s*$`)
+	leftOutRe = regexp.MustCompile(`(?m)^\|\s*Images left out\s*\|\s*(\d+) of (\d+)\s*\|\s*$`)
 	packageRe = regexp.MustCompile("(?m)^- `([^`]+)` (\\S*) → (?:fixed in (.+?)|no fix available)\\s*$")
 )
 
 // ParseCVEIssue reads an issue the reporter filed: the marker is the finding
-// identity, the images row and the package lines are what it recorded at
-// filing time (the versions a bump is measured against). An issue without
-// the marker is not ours.
+// identity, the images row, the row counting the images left out of it and the
+// package lines are what it recorded at filing time (the versions a bump is
+// measured against). An issue without the marker is not ours.
 func ParseCVEIssue(number int, state string, labels []string, body string) (CVEIssue, bool) {
 	m := markerRe.FindStringSubmatch(body)
 	if m == nil {
@@ -52,6 +57,12 @@ func ParseCVEIssue(number int, state string, labels []string, body string) (CVEI
 				is.Images = append(is.Images, ref)
 			}
 		}
+	}
+	if lm := leftOutRe.FindStringSubmatch(body); lm != nil {
+		// Digits only, so Atoi fails on overflow alone, and then gives the
+		// largest int: the list still reads as cut.
+		is.LeftOut, _ = strconv.Atoi(lm[1])
+		is.Affected, _ = strconv.Atoi(lm[2])
 	}
 	for _, pm := range packageRe.FindAllStringSubmatch(body, -1) {
 		is.Packages = append(is.Packages, Package{Name: pm[1], Installed: pm[2], Fixed: strings.TrimSpace(pm[3])})
@@ -691,15 +702,21 @@ func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scann
 // version, `removed` when the packages left every SBOM, `absent` otherwise,
 // and never a claim without every examined manifest's SBOM in hand. The
 // SBOMs read are those of the images the issue names; an issue naming none
-// is read over every supported digest's (Req 6.56).
+// is read over every supported digest's (Req 6.56). An issue whose images row
+// was cut when it was filed (Req 6.75) is `absent` whatever the SBOMs say: the
+// repositories left out are not named, so their SBOMs are not read.
 func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs) (Evidence, string) {
 	manifests, sboms, named := issueManifests(is, examined, in.SBOMs)
 	var grade string
 	var lines []string
-	if len(is.Images) > 0 && len(manifests) == 0 {
+	switch {
+	case is.LeftOut > 0:
+		grade = "absent"
+		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: the issue's list of affected images was cut when it was filed, %d of %d left out, and the SBOMs of the images left out are not read", is.LeftOut, is.Affected)}
+	case len(is.Images) > 0 && len(manifests) == 0:
 		grade = "absent"
 		lines = []string{fmt.Sprintf("- no bump is claimed, the finding is absent from every report: none of the issue's images holds a supported digest today (%s)", strings.Join(named, ", "))}
-	} else {
+	default:
 		grade, lines = sbomGrade(is, manifests, sboms)
 	}
 	e := absentEvidence(is, in.labelFor(grade), examined, sightings, scanner, in)
@@ -709,11 +726,14 @@ func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanne
 
 // issueManifests picks the manifests whose SBOMs grade the issue: those of
 // the examined digests in the repositories the issue's images name, or every
-// examined manifest when the issue names no image (Req 6.56). The SBOM map
-// is cut to the same manifests, so a bump in another image's SBOM is never
-// read. named lists the repositories the issue names, in order.
+// examined manifest when the issue names no image and left none out (Req 6.56,
+// 6.75). The SBOM map is cut to the same manifests, so a bump in another image's
+// SBOM is never read. named lists the repositories the issue names, in order.
+// A cut list with no name gives no manifest: reading every SBOM for it would
+// take evidence from images it was perhaps never filed against, the defect of
+// #325.
 func issueManifests(is CVEIssue, examined []digestRef, all map[string][]SBOMComponent) (manifests []string, sboms map[string][]SBOMComponent, named []string) {
-	if len(is.Images) == 0 {
+	if len(is.Images) == 0 && is.LeftOut == 0 {
 		for _, d := range examined {
 			manifests = append(manifests, d.manifests...)
 		}

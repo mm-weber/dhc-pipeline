@@ -75,6 +75,67 @@ func issueCVEs(is []Issue) []string {
 	return out
 }
 
+// ---- fixtures of the body size tests (task 26.6.2) ----
+
+// everyImage is one finding under n repositories, each with two platform
+// manifests of its own.
+func everyImage(n int) []TrivyReport {
+	out := make([]TrivyReport, 0, 2*n)
+	for i := 0; i < n; i++ {
+		repo := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", i)
+		for p := 0; p < 2; p++ {
+			out = append(out, rep(fmt.Sprintf("%s@sha256:%064x", repo, 2*i+p),
+				vuln("CVE-2026-97047", "stdlib", "v1.27.4", "1.26.12, 1.27.5", "HIGH", "", "")))
+		}
+	}
+	return out
+}
+
+// threeImages is one finding under three repositories.
+func threeImages() []TrivyReport {
+	v := vuln("CVE-2024-4444", "p", "1", "2", "CRITICAL", "t", "https://x/4444")
+	return []TrivyReport{rep(alphaRef, v), rep(bravoRef, v), rep(charlieRef, v)}
+}
+
+// onlyIssue builds the reports' one issue, with no enrichment and no issue on
+// file.
+func onlyIssue(t *testing.T, reports []TrivyReport) Issue {
+	t.Helper()
+	return onlyIssueWithin(t, reports, 0)
+}
+
+// onlyIssueWithin is onlyIssue with a body budget; zero means the default.
+func onlyIssueWithin(t *testing.T, reports []TrivyReport, budget int) Issue {
+	t.Helper()
+	got := BuildIssues(Inputs{
+		Aperture:   defaultAperture,
+		Reports:    reports,
+		EPSS:       map[string]EPSSScore{},
+		KEV:        map[string]bool{},
+		Existing:   map[string]bool{},
+		BodyBudget: budget,
+	})
+	if len(got) != 1 {
+		t.Fatalf("want 1 issue, got %d: %v", len(got), issueCVEs(got))
+	}
+	return got[0]
+}
+
+// bodyLine is the body's one line that starts with start.
+func bodyLine(t *testing.T, body, start string) string {
+	t.Helper()
+	var found []string
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, start) {
+			found = append(found, line)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("want one line starting %q, got %d", start, len(found))
+	}
+	return found[0]
+}
+
 // -----------------------------------------------------------------------------
 // Aggregate
 // -----------------------------------------------------------------------------
@@ -261,19 +322,18 @@ func TestBuildIssues_BodyHasMarkerAndRequiredSections(t *testing.T) {
 		"## CVE-2024-0001 — CRITICAL",        // header
 		"<!-- rescan-cve: CVE-2024-0001 -->", // marker
 		"CRITICAL",                           // severity
-		grafanaRef,                           // full image refs
-		valkeyRef,                            //
-		"`libcrypto3`",                       // fixed package rendered with backticks
-		"→ fixed in 3.1.4-r6",                // fixed package line
-		"`libxml2`",                          // unfixed package
-		"no fix available",                   // unfixed package line
-		"openssl: buffer overflow",           // Details: Title
+		"| Affected images | ghcr.io/mm-weber/dhc/grafana, ghcr.io/mm-weber/dhc/valkey |", // each repository once
+		"`libcrypto3`",                              // fixed package rendered with backticks
+		"→ fixed in 3.1.4-r6",                       // fixed package line
+		"`libxml2`",                                 // unfixed package
+		"no fix available",                          // unfixed package line
+		"openssl: buffer overflow",                  // Details: Title
 		"https://avd.aquasec.com/nvd/cve-2024-0001", // Details: URL
-		"### Triage",     // triage section
-		"exploitability", // checklist item 1
-		"triage/vex/",    // checklist item 2 (OpenVEX)
-		"triage/LOG.md",  // checklist item 2 (LOG)
-		"version-bump",   // checklist item 3
+		"### Triage",                                // triage section
+		"exploitability",                            // checklist item 1
+		"triage/vex/",                               // checklist item 2 (OpenVEX)
+		"triage/LOG.md",                             // checklist item 2 (LOG)
+		"version-bump",                              // checklist item 3
 	}
 	for _, want := range mustContain {
 		if !strings.Contains(body, want) {
@@ -403,6 +463,217 @@ func TestBuildIssues_OrderByCritThenEPSSThenID(t *testing.T) {
 	}
 	if !reflect.DeepEqual(issueCVEs(got), want) {
 		t.Errorf("issue order = %v, want %v", issueCVEs(got), want)
+	}
+}
+
+// The row names each repository once, not each platform manifest, so a finding
+// under a thousand images stays within GitHub's limit (FR-1). The body is not
+// printed on a failure: it is too long to read.
+func TestBuildIssues_AThousandImagesAreNamedOnceWithinTheBudget(t *testing.T) {
+	body := onlyIssue(t, everyImage(1000)).Body
+
+	if len(body) > 60000 {
+		t.Errorf("body is %d bytes, want at most 60000", len(body))
+	}
+
+	row := bodyLine(t, body, "| Affected images | ")
+	cell := strings.TrimSuffix(strings.TrimPrefix(row, "| Affected images | "), " |")
+	names := strings.Split(cell, ", ")
+	if len(names) != 1000 {
+		t.Errorf("row has %d entries, want 1000", len(names))
+	}
+	for i := 0; i < len(names) && i < 1000; i++ {
+		if want := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", i); names[i] != want {
+			t.Errorf("entry %d = %q, want %q", i, names[i], want)
+			break
+		}
+	}
+
+	if n := strings.Count(body, "@sha256:"); n != 0 {
+		t.Errorf("body holds %d digests, want none", n)
+	}
+	if strings.Contains(body, "Images left out") {
+		t.Errorf("body has an Images left out row, want none")
+	}
+}
+
+// The row is ordered by repository name, and a tag is dropped like a digest
+// (FR-1). The references sort app-b first, the names sort app first.
+func TestBuildIssues_TheRowIsSortedByRepositoryName(t *testing.T) {
+	v := vuln("CVE-2024-5555", "p", "1", "2", "HIGH", "t", "https://x/5555")
+	body := onlyIssue(t, []TrivyReport{
+		rep("ghcr.io/mm-weber/dhc/app-b@sha256:"+strings.Repeat("1", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app@sha256:"+strings.Repeat("2", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app@sha256:"+strings.Repeat("3", 64), v),
+		rep("ghcr.io/mm-weber/dhc/app:1.0.0", v),
+	}).Body
+
+	want := "| Affected images | ghcr.io/mm-weber/dhc/app, ghcr.io/mm-weber/dhc/app-b |"
+	if row := bodyLine(t, body, "| Affected images | "); row != want {
+		t.Errorf("row\n got: %s\nwant: %s", row, want)
+	}
+	for _, dropped := range []string{"@sha256:", ":1.0.0"} {
+		if strings.Contains(body, dropped) {
+			t.Errorf("body contains %q\n---body---\n%s", dropped, body)
+		}
+	}
+}
+
+// The row names repositories, the issue's own list keeps every platform
+// manifest, since each entry of it is scanned on its own (FR-3).
+func TestBuildIssues_ImagesKeepEveryPlatformManifest(t *testing.T) {
+	v := vuln("CVE-2024-6666", "p", "1", "2", "CRITICAL", "t", "https://x/6666")
+	alphaA := "ghcr.io/mm-weber/dhc/alpha@sha256:" + strings.Repeat("a", 64)
+	alphaB := "ghcr.io/mm-weber/dhc/alpha@sha256:" + strings.Repeat("b", 64)
+	bravoC := "ghcr.io/mm-weber/dhc/bravo@sha256:" + strings.Repeat("c", 64)
+	bravoD := "ghcr.io/mm-weber/dhc/bravo@sha256:" + strings.Repeat("d", 64)
+
+	iss := onlyIssue(t, []TrivyReport{rep(bravoD, v), rep(alphaA, v), rep(bravoC, v), rep(alphaB, v)})
+
+	if want := []string{alphaA, alphaB, bravoC, bravoD}; !reflect.DeepEqual(iss.Images, want) {
+		t.Errorf("Images\n got: %v\nwant: %v", iss.Images, want)
+	}
+	want := "| Affected images | ghcr.io/mm-weber/dhc/alpha, ghcr.io/mm-weber/dhc/bravo |"
+	if row := bodyLine(t, iss.Body, "| Affected images | "); row != want {
+		t.Errorf("row\n got: %s\nwant: %s", row, want)
+	}
+}
+
+// Past the budget the row holds the first names that fit and a second row
+// counts the rest (FR-2). At 1292 images, making room for the second row costs
+// one more name than the count over the limit.
+func TestBuildIssues_NamesThatDoNotFitAreLeftOutAndCounted(t *testing.T) {
+	if IssueBodyBudget != 60000 {
+		t.Errorf("IssueBodyBudget = %d, want 60000", IssueBodyBudget)
+	}
+
+	for _, tc := range []struct {
+		images, named int
+		secondRow     string // empty: no name is left out
+	}{
+		{1500, 1290, "| Images left out | 210 of 1500 |"},
+		{1292, 1290, "| Images left out | 2 of 1292 |"},
+		{1291, 1291, ""},
+	} {
+		body := onlyIssue(t, everyImage(tc.images)).Body
+
+		if len(body) > IssueBodyBudget {
+			t.Errorf("%d images: body is %d bytes, want at most %d", tc.images, len(body), IssueBodyBudget)
+		}
+
+		row := bodyLine(t, body, "| Affected images | ")
+		cell := strings.TrimSuffix(strings.TrimPrefix(row, "| Affected images | "), " |")
+		names := strings.Split(cell, ", ")
+		if len(names) != tc.named {
+			t.Errorf("%d images: row has %d names, want %d", tc.images, len(names), tc.named)
+		}
+		first := "ghcr.io/mm-weber/dhc/image-name-of-23ch-0000"
+		last := fmt.Sprintf("ghcr.io/mm-weber/dhc/image-name-of-23ch-%04d", tc.named-1)
+		if names[0] != first || names[len(names)-1] != last {
+			t.Errorf("%d images: row runs from %q to %q, want %q to %q", tc.images, names[0], names[len(names)-1], first, last)
+		}
+
+		if tc.secondRow == "" {
+			if strings.Contains(body, "Images left out") {
+				t.Errorf("%d images: body has an Images left out row, want none", tc.images)
+			}
+			continue
+		}
+		_, rest, _ := strings.Cut(body, row+"\n")
+		if next, _, _ := strings.Cut(rest, "\n"); next != tc.secondRow {
+			t.Errorf("%d images: line after the row = %q, want %q", tc.images, next, tc.secondRow)
+		}
+	}
+}
+
+// A later run rewrites cells of a filed body, so the budget leaves GitHub's
+// limit at least that much room (FR-2). A listing on CISA KEV is such a
+// rewrite, and it leaves the two image rows alone.
+func TestRefreshIssueBody_GrowsLessThanTheBudgetLeavesFree(t *testing.T) {
+	const id = "CVE-2026-97047"
+	body := onlyIssue(t, everyImage(1500)).Body
+
+	newBody, changed := RefreshIssueBody(body, id, Inputs{
+		KEV:       map[string]bool{id: true},
+		KEVListed: map[string]string{id: "2026-12-25"},
+	})
+
+	if !changed {
+		t.Fatalf("a new KEV listing must report a change")
+	}
+	grown := len(newBody) - len(body)
+	if grown != 21 {
+		t.Errorf("body grew by %d bytes, want 21", grown)
+	}
+	if free := 65536 - IssueBodyBudget; grown > free {
+		t.Errorf("body grew by %d bytes, the budget leaves %d free", grown, free)
+	}
+	for _, start := range []string{"| Affected images | ", "| Images left out | "} {
+		if bodyLine(t, newBody, start) != bodyLine(t, body, start) {
+			t.Errorf("the row starting %q changed", start)
+		}
+	}
+}
+
+// A body of exactly the budget is whole; one byte less drops the last name and
+// counts it, and one byte less than that drops another (FR-2). A dropped name
+// saves 30 bytes and the second row costs 29.
+func TestBuildIssues_ABodyAtTheBudgetIsWholeAndOneByteOverIsCut(t *testing.T) {
+	whole := onlyIssue(t, threeImages()).Body
+	L := len(whole)
+
+	at := onlyIssueWithin(t, threeImages(), L).Body
+	if at != whole {
+		t.Errorf("budget L=%d: body differs from the whole one\n---body---\n%s", L, at)
+	}
+	if strings.Contains(at, "Images left out") {
+		t.Errorf("budget L=%d: body has an Images left out row, want none", L)
+	}
+
+	one := onlyIssueWithin(t, threeImages(), L-1).Body
+	want := "| Affected images | ghcr.io/mm-weber/dhc/alpha, ghcr.io/mm-weber/dhc/bravo |\n| Images left out | 1 of 3 |\n\n### Package(s)"
+	if !strings.Contains(one, want) {
+		t.Errorf("budget L-1: body lacks %q\n---body---\n%s", want, one)
+	}
+	if len(one) != L-1 {
+		t.Errorf("budget L-1: body is %d bytes, want %d", len(one), L-1)
+	}
+
+	two := onlyIssueWithin(t, threeImages(), L-2).Body
+	for start, want := range map[string]string{
+		"| Affected images | ": "| Affected images | ghcr.io/mm-weber/dhc/alpha |",
+		"| Images left out | ": "| Images left out | 2 of 3 |",
+	} {
+		// Not bodyLine: a missing row is reported beside the length below.
+		if !strings.Contains(two, "\n"+want+"\n") {
+			t.Errorf("budget L-2: the row starting %q is not %q\n---body---\n%s", start, want, two)
+		}
+	}
+	if len(two) != L-29 {
+		t.Errorf("budget L-2: body is %d bytes, want %d", len(two), L-29)
+	}
+}
+
+// With no room for a single name the row is empty, every name is counted and
+// the rest of the body is still there, over the budget (FR-2).
+func TestBuildIssues_ABodyOverTheBudgetWithNoNameIsStillBuilt(t *testing.T) {
+	body := onlyIssueWithin(t, threeImages(), 100).Body
+
+	for start, want := range map[string]string{
+		"| Affected images | ": "| Affected images |  |",
+		"| Images left out | ": "| Images left out | 3 of 3 |",
+	} {
+		if row := bodyLine(t, body, start); row != want {
+			t.Errorf("row\n got: %s\nwant: %s", row, want)
+		}
+	}
+	for _, kept := range []string{"<!-- rescan-cve: CVE-2024-4444 -->", "\n- `p` 1 → fixed in 2\n"} {
+		if !strings.Contains(body, kept) {
+			t.Errorf("body lacks %q\n---body---\n%s", kept, body)
+		}
+	}
+	if len(body) <= 100 {
+		t.Errorf("body is %d bytes, want more than the budget of 100", len(body))
 	}
 }
 
