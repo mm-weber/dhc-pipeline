@@ -23,9 +23,12 @@
 # the value https://github.com/acme/catalogue-fork/issues does not agree (the
 # repository's text, and no slash behind it), and under ghcr.io/acme/dhc a
 # control at ghcr.io/acme/dhc-fork/alpha is outside. A place whose key is
-# absent is not judged, and no key but these is a place: an issuer, a build
-# type, a package repository or an upstream source names another address and
-# is no fault.
+# absent is not judged. A place whose key is written and whose value is no
+# text, a list, a map or no value at all, is not passed over: it names no
+# repository under the declared name, so it does not agree and is a fault of
+# that place, or the tree would pass with a place unjudged. No key but these
+# is a place: an issuer, a build type, a package repository or an upstream
+# source names another address and is no fault.
 #   Exit 0: every place read agrees. One line on standard output that starts
 #     with 'lint-catalogue-name: ' and cites Req 7.18. No ::error line.
 #   Exit 1: one line per disagreeing place, on standard output, of the shape
@@ -42,7 +45,11 @@
 #     name holds dots in double quotes
 #     (alpha: annotations."org.opencontainers.image.source"). A place that
 #     agrees is not named, nor a definition whose places all agree, and no
-#     line of the exit 0 shape stands beside a fault.
+#     line of the exit 0 shape stands beside a fault. A place that is written
+#     and is no text has no value to quote: its line is of the same shape,
+#     with the words 'is no text' where '<value>' stands, a key written with
+#     no value named at the key's own line, and the run leaves no Python
+#     trace on standard error.
 #   Exit 2: nothing could be judged. One line on standard error that starts
 #     with '::error::lint-catalogue-name: ', names the cause and cites
 #     Req 7.18, no other ::error line and no Python trace beside it, and
@@ -256,6 +263,22 @@ disagrees() { # name, the file under the root, the line of the value in it, the 
   elif [ "$green" -ne 0 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-catalogue-name: ', the all-green line beside a fault" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
 }
+# no_text: the shape of one place whose key is written and whose value is no text, the sandbox as the case left it. It is what disagrees
+# asks, with one difference and one check more. There is no value to quote, so the place's line holds the words 'is no text' where a value
+# stands, beside the key, the declared name in its single quotes and Req 7.18. And standard error holds no Python trace: a script that asks
+# a list or a map whether it begins with a name falls over, and its trace is no line that names the place
+no_text() { # name, the file under the root, the line of the value in it (the key's line where there is no value), the key as the message names it, the declared name
+  local name="$1" start="::error file=$2,line=$3::lint-catalogue-name: " key="$4" declared="$5" errors green
+  run
+  errors=$(grep -cF -- "::error" <<<"$seen")
+  green=$(grep -c '^lint-catalogue-name: ' <<<"$out")
+  if ! one_line "$out" "$start" "$key" "is no text" "'$declared'" "Req 7.18"; then
+    fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$key', 'is no text', '$declared' in single quotes and 'Req 7.18'" "$seen"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines hold '::error', wanted 1: one place is no text, and the places that agree are not named" "$seen"
+  elif [ "$green" -ne 0 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-catalogue-name: ', the all-green line beside a fault" "$seen"
+  elif grep -qF -- "Traceback" "$SB/stderr"; then fail "$name" "exit=$rc; a Python trace on standard error beside the fault" "$seen"
+  else expect "$name" 1 "$rc" "$seen"; fi
+}
 # cannot_judge: the shape of a root the script cannot judge, the fault made on a fresh sandbox before the call: exit 2, one line of standard
 # error that starts with the refusal's start and holds every needle, no other line of either stream that holds ::error, nothing on standard
 # output, where every verdict line stands, the all-green line or an annotation naming a place, and no Python trace on standard error.
@@ -388,6 +411,23 @@ cannot_judge "a catalogue-policy.yaml that does not parse as YAML: exit 2, one r
 # six of alpha and gamma agree, and a script that skips the file it cannot read passes the tree on those ten
 fresh; broken image/beta/image.yaml os-release
 cannot_judge "a definition that does not parse as YAML: exit 2, one refusal on standard error that names image/beta/image.yaml and says it does not parse, nothing on standard output, no verdict on the places that could be read" image/beta/image.yaml "does not parse" "Req 7.18"
+
+# 10: a place that is written and holds no text fails, by file and line (Req 7.18).
+# a key that is written and names no repository under the declared name does not agree: passed over, the tree would pass with a place unjudged.
+# a key that is not written stays not judged. There is no value to quote, so the line says 'is no text' where a value stands
+# a signer identity a list of one item, the item an identity that agrees: a script that takes the item for the value passes the tree, and one
+# that asks the list whether it begins with the repository ends in a trace. Line 15 of the policy file, the key and its list on one line
+fresh; policy releaser "identity: [$SOURCE/.github/workflows/build.yml@refs/heads/main]"
+no_text "a signer identity written as a list fails by file and line: one annotation at catalogue-policy.yaml line 15 with its key, the words is no text, the declared source repository and Req 7.18, no all-green line, no Python trace" catalogue-policy.yaml 15 verification.roles.releaser.identity "$SOURCE"
+# the control written with no value, which YAML reads as null: a script that makes the null the empty text names the control as outside with
+# '' for its value, a value the file does not hold. Held to the namespace as the control is: line 34, the line of its key
+fresh; policy control "control:"
+no_text "the control digest written with no value fails by file and line: one annotation at catalogue-policy.yaml line 34 with its key, the words is no text, the declared namespace and Req 7.18, no all-green line, no Python trace" catalogue-policy.yaml 34 verification.control "$NAMESPACE"
+# beta's source annotation a map of one item, the item an address under the repository: a script that looks into the map passes the tree. The
+# item has a path behind the repository: a map of the repository alone, printed as Python prints it, would hold the repository in single
+# quotes and stand for the declared name on a line that does not name it
+fresh; definition beta source "org.opencontainers.image.source: {url: $SOURCE/tree/main}"
+no_text "a definition's source annotation written as a map fails by file and line: one annotation at image/beta/image.yaml line 20 with its name and key, the words is no text, the declared source repository and Req 7.18, no all-green line, no Python trace" image/beta/image.yaml 20 'beta: annotations."org.opencontainers.image.source"' "$SOURCE"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
