@@ -172,6 +172,25 @@
 # that starts with # is a comment, in which GitHub reads no handle. Where
 # the owner stays, or no line of the file holds such a handle, standard
 # output holds no such line, and the file keeps every byte all the same.
+# The removed list: under its top-level key removed the policy file lists
+# the pairs a catalogue published and no longer does, each entry with the
+# repository the pair was published at. Such a repository is a record of a
+# past event inside the one file the command must write, so the list of
+# files cannot name it. Where the namespace is new, the repository value of
+# each entry that lies under the former namespace, ghcr.io/acme/dhc/drill-app,
+# keeps its bytes, plain or in quotes, and is no name left behind. The rule
+# is the entry's value and not the text: the same text in a comment of the
+# policy file, or in another file, is written as any other place, and the
+# rest of an entry is read as any other line. An entry under another
+# namespace, ghcr.io/other/dhc/app or ghcr.io/acme/dhc-old/app, holds no
+# former name and is not counted. The entries left are not counted as past
+# events: standard output holds a line of their own, before the closing
+# line, which reads, as one line,
+#   rename-catalogue: removed list: <R> repository(ies) under 'removed' in
+#   'catalogue-policy.yaml' left as written, each published under the former
+#   registry namespace '<former namespace>' (Req 7.19)
+# with <R> the number of entries left. Where no entry is left, or the
+# namespace stays, standard output holds no such line.
 #   Exit 0: the new names are written. Standard output ends with one line
 #     that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number
 #     of files the run changed, which is not the number git tracks, holds the
@@ -876,6 +895,69 @@ stray_owners() {
 * @acme/catalogue
 EOF
 }
+# removed_list: the removed list of the sandbox's policy file, one fixed text of 19 lines written behind the 26 lines of policy, which
+# is called first. So the list is the file's lines 27 to 45, under a top-level key, four entries of four lines each:
+#   line 28  a comment that holds the first entry's repository, the namespace plain with an image behind it: a place like any other
+#   line 31  the first entry's repository value: under the fork's namespace, plain
+#   line 33  the first entry's reason: it holds the address of a past event, a pull request of the fork's repository
+#   line 35  the second entry's repository value: under the fork's namespace, in double quotes
+#   line 39  the third entry's repository value: under another owner's namespace
+#   line 43  the fourth entry's repository value: under a longer namespace, a hyphen behind the fork's
+# No other line of the list holds either name. Two entries lie under the fork's namespace: the first and the second
+removed_list() {
+  [ -f "$SB/root/catalogue-policy.yaml" ] || stop "no removed list without the policy file: policy is called first"
+  cat >> "$SB/root/catalogue-policy.yaml" <<EOF
+
+# the pairs this catalogue published and no longer does: $NAMESPACE/drill-app was the first to leave
+removed:
+  - definition: drill-app
+    repository: $NAMESPACE/drill-app
+    date: 2026-11-08
+    reason: the live-drill fixture, retired with $SOURCE/pull/378
+  - definition: old-app
+    repository: "$NAMESPACE/old-app"
+    date: 2026-11-20
+    reason: superseded by alpha
+  - definition: app
+    repository: ghcr.io/other/dhc/app
+    date: 2026-12-01
+    reason: another owner's image, carried for a week
+  - definition: dhc-old-app
+    repository: $NAMESPACE-old/app
+    date: 2026-12-02
+    reason: published under a namespace of its own
+EOF
+}
+# removed_elsewhere: a removed list with no entry under the fork's namespace, one fixed text of 11 lines written behind policy's as
+# removed_list's is: the file's lines 27 to 37, and its two entries are the third and the fourth of removed_list:
+#   line 31  the first entry's repository value: under another owner's namespace
+#   line 35  the second entry's repository value: under a longer namespace, a hyphen behind the fork's
+# No line of the list holds either name
+removed_elsewhere() {
+  [ -f "$SB/root/catalogue-policy.yaml" ] || stop "no removed list without the policy file: policy is called first"
+  cat >> "$SB/root/catalogue-policy.yaml" <<EOF
+
+# the pairs this catalogue published and no longer does: none under a namespace of its own
+removed:
+  - definition: app
+    repository: ghcr.io/other/dhc/app
+    date: 2026-12-01
+    reason: another owner's image, carried for a week
+  - definition: dhc-old-app
+    repository: $NAMESPACE-old/app
+    date: 2026-12-02
+    reason: published under a namespace of its own
+EOF
+}
+# retired_note: docs/retired.md, running text about an image that left, written from one fixed text of 3 lines:
+#   line 3  the repository of removed_list's first entry, the namespace plain with the image behind it: a place like any other
+retired_note() {
+  put docs/retired.md <<EOF
+# Retired images
+
+The live-drill fixture was published at $NAMESPACE/drill-app until 2026-11-08.
+EOF
+}
 # fresh: a new sandbox whose root is a git repository that holds the list and nothing more, the list with no entry. The case writes its
 # files into it, another list where it wants one, and then commits
 fresh() {
@@ -1012,6 +1094,19 @@ owners_told() { # the code owners file under the root, the number of its lines t
 owners_lines() { # the number of such lines wanted
   local n; n=$(grep -c '^rename-catalogue: code owners' "$SB/stdout")
   [ "$n" -eq "$1" ] || { WHY="standard output holds $n line(s) that start with 'rename-catalogue: code owners', wanted $1"; return 1; }
+}
+# removed_told: standard output holds one line, and no more than one, that starts with 'rename-catalogue: removed list', and it is
+# byte for byte the line the header states, with <R> the number given and the former namespace in single quotes.
+# removed_lines: how many lines of standard output start with 'rename-catalogue: removed list', none where no entry is left
+removed_told() { # the number of entries of the removed list the run left
+  local want="rename-catalogue: removed list: $1 repository(ies) under 'removed' in 'catalogue-policy.yaml' left as written, each published under the former registry namespace '$NAMESPACE' (Req 7.19)" hits
+  hits=$(grep -- '^rename-catalogue: removed list' "$SB/stdout")
+  [ -n "$hits" ] || { WHY="standard output holds no line that starts with 'rename-catalogue: removed list', wanted '$want'"; return 1; }
+  [ "$hits" = "$want" ] || { WHY="standard output says of the removed list '$hits', wanted the one line '$want'"; return 1; }
+}
+removed_lines() { # the number of such lines wanted
+  local n; n=$(grep -c '^rename-catalogue: removed list' "$SB/stdout")
+  [ "$n" -eq "$1" ] || { WHY="standard output holds $n line(s) that start with 'rename-catalogue: removed list', wanted $1"; return 1; }
 }
 # ends_with: the run's exit code is the one given. clean: git status of the root reports nothing, no change and no file git does not track
 ends_with() { # the exit code wanted
@@ -1871,6 +1966,67 @@ owners() { # the probes in their order: false at the first that does not hold, P
     ended_written 2; } || return 1
 }
 if owners; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
+
+# 16: an entry of the policy file's removed list keeps the repository its pair was published at (Req 7.19).
+# the policy file lists, under its top-level key removed, each pair a catalogue published and no longer does, with the repository the
+# pair was published at. The daily check asks that repository whether it still serves a tag, and a pull request may not drop an entry.
+# A copy that takes a new namespace never published there: an entry written to ghcr.io/globex/hardened/drill-app names a repository
+# that never was, and the entry that was is gone. It is a record of a past event, and it stands in the one file the command must
+# write, so the list of files cannot name it.
+# probe 1 gives both names new. The list holds four entries: two under the former namespace, one plain (line 31) and one in double
+# quotes (line 35), for the rule is the YAML value and not how a line looks; one under another owner's namespace (line 39) and one
+# under a longer namespace (line 43), which hold no former name and are not counted. The entries' lines are asked first, line 31
+# before all. Then what the rule does not reach: the same repository text in a comment of the policy file (line 28) and in another
+# file (docs/retired.md line 3) is written, the address of a past event in the first entry's reason (line 33) is left and counted as
+# any such address, 1, and the policy file's other lines are written as ever. Then the exit code, the line about the removed list
+# with 2, and the files written: 2, the policy file and the note.
+# probes 2 and 3 are controls. 2: the namespace stays and the repository alone is new, so no entry had to be left: the entries and
+# the comment are as they were and no line speaks of the removed list. 3: a list with no entry under the former namespace gets no
+# line, not one that says 0
+name="an entry of the policy file's removed list keeps the repository its pair was published at: where both names are new, the repository value of each entry under the former namespace as it was, plain and in double quotes, an entry under another namespace as it was, the same text in a comment of the policy file and in another file written, the address of a past event in an entry's reason left and counted, exit 0 with no line named, and one line on standard output that reads 'rename-catalogue: removed list: 2 repository(ies) under 'removed' in 'catalogue-policy.yaml' left as written, each published under the former registry namespace 'ghcr.io/acme/dhc' (Req 7.19)'; no such line where the namespace stays; and none where no entry lies under the former namespace"
+removed() { # the probes in their order: false at the first that does not hold, PROBE saying which it is and WHY what was found
+  PROBE="1, both names are new, and two entries of the removed list lie under the former namespace"
+  fresh; policy; removed_list; retired_note; commit
+  run
+  { reads catalogue-policy.yaml 31 "    repository: $NAMESPACE/drill-app" &&
+    reads catalogue-policy.yaml 35 "    repository: \"$NAMESPACE/old-app\"" &&
+    reads catalogue-policy.yaml 39 "    repository: ghcr.io/other/dhc/app" &&
+    reads catalogue-policy.yaml 43 "    repository: $NAMESPACE-old/app" &&
+    reads catalogue-policy.yaml 28 "# the pairs this catalogue published and no longer does: $NEW_NAMESPACE/drill-app was the first to leave" &&
+    reads docs/retired.md 3 "The live-drill fixture was published at $NEW_NAMESPACE/drill-app until 2026-11-08." &&
+    reads catalogue-policy.yaml 33 "    reason: the live-drill fixture, retired with $SOURCE/pull/378" &&
+    reads catalogue-policy.yaml 7 "  registry: $NEW_NAMESPACE" &&
+    reads catalogue-policy.yaml 12 "      identity: $NEW_SOURCE/.github/workflows/build.yml@refs/heads/main" &&
+    reads catalogue-policy.yaml 22 "      source_repository: $NEW_SOURCE" &&
+    reads catalogue-policy.yaml 26 "  control: $NEW_NAMESPACE/alpha@$DIGEST" &&
+    ends_with 0 &&
+    removed_told 2 &&
+    past_events 1 &&
+    ended_written 2; } || return 1
+
+  PROBE="2, the control: the namespace stays and the repository alone is new"
+  fresh; policy; removed_list; retired_note; commit
+  rename_to "$NEW_REPOSITORY" "$NAMESPACE"
+  { reads catalogue-policy.yaml 31 "    repository: $NAMESPACE/drill-app" &&
+    reads catalogue-policy.yaml 35 "    repository: \"$NAMESPACE/old-app\"" &&
+    reads catalogue-policy.yaml 28 "# the pairs this catalogue published and no longer does: $NAMESPACE/drill-app was the first to leave" &&
+    reads catalogue-policy.yaml 33 "    reason: the live-drill fixture, retired with $SOURCE/pull/378" &&
+    reads catalogue-policy.yaml 22 "      source_repository: $NEW_SOURCE" &&
+    kept docs/retired.md &&
+    removed_lines 0 &&
+    past_events 1 &&
+    ended_written 1 "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE"; } || return 1
+
+  PROBE="3, the control: both names are new, and no entry of the removed list lies under the former namespace"
+  fresh; policy; removed_elsewhere; commit
+  run
+  { reads catalogue-policy.yaml 31 "    repository: ghcr.io/other/dhc/app" &&
+    reads catalogue-policy.yaml 35 "    repository: $NAMESPACE-old/app" &&
+    reads catalogue-policy.yaml 7 "  registry: $NEW_NAMESPACE" &&
+    removed_lines 0 &&
+    ended_written 1; } || return 1
+}
+if removed; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
