@@ -716,6 +716,16 @@
   - [ ] 29.3 The rename command, test-first: it reads both names from the policy file, writes the new ones to that file and to every tracked file that repeats them, the namespace in its four spellings, and fails naming each line that still holds a former name; one committed list of the records and fixtures it leaves, each entry with its reason; the address of a past event and the names of people left as written; a renamed copy of the tree run through every check that needs no network; the rename shown on a drill pull request that is never merged; the manual's section for a copy; register rows M21 and M22
     - _Requirements: Req 7.19, Req 7.20, Req 7.11_
 
+- [ ] 30. Two texts a program outside reads (the owner's request of 2026-12-26; the reader is supply-chain-agent, which proposes VEX statements and cites this repository's reports). A notice counts its answers without naming the advisories, and a new cve issue names an image without its release. The spec amendment first, then one pull request per addition, built test-first; conductor track notice-and-release-names_20261226
+  - [ ] 30.1 The track: its spec and its plan; Req 6.77 added, 6.75 and one phrase of 6.56 reworded, with their note; the design's two passages and two error-handling rows; ledger rows 6.75 and 6.77; two open questions put to the owner, each drafted to its recommendation (whether the issue's release tag is built; whether a pull request's own build uses the same notice)
+    - _Requirements: Req 6.56, Req 6.75, Req 6.77_
+  - [ ] 30.2 The notice, test-first: one script writes it for the published images and for a pull request's own build; every row of the report named with its identifier, its aliases and one of four fixed answers; at most 4,000 bytes, what does not fit counted; read back through GitHub's API on a drill statement taken out before the merge
+    - _Requirements: Req 6.77, Req 7.11_
+  - [ ] 30.3 The release in the issue's row, test-first: the reporter takes each digest's tags from the day's enumeration and names each repository once per full release tag; the title, `Issue.Images` and the grade of a close unchanged; the figures of task 26.6 measured again with tags. Dropped if the owner answers B to open question 1
+    - _Requirements: Req 6.75, Req 6.56, Req 7.11_
+  - [ ] 30.4 The evidence: the first cve issue a scheduled rescan files after 30.3, its row naming repository and release; ledger row 6.75
+    - _Requirements: Req 6.75, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -725,8 +735,8 @@
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
-| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.8, 27.1 to 27.4 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.6, 26.8, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3 |
+| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.8, 27.1 to 27.4, 30.1 to 30.4 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.6, 26.8, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -753,6 +763,8 @@ Task group 24 (held rows) adds no criterion and amends 6.63 and 6.64 with its fi
 Task group 27 (the function read on every platform a statement speaks for) adds 6.73 and 6.74 with its first step and rewords no criterion: 6.13 to 6.16 keep the pull request's own build as their subject, 6.73 adds the published images a new statement names, each platform manifest read from its own image, and 6.74 asks an absence or call-site claim for a report on each (the owner's choice of 2026-12-24).
 
 Task group 29 (a copy under its own name) adds 7.18, 7.19 and 7.20 with its first step and rewords no criterion: 7.7 already has the registry namespace and the provenance expectations declared in the policy file, so no key is added, 7.18 holds the identity lines and source annotations that 7.15, 7.9 and 6.17 do not reach, and 7.19 and 7.20 ask for the rename of a copy and its refusal of a name left behind.
+
+Task group 30 (two texts a program outside reads) adds 6.77 and rewords 6.75 and one phrase of 6.56 with its first step: 6.73 asks for the report and not for what its notice says, 6.75 gains the full release tag, and 6.56 speaks of an entry left out where it spoke of a repository, because one repository can stand in the row once per release.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
