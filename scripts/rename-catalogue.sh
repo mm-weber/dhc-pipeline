@@ -2,7 +2,7 @@
 # rename-catalogue.sh <owner>/<repository> <registry namespace> [root]
 #
 # The command a copy of this repository runs once to take its own name
-# (Req 7.19; task 29.3). The two arguments are the copy's new names: its
+# (Req 7.19, 7.20; task 29.3). The two arguments are the copy's new names: its
 # repository, such as globex/images, and its registry namespace, such as
 # ghcr.io/globex/hardened. Root defaults to the repository this script sits
 # in, so a call without a root rewrites that repository.
@@ -34,7 +34,7 @@
 #     %2F, as a package URL holds it in its repository_url: a VEX statement
 #     names its product with repository_url=ghcr.io%2Facme%2Fdhc%2Falpha. The
 #     new path is written the same way, globex%2Fhardened. The escape in lower
-#     case, %2f, is another text and is not looked for.
+#     case, %2f, is not written: it is a name left behind, as told below.
 # Of the namespace the path alone is looked for, in these two spellings, and
 # the new namespace's path is written in its place. No host is asked for
 # before the path and none is written, so a host keeps every byte it stood
@@ -94,20 +94,52 @@
 # template (/issues/%d), a workflow, a file, /commit/ with fewer than seven
 # hex digits behind it.
 #
-# Exit 0 with a last line on standard output that starts with
-# 'rename-catalogue: wrote <N> file(s)', <N> the number of files written, and
-# holds the two former and the two new names, each in single quotes, the
-# repository as <owner>/<repository>, and the criterion. Before it stand:
-# where the root holds the list, one line that starts with
+# A name left behind (Req 7.20) is a place that still names a former name at
+# the run's end, in a file the command read, in a spelling the command does
+# not write. The command does not write there: it cannot know what reads such
+# a text. The place is the parts of the name in their order, the owner and the
+# repository, or the parts of the namespace's path, with a joiner between
+# them, a letter standing in either case. A joiner is a run of percent
+# escapes, each as it is or escaped once more (%2f, %252F), or a run of
+# characters that are no letter, digit, hyphen, underscore, dot or white
+# space. So acme\/catalogue, acme%2fdhc, acme%252Fdhc and Acme/Catalogue are
+# left behind, and acme-dhc, acme_catalogue, acme.dhc and "owner: acme,
+# repository: catalogue" are other texts. The place is a whole name by the
+# boundaries above, .git behind the repository too, and by one more: a percent
+# escape directly before it, as it is or escaped once more, is no letter of a
+# longer name (ghcr.io%252Facme%252Fdhc). A place the command writes and the
+# address of a past event are found first and are never a name left behind,
+# and nothing in a file the list names is read.
+#
+# On every run standard output holds one line that starts with
+# 'rename-catalogue: past events: <P> address(es)', <P> the number of places
+# left as the address of a past event in the files the command read, 0 where
+# there is none, and names the former repository in single quotes. Where the
+# root holds the list, one line before it starts with
 # 'rename-catalogue: left as written: <K> file(s)', <K> the number of tracked
-# files the list names, and names the list; and on every run one line that
-# starts with 'rename-catalogue: past events: <P> address(es)', <P> the number
-# of places left as the address of a past event in the files the command
-# read, 0 where there is none, and names the former repository in single
-# quotes. No argument, no declared name, no entry of the list and no file is
-# checked yet: a call that cannot be carried out ends in bash's, git's or
-# python3's own error and a status that is not 0, and a file written before
-# the error stays written.
+# files the list names, and names the list.
+#
+# Exit 0 when no name is left behind, with a last line on standard output
+# that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number of
+# files written, and holds the two former and the two new names, each in
+# single quotes, the repository as <owner>/<repository>, and Req 7.19.
+#
+# Exit 1 when a name is left behind. Everything the command writes is written
+# all the same and stays written, the policy file's two declaring lines too.
+# Standard error holds one line for each line that holds a name left behind,
+# a line with several such places once. It starts with
+# '::error file=<path>,line=<n>::rename-catalogue: ', the path as git gives
+# it, and holds the former name the place belongs to as the policy file
+# declared it, the new name to write on that line by hand, each in single
+# quotes, and Req 7.20. The last line of standard error starts with
+# '::error::rename-catalogue: <L> line(s) still', <L> the number of lines
+# named, and holds the number of files written and Req 7.20. Standard output
+# holds no closing line: the names are not all written.
+#
+# No argument, no declared name, no entry of the list and no file is checked
+# yet: a call that cannot be carried out ends in bash's, git's or python3's
+# own error and a status that is not 0, and a file written before the error
+# stays written.
 set -euo pipefail
 
 ROOT="${3:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -155,6 +187,9 @@ new = {
 # text at the very start or end of a file is found.
 BEFORE = rb"(?<![\w.-])"
 BEHIND = rb"(?![\w-]|\.[A-Za-z0-9])"
+# The repository before .git, as a clone address ends, where nothing behind
+# .git goes on with a name.
+GIT = rb"(?=\.git(?![\w-]))"
 # The address of a past event: the repository directly before one run, pull
 # request, issue, commit or advisory. It only looks, as BEHIND does, and the
 # group around it takes nothing: it is there to say which place was found.
@@ -165,10 +200,27 @@ PAST = rb"(?P<past>(?=/(?:actions/runs/\d|pull/\d|issues/\d|commit/[0-9A-Fa-f]{7
 places = [(BEFORE, former_repository, PAST)] + [(BEFORE, text, BEHIND) for text in new] + [
     # The percent-encoded path behind %2F, whose F is a letter.
     (rb"(?<=%2F)", former_encoded, BEHIND),
-    # The repository before .git, as a clone address ends, where nothing
-    # behind .git goes on with a name.
-    (BEFORE, former_repository, rb"(?=\.git(?![\w-]))"),
+    (BEFORE, former_repository, GIT),
 ]
+
+# A name left behind (Req 7.20): a former name in a spelling no place above
+# holds. HEX is the two digits of a percent escape, and an ESCAPE stands as
+# it is or escaped once more: %2f, %252F. A JOINER is what may stand between
+# two parts of a name: a run of escapes, or a run of characters that are no
+# name character and no white space. LOOSE_BEFORE is BEFORE, and one more: an
+# escape directly before the name is no letter of a longer name.
+HEX = rb"[0-9A-Fa-f]{2}"
+ESCAPE = rb"%(?:25)?" + HEX
+JOINER = rb"(?:(?:" + ESCAPE + rb")+|[^\w.\s-]+)"
+LOOSE_BEFORE = rb"(?:" + BEFORE + rb"|(?<=%" + HEX + rb")|(?<=%25" + HEX + rb"))"
+
+def loose(which, name, behind):
+    # The parts of a former name in their order, a joiner between them and a
+    # letter in either case, as a whole name. The group around it says which
+    # former name was found.
+    parts = JOINER.join(re.escape(part.encode()) for part in name.split("/"))
+    return rb"(?P<" + which + rb">" + LOOSE_BEFORE + rb"(?i:" + parts + rb")" + behind + rb")"
+
 # One pattern, an alternative per place, replaces all in one pass over a
 # file's bytes: what one replacement wrote is never read as another text.
 # Of the alternatives the first that fits is taken, not the longest, so the
@@ -176,23 +228,36 @@ places = [(BEFORE, former_repository, PAST)] + [(BEFORE, text, BEHIND) for text 
 # the shorter one standing first would be taken in a place the longer one
 # stands in. The places of one text keep the order they are written in, so
 # the address of a past event is tried before the repository's own place,
-# which fits there too.
-former = re.compile(b"|".join(
+# which fits there too. The two loose alternatives stand last: a place the
+# command writes and the address of a past event are found first and are
+# never read as a name left behind.
+former = re.compile(b"|".join([
     before + re.escape(text) + behind
     for before, text, behind in sorted(places, key=lambda place: len(place[1]), reverse=True)
-))
+] + [
+    loose(b"repository", repository, rb"(?:" + BEHIND + rb"|" + GIT + rb")"),
+    loose(b"namespace", former_path, BEHIND),
+]))
 
 past = 0
+# The lines that hold a name left behind: a file's name and a line's number,
+# with the former name its first such place belongs to.
+still = {}
 
 def written(found):
-    # What comes to stand in a found text's place. The address of a past
-    # event keeps its bytes and is counted: the event happened in the former
-    # repository. Every other text gives way to the new one.
+    # What comes to stand in a found text's place. A text the command writes
+    # gives way to the new one. The address of a past event keeps its bytes
+    # and is counted: the event happened in the former repository. A name left
+    # behind keeps its bytes too, and its line is kept for the run's end: name
+    # is the file the loop below is at.
     global past
+    if found.lastgroup is None:
+        return new[found.group()]
     if found.lastgroup == "past":
         past += 1
-        return found.group()
-    return new[found.group()]
+    else:
+        still.setdefault((name, found.string.count(b"\n", 0, found.start()) + 1), found.lastgroup)
+    return found.group()
 
 # The list of the files that are left as they are written, records of past
 # events and the tests' own fixtures: under leave, entries with a path and a
@@ -235,5 +300,13 @@ for name in subprocess.check_output(["git", "-C", root, "ls-files", "-z"]).split
 if listed:
     print("rename-catalogue: left as written: %d file(s) git tracks and %s names, records of past events and fixtures (Req 7.19)" % (left, LIST))
 print("rename-catalogue: past events: %d address(es) of a run, a pull request, an issue, a commit or an advisory of '%s' left as written (Req 7.19)" % (past, repository))
+if still:
+    # The run fails by file and line. What it wrote stays written, and no
+    # closing line says that the names are all written.
+    declared = {"repository": ("repository", repository, new_repository), "namespace": ("registry namespace", namespace, new_namespace)}
+    for (name, line), which in still.items():
+        print("::error file=%s,line=%d::rename-catalogue: this line still names the former %s '%s' in a spelling the command does not write: write the new one, '%s', on this line by hand (Req 7.20)" % ((os.fsdecode(name), line) + declared[which]), file=sys.stderr)
+    print("::error::rename-catalogue: %d line(s) still name a former name, each named above, and the %d file(s) the run wrote stay written (Req 7.20)" % (len(still), wrote), file=sys.stderr)
+    sys.exit(1)
 print("rename-catalogue: wrote %d file(s), the repository '%s' is now '%s' and the registry namespace '%s' is now '%s' (Req 7.19)" % (wrote, repository, new_repository, namespace, new_namespace))
 PY
