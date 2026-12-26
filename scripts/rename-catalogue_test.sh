@@ -41,7 +41,12 @@
 #     identity, a definition's source annotation), in a Go module path, where
 #     no scheme stands before it, github.com/acme/catalogue/test (a module
 #     line, an import), and bare, "source": "acme/catalogue" (a ruleset
-#     export). Each comes to name globex/images.
+#     export). Each comes to name globex/images;
+#   the repository in the address of its pages, where GitHub puts the owner
+#     before the rest of the host and the repository's name behind the slash,
+#     https://acme.github.io/catalogue/ (a README's link to the status site).
+#     The text acme/catalogue does not stand there. The address comes to read
+#     https://globex.github.io/images/.
 # A file under the root that git does not track is never written, whatever it
 # holds. A tracked file that holds neither name is not written and not
 # counted.
@@ -80,6 +85,9 @@ NEW_NAMESPACE_PATH=${NEW_NAMESPACE#*/} # globex/hardened
 ENCODED=${NAMESPACE//\//%2F} # the namespace with each slash written %2F, as a package URL's repository_url holds it: ghcr.io%2Facme%2Fdhc
 ENCODED_PATH=${NAMESPACE_PATH//\//%2F} # its path so: acme%2Fdhc
 NEW_ENCODED=${NEW_NAMESPACE//\//%2F} # ghcr.io%2Fglobex%2Fhardened
+PAGES_HOST=${REPOSITORY%%/*}.github.io # the host that serves the repository's pages, the owner before the host's rest: acme.github.io
+PAGES=https://$PAGES_HOST/${REPOSITORY#*/}/ # the address of those pages, the repository's name behind the slash: https://acme.github.io/catalogue/
+NEW_PAGES=https://${NEW_REPOSITORY%%/*}.github.io/${NEW_REPOSITORY#*/}/ # https://globex.github.io/images/
 DIGEST=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 TAB=$'\t'
 FAILURES=0
@@ -326,6 +334,23 @@ vex() {
 }
 EOF
 }
+# readme: the sandbox's README.md, written from one fixed text of 8 lines:
+#   line 4  the address of the repository's pages in running text: the owner before the host's rest, the repository's name behind the
+#           slash, words before the address and a full stop and words behind it
+#   line 7  the address a fault is reported at: the repository, in an address
+# No other line holds either name
+readme() {
+  put README.md <<EOF
+# Hardened images
+
+The catalogue's picture of itself is a small site, rendered by the daily
+rescan and published at $PAGES. An index lists every
+definition with its counts.
+
+A fault in an image is reported at $SOURCE/issues with
+the image's name and its digest.
+EOF
+}
 # fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
 fresh() {
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") || stop "a sandbox could not be made under $TOP"
@@ -504,6 +529,23 @@ if ! { reads "$statements" 11 "          \"@id\": \"pkg:oci/alpha@1.2.3-alpine3.
        reads "$statements" 22 "          \"@id\": \"pkg:oci/alpha@1.2.4-alpine3.23?repository_url=$NEW_ENCODED%2Falpha\"," &&
        free_of "$statements" "$ENCODED_PATH" &&
        reads "$statements" 4 "  \"author\": \"catalogue triage (a person)\","; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else wrote "$name" 2; fi
+
+# 6: the repository in the address of its pages is rewritten, the owner before the host's rest and the name behind the slash (Req 7.19).
+# GitHub serves a repository's pages at https://<owner>.github.io/<repository>/. The owner and the repository's name stand apart there,
+# with .github.io/ between them, so the text acme/catalogue does not stand there: a command that looks for that text leaves the address,
+# and a reader of the copy's README is sent to the former repository's site.
+# README.md line 4 holds the address in running text, words before it and a full stop and words behind it. The line is asserted whole, so
+# nothing but the owner and the name moves: the scheme, the host's rest, both slashes and the full stop behind the last one stay.
+# line 7 holds the repository in an address of github.com, which the command writes already. So the file is written either way, and
+# line 4 alone says whether the address of the pages was seen: the sandbox tracks two files, the policy file and the README, and the run
+# writes 2
+name="the repository in the address of its pages is rewritten, the owner before the host's rest and the name behind the slash: exit 0, the README's line with the address of the pages under the new owner and the new name and every other byte as it was, its line with the issues address under the new repository, no line of the file with acme.github.io, a closing line that starts with wrote 2 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+fresh; policy; readme; commit
+run
+if ! { reads README.md 4 "rescan and published at $NEW_PAGES. An index lists every" &&
+       reads README.md 7 "A fault in an image is reported at $NEW_SOURCE/issues with" &&
+       free_of README.md "$PAGES_HOST"; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 2; fi
 
 echo
