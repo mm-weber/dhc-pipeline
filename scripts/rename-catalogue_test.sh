@@ -138,6 +138,14 @@
 # of it is a name left behind: a run that gives a new namespace and the
 # declared repository does not fail on Acme/Catalogue. The other name is
 # written and looked for as on any run.
+# A place of a name that stays is that name's place, and never the other
+# name's. A namespace may lie under its repository's name, as
+# ghcr.io/acme/catalogue/images beside acme/catalogue: its path begins with
+# the repository's text. Where that namespace stays and the repository is
+# new, the repository is not found inside the namespace: every place of the
+# namespace keeps its bytes, in each spelling the command writes, and none
+# is named as the repository left behind. Where both are new, each place
+# takes its own new name, the longer text's place the longer text's.
 # A second run with the same two names, on a root where the first run's
 # changes are committed, finds both names declared, so both stay: it ends
 # with 0, says 'wrote 0 file(s)', and leaves every file and git status as
@@ -789,6 +797,20 @@ mirror_note() {
   put docs/mirror.md <<'EOF'
 The copy's mirror will be spelled https://github.com/Globex/Images by the host it lies on.
 The copy's first build was the run https://github.com/globex/images/actions/runs/7009876543 there.
+EOF
+}
+# nested_check: scripts/check.sh of a sandbox whose namespace lies under its repository's name, ghcr.io/acme/catalogue/images beside
+# acme/catalogue, written from one fixed text of 4 lines:
+#   line 3  a grep pattern: that namespace inside a regular expression, the dot of its host escaped with one backslash
+#   line 4  a jq filter: that namespace inside a regular expression, the dot escaped with two backslashes, as a string of jq writes one
+# No other line holds a name, and no line holds the namespace plain. The here-document is quoted, as renovate's is, so the namespace is
+# written out in this text and is not taken from NAMESPACE
+nested_check() {
+  put scripts/check.sh <<'EOF'
+#!/usr/bin/env bash
+# a check of the sandbox, cut down to two lines: a reference is held to the namespace by a regular expression
+grep -E '^ghcr\.io/acme/catalogue/images/[a-z0-9-]+$' "$1"
+jq -e '.image | test("^ghcr\\.io/acme/catalogue/images/")' "$2"
 EOF
 }
 # fresh: a new sandbox whose root is a git repository that holds the list and nothing more, the list with no entry. The case writes its
@@ -1566,6 +1588,118 @@ stays() { # the probes in their order: false at the first that does not hold, PR
     ended_behind 1 3; } || return 1
 }
 if stays; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
+
+# 14: a place of a name that stays is never written as the other name's (Req 7.19).
+# GitHub's usual shape for a registry namespace is ghcr.io/<owner>/<repository>/..., so a copy may well declare a namespace that lies
+# under its repository's name. Every root of this case does: the repository is acme/catalogue, as in every sandbox, and the namespace is
+# ghcr.io/acme/catalogue/images, whose path begins with the repository's text. A command that looks for the repository alone, because
+# the namespace stays, finds it inside every place of the namespace and writes ghcr.io/globex/store/images where nothing was to change.
+# the writers take the names from the suite's variables at the time they are called. So the case's function gives NAMESPACE, and what
+# is made of it, values of its own for as long as it runs, and policy, definition, values and vex write the namespace above; the new
+# repository is the function's own too. scripts/check.sh has a writer of its own, nested_check, for its text is written out.
+# one root for all three probes, each on a new copy of it: the namespace plain (the policy file's lines 7 and 26, the definition's line
+# 3), behind an escaped host with one backslash and with two (scripts/check.sh lines 3 and 4), without its host (the values' line 4) and
+# percent-encoded (the statement file's lines 11 and 22); the repository in an address (the policy file, the definition, the README's
+# line 7), in a Go module path (test/go.mod and the test file), bare (the ruleset) and in the address of its pages (the README's line 4).
+# probe 1 gives a new repository and the declared namespace. The namespace's places are asked first, the policy file's registry line
+# before all, then the exit code: the percent-encoded place holds the repository's parts with %2F between them, which a command that
+# looks for the repository alone names as the repository left behind. Then the repository's places, and the files written: 6, the
+# policy file, the definition, the two files of the Go module, the ruleset and the README.
+# probes 2 and 3 are controls. 2 is the mirror, a new namespace and the declared repository: 5 files, and the four that hold the
+# repository alone keep every byte. 3 gives both names new, and its new namespace does not lie under its new repository's name: so a
+# command that takes the shorter text first, and writes the new repository inside a place of the namespace, writes
+# ghcr.io/globex/store/images there, which is not the namespace wanted. All 9 files are written.
+# the wanted lines of scripts/check.sh stand in quoted here-documents, as in case 3
+name="a place of a name that stays is never written as the other name's: on a root whose namespace lies under its repository's name, ghcr.io/acme/catalogue/images beside acme/catalogue, exit 0 with every place of the namespace as it was where the repository alone is new, plain, behind an escaped host, without its host and percent-encoded, no line named, the repository written in an address, a Go module path, bare and in the address of its pages, and wrote 6 file(s); the namespace's places written and the repository's as they were where the namespace alone is new; and each place under its own new name where both are new"
+nested_root() { fresh; policy; definition alpha; values alpha; nested_check; vex; go_module; ruleset; readme; commit; }
+nested() { # the probes in their order: false at the first that does not hold, PROBE saying which it is and WHY what was found
+  local NAMESPACE="ghcr.io/$REPOSITORY/images" # the namespace every root of this case declares: ghcr.io/acme/catalogue/images
+  local NAMESPACE_PATH=${NAMESPACE#*/}
+  local BEHIND_HOST=${NAMESPACE##*.}
+  local ENCODED=${NAMESPACE//\//%2F}
+  local ENCODED_PATH=${NAMESPACE_PATH//\//%2F}
+  local NEW_REPOSITORY=globex/store
+  local NEW_SOURCE=https://github.com/$NEW_REPOSITORY
+  local NEW_PAGES=https://globex.github.io/store/
+  local under="ghcr.io/$NEW_REPOSITORY/images" # probe 2's new namespace: it lies under the new repository's name, as the declared one does under the declared
+  local statements=triage/vex/CVE-2026-0001.openvex.json
+  local one_backslash two_backslashes
+
+  PROBE="1, the repository alone is new"
+  nested_root
+  rename_to "$NEW_REPOSITORY" "$NAMESPACE"
+  { reads catalogue-policy.yaml 7 "  registry: $NAMESPACE" &&
+    reads catalogue-policy.yaml 26 "  control: $NAMESPACE/alpha@$DIGEST" &&
+    reads image/alpha/image.yaml 3 "image: $NAMESPACE/alpha" &&
+    kept scripts/check.sh &&
+    kept chart/alpha/values.yaml &&
+    kept "$statements" &&
+    ends_with 0 &&
+    reads catalogue-policy.yaml 12 "      identity: $NEW_SOURCE/.github/workflows/build.yml@refs/heads/main" &&
+    reads catalogue-policy.yaml 22 "      source_repository: $NEW_SOURCE" &&
+    reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: $NEW_SOURCE" &&
+    reads test/go.mod 1 "module github.com/$NEW_REPOSITORY/test" &&
+    reads test/e2e/suite_test.go 9 "$TAB\"github.com/$NEW_REPOSITORY/test/harness\"" &&
+    reads .github/rulesets/main.json 5 "  \"source\": \"$NEW_REPOSITORY\"," &&
+    reads README.md 4 "rescan and published at $NEW_PAGES. An index lists every" &&
+    reads README.md 7 "A fault in an image is reported at $NEW_SOURCE/issues with" &&
+    past_events 0 &&
+    ended_written 6 "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE"; } || return 1
+
+  PROBE="2, the control of 1, the mirror: the namespace alone is new"
+  IFS= read -r one_backslash <<'EOF'
+grep -E '^ghcr\.io/globex/store/images/[a-z0-9-]+$' "$1"
+EOF
+  IFS= read -r two_backslashes <<'EOF'
+jq -e '.image | test("^ghcr\\.io/globex/store/images/")' "$2"
+EOF
+  nested_root
+  rename_to "$REPOSITORY" "$under"
+  { reads catalogue-policy.yaml 7 "  registry: $under" &&
+    reads catalogue-policy.yaml 26 "  control: $under/alpha@$DIGEST" &&
+    reads image/alpha/image.yaml 3 "image: $under/alpha" &&
+    reads scripts/check.sh 3 "$one_backslash" &&
+    reads scripts/check.sh 4 "$two_backslashes" &&
+    reads chart/alpha/values.yaml 4 "  repository: ${under#*/}/alpha" &&
+    reads "$statements" 11 "          \"@id\": \"pkg:oci/alpha@1.2.3-alpine3.23?repository_url=${under//\//%2F}%2Falpha\"," &&
+    reads "$statements" 22 "          \"@id\": \"pkg:oci/alpha@1.2.4-alpine3.23?repository_url=${under//\//%2F}%2Falpha\"," &&
+    reads catalogue-policy.yaml 22 "      source_repository: $SOURCE" &&
+    reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: $SOURCE" &&
+    kept test/go.mod &&
+    kept test/e2e/suite_test.go &&
+    kept .github/rulesets/main.json &&
+    kept README.md &&
+    past_events 0 "" &&
+    ended_written 5 "$REPOSITORY" "$NAMESPACE" "$under"; } || return 1
+
+  PROBE="3, the control of 1: both names are new, and the new namespace does not lie under the new repository's name"
+  IFS= read -r one_backslash <<'EOF'
+grep -E '^ghcr\.io/globex/hardened/[a-z0-9-]+$' "$1"
+EOF
+  IFS= read -r two_backslashes <<'EOF'
+jq -e '.image | test("^ghcr\\.io/globex/hardened/")' "$2"
+EOF
+  nested_root
+  rename_to "$NEW_REPOSITORY" "$NEW_NAMESPACE"
+  { reads catalogue-policy.yaml 7 "  registry: $NEW_NAMESPACE" &&
+    reads catalogue-policy.yaml 26 "  control: $NEW_NAMESPACE/alpha@$DIGEST" &&
+    reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" &&
+    reads scripts/check.sh 3 "$one_backslash" &&
+    reads scripts/check.sh 4 "$two_backslashes" &&
+    reads chart/alpha/values.yaml 4 "  repository: $NEW_NAMESPACE_PATH/alpha" &&
+    reads "$statements" 11 "          \"@id\": \"pkg:oci/alpha@1.2.3-alpine3.23?repository_url=$NEW_ENCODED%2Falpha\"," &&
+    reads "$statements" 22 "          \"@id\": \"pkg:oci/alpha@1.2.4-alpine3.23?repository_url=$NEW_ENCODED%2Falpha\"," &&
+    reads catalogue-policy.yaml 22 "      source_repository: $NEW_SOURCE" &&
+    reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: $NEW_SOURCE" &&
+    reads test/go.mod 1 "module github.com/$NEW_REPOSITORY/test" &&
+    reads test/e2e/suite_test.go 9 "$TAB\"github.com/$NEW_REPOSITORY/test/harness\"" &&
+    reads .github/rulesets/main.json 5 "  \"source\": \"$NEW_REPOSITORY\"," &&
+    reads README.md 4 "rescan and published at $NEW_PAGES. An index lists every" &&
+    reads README.md 7 "A fault in an image is reported at $NEW_SOURCE/issues with" &&
+    past_events 0 &&
+    ended_written 9 "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE" "$NEW_NAMESPACE"; } || return 1
+}
+if nested; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
