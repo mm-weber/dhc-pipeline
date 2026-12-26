@@ -3,7 +3,7 @@
 **Track ID:** catalogue-name_20261225
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-25
-**Status:** [~] in progress (phase 0 merged as #603, 6a1e17e3; phase 1 in #605 with its drill #606 closed; phase 2 not started)
+**Status:** [~] in progress (phase 0 merged as #603, 6a1e17e3; phase 1 merged as #605, c45ec15e, its drill #606 closed; phase 2 being built)
 
 ## Overview
 
@@ -26,13 +26,13 @@ Dependency: phase 0 merged. Written for the drafted answers.
 - [x] **1.3** Two validate steps, the lint and its suite; the lint against this repository: 90a93e0a; `scripts/lint-catalogue-name.sh` exit 0 on this tree, 4 places of the policy file and 21 of 7 definitions read
 - [x] **1.4** The drill: a draft pull request that spoils one identity line, red naming the file and the line, green after the restore; closed without a merge with a comment, its branch kept (FR-6): #606. ec040c66 put the re-attester's identity on `mm-weber/dhc-pipeline-copy`: validate run 51932885356 red at the new step alone of 135, naming `catalogue-policy.yaml` line 248. 557d1dd5 restored it: run 51934510670, 135 steps green. The branch `catalogue-name-drill` stays
 - [x] **1.5** Ledger row 7.18, one LOG entry, the manual's rows for the lint's failure lines, the design's as-built line: the manual, the conventions and the design in ed608d01; the ledger row and the LOG entry of 2026-12-26 with the commit that ticks this box
-- [~] **1.6** The pull request; the owner merges (checkpoint): #605, open
+- [x] **1.6** The pull request; the owner merges (checkpoint): #605, merged on 2026-12-26 as c45ec15e without a comment
 
 ### Verification (orchestrator)
 
 - [x] The lint's suite green; the lint green on the tree; `scripts/lint-live-evidence.sh` green: 21 cases ok; exit 0 on the tree; 196 criteria, 180 exercised, 1 defect, 15 unexercised
 - [x] `scripts/lint-log-anchors.sh all .`, `scripts/lint-conventions.sh`, `scripts/lint-time.sh` and `scripts/render-verification.sh --check` green (76 rules in the conventions, one more)
-- [ ] Validate green on the pull request: run 51932648233 on ed608d01 was green, 135 steps; the run on the commit that holds this record is read before the owner is asked to merge
+- [x] Validate green on the pull request: run 51932648233 on ed608d01 and run 51936579026 on 7c3ef0c6, the commit that holds the record, each 135 steps green
 
 ## Phase 2: the rename command and its rehearsal (task 29.3, one pull request)
 
@@ -41,7 +41,7 @@ Dependency: phase 1 merged.
 ### Tasks
 
 - [ ] **2.1** The list of records and fixtures: every tracked file that names `mm-weber` sorted, each entry with its reason (FR-3)
-- [ ] **2.2 RED and GREEN, one slice per spelling:** the namespace plain, without its host, inside a regular expression, percent-encoded; the repository in an address, in a Go module path and bare (FR-2)
+- [~] **2.2 RED and GREEN, one slice per spelling:** the namespace plain, without its host, inside a regular expression, percent-encoded; the repository in an address, in a Go module path and bare (FR-2)
 - [ ] **2.3 RED and GREEN:** what is left as written: a listed file, a longer name, an upstream source, the address of a past event, `CODEOWNERS` (FR-2, FR-3)
 - [ ] **2.4 RED and GREEN:** a former name left behind is named by file and line and the run fails; a second run changes nothing; a malformed new name is refused before anything is written (FR-2, FR-4)
 - [ ] **2.5** The rehearsal on a copy of the tree: every suite and lint that runs without the network on the renamed tree; each row of the spec's table "What holds each place today" measured by spoiling the one place (FR-5)
