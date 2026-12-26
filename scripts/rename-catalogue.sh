@@ -75,8 +75,36 @@
 #     scripts/deep/check_test.sh. No other sign has a meaning.
 # The paths are held against the names git gives, never against a walk of the
 # directories. A tracked file an entry names is not opened, whatever it holds,
-# and is not counted as written. A list with no entry, leave: [], leaves no
+# and is not counted as written. A list with no entry, leave: [], names no
 # file.
+#
+# The code owners file is left too, at each of the three places GitHub reads
+# one: CODEOWNERS, .github/CODEOWNERS and docs/CODEOWNERS. A handle there
+# names a person or a team, and a team's handle has the shape of a
+# repository: @acme/catalogue is the team catalogue of acme, and who reviews
+# a copy's changes is a person's to set. So such a file, where git tracks it,
+# is never written, and nothing in it is counted as a past event or named as
+# left behind. It is no file the list names, so it is not counted in <K>
+# below. Where an entry of the list names it too, it is counted as any listed
+# file, and what follows holds for it all the same. A file of that name at
+# another place, chart/CODEOWNERS, is read and written as any other file.
+# Where the new repository's owner is not the declared one's, each such file
+# is read, and for a file with a line that holds a handle of the former owner
+# standard output holds one line, on a run that ends with 0 or with 1 alike,
+# before the closing line where there is one. It starts with
+# 'rename-catalogue: code owners: ', holds the file's path and the former
+# owner's handle, '@acme', each in single quotes, and '<n> line(s)', the
+# number of the file's lines that hold such a handle, and says that the file
+# is left as written and that who reviews is a person's to set. In a line of
+# the file, what stands from the first # on is a comment, at the line's start
+# or behind a rule. Of the rest the first word is the rule's path and the
+# words behind it are its owners. A handle of the former owner is such a word
+# that is @acme alone or @acme/<team>, a letter being the same letter in
+# either case: @Acme/Catalogue is one, @acme-org is another owner, and an
+# e-mail address, counsel@acme.example, is no handle. The two owners are
+# compared the same way: Acme/images after acme/catalogue has the same owner.
+# Where the owner stays, or no line of a file holds such a handle, there is
+# no such line, and where the owner stays the file is not opened.
 #
 # The address of a past event is left too, in a file the command writes. The
 # event happened in the former repository and the copy never had it. Such an
@@ -145,7 +173,8 @@
 # left as the address of a past event in the files the command read, 0 where
 # there is none, and names the former repository in single quotes. Where the
 # repository stays the line says '0 address(es)' and, with the repository in
-# single quotes, that it stays and no address of it is counted.
+# single quotes, that it stays and no address of it is counted. Behind the
+# two stand the lines about the code owners files, where there are any.
 #
 # Exit 0 when no name is left behind, with a last line on standard output
 # that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number of
@@ -232,6 +261,8 @@ REGISTRY = "verification.registry"
 SOURCE = "verification.provenance.expectations.source_repository"
 GITHUB = "https://github.com/"
 LIST = "records-and-fixtures.yaml"
+# The three places GitHub reads a code owners file at, in the order it looks.
+OWNERS = (b".github/CODEOWNERS", b"CODEOWNERS", b"docs/CODEOWNERS")
 
 def refuse(why):
     # The call, the root or a name is one the command cannot rename safely
@@ -483,13 +514,14 @@ def written(found):
 
 # git names the files, so a file it does not track is never opened. The files'
 # contents stay bytes, as their names do. A file the list names is counted and
-# not opened, and where both names stay no file is.
+# not opened, and where both names stay no file is. A code owners file is not
+# opened here either: a team's handle there has the shape of a repository.
 wrote = left = 0
 for name in tracked:
     if any(entry.match(name) for entry in leave):
         left += 1
         continue
-    if not former:
+    if not former or name in OWNERS:
         continue
     path = os.path.join(os.fsencode(root), name)
     with open(path, "rb") as f:
@@ -505,6 +537,25 @@ if repository_stays:
     print("rename-catalogue: past events: 0 address(es), for the repository '%s' stays and no address of it is counted (Req 7.19)" % repository)
 else:
     print("rename-catalogue: past events: %d address(es) of a run, a pull request, an issue, a commit or an advisory of '%s' left as written (Req 7.19)" % (past, repository))
+
+# A code owners file names people and teams, and who reviews a copy's changes
+# is a person's to set, so the file is never written. Where the copy has
+# another owner, a letter being the same letter in either case, each such
+# file is read for the lines that still ask the former owner or a team of it,
+# and the run says so. In a line, what stands from the first # on is a
+# comment, the first word is the rule's path and the words behind it are its
+# owners. A handle of the former owner is such a word that is @<owner> or
+# @<owner>/<team>, in either case.
+owner, new_owner = repository.split("/")[0], new_repository.split("/")[0]
+if new_owner.lower() != owner.lower():
+    asked = re.compile(rb"@" + re.escape(owner.encode()) + rb"(?:/.+)?", re.IGNORECASE)
+    for name in OWNERS:
+        if name in tracked:
+            with open(os.path.join(os.fsencode(root), name), "rb") as f:
+                lines = sum(any(asked.fullmatch(word) for word in line.split(b"#", 1)[0].split()[1:]) for line in f)
+            if lines:
+                print("rename-catalogue: code owners: '%s' is left as written, and %d line(s) of it ask the former owner, '@%s', or a team of it for review: who reviews is a person's to set (Req 7.19)" % (os.fsdecode(name), lines, owner))
+
 if still:
     # The run fails by file and line. What it wrote stays written, and no
     # closing line says that the names are all written.
