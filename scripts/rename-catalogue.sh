@@ -24,17 +24,22 @@
 #     before the dots, as a regular expression writes it (ghcr\.io/acme/dhc in
 #     a shell script, ghcr\\.io/acme/dhc in a JSON5 string), and with no host
 #     before it, as a Helm values file gives it (registry: ghcr.io on one
-#     line, repository: acme/dhc/alpha on the next).
-# Of the namespace the path alone is looked for, and the new namespace's path
-# is written in its place. What stands before the path, a host, plain or
-# escaped, another text or nothing, is never read and never written, so a host
-# keeps every byte it stood with, its backslashes too: the new namespace is
-# taken to stand on the former one's host, and that is not checked yet. Both
-# names are replaced in one pass over a file's bytes, so what one replacement
-# wrote is never read as the other name, and where one former text is the
-# start of the other, the longer one is taken. The files are read and written
-# as bytes, not as text, and a file is written only when its bytes change. A
-# file git does not track is never opened.
+#     line, repository: acme/dhc/alpha on the next);
+#   the namespace where its path stands percent-encoded, each slash written
+#     %2F, as a package URL holds it in its repository_url: a VEX statement
+#     names its product with repository_url=ghcr.io%2Facme%2Fdhc%2Falpha. The
+#     new path is written the same way, globex%2Fhardened. The escape in lower
+#     case, %2f, is another text and is not looked for.
+# Of the namespace the path alone is looked for, in these two spellings, and
+# the new namespace's path is written in its place. What stands before the
+# path, a host, plain or escaped, another text or nothing, is never read and
+# never written, so a host keeps every byte it stood with, its backslashes
+# too: the new namespace is taken to stand on the former one's host, and that
+# is not checked yet. All the texts are replaced in one pass over a file's
+# bytes, so what one replacement wrote is never read as another former text,
+# and where one former text is the start of another, the longer one is taken.
+# The files are read and written as bytes, not as text, and a file is written
+# only when its bytes change. A file git does not track is never opened.
 #
 # Exit 0 with a last line on standard output that starts with
 # 'rename-catalogue: wrote <N> file(s)', <N> the number of files written, and
@@ -67,10 +72,17 @@ repository = verification["provenance"]["expectations"]["source_repository"].rem
 former_path = namespace.split("/", 1)[1]
 new_path = new_namespace.split("/", 1)[1]
 
-# The bytes of each former text with the bytes written in their place.
-new = {repository.encode(): new_repository.encode(), former_path.encode(): new_path.encode()}
-# One pattern, an alternative per former text, replaces both in one pass over
-# a file's bytes: what one replacement wrote is never read as the other name.
+# The bytes of each former text with the bytes written in their place. The
+# path stands twice: with each slash written %2F, as a package URL's
+# repository_url holds it, and as it is. A path of one part is the same text
+# both ways, and of two equal keys the one written last is kept, the plain one.
+new = {
+    repository.encode(): new_repository.encode(),
+    former_path.replace("/", "%2F").encode(): new_path.replace("/", "%2F").encode(),
+    former_path.encode(): new_path.encode(),
+}
+# One pattern, an alternative per former text, replaces all in one pass over a
+# file's bytes: what one replacement wrote is never read as another text.
 # Of the alternatives the first that fits is taken, not the longest, so the
 # longer text stands first: where one former text is the start of the other,
 # as acme/dhc is of acme/dhc-charts, the shorter one standing first would be
