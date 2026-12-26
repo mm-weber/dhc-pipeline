@@ -284,15 +284,16 @@ const IssueBodyBudget = 60000
 // catalogue entry's dateAdded, or plain "yes" where the entry carries none (F19).
 // The affected images row names each repository of f.Images once, sorted, with
 // no tag or digest (Req 6.75); the issue's Images keep the full references. The
-// row gets the bytes the rest of the body leaves of budget.
+// row gets the bytes the rest of the body leaves of budget. The title names the
+// same repositories, by their last path segment (Req 6.3).
 func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string, budget int) Issue {
-	names := shortNames(f.Images)
 	repos := make([]string, len(f.Images))
 	for i, image := range f.Images {
 		repos[i] = imageRepo(image)
 	}
 	slices.Sort(repos)
 	repos = slices.Compact(repos)
+	names := shortNames(repos)
 
 	epssCell := epssNoScoreCell
 	if hasEPSS {

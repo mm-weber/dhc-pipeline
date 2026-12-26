@@ -222,6 +222,8 @@ Each is drafted to its recommendation. Merging this pull request without an answ
 
 Why A is drafted: it keeps this change to what was decided. B is cheap and waits on nothing but the owner's yes.
 
+**Answered:** #600 merged with A. On 2026-12-26 the owner chose B, built as task 26.6.7 in a pull request of its own.
+
 ### 2. The exit code for an issue set that cannot be read
 
 - **A (drafted): exit 2.** `conductor/product-guidelines.md`: "Exit 2 is a refusal (the input could not be read as what it claims to be, or a tool is missing)". Example: `issues.json` is zero bytes; the script prints `::error::file-cve-issues: the issue set rescan-out/issues.json cannot be read ...; nothing filed` and exits 2.

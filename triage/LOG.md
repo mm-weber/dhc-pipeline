@@ -7258,3 +7258,27 @@ named and 210 left out, 59,974 bytes.
 **Not seen live.** An issue filed through the script, and the later close of one
 whose row holds names only. Ledger rows 6.75 and 6.76 wait for them. A cut list
 and an issue GitHub refuses are proved by test alone.
+
+## 2026-12-26: a cve issue's title names each image without its digest (task 26.6.7)
+
+*Images: none (the rescan's own record). Req 6.3. Built and tested here, not yet
+run on main.*
+
+**The fault.** The rescan scans each platform manifest by its digest, and the
+title cut such a reference at its first colon, which leaves `@sha256` on the
+name. #547 is titled "CVE-2026-97047: HIGH in cert-manager-cainjector@sha256,
+cert-manager-controller@sha256, cert-manager-webhook@sha256, +2 more". The
+title's test used tags only, so it never saw the form the rescan uses.
+
+**What the rescan does now.** The title is made from the repository names of the
+row "Affected images". The images of #547 give "CVE-2026-97047: HIGH in
+cert-manager-cainjector, cert-manager-controller, cert-manager-webhook, +2 more".
+
+**What does not change.** The body, the labels and which findings get an issue.
+Titles already filed stay as they are; the rescan reads no title.
+
+**Recorded, not built.** The step that fills in the EPSS and KEV cells of open
+issues stops at its first refused edit. That is documented behaviour and a later
+run repairs it; changing it is task 26.8.
+
+**Not seen live.** The next cve issue a rescan files shows the title.
