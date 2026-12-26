@@ -1,7 +1,7 @@
-# Track: What shows a package bumped, each found version held to the fixes of its own line
+# Track: What shows a fix when a close is graded, the scanner asked about the recorded version and the versions found
 
-- [Specification](./spec.md): four EARS requirements mapped to Req 6.56, 6.78, 6.54 and 7.11; the measured numbers and the stated limits; two open questions, each drafted to its recommendation
-- [Plan](./plan.md): three phases (the track and the criterion; the code in one pull request, three failing tests and two guards with their mutations, then the texts; the live reading)
+- [Specification](./spec.md): six EARS requirements mapped to Req 6.56, 6.78, 6.72, 6.54 and 7.11; what was measured on the scanner; the stated limits; one open question, drafted to its recommendation
+- [Plan](./plan.md): three phases (the track and the criterion; the code and the rescan step in one pull request, eleven test-first slices, then the texts; the live reading)
 - [Metadata](./metadata.json)
 
-Spec source: `.specs/dhc-catalogue-mvp/tasks.md` task 26.7; the orchestrator's measurements and a four-role review of 2026-12-26.
+Spec source: `.specs/dhc-catalogue-mvp/tasks.md` task 26.7; the owner's decision of 2026-12-26 to ask the scanner; the orchestrator's prototype and a four-role review of that day.
