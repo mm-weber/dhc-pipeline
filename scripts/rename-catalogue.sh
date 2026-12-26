@@ -106,6 +106,34 @@
 # Where the owner stays, or no line of a file holds such a handle, there is
 # no such line, and where the owner stays the file is not opened.
 #
+# The removed list is left too, inside the policy file. Under its top-level
+# key removed the policy file lists the pairs a catalogue published and no
+# longer does, each entry with the repository the pair was published at. Such
+# a repository is a record of a past event in the one file the command must
+# write, so the list of files cannot name it. Where the namespace is new, the
+# repository value of each entry that lies under the former namespace, the
+# namespace and a slash before the rest, as ghcr.io/acme/dhc/drill-app, keeps
+# every byte, plain or in quotes, and nothing in it is counted as a past
+# event or named as left behind. The values are found by their place in the
+# YAML, the start and the end PyYAML gives of each value, and not by how a
+# line looks: an entry written in braces on one line is found, and a key
+# removed below another key is no removed list. Only the value is left: the
+# same text in a comment of the policy file or in another file is written as
+# any other place, and the rest of an entry is read as any other line, so the
+# address of a past event in a reason is left and counted. A value that is
+# not the former namespace and a slash before the rest is read as any other
+# place too: under another namespace, ghcr.io/other/dhc/app or
+# ghcr.io/acme/dhc-old/app, it holds no former name; the namespace alone, or
+# its path with no host, is written; and in capitals it is a name left behind.
+# Where at least one value is left, standard output holds one line, on a run
+# that ends with 0 or with 1 alike, before the closing line where there is
+# one. It reads, as one line,
+#   rename-catalogue: removed list: <R> repository(ies) under 'removed' in
+#   'catalogue-policy.yaml' left as written, each published under the former
+#   registry namespace '<former namespace>' (Req 7.19)
+# with <R> the number of values left. Where none is left, or the namespace
+# stays, there is no such line.
+#
 # The address of a past event is left too, in a file the command writes. The
 # event happened in the former repository and the copy never had it. Such an
 # address is the repository's text, as a whole name, with one of these
@@ -174,7 +202,8 @@
 # there is none, and names the former repository in single quotes. Where the
 # repository stays the line says '0 address(es)' and, with the repository in
 # single quotes, that it stays and no address of it is counted. Behind the
-# two stand the lines about the code owners files, where there are any.
+# two stand the line about the removed list and the lines about the code
+# owners files, where there are any.
 #
 # Exit 0 when no name is left behind, with a last line on standard output
 # that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number of
@@ -247,7 +276,9 @@
 #
 # A file that cannot be read or written ends the run in python3's own error
 # with no line of the command's, and a file written before that error stays
-# written.
+# written. A policy file that PyYAML reads and that is not UTF-8, as one in
+# UTF-16, ends a run with a new namespace the same way, before any file is
+# written: the values of the removed list are found in its text as UTF-8.
 set -euo pipefail
 
 # The repository this script sits in, then the call's own words. ${1+"$@"} is
@@ -491,6 +522,29 @@ former = None if repository_stays and namespace_stays else re.compile(b"|".join(
     for before, text, behind in sorted(places, key=lambda place: len(place[1]), reverse=True)
 ] + left_behind))
 
+def pairs(node):
+    # The keys of a mapping with their values, as the nodes PyYAML's composer
+    # gives them. Any other node has none.
+    return node.value if isinstance(node, yaml.MappingNode) else []
+
+# The removed list: under the policy file's top-level key removed each entry
+# holds the repository a pair was published at, a record of a past event in
+# the one file the command must write. Where the namespace is new, the
+# repository value of each entry under the former namespace keeps its bytes.
+# The values are found by their place in the YAML and not by how a line
+# looks: the composer gives each value's start and end, counted in
+# characters, and removed holds them counted in bytes, as the file is read.
+removed = []
+if not namespace_stays:
+    with open(os.path.join(root, POLICY), "rb") as f:
+        text = f.read().decode()
+    for key, entries in pairs(yaml.compose(text, Loader=yaml.SafeLoader)):
+        if key.value == "removed" and isinstance(entries, yaml.SequenceNode):
+            for entry in entries.value:
+                for field, value in pairs(entry):
+                    if field.value == "repository" and isinstance(value, yaml.ScalarNode) and value.value.startswith(namespace + "/"):
+                        removed.append([len(text[:mark.index].encode()) for mark in (value.start_mark, value.end_mark)])
+
 past = 0
 # The lines that hold a name left behind: a file's name and a line's number,
 # with the former name its first such place belongs to.
@@ -502,8 +556,11 @@ def written(found):
     # The address of a past event keeps its bytes and is counted: the event
     # happened in the former repository. A name left behind keeps its bytes
     # too, and its line is kept for the run's end: name is the file the loop
-    # below is at.
+    # below is at. Before all of these, a text that begins inside a value the
+    # removed list keeps is written back as it was found and is none of them.
     global past
+    if name == POLICY.encode() and any(start <= found.start() < end for start, end in removed):
+        return found.group()
     if found.lastgroup is None:
         return new[found.group()]
     if found.lastgroup == "past":
@@ -537,6 +594,8 @@ if repository_stays:
     print("rename-catalogue: past events: 0 address(es), for the repository '%s' stays and no address of it is counted (Req 7.19)" % repository)
 else:
     print("rename-catalogue: past events: %d address(es) of a run, a pull request, an issue, a commit or an advisory of '%s' left as written (Req 7.19)" % (past, repository))
+if removed:
+    print("rename-catalogue: removed list: %d repository(ies) under 'removed' in '%s' left as written, each published under the former registry namespace '%s' (Req 7.19)" % (len(removed), POLICY, namespace))
 
 # A code owners file names people and teams, and who reviews a copy's changes
 # is a person's to set, so the file is never written. Where the copy has
