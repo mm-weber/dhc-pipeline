@@ -6,21 +6,33 @@
 #   rename-catalogue.sh <owner>/<repository> <registry namespace> [root]
 # The two arguments are the copy's new names: its repository, such as
 # globex/images, and its registry namespace, such as ghcr.io/globex/hardened.
-# The command reads the former registry namespace from
-# <root>/catalogue-policy.yaml, verification.registry, such as
-# ghcr.io/acme/dhc, and writes the new one wherever the former one stands
-# plain, that is with its host, as the policy file declares it, in every file
-# git tracks under the root (git -C <root> ls-files). So the policy file's own
-# registry line, its control digest ghcr.io/acme/dhc/alpha@sha256:... and a
-# definition's image: line ghcr.io/acme/dhc/alpha come to stand under
-# ghcr.io/globex/hardened. A file under the root that git does not track is
-# never written, whatever it holds.
-#   Exit 0: the new namespace is written. Standard output ends with one line
+# The command reads the two former names from <root>/catalogue-policy.yaml:
+# the registry namespace from verification.registry, such as ghcr.io/acme/dhc,
+# and the repository from
+# verification.provenance.expectations.source_repository, an address such as
+# https://github.com/acme/catalogue, so that the former repository is
+# acme/catalogue, the owner and the repository. It writes each new name
+# wherever the former one stands in a file git tracks under the root
+# (git -C <root> ls-files), in the policy file's two declaring lines too:
+#   the namespace where it stands plain, that is with its host, as the policy
+#     file declares it. So the policy file's control digest
+#     ghcr.io/acme/dhc/alpha@sha256:... and a definition's image: line
+#     ghcr.io/acme/dhc/alpha come to stand under ghcr.io/globex/hardened;
+#   the repository in three spellings: in an address,
+#     https://github.com/acme/catalogue (a signer identity, the builder
+#     identity, a definition's source annotation), in a Go module path, where
+#     no scheme stands before it, github.com/acme/catalogue/test (a module
+#     line, an import), and bare, "source": "acme/catalogue" (a ruleset
+#     export). Each comes to name globex/images.
+# A file under the root that git does not track is never written, whatever it
+# holds. A tracked file that holds neither name is not written and not
+# counted.
+#   Exit 0: the new names are written. Standard output ends with one line
 #     that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number
-#     of files written, holds the former and the new namespace, each in single
-#     quotes, and cites Req 7.19. No ::error line on either stream.
-# No case asserts anything about the repository yet: every call gives a new
-# one, as the call asks, and no more.
+#     of files the run changed, which is not the number git tracks, holds the
+#     two former and the two new names, each in single quotes, the repository
+#     as <owner>/<repository> and not as its address, and cites Req 7.19. No
+#     ::error line on either stream.
 #
 # Every case builds its sandbox from nothing: a root that is a git repository
 # of its own and holds a fork's files, the policy file declaring
@@ -37,11 +49,14 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RENAME="$HERE/rename-catalogue.sh"
-SOURCE=https://github.com/acme/catalogue
+REPOSITORY=acme/catalogue
+SOURCE=https://github.com/$REPOSITORY
 NAMESPACE=ghcr.io/acme/dhc
 NEW_REPOSITORY=globex/images
+NEW_SOURCE=https://github.com/$NEW_REPOSITORY
 NEW_NAMESPACE=ghcr.io/globex/hardened
 DIGEST=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+TAB=$'\t'
 FAILURES=0
 WHY=""
 pass() { echo "ok   $1"; }
@@ -110,18 +125,75 @@ verification:
   control: $NAMESPACE/alpha@$DIGEST
 EOF
 }
-# definition: one definition of the sandbox, image/<name>/image.yaml, written from one fixed text of 7 lines:
-#   line 3  image:, the namespace, plain, with the definition's name behind it
+# definition: one definition of the sandbox, image/<name>/image.yaml, written from one fixed text of 11 lines:
+#   line  3  image:, the namespace, plain, with the definition's name behind it
+#   line 10  annotations."org.opencontainers.image.source": the repository, in an address
 # No other line holds either name: the package repository on line 7 is an address and holds neither
 definition() { # the definition's directory under image/
   put "image/$1/image.yaml" <<EOF
-# a definition of the sandbox, cut down to the line the command writes and a little of what stands around it
+# a definition of the sandbox, cut down to the lines the command writes and a little of what stands around them
 name: $1
 image: $NAMESPACE/$1
 variant: runtime
 contents:
   repositories:
     - https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+annotations:
+  org.opencontainers.image.description: Minimal $1 image
+  org.opencontainers.image.source: $SOURCE
+  org.opencontainers.image.licenses: BSD-3-Clause
+EOF
+}
+# go_module: the sandbox's Go module under test/, two files, each written from one fixed text:
+#   test/go.mod, 5 lines              line 1  the module line: the repository, in a Go module path, no scheme before it
+#   test/e2e/suite_test.go, 10 lines  line 9  an import of the module's own package: the repository, in a Go module path
+# No other line of either file holds a name: the module go.mod requires on line 5 and the test file imports on line 7 is another owner's,
+# and its path holds neither. A Go file indents with a tab, written here as $TAB so that no line depends on a character nobody sees
+go_module() {
+  put test/go.mod <<EOF
+module github.com/$REPOSITORY/test
+
+go 1.26.0
+
+require github.com/onsi/gomega v1.44.0
+EOF
+  put test/e2e/suite_test.go <<EOF
+// a test file of the sandbox's Go module, cut down to its imports
+package e2e
+
+import (
+${TAB}"testing"
+
+${TAB}"github.com/onsi/gomega"
+
+${TAB}"github.com/$REPOSITORY/test/harness"
+)
+EOF
+}
+# ruleset: the sandbox's ruleset export, .github/rulesets/main.json, written from one fixed text of 7 lines:
+#   line 5  "source": the repository, bare, the owner and the repository with a quote on either side
+# No other line holds either name
+ruleset() {
+  put .github/rulesets/main.json <<EOF
+{
+  "name": "main",
+  "target": "branch",
+  "source_type": "Repository",
+  "source": "$REPOSITORY",
+  "enforcement": "active"
+}
+EOF
+}
+# licence: the sandbox's LICENSE, written from one fixed text of 6 lines. No line holds either name: it is the tracked file in which a run
+# has nothing to write
+licence() {
+  put LICENSE <<EOF
+MIT License
+
+Copyright (c) 2026 the authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software, to deal in the software without restriction.
 EOF
 }
 # fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
@@ -167,14 +239,18 @@ kept() { # the file under the root
   cmp -s "$SB/before/$1" "$SB/root/$1" || { WHY="$1 does not hold, byte for byte, what it held before the run"; return 1; }
 }
 # wrote: the shape of a run that wrote, the sandbox as the case left it: exit 0, the last line of standard output starting with
-# 'rename-catalogue: wrote <N> file(s)' and holding the former and the new namespace and Req 7.19, and no ::error line on either stream.
-# The single quotes are part of the needles: the new namespace alone stands in every line the run wrote, and a line that prints a
-# definition's image holds it without naming it
-wrote() { # name, the number of files the run wrote
-  local name="$1" start="rename-catalogue: wrote $2 file(s)" last
+# 'rename-catalogue: wrote <N> file(s)' and holding the two former and the two new names and Req 7.19, and no ::error line on either
+# stream. The single quotes are part of the needles: the new namespace alone stands in every line the run wrote, and a line that prints a
+# definition's image holds it without naming it. And they hold the repository to its own text, the owner and the repository: the declared
+# address in quotes ends with that text and does not begin with it, so it is no line that names the repository
+wrote() { # name, the number of files the run changed
+  local name="$1" start="rename-catalogue: wrote $2 file(s)" last n
   last=$(tail -n 1 "$SB/stdout")
-  if [[ "$last" != "$start"* || "$last" != *"'$NAMESPACE'"* || "$last" != *"'$NEW_NAMESPACE'"* || "$last" != *"Req 7.19"* ]]; then
-    fail "$name" "exit=$rc; standard output does not end with a line that starts with '$start' and holds '$NAMESPACE' and '$NEW_NAMESPACE', each in single quotes, and 'Req 7.19'" "$seen"
+  if [[ "$last" != "$start"* ]]; then fail "$name" "exit=$rc; standard output does not end with a line that starts with '$start'" "$seen"; return; fi
+  for n in "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE" "$NEW_NAMESPACE"; do
+    [[ "$last" == *"'$n'"* ]] || { fail "$name" "exit=$rc; the last line of standard output does not hold '$n' in single quotes" "$seen"; return; }
+  done
+  if [[ "$last" != *"Req 7.19"* ]]; then fail "$name" "exit=$rc; the last line of standard output does not cite 'Req 7.19'" "$seen"
   elif grep -qF -- "::error" <<<"$seen"; then fail "$name" "exit=$rc; an ::error line beside a run that wrote" "$seen"
   else expect "$name" 0 "$rc" "$seen"; fi
 }
@@ -186,7 +262,7 @@ wrote() { # name, the number of files the run wrote
 # go on declaring the former one. Lines 7 and 26 are the lines of that file that hold it, so after the run no line does.
 # image/draft/image.yaml is written after the commit and never added: a definition begun as a copy of alpha's, with alpha's image: line.
 # A command that walks the directories under the root, or takes every image/*/image.yaml, writes it too and counts 3 files
-name="the namespace written plain is rewritten in every tracked file, and an untracked file is not written: exit 0, the policy file's registry line and control digest and alpha's image: line under the new namespace, no line of the policy file under the former one, the untracked definition byte for byte as it was, a closing line that starts with wrote 2 file(s) and holds both namespaces in single quotes and Req 7.19, no ::error line"
+name="the namespace written plain is rewritten in every tracked file, and an untracked file is not written: exit 0, the policy file's registry line and control digest and alpha's image: line under the new namespace, no line of the policy file under the former one, the untracked definition byte for byte as it was, a closing line that starts with wrote 2 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
 fresh; policy; definition alpha; commit
 put image/draft/image.yaml <<EOF
 # a definition begun as a copy of alpha's and never added to git
@@ -200,6 +276,34 @@ if ! { reads catalogue-policy.yaml 7 "  registry: $NEW_NAMESPACE" &&
        reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" &&
        kept image/draft/image.yaml; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 2; fi
+
+# 2: the repository is rewritten in every tracked file, in an address, in a Go module path and bare, and a tracked file that holds neither
+# name is not written and not counted (Req 7.19).
+# the policy file declares the former repository as an address, https://github.com/acme/catalogue, so the name itself is acme/catalogue,
+# and that text is what stands in all three spellings.
+# in an address: the two signer identities, the builder identity and the declared source repository of the policy file, lines 12, 15, 20
+# and 22, and alpha's source annotation, line 10 of its definition. The declaring line is written too: left as it was, the copy would go
+# on declaring the former repository. Those four are the lines of the policy file that hold it, so after the run no line does.
+# in a Go module path: the module line of test/go.mod and an import in test/e2e/suite_test.go. No scheme stands before github.com there,
+# so a command that writes the address alone, https:// and all, leaves both.
+# bare: the "source" of the ruleset export, the owner and the repository with a quote on either side. A command that looks for
+# github.com/ before the name leaves it.
+# the sandbox tracks six files and five of them hold a name. LICENSE holds neither: it keeps every byte, and the closing line says 5
+# files. A command that counts the files git tracks, or the files it opened, says 6
+name="the repository is rewritten in every tracked file, in an address, in a Go module path and bare, and a tracked file that holds neither name is not written and not counted: exit 0, the policy file's two signer identities, builder identity and source repository and alpha's source annotation under the new repository's address, no line of the policy file under the former repository, the module line and an import under the new module path, the ruleset's source the new repository, LICENSE byte for byte as it was, a closing line that starts with wrote 5 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+fresh; policy; definition alpha; go_module; ruleset; licence; commit
+run
+if ! { reads catalogue-policy.yaml 12 "      identity: $NEW_SOURCE/.github/workflows/build.yml@refs/heads/main" &&
+       reads catalogue-policy.yaml 15 "      identity: $NEW_SOURCE/.github/workflows/rescan.yml@refs/heads/main" &&
+       reads catalogue-policy.yaml 20 "      builder_identity: $NEW_SOURCE/.github/workflows/build.yml@refs/heads/main" &&
+       reads catalogue-policy.yaml 22 "      source_repository: $NEW_SOURCE" &&
+       free_of catalogue-policy.yaml "$REPOSITORY" &&
+       reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: $NEW_SOURCE" &&
+       reads test/go.mod 1 "module github.com/$NEW_REPOSITORY/test" &&
+       reads test/e2e/suite_test.go 9 "$TAB\"github.com/$NEW_REPOSITORY/test/harness\"" &&
+       reads .github/rulesets/main.json 5 "  \"source\": \"$NEW_REPOSITORY\"," &&
+       kept LICENSE; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else wrote "$name" 5; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
