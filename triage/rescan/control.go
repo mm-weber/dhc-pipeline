@@ -7,9 +7,12 @@ package rescan
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 type controlComponent struct {
@@ -104,4 +107,59 @@ func controlDocument(is CVEIssue, manifest string, sbom []SBOMComponent) (doc []
 		panic("control document of " + is.ID + " on " + manifest + ": " + err.Error())
 	}
 	return b.Bytes(), byPackage, true
+}
+
+// ControlAnswer is what the scanner said about one control document.
+type ControlAnswer struct {
+	AskedAt        string                      // the answer's CreatedAt, in UTC to the second
+	DocumentSHA256 string                      // of the document asked, hex: the caller's to fill, the answer does not say
+	Findings       map[string][]ControlFinding // by the bom-ref of the component asked
+}
+
+// ControlFinding is one finding the scanner reports on a component asked.
+type ControlFinding struct {
+	ID, Severity, Fixed string
+}
+
+// ParseControlAnswer reads the scanner's report on a control document. A
+// component without findings reads as one the scanner no longer reports, so
+// whatever is not such a report, or holds a finding that cannot be placed, is
+// an error and no answer.
+func ParseControlAnswer(data []byte) (ControlAnswer, error) {
+	var r struct {
+		SchemaVersion int    `json:"SchemaVersion"`
+		CreatedAt     string `json:"CreatedAt"`
+		ArtifactType  string `json:"ArtifactType"`
+		Results       []struct {
+			Vulnerabilities []struct {
+				VulnerabilityID string `json:"VulnerabilityID"`
+				Severity        string `json:"Severity"`
+				FixedVersion    string `json:"FixedVersion"`
+				PkgIdentifier   struct {
+					BOMRef string `json:"BOMRef"` // as asked; the PURL beside it is re-encoded
+				} `json:"PkgIdentifier"`
+			} `json:"Vulnerabilities"`
+		} `json:"Results"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return ControlAnswer{}, err
+	}
+	if r.SchemaVersion != 2 || r.ArtifactType != "cyclonedx" {
+		return ControlAnswer{}, errors.New("not the scanner's answer to a CycloneDX document")
+	}
+	asked, err := time.Parse(time.RFC3339, r.CreatedAt)
+	if err != nil {
+		return ControlAnswer{}, fmt.Errorf("CreatedAt: %w", err)
+	}
+	a := ControlAnswer{AskedAt: asked.UTC().Format("2006-01-02T15:04:05Z"), Findings: map[string][]ControlFinding{}}
+	for _, result := range r.Results {
+		for _, v := range result.Vulnerabilities {
+			ref := v.PkgIdentifier.BOMRef
+			if v.VulnerabilityID == "" || ref == "" {
+				return ControlAnswer{}, fmt.Errorf("a finding without VulnerabilityID or BOMRef: %q on %q", v.VulnerabilityID, ref)
+			}
+			a.Findings[ref] = append(a.Findings[ref], ControlFinding{ID: v.VulnerabilityID, Severity: v.Severity, Fixed: v.FixedVersion})
+		}
+	}
+	return a, nil
 }
