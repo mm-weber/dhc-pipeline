@@ -132,6 +132,17 @@
 # names holds, a longer name, the owner alone (@acme), another repository of
 # the owner, and the parts with white space or a word between them (owner:
 # acme, repository: catalogue).
+# A name that stays: where a new name is the very text the policy file
+# declares, that name stays, and nothing of it is looked for. No place of it
+# is written, no address of it is counted as a past event, and no spelling
+# of it is a name left behind: a run that gives a new namespace and the
+# declared repository does not fail on Acme/Catalogue. The other name is
+# written and looked for as on any run.
+# A second run with the same two names, on a root where the first run's
+# changes are committed, finds both names declared, so both stay: it ends
+# with 0, says 'wrote 0 file(s)', and leaves every file and git status as
+# they were. Where the first run's changes are not committed, the second
+# run is refused as any run on such a tree is (Exit 2).
 #   Exit 0: the new names are written. Standard output ends with one line
 #     that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number
 #     of files the run changed, which is not the number git tracks, holds the
@@ -148,7 +159,8 @@
 #     'rename-catalogue: past events: <P> address(es)' and names the former
 #     repository in single quotes. <P> is the number of such addresses left
 #     in the files the command read, each place counted: an address that
-#     stands in two places is two.
+#     stands in two places is two. A run that left none, as one on which
+#     the repository stays, says '0 address(es)'.
 #   Exit 1: a name is left behind. Every place in a spelling the command
 #     writes is written all the same, in the file that holds the name left
 #     behind and in the others, the policy file's declaring lines too, and
@@ -219,10 +231,12 @@
 # the suite names this repository's owner nowhere: a rename of this repository
 # finds nothing to write in its own suite. Each file is written from one fixed
 # text, so every line a case asserts stands on a line that is known and stated
-# at its writer. What is written before the sandbox's one commit is what git
-# tracks; what a case writes after it is a file git does not track. Every
-# sandbox starts with the list, records-and-fixtures.yaml with no entry, so
-# each root tracks it unless its case gives another list or takes it away.
+# at its writer. What is written before the sandbox's commit is what git
+# tracks; what a case writes after it is a file git does not track. A case
+# that runs the command twice commits a second time between the two runs,
+# what the first run changed. Every sandbox starts with the list,
+# records-and-fixtures.yaml with no entry, so each root tracks it unless its
+# case gives another list or takes it away.
 # The command writes files, and without a root it takes the repository the
 # script sits in, which is this one. So the suite gives a root on every call,
 # a sandbox's, and ends before a call it has no sandbox for. The one kind of
@@ -746,6 +760,37 @@ old_purl() { # the file's path under the root
 pkg:oci/alpha@1.2.3?repository_url=ghcr.io${LOW}acme${LOW}dhc${LOW}alpha
 EOF
 }
+# source_note: docs/source.md, running text about the repository alone, written from one fixed text of 8 lines:
+#   line 3  the repository in an address: a spelling the command writes
+#   line 4  the repository in a clone address, .git behind it: written
+#   line 5  the repository in the address of its pages: written
+#   line 6  the repository in capitals: a spelling the command does not write
+#   line 7  the repository's address with each slash behind a backslash: not written either
+#   line 8  the address of a past event of the repository
+# No line holds the namespace. The here-document is quoted, so the backslashes of line 7 are written as they stand here
+source_note() {
+  put docs/source.md <<'EOF'
+# Where the source lies
+
+The source lies in https://github.com/acme/catalogue and is cloned with
+git clone https://github.com/acme/catalogue.git into a new directory.
+Its pages are served at https://acme.github.io/catalogue/ after every rescan.
+Its mirror is spelled https://github.com/Acme/Catalogue by the host it lies on.
+An export of the rulesets holds "source": "https:\/\/github.com\/acme\/catalogue" for it.
+The first signed build was the run https://github.com/acme/catalogue/actions/runs/7001234567 there.
+EOF
+}
+# mirror_note: docs/mirror.md, written from one fixed text of 2 lines, both about the copy's new repository and there before the copy
+# takes that name:
+#   line 1  the new repository in capitals
+#   line 2  the address of a past event of the new repository, a run the copy made before it took the name
+# Neither line holds a name of the fork the copy was made of
+mirror_note() {
+  put docs/mirror.md <<'EOF'
+The copy's mirror will be spelled https://github.com/Globex/Images by the host it lies on.
+The copy's first build was the run https://github.com/globex/images/actions/runs/7009876543 there.
+EOF
+}
 # fresh: a new sandbox whose root is a git repository that holds the list and nothing more, the list with no entry. The case writes its
 # files into it, another list where it wants one, and then commits
 fresh() {
@@ -769,7 +814,8 @@ change() { # the file under the root
 stage() { # the file under the root
   git -C "$SB/root" add -- "$1" || stop "$1 could not be staged in the sandbox"
 }
-# commit: everything written into the root so far, in the sandbox's one commit. These are the files git tracks
+# commit: everything written into the root so far, in the sandbox's commit. These are the files git tracks. A second call, behind a run,
+# commits what that run changed, so that a second run finds a tree with no change
 commit() {
   git -C "$SB/root" add -A &&
     git -C "$SB/root" -c commit.gpgsign=false -c user.name=suite -c user.email=suite@example.invalid commit -q -m sandbox ||
@@ -848,7 +894,8 @@ as_wanted() { # the file under the root
 # closing line, which wrote asks for as the last, so the line stands before it, and a run that left a name behind has no closing line.
 # left_as_written: the line about the files the list names: 'rename-catalogue: left as written: <K> file(s)', and it names the list.
 # past_events: the line about the addresses of past events the run left: 'rename-catalogue: past events: <P> address(es)', and it names
-# the former repository in single quotes
+# the former repository in single quotes. On a run whose repository stays there is no former one: a case then gives the text the line
+# is to hold in that name's place, which may be none
 told() { # what the line is about, how many with their unit, a text the line holds
   local start="rename-catalogue: $1:" hits line
   hits=$(grep -- "^$start" "$SB/stdout")
@@ -859,7 +906,15 @@ told() { # what the line is about, how many with their unit, a text the line hol
   [[ "$line" == *"$3"* ]] || { WHY="the line '$line' does not hold $3"; return 1; }
 }
 left_as_written() { told "left as written" "$1 file(s)" "$LIST"; } # the number of tracked files the list names
-past_events() { told "past events" "$1 address(es)" "'$REPOSITORY'"; } # the number of addresses of past events the run left
+past_events() { told "past events" "$1 address(es)" "${2-'$REPOSITORY'}"; } # the number of addresses left; then the text held, where it is not the usual one
+# ends_with: the run's exit code is the one given. clean: git status of the root reports nothing, no change and no file git does not track
+ends_with() { # the exit code wanted
+  [ "$rc" -eq "$1" ] || { WHY="the run ended with $rc, wanted $1"; return 1; }
+}
+clean() {
+  local status; status=$(git -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+  [ -z "$status" ] || { WHY="git status of the root is not empty: $(head -n 1 <<<"$status")"; return 1; }
+}
 # named: standard error holds one line, and no more than one, that starts with '::error file=<path>,line=<n>::rename-catalogue: '. That
 # line holds in single quotes the former name the place left behind belongs to, and cites Req 7.20
 named() { # the file under the root, the line's number, the former name
@@ -874,18 +929,23 @@ named() { # the file under the root, the line's number, the former name
 # file and line and no more, so that, with each of them asked for by named, the lines named are those and no other; the last line of
 # standard error starts with '::error::rename-catalogue: <L> line(s) still', holds '<N> file(s)' with no digit before <N>, and cites
 # Req 7.20, and no other line starts with '::error::'; standard output holds no line that starts with 'rename-catalogue: wrote'
-left_behind() { # name, the number of lines named, the number of files the run wrote
-  local name="$1" start="::error::rename-catalogue: $2 line(s) still" last lines closing
+# ended_behind says whether the run has that shape, true or false as the checks on the files do, and left_behind is a case's last word
+# on it: ok where it has, FAIL with what was found where it has not
+ended_behind() { # the number of lines named, the number of files the run wrote
+  local start="::error::rename-catalogue: $1 line(s) still" last lines closing
   lines=$(grep -c '^::error file=' "$SB/stderr")
   last=$(tail -n 1 "$SB/stderr")
   closing=$(grep -m 1 '^rename-catalogue: wrote' "$SB/stdout")
-  if [ "$lines" -ne "$2" ]; then fail "$name" "exit=$rc; standard error names $lines line(s) by file and line, wanted $2 and no other" "$seen"
-  elif [[ "$last" != "$start"* ]]; then fail "$name" "exit=$rc; standard error does not end with a line that starts with '$start'" "$seen"
-  elif ! grep -qE "(^|[^0-9])$3 file\(s\)" <<<"$last"; then fail "$name" "exit=$rc; the last line of standard error does not hold '$3 file(s)', the number of files the run wrote" "$seen"
-  elif [[ "$last" != *"Req 7.20"* ]]; then fail "$name" "exit=$rc; the last line of standard error does not cite 'Req 7.20'" "$seen"
-  elif [ "$(grep -c '^::error::' "$SB/stderr")" -ne 1 ]; then fail "$name" "exit=$rc; standard error holds more than one line that starts with '::error::'" "$seen"
-  elif [ -n "$closing" ]; then fail "$name" "exit=$rc; standard output holds a closing line beside a name left behind: '$closing'" "$seen"
-  else expect "$name" 1 "$rc" "$seen"; fi
+  [ "$lines" -eq "$1" ] || { WHY="standard error names $lines line(s) by file and line, wanted $1 and no other"; return 1; }
+  [[ "$last" == "$start"* ]] || { WHY="standard error does not end with a line that starts with '$start'"; return 1; }
+  grep -qE "(^|[^0-9])$2 file\(s\)" <<<"$last" || { WHY="the last line of standard error does not hold '$2 file(s)', the number of files the run wrote"; return 1; }
+  [[ "$last" == *"Req 7.20"* ]] || { WHY="the last line of standard error does not cite 'Req 7.20'"; return 1; }
+  [ "$(grep -c '^::error::' "$SB/stderr")" -eq 1 ] || { WHY="standard error holds more than one line that starts with '::error::'"; return 1; }
+  [ -z "$closing" ] || { WHY="standard output holds a closing line beside a name left behind: '$closing'"; return 1; }
+  ends_with 1
+}
+left_behind() { # name, the number of lines named, the number of files the run wrote
+  if ended_behind "$2" "$3"; then pass "$1"; else fail "$1" "exit=$rc; $WHY" "$seen"; fi
 }
 # wrote: the shape of a run that wrote, the sandbox as the case left it: exit 0, the last line of standard output starting with
 # 'rename-catalogue: wrote <N> file(s)' and holding the two former and the two new names and Req 7.19, and no ::error line on either
@@ -1433,6 +1493,79 @@ refused_names() { # the probes in their order: false at the first that does not 
     ended_written 2 "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE" "$NAMESPACE_HOST/globex/team/hardened"; } || return 1
 }
 if refused_names; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
+
+# 13: a name that stays is no former name, and a second run with the same names changes nothing (Req 7.19, 7.20).
+# a copy may change one of its two names alone: the registry namespace moves and the repository stays, or the other way round. And a
+# person may run the command a second time. The name that stays is then given as the policy file declares it, and it is no former
+# name: nothing was to be written of it, so nothing of it is left behind, and no address of it is one of a former repository.
+# probe 1 gives a new namespace and the declared repository. docs/source.md holds the repository in three spellings the command
+# writes, in two it does not write, and in the address of a past event: the file keeps every byte, the run names no line of it and
+# counts no past event, and the namespace is written in the policy file and the definition. The exit code is asked first.
+# probe 2 is the mirror: a new repository and the declared namespace. docs/purl.txt holds the namespace's path with the small f in its
+# escapes, and the statement file holds it with %2F: both keep every byte and no line is named.
+# probe 3 runs twice with both names new and commits between. docs/mirror.md holds the new repository from the start, in capitals and
+# in the address of a past event: no former name in the first run, and in the second the declared name, which a command that still
+# looks for a name that stays would name as left behind on line 1 and count as a past event on line 2. The second run writes nothing,
+# counts no past event and leaves git status empty.
+# probes 4 and 5 are controls. 4: the second run with no commit between is refused, for the first run's changes stand in the tree. 5:
+# probe 2's root called with both names new: the line of docs/purl.txt is named and the run ends with 1, so the rule about a name left
+# behind holds for a name that does change
+name="a name that stays is no former name, and a second run with the same names changes nothing: exit 0 with the namespace written, every place of the repository byte for byte as it was, no line named and past events: 0 address(es) where the namespace alone is new, though the root holds the repository in capitals, behind backslashes and in the address of a past event; exit 0 with the repository written and every place of the namespace as it was where the repository alone is new, though the root holds the namespace's path with the small f in its escapes; a second run after a commit that ends with 0, says wrote 0 file(s) and past events: 0 address(es), names no line though the root holds the new repository in capitals and in the address of a past event, and leaves every file and an empty git status; the second run refused with exit 2 where nothing was committed between; and a line still named with exit 1 where both names are new"
+stays() { # the probes in their order: false at the first that does not hold, PROBE saying which it is and WHY what was found
+  PROBE="1, the namespace alone is new, and the root holds the repository in spellings the command does not write"
+  fresh; policy; definition alpha; source_note; commit
+  rename_to "$REPOSITORY" "$NEW_NAMESPACE"
+  { ends_with 0 &&
+    kept docs/source.md &&
+    reads catalogue-policy.yaml 7 "  registry: $NEW_NAMESPACE" &&
+    reads catalogue-policy.yaml 12 "      identity: $SOURCE/.github/workflows/build.yml@refs/heads/main" &&
+    reads catalogue-policy.yaml 22 "      source_repository: $SOURCE" &&
+    reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" &&
+    reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: $SOURCE" &&
+    past_events 0 "" &&
+    ended_written 2 "$REPOSITORY" "$NAMESPACE" "$NEW_NAMESPACE"; } || return 1
+
+  PROBE="2, the repository alone is new, and the root holds the namespace in a spelling the command does not write"
+  fresh; policy; definition alpha; vex; old_purl docs/purl.txt; commit
+  rename_to "$NEW_REPOSITORY" "$NAMESPACE"
+  { ends_with 0 &&
+    kept docs/purl.txt &&
+    kept triage/vex/CVE-2026-0001.openvex.json &&
+    reads catalogue-policy.yaml 7 "  registry: $NAMESPACE" &&
+    reads catalogue-policy.yaml 22 "      source_repository: $NEW_SOURCE" &&
+    reads catalogue-policy.yaml 26 "  control: $NAMESPACE/alpha@$DIGEST" &&
+    reads image/alpha/image.yaml 3 "image: $NAMESPACE/alpha" &&
+    reads image/alpha/image.yaml 10 "  org.opencontainers.image.source: $NEW_SOURCE" &&
+    past_events 0 &&
+    ended_written 2 "$REPOSITORY" "$NEW_REPOSITORY" "$NAMESPACE"; } || return 1
+
+  PROBE="3, the first of two runs with both names new, on a root that holds the new repository in capitals"
+  fresh; policy; definition alpha; mirror_note; commit
+  run
+  { ends_with 0 && kept docs/mirror.md && ended_written 2; } || return 1
+  PROBE="3, the second run with the same names, the first run's changes committed"
+  commit
+  run
+  { ends_with 0 &&
+    clean &&
+    untouched &&
+    past_events 0 "" &&
+    ended_written 0 "$NEW_REPOSITORY" "$NEW_NAMESPACE"; } || return 1
+
+  PROBE="4, the control of 3: the second run with no commit between"
+  fresh; policy; definition alpha; mirror_note; commit
+  run
+  { ends_with 0 && ended_written 2; } || return 1
+  run; refused "2 file(s)" || return 1
+
+  PROBE="5, the control of 2: the same root with both names new"
+  fresh; policy; definition alpha; vex; old_purl docs/purl.txt; commit
+  run
+  { named docs/purl.txt 1 "$NAMESPACE" &&
+    reads image/alpha/image.yaml 3 "image: $NEW_NAMESPACE/alpha" &&
+    ended_behind 1 3; } || return 1
+}
+if stays; then pass "$name"; else fail "$name" "probe $PROBE: exit=$rc; $WHY" "$seen"; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
