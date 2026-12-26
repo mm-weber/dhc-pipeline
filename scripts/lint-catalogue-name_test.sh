@@ -29,11 +29,14 @@
 #     with 'lint-catalogue-name: ' and cites Req 7.18. No ::error line.
 #   Exit 1: one line per disagreeing place, on standard output, of the shape
 #     ::error file=<path relative to root>,line=<line of that value in the file>::lint-catalogue-name: <what and which key> '<value>' ... '<the declared name>' ... Req 7.18)
-#     For the policy file the path is catalogue-policy.yaml and the key is
-#     named dotted (verification.roles.releaser.identity); for a definition
-#     the path is image/<name>/image.yaml and the line names <name>, the
-#     definition's directory under image/, and the key. A place that agrees is
-#     not named.
+#     The declared name is the one the place is held to: the namespace for the
+#     control, the source repository for every other place. For the policy
+#     file the path is catalogue-policy.yaml and the key is named dotted, a
+#     role by its name as written (verification.roles.re-attester.identity);
+#     for a definition the path is image/<name>/image.yaml and the line names
+#     <name>, the definition's directory under image/, and the key. A place
+#     that agrees is not named, and no line of the exit 0 shape stands beside
+#     a fault.
 #   Exit 2: nothing could be judged. One line on standard error that starts
 #     with '::error::lint-catalogue-name: ', names the cause and cites
 #     Req 7.18, and no verdict line on standard output. The causes: no
@@ -213,6 +216,23 @@ agrees() { # name
   elif ! one_line "$out" "$start" "Req 7.18"; then fail "$name" "exit=$rc; the line of standard output that starts with '$start' does not cite 'Req 7.18'" "$seen"
   else expect "$name" 0 "$rc" "$seen"; fi
 }
+# disagrees: the shape of one place that disagrees, the sandbox as the case left it: exit 1 and one line of standard output that is the
+# annotation of that place from its start through the script's name, so with the file and the line of the value, and that holds the key,
+# the value, the declared name the place is held to, the two each in the single quotes the message puts it in, and Req 7.18.
+# The quotes are part of the needles: a value that begins with the declared name's text holds that text, and would stand for it without them.
+# One ::error line on either stream and no more: every other place agrees and is not named. And no all-green line: a run that names a fault
+# does not say beside it that the tree passes
+disagrees() { # name, the file under the root, the line of the value in it, the key as the line names it, the value, the declared name
+  local name="$1" start="::error file=$2,line=$3::lint-catalogue-name: " key="$4" value="$5" declared="$6" errors green
+  run
+  errors=$(grep -cF -- "::error" <<<"$seen")
+  green=$(grep -c '^lint-catalogue-name: ' <<<"$out")
+  if ! one_line "$out" "$start" "$key" "'$value'" "'$declared'" "Req 7.18"; then
+    fail "$name" "exit=$rc; no line of standard output starts with '$start' and holds '$key', '$value' and '$declared', the two each in single quotes, and 'Req 7.18'" "$seen"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines hold '::error', wanted 1: one place disagrees, and the places that agree are not named" "$seen"
+  elif [ "$green" -ne 0 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-catalogue-name: ', the all-green line beside a fault" "$seen"
+  else expect "$name" 1 "$rc" "$seen"; fi
+}
 
 # 1: a tree whose places all agree with the declared names passes (Req 7.18).
 # the sandbox as fresh writes it: two signer identities and the builder identity under the source repository, the control under the
@@ -221,6 +241,18 @@ agrees() { # name
 # address it finds names the issuer, the build type or an upstream source
 fresh
 agrees "a tree whose places all agree with the declared names passes: the all-green line citing Req 7.18, no ::error line"
+
+# 2: a signer identity that names another repository fails, by file and line (Req 7.18).
+# a role's identity is the workflow its signatures are verified against: left on another repository, it names that repository's workflow as the signer
+# the releaser's identity under another owner, the path behind the repository as it was: line 15 of the policy file, and every other place agrees
+value=https://github.com/elsewhere/catalogue/.github/workflows/build.yml@refs/heads/main
+fresh; policy releaser "identity: $value"
+disagrees "a signer identity on another repository fails by file and line: one annotation at catalogue-policy.yaml line 15 with its key, its value, the declared source repository and Req 7.18, no other place named, no all-green line" catalogue-policy.yaml 15 verification.roles.releaser.identity "$value" "$SOURCE"
+# the re-attester's identity on a repository whose name begins with the declared one's text, and no slash behind that text: a script that asks only
+# whether the value begins with the repository takes it for the repository, and one that takes the line of the first identity: key says 15
+value=https://github.com/acme/catalogue-fork/.github/workflows/rescan.yml@refs/heads/main
+fresh; policy re-attester "identity: $value"
+disagrees "a signer identity that begins with the repository's text, but not at a slash, fails by file and line: https://github.com/acme/catalogue-fork is another repository, one annotation at catalogue-policy.yaml line 18 with its key, its value, the declared source repository and Req 7.18" catalogue-policy.yaml 18 verification.roles.re-attester.identity "$value" "$SOURCE"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
