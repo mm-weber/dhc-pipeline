@@ -95,6 +95,24 @@
 # A tracked file an entry names is never written, whatever it holds, and is
 # not counted. No case says yet what a root without the list comes to: the
 # cases that give none state what is written there.
+# The address of a past event: in a file the command writes, an address that
+# names one past event of the former repository is left as it is written. The
+# event happened there, and the copy never had it. Such an address is the
+# former repository with one of these directly behind it:
+#   /actions/runs/ and a digit, a run. What follows the number, such as
+#     /attempts/2, belongs to the run;
+#   /pull/ and a digit, a pull request;
+#   /issues/ and a digit, an issue;
+#   /commit/ and at least seven hex digits, a commit;
+#   /security/advisories/GHSA-, an advisory.
+# Everything else behind the repository is the copy's own and is written: a
+# list (/issues, /pulls, /commits/main, /security/advisories, and
+# /actions/runs/ with nothing behind the slash), a form (/issues/new), a
+# query (/issues?q=), a format or a template, where no digit stands in the
+# number's place (/issues/%d, /actions/runs/<run id>/attempts/<n>), a
+# workflow, a file, and /commit/ with fewer than seven hex digits behind it.
+# Where one line holds an event's address and another address, the first is
+# left and the second is written.
 #   Exit 0: the new names are written. Standard output ends with one line
 #     that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number
 #     of files the run changed, which is not the number git tracks, holds the
@@ -105,6 +123,12 @@
 #     'rename-catalogue: left as written: <K> file(s)' and names
 #     records-and-fixtures.yaml. <K> is the number of tracked files the list
 #     names: not the number of its entries, and no file git does not track.
+#     Where the run left addresses of past events, standard output holds,
+#     before the closing line too, one line that starts with
+#     'rename-catalogue: past events: <P> address(es)' and names the former
+#     repository in single quotes. <P> is the number of such addresses left
+#     in the files the command read, each place counted: an address that
+#     stands in two places is two.
 #
 # Every case builds its sandbox from nothing: a root that is a git repository
 # of its own and holds a fork's files, the policy file declaring
@@ -502,14 +526,64 @@ leave_list() { # a path and a reason for each entry
 # record <path>: a dated record at the path given, written from one fixed text of 4 lines that holds both former names in spellings the
 # command writes:
 #   line 3  the namespace plain, a slash and an image behind it
-#   line 4  the repository in an address, the address of a run
+#   line 4  the repository in an address, the address of the repository itself and of no event in it
 # A case writes this one text at a path the list names and at a path it does not name: the path alone says which of them is written
 record() { # the file's path under the root
   put "$1" <<EOF
 ## 2026-03-02
 
 The rescan found CVE-2026-0001 in $NAMESPACE/alpha. The image was built
-anew and pushed by the run $SOURCE/actions/runs/1001.
+anew from the source at $SOURCE and pushed.
+EOF
+}
+# security: SECURITY.md, the addresses of the repository that name one past event and the addresses that name none, written from one
+# fixed text of 21 lines, an address a line. Lines 1 to 8 each hold the address of one past event, which the command leaves:
+#   line  1  a run, at the line's end
+#   line  2  a run and an attempt of it: what follows the number belongs to the run
+#   line  3  a pull request
+#   line  4  an issue
+#   line  5  a commit by eight hex digits, at the line's start
+#   line  6  an advisory, as a Markdown link with a comma behind it
+#   line  7  the issue of line 4 once more, and behind it on the same line the address of the list of issues, which is written
+#   line  8  a commit by seven hex digits, the fewest that make a commit's address
+# Lines 9 to 21 each hold an address that names no one event, which the command writes:
+#   line  9  the list of issues
+#   line 10  the form for a new issue: no digit behind /issues/
+#   line 11  a query over the issues
+#   line 12  a format: %d in the number's place
+#   line 13  a template: <run id> in the number's place, and /attempts/<n> behind it
+#   line 14  the list of runs: nothing behind the slash of /actions/runs/
+#   line 15  a workflow
+#   line 16  the list of pull requests: /pulls is not /pull/
+#   line 17  the history of a branch: /commits/ is not /commit/
+#   line 18  the list of advisories: no /GHSA- behind it
+#   line 19  a file
+#   line 20  /commit/ and five hex digits
+#   line 21  /commit/ and six hex digits, one too few
+# The here-document is quoted, so the names are written out in it and every sign is written as it stands here: line 13 holds backticks
+security() {
+  put SECURITY.md <<'EOF'
+The image was first signed by the run https://github.com/acme/catalogue/actions/runs/7001234567
+and signed anew by https://github.com/acme/catalogue/actions/runs/7001234567/attempts/2 after a time-out.
+The policy came with https://github.com/acme/catalogue/pull/605 and the leak was
+reported in https://github.com/acme/catalogue/issues/186 and closed by
+https://github.com/acme/catalogue/commit/c45ec15e on the same day. The advisory is
+[GHSA-mxcv-w9jx-vj6j](https://github.com/acme/catalogue/security/advisories/GHSA-mxcv-w9jx-vj6j),
+see https://github.com/acme/catalogue/issues/186, filed at https://github.com/acme/catalogue/issues
+The first signed build is https://github.com/acme/catalogue/commit/c45ec15 in the history.
+A fault is reported at https://github.com/acme/catalogue/issues and
+a new report is opened at https://github.com/acme/catalogue/issues/new, while
+https://github.com/acme/catalogue/issues?q=label%3Astatus lists the open ones.
+The status page links an issue by the format https://github.com/acme/catalogue/issues/%d and
+an attempt of a run by its address (`https://github.com/acme/catalogue/actions/runs/<run id>/attempts/<n>`).
+Every run is listed under https://github.com/acme/catalogue/actions/runs/ and
+the build is https://github.com/acme/catalogue/actions/workflows/build.yml there.
+Open pull requests: https://github.com/acme/catalogue/pulls
+The history: https://github.com/acme/catalogue/commits/main
+Every advisory: https://github.com/acme/catalogue/security/advisories
+The triage log: https://github.com/acme/catalogue/blob/main/triage/LOG.md
+Too short for a commit: https://github.com/acme/catalogue/commit/abc12
+One digit too short: https://github.com/acme/catalogue/commit/abc123
 EOF
 }
 # small_suite <path>: a suite of the sandbox at the path given, written from one fixed text of 4 lines. As this suite does, it states its
@@ -585,19 +659,24 @@ as_wanted() { # the file under the root
   [ -f "$SB/root/$1" ] || { WHY="$1 is not there"; return 1; }
   cmp -s "$SB/wanted/$1" "$SB/root/$1" || { WHY="$1: $(parted "$SB/wanted/$1" "$SB/root/$1")"; return 1; }
 }
-# left_as_written: standard output holds one line, and no more than one, that starts with 'rename-catalogue: left as written:'. That
-# line starts with 'rename-catalogue: left as written: <K> file(s)', names the list, and is not the last line: the closing line, which
-# wrote asks for, stands behind it
-left_as_written() { # the number of tracked files the list names
-  local start="rename-catalogue: left as written:" hits line
+# told: standard output holds one line, and no more than one, that starts with 'rename-catalogue: <what>:'. That line starts with
+# 'rename-catalogue: <what>: <how many>', holds the text given, and is not the last line: the closing line, which wrote asks for, stands
+# behind it.
+# left_as_written: the line about the files the list names: 'rename-catalogue: left as written: <K> file(s)', and it names the list.
+# past_events: the line about the addresses of past events the run left: 'rename-catalogue: past events: <P> address(es)', and it names
+# the former repository in single quotes
+told() { # what the line is about, how many with their unit, a text the line holds
+  local start="rename-catalogue: $1:" hits line
   hits=$(grep -n -- "^$start" "$SB/stdout")
   [ -n "$hits" ] || { WHY="standard output holds no line that starts with '$start'"; return 1; }
   [ "$(printf '%s\n' "$hits" | grep -c '')" -eq 1 ] || { WHY="standard output holds more than one line that starts with '$start'"; return 1; }
   line=${hits#*:}
-  [[ "$line" == "$start $1 file(s)"* ]] || { WHY="the line '$line' does not start with '$start $1 file(s)'"; return 1; }
-  [[ "$line" == *"$LIST"* ]] || { WHY="the line '$line' does not name $LIST"; return 1; }
+  [[ "$line" == "$start $2"* ]] || { WHY="the line '$line' does not start with '$start $2'"; return 1; }
+  [[ "$line" == *"$3"* ]] || { WHY="the line '$line' does not hold $3"; return 1; }
   [ "${hits%%:*}" -lt "$(grep -c '' "$SB/stdout")" ] || { WHY="the line '$line' is the last of standard output: no closing line stands behind it"; return 1; }
 }
+left_as_written() { told "left as written" "$1 file(s)" "$LIST"; } # the number of tracked files the list names
+past_events() { told "past events" "$1 address(es)" "'$REPOSITORY'"; } # the number of addresses of past events the run left
 # wrote: the shape of a run that wrote, the sandbox as the case left it: exit 0, the last line of standard output starting with
 # 'rename-catalogue: wrote <N> file(s)' and holding the two former and the two new names and Req 7.19, and no ::error line on either
 # stream. The single quotes are part of the needles: the new namespace alone stands in every line the run wrote, and a line that prints a
@@ -817,7 +896,7 @@ if ! { kept triage/LOG.md &&
        kept data/note.md &&
        kept data/research/2026/note.md &&
        kept scripts/check_test.sh &&
-       reads triage/LOG.md.txt 4 "anew and pushed by the run $NEW_SOURCE/actions/runs/1001." &&
+       reads triage/LOG.md.txt 4 "anew from the source at $NEW_SOURCE and pushed." &&
        reads database/note.md 3 "The rescan found CVE-2026-0001 in $NEW_NAMESPACE/alpha. The image was built" &&
        reads scripts/deep/check_test.sh 3 "REPOSITORY=$NEW_REPOSITORY" &&
        reads scripts/check.sh 3 "$check_line" &&
@@ -825,6 +904,48 @@ if ! { kept triage/LOG.md &&
        kept data/research/2026/draft.md &&
        left_as_written 4; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 5; fi
+
+# 9: the address of a past event keeps the former repository, in a file the command writes (Req 7.19).
+# a run, a pull request, an issue, a commit, an advisory: each happened in the former repository and has its number there. The copy has
+# no run 7001234567 and no issue 186, so an address of one that is written to the copy's name leads nowhere, or to another thing that
+# bears the same number in the copy one day. What is no one event is the copy's own and is written: where to report a fault, the list
+# of runs, a template that a reader fills in.
+# SECURITY.md holds an address a line. Lines 1 to 8 are addresses of past events and keep every byte, and they stand first, so a past
+# event that was written is the first thing a failure names. Line 7 holds two addresses: the issue's stays and the list's is written,
+# so a command that leaves a whole line for one event's sake fails there. Lines 9 to 21 are written. Each comes near one kind of
+# event: no digit behind /issues/ or /actions/runs/, /pulls and /commits/ for /pull/ and /commit/, no /GHSA- behind the advisories. Of
+# the commits, eight and seven hex digits make an address (lines 5 and 8), five and six make none (lines 20 and 21).
+# the run leaves 8 addresses: one each on lines 1 to 8. The issue of line 4 stands on line 7 again and is counted in both places.
+# the sandbox tracks two files and the run writes 2: SECURITY.md is written for its lines 7 and 9 to 21
+name="the address of a past event keeps the former repository in a file the command writes, and an address that names no one event is written: exit 0, SECURITY.md lines 1 to 8 byte for byte as they were (a run, a run's attempt, a pull request, an issue, a commit by eight and by seven hex digits, an advisory), line 7 with the list of issues behind the issue under the new name, lines 9 to 21 under the new name (lists, a form, a query, a format, a template, a workflow, a file, /commit/ with five and with six hex digits), one line that starts with past events: 8 address(es) and holds the former repository in single quotes, a closing line that starts with wrote 2 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+fresh; policy; security; commit
+want SECURITY.md <<'EOF'
+The image was first signed by the run https://github.com/acme/catalogue/actions/runs/7001234567
+and signed anew by https://github.com/acme/catalogue/actions/runs/7001234567/attempts/2 after a time-out.
+The policy came with https://github.com/acme/catalogue/pull/605 and the leak was
+reported in https://github.com/acme/catalogue/issues/186 and closed by
+https://github.com/acme/catalogue/commit/c45ec15e on the same day. The advisory is
+[GHSA-mxcv-w9jx-vj6j](https://github.com/acme/catalogue/security/advisories/GHSA-mxcv-w9jx-vj6j),
+see https://github.com/acme/catalogue/issues/186, filed at https://github.com/globex/images/issues
+The first signed build is https://github.com/acme/catalogue/commit/c45ec15 in the history.
+A fault is reported at https://github.com/globex/images/issues and
+a new report is opened at https://github.com/globex/images/issues/new, while
+https://github.com/globex/images/issues?q=label%3Astatus lists the open ones.
+The status page links an issue by the format https://github.com/globex/images/issues/%d and
+an attempt of a run by its address (`https://github.com/globex/images/actions/runs/<run id>/attempts/<n>`).
+Every run is listed under https://github.com/globex/images/actions/runs/ and
+the build is https://github.com/globex/images/actions/workflows/build.yml there.
+Open pull requests: https://github.com/globex/images/pulls
+The history: https://github.com/globex/images/commits/main
+Every advisory: https://github.com/globex/images/security/advisories
+The triage log: https://github.com/globex/images/blob/main/triage/LOG.md
+Too short for a commit: https://github.com/globex/images/commit/abc12
+One digit too short: https://github.com/globex/images/commit/abc123
+EOF
+run
+if ! { as_wanted SECURITY.md &&
+       past_events 8; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else wrote "$name" 2; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
