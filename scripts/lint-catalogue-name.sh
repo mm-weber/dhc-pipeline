@@ -1,65 +1,56 @@
 #!/usr/bin/env bash
 # lint-catalogue-name.sh [root]
 #
-# The validate-side check for Req 7.18 (task 29.2), built one case at a time.
-# It holds six kinds of place to the two names <root>/catalogue-policy.yaml
-# declares; root defaults to the repository this script sits in. With these
-# six every place of the criterion is read; what is still missing is the
-# handling of a place that is no text (last paragraph).
-#
-# Held to the source repository,
-# verification.provenance.expectations.source_repository: in the policy file,
-# every signer identity, which is every verification.roles.<role>.identity,
-# and one provenance expectation,
-# verification.provenance.expectations.builder_identity; in every
+# The validate-side check that holds the places no other check held to the
+# two names catalogue-policy.yaml declares (Req 7.18; task 29.2): the source
+# repository, verification.provenance.expectations.source_repository, and the
+# registry namespace, verification.registry. Root defaults to the repository
+# this script sits in. Held to the source repository are, in
+# <root>/catalogue-policy.yaml, every signer identity
+# (verification.roles.<role>.identity) and one provenance expectation
+# (verification.provenance.expectations.builder_identity), and in every
 # <root>/image/*/image.yaml, a definition outside the active set too, the home
-# address, os-release.home-url, the bug-report address,
-# os-release.bug-report-url, and the source annotation,
-# annotations."org.opencontainers.image.source", which is one key of the map
-# annotations whose own name holds dots. Such a place agrees when its value is
-# the source repository itself or starts with the source repository and one
-# slash, so under https://github.com/acme/catalogue a value under
+# address (os-release.home-url), the bug-report address
+# (os-release.bug-report-url) and the source annotation
+# (annotations."org.opencontainers.image.source", one key of the map
+# annotations, whose own name holds dots). Held to the namespace is the policy
+# file's unsigned control digest (verification.control).
+#
+# A repository place agrees when its value is the source repository itself or
+# starts with the source repository and one slash, so under
+# https://github.com/acme/catalogue a value under
 # https://github.com/acme/catalogue-fork does not agree: the repository's text
-# with no slash behind it is another repository. Held to the registry
-# namespace, verification.registry: the unsigned control digest,
-# verification.control, which is inside when it starts with the namespace and
-# one slash; the namespace alone is no digest under it. A place whose key is
-# not written is not judged, and no key but these is a place: an issuer, a
-# build type, a package repository, an upstream source or another annotation
-# names another address and is not read.
+# with no slash behind it is another repository. The control is inside when it
+# starts with the namespace and one slash; the namespace alone is no image
+# under it. A place whose key is written and whose value is no text (a list, a
+# map, no value, a number, true, false or a date) names nothing under the
+# declared name and does not agree. A place whose key is not written is not
+# judged, and no key but these is a place: an issuer, a build type, a package
+# repository, an upstream source or another annotation names another address
+# and is not read. The files are read with python3 + PyYAML, not yq: the
+# runner and the devcontainer ship different yq dialects (check-visibility.sh
+# precedent); yaml.compose gives the node of each value the line it starts on,
+# which yaml.safe_load does not keep.
 #
-# The files are read with python3 + PyYAML, not yq: the runner and the
-# devcontainer ship different yq dialects (check-visibility.sh precedent).
-# yaml.compose gives the node of each value the line it starts on, which
-# yaml.safe_load does not keep.
-#
-# Exit 0 with one line on standard output, naming how many definitions and how
-# many places of each kind were read and the two declared names, when every
-# place read agrees. Exit 1 with one annotation per disagreeing place on
-# standard output, the policy file's first and then the definitions' in the
-# order of their names, naming the file (catalogue-policy.yaml, or
-# image/<name>/image.yaml with <name> the definition's directory), the line of
-# the value, the kind of place, the definition's name where the place is a
-# definition's, the key (dotted, the source annotation's own name in double
-# quotes), the value, the declared name that place is held to (that one alone)
-# and the criterion; a place that agrees is not named, and no all-green line
-# stands beside a fault. Exit 2 when nothing could be judged: one line on
-# standard error that starts with '::error::lint-catalogue-name: ', names the
-# cause and cites the criterion, and nothing on standard output, so no verdict
-# on the places that could be read either. The causes, in the order they are
-# asked: no catalogue-policy.yaml under the root; a policy file that does not
-# parse as one YAML document; a policy file that does not declare one of its
-# two names as text, the source repository asked first (the key not written,
-# empty, written with no value, or no text: a list, a map, a number, true,
-# false or a date), where a verdict on the places held to the other name alone
-# would read as a verdict on the tree; a definition that does not parse as one
-# YAML document, named by its path under the root. A policy file that parses
-# and declares nothing, an empty one or one that is no map, gets the refusal
-# for the source repository. The parser's own message is left out of a
-# refusal: it spans lines, and the refusal is one line. One stop is not built
-# yet: on a place written as a list or a map python3 ends with its own error
-# on standard error and a status that is not 0, and prints no verdict line;
-# so it does on a file that is there and cannot be opened.
+# Exit 0 with one all-green line, naming how many definitions and how many
+# places of each kind were read and the two declared names, when every place
+# read agrees. Exit 1 with one annotation per disagreeing place on standard
+# output, the policy file's first, then the definitions' in the order of their
+# names: its file (catalogue-policy.yaml or image/<name>/image.yaml, <name>
+# the definition's directory), the line of its value, its kind, the
+# definition's name where it is a definition's, its key, its value in single
+# quotes or the words 'is no text', the one declared name it is held to and
+# the criterion; a place that agrees is not named, and no all-green line
+# stands beside a fault. Exit 2 when nothing could be judged, with one refusal
+# on standard error and no verdict, on the places that could be read neither:
+# no catalogue-policy.yaml under the root; a policy file that does not parse
+# as one YAML document; a policy file that does not declare one of the two
+# names as text, the source repository asked first (the key not written,
+# empty, written with no value, or no text), which is the refusal of a policy
+# file that is empty or no map too; a definition that does not parse as one
+# YAML document, named by its path under the root. One state no case covers:
+# a file that is there and cannot be opened ends in python3's own error and a
+# status that is not 0, with no verdict line.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -95,6 +86,11 @@ def at(node, dotted):
         node = child(node, key)
     return node
 
+def is_text(node):
+    # A scalar YAML reads as a string: no list, no map, no null (a key with no
+    # value), no number, no true or false, no date.
+    return isinstance(node, yaml.ScalarNode) and node.tag == "tag:yaml.org,2002:str"
+
 def refuse(cause):
     # Nothing could be judged: one line on standard error, no verdict on
     # standard output, exit 2.
@@ -105,7 +101,8 @@ def compose(rel):
     # The one reader of a file: the policy file and every definition go
     # through it, so a file that is no YAML document refuses the run by its
     # own name, whichever file it is. Read as bytes, so that text PyYAML
-    # cannot decode is its error too and no error of open().
+    # cannot decode is its error too and no error of open(). The parser's own
+    # message is left out: it spans lines, and a refusal is one line.
     try:
         with open(os.path.join(root, rel), "rb") as f:
             return yaml.compose(f, Loader=yaml.SafeLoader)
@@ -124,34 +121,37 @@ def declared(key, what):
     # text would be a guess: the run is refused before any place is judged,
     # the places held to the other name too.
     node = at(doc, key)
-    if not (isinstance(node, yaml.ScalarNode) and node.tag == "tag:yaml.org,2002:str" and node.value):
+    if not (is_text(node) and node.value):
         refuse("%s declares no %s as text (%s), so there is no name to hold a place to and no place is judged" % (POLICY, what, key))
     return node.value
 
 source = declared(SOURCE_KEY, "source repository")
 namespace = declared(NAMESPACE_KEY, "registry namespace")
 
-# The two rules, each with the words of its fault. A fault names the one
-# declared name its place is held to, never the other.
+# The two rules. Each is what agrees, the words of a value that does not, and
+# the words of a place that is written and holds no text. A fault names the
+# one declared name its place is held to, never the other.
 def on_source(value):
     return value == source or value.startswith(source + "/")
 
 def in_namespace(value):
     return value.startswith(namespace + "/")
 
-OFF_SOURCE = "names a repository other than the declared source repository '%s' (%s %s, Req 7.18)" % (source, POLICY, SOURCE_KEY)
-OFF_NAMESPACE = "lies outside the declared registry namespace '%s' (%s %s, Req 7.18)" % (namespace, POLICY, NAMESPACE_KEY)
+THE_SOURCE = "the declared source repository '%s' (%s %s, Req 7.18)" % (source, POLICY, SOURCE_KEY)
+THE_NAMESPACE = "the declared registry namespace '%s' (%s %s, Req 7.18)" % (namespace, POLICY, NAMESPACE_KEY)
+TO_SOURCE = (on_source, "names a repository other than " + THE_SOURCE, "is no text, so it names no repository under " + THE_SOURCE)
+TO_NAMESPACE = (in_namespace, "lies outside " + THE_NAMESPACE, "is no text, so it names no image under " + THE_NAMESPACE)
 
 # The places, each with the file it stands in, its kind, the words that name
 # it (in the policy file its key, in a definition the definition's name and
-# its key), the node of its value, the rule it is held to and the words of its
-# fault. A key that is not written gives no node and is no place.
+# its key), the node of its value and the rule it is held to. A key that is
+# not written gives no node and is no place.
 places = []
 roles = at(doc, "verification.roles")
 for role, body in roles.value if isinstance(roles, yaml.MappingNode) else []:
-    places.append((POLICY, "signer identity", "verification.roles.%s.identity" % role.value, child(body, "identity"), on_source, OFF_SOURCE))
-places.append((POLICY, "provenance expectation", BUILDER_KEY, at(doc, BUILDER_KEY), on_source, OFF_SOURCE))
-places.append((POLICY, "unsigned control digest", CONTROL_KEY, at(doc, CONTROL_KEY), in_namespace, OFF_NAMESPACE))
+    places.append((POLICY, "signer identity", "verification.roles.%s.identity" % role.value, child(body, "identity"), TO_SOURCE))
+places.append((POLICY, "provenance expectation", BUILDER_KEY, at(doc, BUILDER_KEY), TO_SOURCE))
+places.append((POLICY, "unsigned control digest", CONTROL_KEY, at(doc, CONTROL_KEY), TO_NAMESPACE))
 
 # Every definition under image/, whatever the active set lists: its file names
 # the places all the same. A definition's name is its directory's, and the
@@ -166,19 +166,22 @@ for name in definitions:
         ("bug-report address", BUGS_KEY, at(definition, BUGS_KEY)),
         ("source annotation", ANNOTATION_KEY, child(child(definition, "annotations"), ANNOTATION)),
     ):
-        places.append((rel, kind, "%s: %s" % (name, key), node, on_source, OFF_SOURCE))
+        places.append((rel, kind, "%s: %s" % (name, key), node, TO_SOURCE))
 
 read = {"signer identity": 0, "provenance expectation": 0, "unsigned control digest": 0, "home address": 0, "bug-report address": 0, "source annotation": 0}
 faults = []
-for rel, kind, named, node, agrees, fault in places:
+for rel, kind, named, node, (agrees, off, no_text) in places:
     if node is None:
         continue
     read[kind] += 1
-    # The text as written. A list or a map has none: the rule stops the run
-    # on it, before any line is printed.
-    value = node.value
-    if not agrees(value):
-        faults.append("::error file=%s,line=%d::lint-catalogue-name: %s %s '%s' %s" % (rel, node.start_mark.line + 1, kind, named, value, fault))
+    where = "::error file=%s,line=%d::lint-catalogue-name: %s %s" % (rel, node.start_mark.line + 1, kind, named)
+    # A key that is written and holds no text names nothing under the declared
+    # name: it does not agree, and it has no value to quote or to ask whether
+    # it begins with a name.
+    if not is_text(node):
+        faults.append("%s %s" % (where, no_text))
+    elif not agrees(node.value):
+        faults.append("%s '%s' %s" % (where, node.value, off))
 
 if faults:
     print("\n".join(faults))
