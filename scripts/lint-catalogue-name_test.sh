@@ -45,9 +45,12 @@
 #     line of the exit 0 shape stands beside a fault.
 #   Exit 2: nothing could be judged. One line on standard error that starts
 #     with '::error::lint-catalogue-name: ', names the cause and cites
-#     Req 7.18, and no verdict line on standard output. The causes: no
-#     catalogue-policy.yaml under the root, one that does not parse, a source
-#     repository or a namespace that is missing, empty or no text.
+#     Req 7.18, no other ::error line and no Python trace beside it, and
+#     nothing on standard output: no place is judged, not even one held to
+#     a name that is there. The causes: no catalogue-policy.yaml under the
+#     root, one that does not parse, a source repository or a namespace that
+#     is missing, empty or no text (the line names catalogue-policy.yaml and
+#     the dotted key of the name that is not there).
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, declaring https://github.com/acme/catalogue and
@@ -245,6 +248,22 @@ disagrees() { # name, the file under the root, the line of the value in it, the 
   elif [ "$green" -ne 0 ]; then fail "$name" "exit=$rc; $green lines of standard output start with 'lint-catalogue-name: ', the all-green line beside a fault" "$seen"
   else expect "$name" 1 "$rc" "$seen"; fi
 }
+# cannot_judge: the shape of a root the script cannot judge, the fault made on a fresh sandbox before the call: exit 2, one line of standard
+# error that starts with the refusal's start and holds every needle, no other line of either stream that holds ::error, nothing on standard
+# output, where every verdict line stands, the all-green line or an annotation naming a place, and no Python trace on standard error.
+# Exit 2 alone is not enough: a script that falls over on the root it cannot read may exit 2 too, with a message that names no cause
+cannot_judge() { # name, needles of the refusal's line...
+  local name="$1" start="::error::lint-catalogue-name: " errors needles; shift
+  needles=$(printf "'%s', " "$@")
+  run
+  errors=$(grep -cF -- "::error" <<<"$seen")
+  if ! one_line "$(<"$SB/stderr")" "$start" "$@"; then
+    fail "$name" "exit=$rc; no line of standard error starts with '$start' and holds each of ${needles%, }" "$seen"
+  elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines hold '::error', wanted 1: the refusal and no line beside it" "$seen"
+  elif [ -n "$out" ]; then fail "$name" "exit=$rc; standard output is not empty, where nothing could be judged and no verdict stands" "$seen"
+  elif grep -qF -- "Traceback" "$SB/stderr"; then fail "$name" "exit=$rc; a Python trace on standard error beside the refusal" "$seen"
+  else expect "$name" 2 "$rc" "$seen"; fi
+}
 
 # 1: a tree whose places all agree with the declared names passes (Req 7.18).
 # the sandbox as fresh writes it: two signer identities and the builder identity under the source repository, the control under the
@@ -318,6 +337,31 @@ disagrees "a definition's bug-report address that begins with the repository's t
 value=https://github.com/elsewhere/catalogue
 fresh; definition alpha source "org.opencontainers.image.source: $value"
 disagrees "a definition's source annotation on another repository fails by file and line: one annotation at image/alpha/image.yaml line 20 with its name and key, the key's own name in double quotes, its value, the declared source repository and Req 7.18, no other place named, no all-green line" image/alpha/image.yaml 20 'alpha: annotations."org.opencontainers.image.source"' "$value" "$SOURCE"
+
+# 8: a policy file that does not declare one of its two names as text refuses the run: exit 2, nothing judged (Req 7.18).
+# each place is held to one of the two names. With one name not there, the places held to the other agree all the same, and a verdict on them
+# alone would read as a verdict on the tree: so no place is judged, and the refusal names the file and the key of the name that is not there
+# the source repository's line a comment, so the key is not written: a script that reads the missing key as empty text holds twelve places to
+# '' and names them all, and one that skips what it cannot hold passes the tree on the control alone
+fresh; policy source "# no source repository here"
+cannot_judge "no source repository in the policy file: exit 2, one refusal on standard error that names the file and the key, nothing on standard output" catalogue-policy.yaml verification.provenance.expectations.source_repository "Req 7.18"
+# the key there and empty: the same twelve places held to ''
+fresh; policy source 'source_repository: ""'
+cannot_judge "an empty source repository: exit 2, one refusal on standard error that names the file and the key, nothing on standard output" catalogue-policy.yaml verification.provenance.expectations.source_repository "Req 7.18"
+# a list of one item, the repository itself: a script that prints what it read holds every place to the list's print, and one that takes the
+# item for the name passes the tree
+fresh; policy source "source_repository: [$SOURCE]"
+cannot_judge "a source repository that is no text, a list: exit 2, one refusal on standard error that names the file and the key, nothing on standard output" catalogue-policy.yaml verification.provenance.expectations.source_repository "Req 7.18"
+# the namespace's line a comment: the control has no name to be held to, and the twelve places held to the source repository agree, so a
+# script that judges what it can passes the tree
+fresh; policy registry "# no registry here"
+cannot_judge "no namespace in the policy file: exit 2, one refusal on standard error that names the file and the key, nothing on standard output" catalogue-policy.yaml verification.registry "Req 7.18"
+# the key there and empty: a script that asks whether the control begins with '' and a slash names the control as outside ''
+fresh; policy registry 'registry: ""'
+cannot_judge "an empty namespace: exit 2, one refusal on standard error that names the file and the key, nothing on standard output" catalogue-policy.yaml verification.registry "Req 7.18"
+# a number, which YAML reads as no text: a script that prints what it read holds the control to '5'
+fresh; policy registry "registry: 5"
+cannot_judge "a namespace that is no text, a number: exit 2, one refusal on standard error that names the file and the key, nothing on standard output" catalogue-policy.yaml verification.registry "Req 7.18"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
