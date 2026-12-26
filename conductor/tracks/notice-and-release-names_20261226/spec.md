@@ -56,7 +56,7 @@ Which six are present cannot be read from it. So a program cannot compare the re
 
    The GO and CVE ids in the last part are made up.
 3. **The answer is one of four fixed texts:** `listed functions present`, `package present, no listed function`, `no listed package present`, `not measured`. The reason of a `not measured` row stays in the report: it is free text, can hold `;`, and grafana's are hundreds of characters long.
-4. **Order: the report's, reversed.** Hand-written entries first, then Go's ids from the newest down. What does not fit is left out from the end, so the oldest ids go first. A new statement is nearly always about a new advisory.
+4. **Order: newest first, by number.** Hand-written entries first, then Go's ids from the newest down; the report's own order is by text, where `GO-2026-10000` comes before `GO-2026-9901`. What does not fit is left out from the end, so the oldest ids go first. A new statement is nearly always about a new advisory.
 5. **At most 4,000 bytes.** If not every advisory fits, the last part reads `; <n> of <m> advisories left out`. The 96 below GitHub's limit are a margin. It is a constant of the script and no policy key: it follows GitHub's limit.
 6. **The issue's row gets the tags from the enumeration.** The reporter takes `--enumeration`, maps each platform manifest to the index digest it belongs to and to that digest's tags, and keeps the full release tags: those no other tag of the repository continues (the terms' *floating catalogue tag*, with the same text after the version).
 7. **What stays.** The title keeps bare names. `Issue.Images` keeps the platform manifests, which the Grype step scans. The second row keeps its label `Images left out`, because the lifecycle reads it back, and counts entries.
@@ -67,6 +67,8 @@ Which six are present cannot be read from it. So a program cannot compare the re
 - **An artifact with the report as JSON.** A second format to hold beside the first, and it expires. The notice needs neither.
 - **Several notices per binary.** A step keeps ten; grafana has three binaries already.
 
+8. **A notice that cannot be written is a failure.** The script ends by name on a row it cannot read and prints no notice; the read of a published manifest and the evidence gate of a pull request's build are red then.
+
 ## Functional requirements (EARS)
 
 ### FR-1: The notice names each advisory (Req 6.77)
@@ -75,7 +77,7 @@ WHEN THE Scan Pipeline reports on a platform manifest under criterion 6.73 THE S
 
 **Acceptance criteria:**
 
-- [ ] A report with a Go id with one alias, one with two and a hand-written id with none: the exact line of the form above; seen failing first
+- [ ] A report with a Go id with one alias, one with none and a hand-written id with two: the exact line of the form above; seen failing first
 - [ ] A `not measured` row with a reason that holds `;` and a number: the notice reads `<id>: not measured` and holds no part of the reason
 - [ ] The text up to `not measured` is byte for byte today's
 - [ ] A binary the scan refused, which has no rows: its notice counts `1 not measured` and names no advisory
@@ -118,7 +120,7 @@ THE Repository SHALL record each addition's first live reading in its ledger and
 
 **Acceptance criteria:**
 
-- [ ] Addition 1: a notice read back through GitHub's API on the pull request that builds it, with one drill statement taken out before the merge, as #591 did
+- [ ] Addition 1: the notices read back through GitHub's API on a drill pull request that is closed without a merge, each one's ids equal to those of the report in the same job
 - [ ] Addition 2: the first cve issue a scheduled rescan files after its merge
 - [ ] The left-out count of a notice is proved by test alone, and row 6.77 says so
 

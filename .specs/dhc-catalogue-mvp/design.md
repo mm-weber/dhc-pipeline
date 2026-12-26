@@ -2562,8 +2562,8 @@ From task 30.2 on it goes on, for each row of the report, with
 reason of a `not measured` row left to the report. One script,
 `scripts/go-function-notice.sh`, writes it for the published images and for a
 pull request's own build. A notice is held to 4,000 bytes, below the 4,096
-characters at which GitHub's runner cuts it silently. The rows are named in the
-report's order reversed, so what is left out are the oldest ids, and a last part
+characters at which GitHub's runner cuts it silently. The rows are named newest
+first by number, so what is left out are the oldest ids, and a last part
 counts them: `; <n> of <m> advisories left out`. The longest report known, 42
 rows for grafana's server, takes 3,004 characters.
 

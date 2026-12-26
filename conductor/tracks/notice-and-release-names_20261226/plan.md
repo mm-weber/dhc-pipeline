@@ -13,23 +13,27 @@ Four phases: the track and the criteria; addition 1; addition 2; the live readin
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`
 - [x] **0.2** Req 6.77 added, 6.75 and one phrase of 6.56 reworded, with their note; the design's passage and two error-handling rows; ledger rows 6.75 and 6.77; task group 30 and its coverage
-- [ ] **0.3** The pull request (#607); the owner merges and answers the two open questions, or leaves the drafts (checkpoint)
+- [x] **0.3** The pull request (#607), merged 2026-12-26 without a comment, so both drafts stand (A, A)
 
 ## Phase 1: the notice (task 30.2, one pull request)
 
 Dependency: phase 0 merged. Written for draft A of open question 2.
 
-Files: `scripts/go-function-notice.sh` and `scripts/go-function-notice_test.sh` (new), `scripts/go-function-published.sh`, `.github/workflows/build.yml`, `.github/workflows/validate.yml`.
+Files: `scripts/go-function-notice.sh` and `scripts/go-function-notice_test.sh` (new) with one real report as its fixture; `scripts/go-function-published.sh` and its suite; `.github/workflows/build.yml`; `.github/workflows/validate.yml`; the texts of 1.6.
 
-- [ ] **1.1 RED and GREEN: every row named** (FR-1). Input: a report with one binary and three rows, `GO-2026-9901` (alias `CVE-2026-999674`, listed functions present), `GO-2026-9902` (aliases `CVE-2026-999675, GHSA-xxxx-xxxx-xxxx`, no listed package present) and `x_DHC-2026-137181` (no alias, listed functions present). Assert the whole line: today's text up to `0 not measured`, then `; x_DHC-2026-137181: listed functions present; GO-2026-9902 (CVE-2026-999675, GHSA-xxxx-xxxx-xxxx): no listed package present; GO-2026-9901 (CVE-2026-999674): listed functions present`
-- [ ] **1.2 RED and GREEN, or guard: the reason stays in the report** (FR-1). A row `not measured: the part for a; b names 3 not measured`: the notice reads `<id>: not measured`
-- [ ] **1.3 RED and GREEN: what does not fit is counted** (FR-2). 100 rows; then the last row count that fits whole and one more
-- [ ] **1.4 Guard: a refused binary and two binaries** (FR-1). The first counts one and names none; two binaries give two lines
-- [ ] **1.5** `go-function-published.sh` calls the script; its suite expects the names. `build.yml` calls it and its copy goes; the suite gets its step in `validate.yml`
-- [ ] **1.6** The texts: the manual (the notice's form, the script's row), `triage/README.md`, the design's passage as built, one LOG entry
-- [ ] **1.7** The drill on the same pull request: one made-up execute-path statement naming grafana's current tag, the notices read through `GET /check-runs/<job>/annotations`, the statement taken out before the merge; ledger row 6.77
-- [ ] **1.8** The exact line and the test's fixture sent to the session of supply-chain-agent, as it asked
-- [ ] **1.9** The pull request; the owner merges (checkpoint)
+Changed on 2026-12-26 after a review by four roles and the owner's yes to its four trade-offs (the deviations log names each).
+
+- [ ] **1.1 RED and GREEN: every row named** (FR-1). Input: a report with one binary and three rows, `GO-2026-9901` (alias `CVE-2026-999674`, listed functions present), `GO-2026-9902` (no alias, no listed package present) and `x_DHC-2026-137181` (aliases `CVE-2026-137181, GHSA-637h-v79h-mvqf`, as its entry has them, listed functions present). Assert the whole line: today's text up to `0 not measured`, then `; x_DHC-2026-137181 (CVE-2026-137181, GHSA-637h-v79h-mvqf): listed functions present; GO-2026-9902: no listed package present; GO-2026-9901 (CVE-2026-999674): listed functions present`
+- [ ] **1.2 RED and GREEN: the reason stays in the report** (FR-1). A row `not measured: the part for a | b; c names 3 not measured`: the notice reads `<id>: not measured`, and the `|` shifts no column
+- [ ] **1.3 RED and GREEN: what does not fit is counted** (FR-2). 100 rows; the last row count that fits whole and one more; the count itself inside the 4,000 bytes; a first binary cut beside a second that is whole
+- [ ] **1.4 RED and GREEN: newest first by number** (FR-2). `GO-2026-10000` stands before `GO-2026-9999`: as text it would sort as the older one and be cut first
+- [ ] **1.5 RED and GREEN: refused by name** (FR-1). An answer outside the four or a row with too few columns: exit 1, one `::error::` line, nothing on stdout. A missing or empty report or a wrong call: exit 2
+- [ ] **1.6 Guards** (FR-1): a refused binary counts one and names none; a binary no advisory affects counts nothing; two binaries give two lines; the real report of grafana 13.1.7's server, 42 rows, gives one line of 3,004 characters behind a reference of the usual length, every id in it
+- [ ] **1.7 RED and GREEN: the callers.** `go-function-published.sh` calls the script, held by a case whose scan has a finding (its fixture had none). `build.yml` calls it, records whether the notices were written, and its evidence gate is red when they were not; the suite gets its step in `validate.yml`
+- [ ] **1.8** The texts: the manual (the notice's form, the script's row, the failure rows), `docs/lanes.md`, `triage/README.md`, the design's passage as built, one LOG entry
+- [ ] **1.9** The drill, on a pull request of its own cut from this branch and closed without a merge: one made-up execute-path statement naming grafana's current tag. Each notice read through `GET /check-runs/<job>/annotations` and its ids compared with the report in the same job's section; six notices, three binaries on two platforms. Red by design there: validate at the citation of reports, and grafana's own build at the scan gate. Ledger row 6.77
+- [ ] **1.10** The exact line and the fixture sent to the session of supply-chain-agent, as it asked
+- [ ] **1.11** The pull request; the owner merges (checkpoint)
 
 ## Phase 2: the release in the issue's row (task 30.3, one pull request)
 
@@ -63,3 +67,7 @@ Files: `triage/rescan/report.go`, `triage/rescan/cmd/rescan-report/main.go`, the
 | --- | --- | --- | --- | --- |
 | 2026-12-26 | 0.2 | The notice lists the report's rows in reverse, where the request's example shows no order | A cut would otherwise leave out the newest ids, the likeliest to be looked up | The reader looks up by id and accepts any fixed order (its session's answer of 2026-12-26) |
 | 2026-12-26 | 0.2 | Req 6.75 says "for such a digest that carries none" where the request says "where such a digest carries none" | The format check reads "where" as a misspelt keyword | The meaning is the same |
+| 2026-12-26 | 1.9 | The drill has a pull request of its own, where phase 0 planned it on the code's pull request as #591 did | Since #593 such a statement turns validate red until reports are cited, and a merged statement can never be taken out | The owner's yes of 2026-12-26; #595, #599 and #606 are the pattern |
+| 2026-12-26 | 1.5, 1.7 | A notice that cannot be written turns the check red in both places | `build.yml`'s step runs without `-e`: the notice would be missing with nobody told | The owner's yes of 2026-12-26, its price named: a fault in the notice can hold up a good update |
+| 2026-12-26 | 1.1 | The hand-written entry of the first test has its two aliases | The plan's row had none; a script that drops them would have passed | Found by the QA role |
+| 2026-12-26 | 1.4 | Ids are ordered by number, where the plan said the report's order reversed | The report sorts ids as text, so `GO-2026-10000` counts as older than `GO-2026-9901` | A slice of its own |
