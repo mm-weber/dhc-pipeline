@@ -48,9 +48,12 @@
 #     Req 7.18, no other ::error line and no Python trace beside it, and
 #     nothing on standard output: no place is judged, not even one held to
 #     a name that is there. The causes: no catalogue-policy.yaml under the
-#     root, one that does not parse, a source repository or a namespace that
-#     is missing, empty or no text (the line names catalogue-policy.yaml and
-#     the dotted key of the name that is not there).
+#     root (the line names the file, and no key in it), a
+#     catalogue-policy.yaml or a definition that does not parse as YAML (the
+#     line names that file by its path under the root and says that it does
+#     not parse), a source repository or a namespace that is missing, empty
+#     or no text (the line names catalogue-policy.yaml and the dotted key of
+#     the name that is not there).
 #
 # Every case builds its sandbox from nothing: a root that holds a fork's
 # policy file, declaring https://github.com/acme/catalogue and
@@ -198,6 +201,11 @@ annotations:
   org.opencontainers.image.licenses: BSD-3-Clause
 EOF
 }
+# broken: one file of the sandbox written new as a text that is no YAML document: the key given opens a bracket that is never closed. The
+# whole file is that text, so the fault is a file written again like any other, and what stood in it before is gone
+broken() { # the file under the root, the key whose value is the bracket
+  printf '# a file of the sandbox that is no YAML document: the bracket is never closed\n%s: [\n' "$2" > "$SB/root/$1"
+}
 # fresh: a sandbox whose root is a fork's repository as far as the script reads it: the policy file declaring the fork's two names, and three
 # definitions that agree with them. gamma is outside the active set the policy file lists, and its file is read all the same
 fresh() {
@@ -251,14 +259,17 @@ disagrees() { # name, the file under the root, the line of the value in it, the 
 # cannot_judge: the shape of a root the script cannot judge, the fault made on a fresh sandbox before the call: exit 2, one line of standard
 # error that starts with the refusal's start and holds every needle, no other line of either stream that holds ::error, nothing on standard
 # output, where every verdict line stands, the all-green line or an annotation naming a place, and no Python trace on standard error.
-# Exit 2 alone is not enough: a script that falls over on the root it cannot read may exit 2 too, with a message that names no cause
-cannot_judge() { # name, needles of the refusal's line...
+# Exit 2 alone is not enough: a script that falls over on the root it cannot read may exit 2 too, with a message that names no cause.
+# A call with without=<text> before it asks one thing more: no line of that start holds the text, the mark of another cause's refusal
+cannot_judge() { # name, needles of the refusal's line...; without, set for the call alone: a text the refusal's line does not hold
   local name="$1" start="::error::lint-catalogue-name: " errors needles; shift
   needles=$(printf "'%s', " "$@")
   run
   errors=$(grep -cF -- "::error" <<<"$seen")
   if ! one_line "$(<"$SB/stderr")" "$start" "$@"; then
     fail "$name" "exit=$rc; no line of standard error starts with '$start' and holds each of ${needles%, }" "$seen"
+  elif [ -n "${without:-}" ] && one_line "$(<"$SB/stderr")" "$start" "$without"; then
+    fail "$name" "exit=$rc; the line of standard error that starts with '$start' holds '$without', the refusal of another cause" "$seen"
   elif [ "$errors" -ne 1 ]; then fail "$name" "exit=$rc; $errors lines hold '::error', wanted 1: the refusal and no line beside it" "$seen"
   elif [ -n "$out" ]; then fail "$name" "exit=$rc; standard output is not empty, where nothing could be judged and no verdict stands" "$seen"
   elif grep -qF -- "Traceback" "$SB/stderr"; then fail "$name" "exit=$rc; a Python trace on standard error beside the refusal" "$seen"
@@ -362,6 +373,21 @@ cannot_judge "an empty namespace: exit 2, one refusal on standard error that nam
 # a number, which YAML reads as no text: a script that prints what it read holds the control to '5'
 fresh; policy registry "registry: 5"
 cannot_judge "a namespace that is no text, a number: exit 2, one refusal on standard error that names the file and the key, nothing on standard output" catalogue-policy.yaml verification.registry "Req 7.18"
+
+# 9: a file the script cannot read as YAML refuses the run, naming that file: exit 2, nothing judged (Req 7.18).
+# a name or a place that cannot be read is no place that agrees: the refusal names the file, and no verdict is given on what could be read
+# no policy file under the root, so neither name to read. The refusal names the file and no key in it: a script that reads a file that is not
+# there as an empty one gives the refusal of case 8, that the file declares no source repository, and sends its reader to look for a key
+fresh; rm "$SB/root/catalogue-policy.yaml"
+without=verification.provenance.expectations.source_repository cannot_judge "no catalogue-policy.yaml under the root: exit 2, one refusal on standard error that names the file and no key in it, nothing on standard output" catalogue-policy.yaml "Req 7.18"
+# the policy file a text that is no YAML document, its verification section a bracket never closed: a script that reads it unguarded ends in
+# the parser's trace and exit 1; the parser's own words are not pinned
+fresh; broken catalogue-policy.yaml verification
+cannot_judge "a catalogue-policy.yaml that does not parse as YAML: exit 2, one refusal on standard error that names the file and says it does not parse, nothing on standard output" catalogue-policy.yaml "does not parse" "Req 7.18"
+# beta's definition such a text, the policy file and the two other definitions as fresh wrote them: the four places of the policy file and the
+# six of alpha and gamma agree, and a script that skips the file it cannot read passes the tree on those ten
+fresh; broken image/beta/image.yaml os-release
+cannot_judge "a definition that does not parse as YAML: exit 2, one refusal on standard error that names image/beta/image.yaml and says it does not parse, nothing on standard output, no verdict on the places that could be read" image/beta/image.yaml "does not parse" "Req 7.18"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
