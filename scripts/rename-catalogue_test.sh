@@ -73,12 +73,38 @@
 # A file under the root that git does not track is never written, whatever it
 # holds. A tracked file that holds neither name, or holds them only inside
 # other names, is not written and not counted.
+# The files the command leaves: <root>/records-and-fixtures.yaml, a file git
+# tracks, is the one list of the records of past events and of the tests' own
+# fixtures. Each entry is a path and the reason it is left:
+#   leave:
+#     - path: triage/LOG.md
+#       reason: the dated record of what happened in this repository
+#     - path: data/
+#       reason: research notes, each a record of its day
+#     - path: scripts/*_test.sh
+#       reason: a suite states its own values and reads no file of the tree
+# A path is of one of three kinds:
+#   a file, by its whole path: triage/LOG.md names that file and does not
+#     name triage/LOG.md.txt;
+#   a directory, written with a closing slash: data/ names every tracked file
+#     under it at any depth, data/note.md and data/research/2026/note.md, and
+#     does not name database/note.md;
+#   a pattern with *, where * stands for any run of characters that holds no
+#     slash: scripts/*_test.sh names scripts/check_test.sh, and names neither
+#     scripts/deep/check_test.sh nor scripts/check.sh.
+# A tracked file an entry names is never written, whatever it holds, and is
+# not counted. No case says yet what a root without the list comes to: the
+# cases that give none state what is written there.
 #   Exit 0: the new names are written. Standard output ends with one line
 #     that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number
 #     of files the run changed, which is not the number git tracks, holds the
 #     two former and the two new names, each in single quotes, the repository
 #     as <owner>/<repository> and not as its address, and cites Req 7.19. No
-#     ::error line on either stream.
+#     ::error line on either stream. Where the root holds the list, standard
+#     output holds, before that line, one line that starts with
+#     'rename-catalogue: left as written: <K> file(s)' and names
+#     records-and-fixtures.yaml. <K> is the number of tracked files the list
+#     names: not the number of its entries, and no file git does not track.
 #
 # Every case builds its sandbox from nothing: a root that is a git repository
 # of its own and holds a fork's files, the policy file declaring
@@ -112,6 +138,7 @@ PAGES_HOST=${REPOSITORY%%/*}.github.io # the host that serves the repository's p
 PAGES=https://$PAGES_HOST/${REPOSITORY#*/}/ # the address of those pages, the repository's name behind the slash: https://acme.github.io/catalogue/
 NEW_PAGES=https://${NEW_REPOSITORY%%/*}.github.io/${NEW_REPOSITORY#*/}/ # https://globex.github.io/images/
 DIGEST=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+LIST=records-and-fixtures.yaml # the list of the files the command leaves, under the root
 TAB=$'\t'
 FAILURES=0
 WHY=""
@@ -462,6 +489,41 @@ EOF
 namespace_file() {
   printf '%s' "$NAMESPACE" | put docs/namespace.txt
 }
+# leave_list <path> <reason> ...: records-and-fixtures.yaml, the list of the files the command leaves, from the entries the case gives,
+# a path and its reason each. Line 1 is leave:, and entry number i stands on two lines, its path on line 2i and its reason on line 2i+1.
+# Both are written plain, with no quotes around them, so a case gives a path and a reason that YAML reads as they stand. The file holds
+# neither name unless an entry brings one
+leave_list() { # a path and a reason for each entry
+  [ $(($# % 2)) -eq 0 ] || stop "leave_list was given a path without a reason"
+  { echo "leave:"
+    while [ $# -gt 0 ]; do printf '  - path: %s\n    reason: %s\n' "$1" "$2"; shift 2; done
+  } | put "$LIST"
+}
+# record <path>: a dated record at the path given, written from one fixed text of 4 lines that holds both former names in spellings the
+# command writes:
+#   line 3  the namespace plain, a slash and an image behind it
+#   line 4  the repository in an address, the address of a run
+# A case writes this one text at a path the list names and at a path it does not name: the path alone says which of them is written
+record() { # the file's path under the root
+  put "$1" <<EOF
+## 2026-03-02
+
+The rescan found CVE-2026-0001 in $NAMESPACE/alpha. The image was built
+anew and pushed by the run $SOURCE/actions/runs/1001.
+EOF
+}
+# small_suite <path>: a suite of the sandbox at the path given, written from one fixed text of 4 lines. As this suite does, it states its
+# own values and reads no file of the tree:
+#   line 3  the repository bare
+#   line 4  the namespace plain
+small_suite() { # the file's path under the root
+  put "$1" <<EOF
+#!/usr/bin/env bash
+# the values this suite builds its sandbox from: it reads no file of the tree
+REPOSITORY=$REPOSITORY
+NAMESPACE=$NAMESPACE
+EOF
+}
 # fresh: a new sandbox whose root is an empty git repository. The case writes its files into it and then commits
 fresh() {
   SB=$(mktemp -d "$TOP/sandbox.XXXXXX") || stop "a sandbox could not be made under $TOP"
@@ -522,6 +584,19 @@ as_wanted() { # the file under the root
   [ -f "$SB/wanted/$1" ] || { WHY="the case laid down no wanted text for $1"; return 1; }
   [ -f "$SB/root/$1" ] || { WHY="$1 is not there"; return 1; }
   cmp -s "$SB/wanted/$1" "$SB/root/$1" || { WHY="$1: $(parted "$SB/wanted/$1" "$SB/root/$1")"; return 1; }
+}
+# left_as_written: standard output holds one line, and no more than one, that starts with 'rename-catalogue: left as written:'. That
+# line starts with 'rename-catalogue: left as written: <K> file(s)', names the list, and is not the last line: the closing line, which
+# wrote asks for, stands behind it
+left_as_written() { # the number of tracked files the list names
+  local start="rename-catalogue: left as written:" hits line
+  hits=$(grep -n -- "^$start" "$SB/stdout")
+  [ -n "$hits" ] || { WHY="standard output holds no line that starts with '$start'"; return 1; }
+  [ "$(printf '%s\n' "$hits" | grep -c '')" -eq 1 ] || { WHY="standard output holds more than one line that starts with '$start'"; return 1; }
+  line=${hits#*:}
+  [[ "$line" == "$start $1 file(s)"* ]] || { WHY="the line '$line' does not start with '$start $1 file(s)'"; return 1; }
+  [[ "$line" == *"$LIST"* ]] || { WHY="the line '$line' does not name $LIST"; return 1; }
+  [ "${hits%%:*}" -lt "$(grep -c '' "$SB/stdout")" ] || { WHY="the line '$line' is the last of standard output: no closing line stands behind it"; return 1; }
 }
 # wrote: the shape of a run that wrote, the sandbox as the case left it: exit 0, the last line of standard output starting with
 # 'rename-catalogue: wrote <N> file(s)' and holding the two former and the two new names and Req 7.19, and no ::error line on either
@@ -712,6 +787,44 @@ if ! { kept docs/names-left.md &&
        as_wanted docs/names-written.md &&
        as_wanted docs/namespace.txt; }; then fail "$name" "exit=$rc; $WHY" "$seen"
 else wrote "$name" 3; fi
+
+# 8: a file the list names keeps every byte, and a file whose path only comes near an entry is written (Req 7.19).
+# a repository holds records of past events, a triage log, research notes, and its tests' own fixtures. They name the repository and
+# the namespace as they were on their day, and a rename that writes them makes a record say what did not happen. The list names them,
+# each with its reason, and the command leaves what the list names.
+# the sandbox holds the list with its three kinds of entry, and one fixed text, both former names in it, at paths the list names and at
+# paths that only come near an entry. Left, asked first: triage/LOG.md (the file entry), data/note.md and data/research/2026/note.md
+# (the directory entry, directly under it and two levels down), scripts/check_test.sh (the pattern). Written, each a near miss of one
+# entry: triage/LOG.md.txt (a file entry is the whole path, not its start), database/note.md (a directory entry is a directory, not the
+# start of a name), scripts/deep/check_test.sh (the star crosses no slash), scripts/check.sh (the pattern's ending is asked for too).
+# the list names 4 tracked files with its 3 entries, so a count of the entries is not <K>. data/research/2026/draft.md is written after
+# the commit: git does not track it, it stands under data/, and it is no file of the 4.
+# the sandbox tracks ten files and the run writes 5: the policy file and the four near misses. The list holds no name and is not written
+name="a file the list names keeps every byte, by its whole path, under a directory at any depth and by a pattern whose star crosses no slash, and a file whose path only comes near an entry is written: exit 0, triage/LOG.md, data/note.md, data/research/2026/note.md and scripts/check_test.sh byte for byte as they were, both former names in them, triage/LOG.md.txt, database/note.md, scripts/deep/check_test.sh and scripts/check.sh under the new names, the list byte for byte as it was, an untracked file under data/ as it was, one line that starts with left as written: 4 file(s) and names the list, a closing line that starts with wrote 5 file(s) and holds the four names in single quotes and Req 7.19, no ::error line"
+IFS= read -r check_line <<'EOF'
+grep -E '^ghcr\.io/globex/hardened/[a-z0-9-]+$' "$1"
+EOF
+fresh; policy
+leave_list triage/LOG.md       "the dated record of what happened in this repository" \
+           data/               "research notes, each a record of its day" \
+           'scripts/*_test.sh' "a suite states its own values and reads no file of the tree"
+record triage/LOG.md; record data/note.md; record data/research/2026/note.md; small_suite scripts/check_test.sh
+record triage/LOG.md.txt; record database/note.md; small_suite scripts/deep/check_test.sh; grep_script
+commit
+record data/research/2026/draft.md
+run
+if ! { kept triage/LOG.md &&
+       kept data/note.md &&
+       kept data/research/2026/note.md &&
+       kept scripts/check_test.sh &&
+       reads triage/LOG.md.txt 4 "anew and pushed by the run $NEW_SOURCE/actions/runs/1001." &&
+       reads database/note.md 3 "The rescan found CVE-2026-0001 in $NEW_NAMESPACE/alpha. The image was built" &&
+       reads scripts/deep/check_test.sh 3 "REPOSITORY=$NEW_REPOSITORY" &&
+       reads scripts/check.sh 3 "$check_line" &&
+       kept "$LIST" &&
+       kept data/research/2026/draft.md &&
+       left_as_written 4; }; then fail "$name" "exit=$rc; $WHY" "$seen"
+else wrote "$name" 5; fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
