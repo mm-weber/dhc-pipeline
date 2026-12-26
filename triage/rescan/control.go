@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -48,6 +49,35 @@ func controlPURL(found, recorded string) string {
 	return identity + "@" + url.PathEscape(recorded) + rest
 }
 
+// The forms of a version the scanner is known to read, one per kind of package,
+// each measured on Trivy 0.77.0 with a proof in triage/control-pairs.cdx.json.
+// A version is matched by its form and never by its order. An unread one is not
+// simply asked: the scanner is silent on what it cannot read, which would look
+// like fixed.
+var (
+	goStdlibForm = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?$`)
+	goModuleForm = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	apkForm      = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*[a-z]?(_(alpha|beta|pre|rc|cvs|svn|git|hg|p)[0-9]*)*-r[0-9]+$`)
+	npmForm      = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+)
+
+// readableVersion says whether a package URL's version is in the form of its
+// type. A type without a form is not read.
+func readableVersion(purl string) bool {
+	identity, version, _ := purlParts(purl)
+	switch {
+	case identity == "pkg:golang/stdlib":
+		return goStdlibForm.MatchString(version)
+	case strings.HasPrefix(identity, "pkg:golang/"):
+		return goModuleForm.MatchString(version)
+	case strings.HasPrefix(identity, "pkg:apk/"):
+		return apkForm.MatchString(version)
+	case strings.HasPrefix(identity, "pkg:npm/"):
+		return npmForm.MatchString(version)
+	}
+	return false
+}
+
 // controlDocument is the CycloneDX document asked about one issue on one
 // manifest. ok is false when there is nothing to ask: no component is named
 // like a package with a recorded version. The same inputs give the same bytes,
@@ -81,8 +111,10 @@ func controlDocument(is CVEIssue, manifest string, sbom []SBOMComponent) (doc []
 			if !slices.Contains(check.controls, control.PURL) {
 				check.controls = append(check.controls, control.PURL)
 			}
-			add(control)
-			add(c)
+			add(control) // whatever its form: it is the spelling the issue recorded
+			if readableVersion(c.PURL) {
+				add(c)
+			}
 		}
 		if len(check.found) > 0 {
 			byPackage[p.Name] = check
@@ -188,7 +220,8 @@ func (f ControlFinding) verdict() string {
 // its evidence lines, the packages' evidence and the documents it wants asked.
 // A package is fixed only where the finding is still reported on every control
 // and on no version found, so no version is compared here. Without a control's
-// report the silence on the versions found shows nothing.
+// report the silence on the versions found shows nothing, and neither does a
+// version found that is not read.
 func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) (grade string, lines []string, packages []PackageEvidence, checks []ControlCheck) {
 	type manifestAsked struct {
 		manifest string
@@ -218,7 +251,7 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 			lines = append(lines, fmt.Sprintf("- `%s`: the issue recorded no installed version, so no bump can be shown", p.Name))
 			continue
 		}
-		var found, reported []string
+		var found, reported, unread []string
 		var onControl ControlFinding // the first control's, for the line
 		controls, silent := 0, 0
 		for _, a := range asked {
@@ -235,11 +268,16 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 			}
 			for _, c := range check.found {
 				f, ok := findingOn(a.answer, c.PURL, is.ID)
-				// Without a package URL the occurrence is not in the document.
-				e.Found = append(e.Found, PackageFound{Manifest: a.manifest, Version: c.Version, Bumped: c.PURL != "" && !ok})
-				found = append(found, fmt.Sprintf("%s (%s)", c.Version, short(a.manifest)))
-				if ok {
+				// A version not read was not asked: silence on it is no bump.
+				read := readableVersion(c.PURL)
+				e.Found = append(e.Found, PackageFound{Manifest: a.manifest, Version: c.Version, Bumped: read && !ok})
+				at := fmt.Sprintf("%s (%s)", c.Version, short(a.manifest))
+				found = append(found, at)
+				switch {
+				case ok:
 					reported = append(reported, fmt.Sprintf("%s (%s; %s)", c.Version, short(a.manifest), f.verdict()))
+				case !read:
+					unread = append(unread, at)
 				}
 			}
 		}
@@ -255,6 +293,9 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 		case len(reported) > 0:
 			notShown++
 			lines = append(lines, head+fmt.Sprintf("no fix shown: the scanner still reports %s on %s", is.ID, strings.Join(reported, ", ")))
+		case len(unread) > 0:
+			notShown++
+			lines = append(lines, head+"no fix shown: the scanner is not known to read "+strings.Join(unread, ", "))
 		case controls == 0 || silent > 0:
 			notShown++
 			lines = append(lines, head+fmt.Sprintf("no fix shown: the scanner no longer reports %s on that version itself, so its silence shows nothing on %s", is.ID, strings.Join(found, ", ")))

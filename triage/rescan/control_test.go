@@ -261,3 +261,118 @@ func TestLifecycle_FixedOnTheScannersAnswers(t *testing.T) {
 		})
 	}
 }
+
+// -----------------------------------------------------------------------------
+// a version the scanner is not known to read (Req 6.78)
+// -----------------------------------------------------------------------------
+
+// A scanner that cannot order a version may say nothing about it, which looks
+// the same as a fixed one. So only a form proved to be read is asked, and
+// whatever else comes is not.
+func TestReadableVersion_TheFormsRead(t *testing.T) {
+	const (
+		std    = "pkg:golang/stdlib"
+		quic   = "pkg:golang/github.com/quic-go/quic-go"
+		ssh    = "pkg:apk/alpine/openssh"
+		lodash = "pkg:npm/lodash"
+	)
+	for _, tc := range []struct {
+		want  bool
+		purls []string
+	}{
+		{true, []string{std + "@1.27.4", std + "@1.27"}},
+		// Go's own spelling of a release candidate is not ordered before its fix.
+		{false, []string{std + "@1.27rc1", std + "@1.28beta1", std + "@go1.27.4", std + "@v1.27.4", std + "@1.27.4.1", std + "@(devel)", std}},
+		{true, []string{quic + "@v0.38.1", quic + "@v0.38.1-0.20230801000000-0123456789ab", quic + "@v0.38.2-rc.1", quic + "@v0.38.1+incompatible"}},
+		{false, []string{quic + "@0.38.1", quic + "@V0.38.1", quic + "@v0.38", quic + "@v0.38.x", quic + "@(devel)", quic + "@latest"}},
+		// The same "+" escaped: that spelling is not proved.
+		{false, []string{"pkg:golang/x/y@v1.0.0%2Bincompatible"}},
+		{true, []string{"pkg:apk/alpine/libssl3@3.5.7-r1?arch=x86_64&distro=alpine-3.23.0", ssh + "@9.3_p2-r0", "pkg:apk/alpine/openssl@1.1.1w-r1", "pkg:apk/alpine/x@1.0_git20240101-r0"}},
+		{false, []string{ssh + "@9.3_p1", ssh + "@garbage", ssh + "@9.3_p1-R3", ssh + "@r3"}},
+		{true, []string{lodash + "@4.17.21", lodash + "@4.17.21-rc.1", lodash + "@4.17.20+build"}},
+		{false, []string{lodash + "@v4.17.20", lodash + "@4.17", lodash + "@^4.17.20", lodash + "@latest"}},
+		// A type without a form, and no package URL at all.
+		{false, []string{"pkg:pypi/requests@2.31.0", "pkg:deb/debian/openssl@3.0.11-1", ""}},
+	} {
+		for _, purl := range tc.purls {
+			if got := readableVersion(purl); got != tc.want {
+				t.Errorf("readableVersion(%q) = %v, want %v", purl, got, tc.want)
+			}
+		}
+	}
+}
+
+// The stand-in scanner is silent on whatever the issue did not record, as the
+// real one is on a version it cannot read: that silence must not grade fixed.
+func TestLifecycle_AVersionNotReadShowsNothing(t *testing.T) {
+	const (
+		control = "pkg:golang/stdlib@v1.27.4"
+		older   = "pkg:golang/stdlib@1.26.11"
+		read    = "pkg:golang/stdlib@1.27.5"
+		notRead = "- `stdlib` recorded v1.27.4 when filed; no fix shown: the scanner is not known to read go1.28rc1 (sha256:42a9c93208a9…)"
+	)
+	scannerKnows := func(in LifecycleInputs) LifecycleActions { return decide(in) }
+	for _, tc := range []struct {
+		name  string
+		cm    []SBOMComponent // what cert-manager holds
+		got   func(LifecycleInputs) LifecycleActions
+		line  string
+		asked []string // the bom-refs of cert-manager's document
+	}{
+		{"a release candidate", []SBOMComponent{comp("stdlib", "go1.28rc1")}, scannerKnows,
+			notRead, []string{control}},
+		// Without a package URL there is nothing to ask, the control included.
+		{"a component without a package URL", []SBOMComponent{{Type: "library", Name: "stdlib", Version: "go1.27.5"}}, scannerKnows,
+			"- `stdlib` recorded v1.27.4 when filed; no fix shown: the scanner is not known to read go1.27.5 (sha256:42a9c93208a9…)", []string{}},
+		// The line names the version not read, not the silent one beside it.
+		{"beside a version read and silent", []SBOMComponent{comp("stdlib", "go1.27.5"), comp("stdlib", "go1.28rc1")}, scannerKnows,
+			notRead, []string{control, read}},
+		// grafana's control is silent too: the version not read is said first.
+		{"the recorded version reported on one manifest alone", []SBOMComponent{comp("stdlib", "go1.27.5"), comp("stdlib", "go1.28rc1")},
+			func(in LifecycleInputs) LifecycleActions {
+				return decideWith(in, func(c ControlCheck, ref string) (ControlFinding, bool) {
+					if c.Manifest == cmAmd && ref == control {
+						return ControlFinding{ID: c.ID, Severity: "HIGH", Fixed: "1.26.12, 1.27.5"}, true
+					}
+					return ControlFinding{}, false
+				})
+			}, notRead, []string{control, read}},
+		// A report says more than a version nobody asked about.
+		{"reported on one version, another not read", []SBOMComponent{comp("stdlib", "go1.28rc1"), comp("stdlib", "go1.26.11")},
+			func(in LifecycleInputs) LifecycleActions { return decide(in, older) },
+			"- `stdlib` recorded v1.27.4 when filed; no fix shown: the scanner still reports CVE-2026-00090 on go1.26.11 (sha256:42a9c93208a9…; HIGH, fixed in 1.26.12, 1.27.5)", []string{control, older}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := lifecycle90()
+			in.SBOMs[cmAmd] = tc.cm
+
+			c := closeFor(t, tc.got(in), 90)
+			if c.Label != "resolved:absent" {
+				t.Errorf("label = %s, want resolved:absent:\n%s", c.Label, c.Comment)
+			}
+			if !slices.Contains(strings.Split(c.Comment, "\n"), tc.line) {
+				t.Errorf("the comment lacks the line %q:\n%s", tc.line, c.Comment)
+			}
+
+			checks := Lifecycle(in).Checks
+			i := slices.IndexFunc(checks, func(c ControlCheck) bool { return c.Manifest == cmAmd })
+			if i < 0 {
+				t.Fatalf("no document for %s in %+v", cmAmd, checks)
+			}
+			asked := []string{}
+			for _, comp := range documentComponents(checks[i]) {
+				asked = append(asked, comp.BOMRef)
+			}
+			doc := string(checks[i].Document)
+			if !slices.Equal(asked, tc.asked) {
+				t.Errorf("the document asks %q, want %q:\n%s", asked, tc.asked, doc)
+			}
+			if strings.Contains(doc, "1.28rc1") {
+				t.Errorf("the document holds 1.28rc1, which is not read:\n%s", doc)
+			}
+			if len(tc.asked) == 0 && !strings.Contains(doc, `"components": []`) {
+				t.Errorf("the document lacks %q:\n%s", `"components": []`, doc)
+			}
+		})
+	}
+}
