@@ -59,15 +59,13 @@
 # one pass over a file's bytes, so what one replacement wrote is never read as
 # another former text, and where one former text is the start of another, the
 # longer one is taken. The files are read and written as bytes, not as text,
-# and a file is written only when its bytes change. Beside the policy file and
-# the list below, which are read at their paths, no file is opened that git
+# and a file is written only when its bytes change. No file is opened that git
 # does not track.
 #
-# The files that are left: <root>/records-and-fixtures.yaml, where the root
-# holds it, is the list of the records of past events and of the tests' own
-# fixtures, read with PyYAML too. Under its key leave stand entries with a
-# path and a reason each, and the path is what the command reads. A path is
-# of one of three kinds:
+# The files that are left: <root>/records-and-fixtures.yaml is the list of
+# the records of past events and of the tests' own fixtures, read with PyYAML
+# too. Under its key leave stand entries with a path and a reason each, and
+# the path is what the command goes by. A path is of one of three kinds:
 #   a file, by its whole path: triage/LOG.md names that file and not
 #     triage/LOG.md.txt;
 #   a directory, written with a closing slash: data/ names every tracked file
@@ -77,7 +75,8 @@
 #     scripts/deep/check_test.sh. No other sign has a meaning.
 # The paths are held against the names git gives, never against a walk of the
 # directories. A tracked file an entry names is not opened, whatever it holds,
-# and is not counted as written. A root without the list leaves no file.
+# and is not counted as written. A list with no entry, leave: [], leaves no
+# file.
 #
 # The address of a past event is left too, in a file the command writes. The
 # event happened in the former repository and the copy never had it. Such an
@@ -111,13 +110,13 @@
 # address of a past event are found first and are never a name left behind,
 # and nothing in a file the list names is read.
 #
-# On every run standard output holds one line that starts with
+# On every run that ends with 0 or with 1 standard output holds two lines.
+# One starts with 'rename-catalogue: left as written: <K> file(s)', <K> the
+# number of tracked files the list names, 0 for a list with no entry, and
+# names the list. The next starts with
 # 'rename-catalogue: past events: <P> address(es)', <P> the number of places
 # left as the address of a past event in the files the command read, 0 where
-# there is none, and names the former repository in single quotes. Where the
-# root holds the list, one line before it starts with
-# 'rename-catalogue: left as written: <K> file(s)', <K> the number of tracked
-# files the list names, and names the list.
+# there is none, and names the former repository in single quotes.
 #
 # Exit 0 when no name is left behind, with a last line on standard output
 # that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number of
@@ -136,10 +135,33 @@
 # named, and holds the number of files written and Req 7.20. Standard output
 # holds no closing line: the names are not all written.
 #
-# No argument, no declared name, no entry of the list and no file is checked
-# yet: a call that cannot be carried out ends in bash's, git's or python3's
-# own error and a status that is not 0, and a file written before the error
-# stays written.
+# Exit 2 when the root is one the command cannot rename safely. The run is
+# refused before a file is written: standard output is empty, and standard
+# error is one line that starts with '::error::rename-catalogue: ' and says
+# why. The reasons, asked in this order:
+#   the root is no git repository;
+#   a tracked file under the root has a change that is not committed, staged
+#     or not. The command writes into the work tree and git is its undo: git
+#     restore . takes a run back whole, and takes with it any change that
+#     stood in the tree before. One such file is named in single quotes,
+#     several are counted as '<n> file(s)', and the line says to commit or
+#     restore, then run again. A file git does not track is no obstacle;
+#   catalogue-policy.yaml is no file git tracks, lying under the root or not;
+#     or it is no YAML; or it declares no verification.registry or no
+#     verification.provenance.expectations.source_repository, where a key
+#     that holds no text or an empty one declares nothing; or its source
+#     repository does not start with https://github.com/. The line names the
+#     file in single quotes and the key at fault;
+#   records-and-fixtures.yaml is no file git tracks, lying under the root or
+#     not; or it is no YAML; or it holds no list under leave, where leave with
+#     nothing behind it is no list; or an entry has no path or no reason,
+#     where one that holds no text or an empty one is none. The line names
+#     the file in single quotes, and of an entry without a reason its path.
+#
+# The two new names and the shape of the declared namespace are not checked
+# yet: a call that cannot be carried out for them, or a file that cannot be
+# read or written, ends in bash's or python3's own error with no line of the
+# command's, and a file written before that error stays written.
 set -euo pipefail
 
 ROOT="${3:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -149,13 +171,73 @@ import os, re, subprocess, sys
 import yaml
 
 new_repository, new_namespace, root = sys.argv[1:4]
+POLICY = "catalogue-policy.yaml"
+REGISTRY = "verification.registry"
+SOURCE = "verification.provenance.expectations.source_repository"
+GITHUB = "https://github.com/"
+LIST = "records-and-fixtures.yaml"
 
-with open(os.path.join(root, "catalogue-policy.yaml"), "rb") as f:
-    verification = yaml.safe_load(f)["verification"]
-namespace = verification["registry"]
+def refuse(why):
+    # The root is one the command cannot rename safely. Every refusal stands
+    # before the first file is written: one line on standard error, nothing
+    # on standard output, exit 2.
+    print("::error::rename-catalogue: %s (Req 7.19)" % why, file=sys.stderr)
+    sys.exit(2)
+
+def git(*arguments):
+    # What git says about the root, as bytes. git's own words on standard
+    # error are not passed on, for a refusal is one line, and git is asked to
+    # write nothing of its own: without the option a status may write the
+    # index anew.
+    said = subprocess.run(["git", "--no-optional-locks", "-C", root, *arguments], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if said.returncode:
+        refuse("'%s' is no git repository the command can rename: git %s ended with %d there" % (root, arguments[0], said.returncode))
+    return said.stdout
+
+# git is the undo of a run: git restore . takes it back whole, and takes with
+# it any change that stood in the tree before. So a tracked file with a change
+# that is not committed, staged or not, refuses the run. A file git does not
+# track is not asked about: the command does not open it.
+changed = os.fsdecode(git("status", "--porcelain", "--untracked-files=no", "--", ".")).splitlines()
+if changed:
+    refuse("a change that is not committed stands in %s; git restore . takes a run back whole only from a tree with no such change, so commit or restore, then run again" % ("the tracked file '%s'" % changed[0][3:] if len(changed) == 1 else "%d file(s) git tracks" % len(changed)))
+
+# The names of the files git tracks under the root, as bytes: a name does not
+# have to be UTF-8 text.
+tracked = [name for name in git("ls-files", "-z").split(b"\0") if name]
+
+def load(path):
+    # The policy file or the list, read as YAML. Each is what the command
+    # goes by, so each is to be a file git tracks, and one that is not there,
+    # or lies under the root and was never added, is not read as saying
+    # nothing.
+    if path.encode() not in tracked:
+        refuse("'%s' is no file git tracks under the root, and the command goes by what is committed there" % path)
+    try:
+        with open(os.path.join(root, path), "rb") as f:
+            return yaml.safe_load(f)
+    except yaml.YAMLError:
+        refuse("'%s' is no YAML: it does not parse as one document" % path)
+
+def declares(document, dotted):
+    # The text a document declares under a key, a dotted one read as a path
+    # of keys. None where a key is not there or holds no text or an empty one.
+    for key in dotted.split("."):
+        document = document.get(key) if isinstance(document, dict) else None
+    return document if isinstance(document, str) and document else None
+
+policy = load(POLICY)
+namespace = declares(policy, REGISTRY)
+if not namespace:
+    refuse("'%s' declares no %s as text, so there is no former registry namespace to look for" % (POLICY, REGISTRY))
+source = declares(policy, SOURCE)
+if not source:
+    refuse("'%s' declares no %s as text, so there is no former repository to look for" % (POLICY, SOURCE))
+if not source.startswith(GITHUB):
+    refuse("'%s' declares the %s '%s', which does not start with %s, so it names no repository the command can look for" % (POLICY, SOURCE, source, GITHUB))
 # The repository is declared as an address. Its name is the address without
 # the host, the text that stands in a Go module path and bare too.
-repository = verification["provenance"]["expectations"]["source_repository"].removeprefix("https://github.com/")
+repository = source.removeprefix(GITHUB)
 
 # A namespace is a host and, behind the host's slash, a path. The path alone
 # is looked for and written, so a host before it, plain or escaped, keeps
@@ -261,9 +343,7 @@ def written(found):
 
 # The list of the files that are left as they are written, records of past
 # events and the tests' own fixtures: under leave, entries with a path and a
-# reason each. A root without the list leaves no file.
-LIST = "records-and-fixtures.yaml"
-
+# reason each.
 def names(path):
     # An entry's path as a pattern held against the start of a tracked file's
     # name. A star is any run of characters that holds no slash, and no other
@@ -272,19 +352,24 @@ def names(path):
     pattern = re.escape(path.encode()).replace(rb"\*", b"[^/]*")
     return re.compile(pattern if path.endswith("/") else pattern + rb"\Z")
 
-listed = os.path.isfile(os.path.join(root, LIST))
+entries = load(LIST)
+entries = entries.get("leave") if isinstance(entries, dict) else None
+if not isinstance(entries, list):
+    refuse("'%s' holds no list under leave, and a root with no list of what to leave would have every record of a past event written" % LIST)
 leave = []
-if listed:
-    with open(os.path.join(root, LIST), "rb") as f:
-        leave = [names(entry["path"]) for entry in yaml.safe_load(f)["leave"]]
+for number, entry in enumerate(entries, 1):
+    path = declares(entry, "path")
+    if not path:
+        refuse("entry %d under leave in '%s' has no path as text, so it names no file to leave" % (number, LIST))
+    if not declares(entry, "reason"):
+        refuse("the entry for %s in '%s' has no reason as text: a file is left for a stated reason" % (path, LIST))
+    leave.append(names(path))
 
-# git names the files, so a file it does not track is never opened. The names
-# and the files' contents stay bytes: neither has to be UTF-8 text. A file the
-# list names is counted and not opened.
+# git names the files, so a file it does not track is never opened. The files'
+# contents stay bytes, as their names do. A file the list names is counted and
+# not opened.
 wrote = left = 0
-for name in subprocess.check_output(["git", "-C", root, "ls-files", "-z"]).split(b"\0"):
-    if not name:
-        continue
+for name in tracked:
     if any(entry.match(name) for entry in leave):
         left += 1
         continue
@@ -297,8 +382,7 @@ for name in subprocess.check_output(["git", "-C", root, "ls-files", "-z"]).split
             f.write(renamed)
         wrote += 1
 
-if listed:
-    print("rename-catalogue: left as written: %d file(s) git tracks and %s names, records of past events and fixtures (Req 7.19)" % (left, LIST))
+print("rename-catalogue: left as written: %d file(s) git tracks and %s names, records of past events and fixtures (Req 7.19)" % (left, LIST))
 print("rename-catalogue: past events: %d address(es) of a run, a pull request, an issue, a commit or an advisory of '%s' left as written (Req 7.19)" % (past, repository))
 if still:
     # The run fails by file and line. What it wrote stays written, and no
