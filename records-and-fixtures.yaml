@@ -39,6 +39,10 @@ leave:
     reason: working notes and lessons, records of work done here
   - path: triage/upstream/
     reason: copies of what an upstream project or a feed published, kept as received
+  - path: triage/vex/
+    reason: published claims, each about an image under the name it holds; a copy decides its own (the manual, Forking)
+  - path: triage/revocations.yaml
+    reason: the record of withdrawn digests, each under the repository it was published to; nothing ever leaves it
   - path: scripts/*_test.sh
     reason: a suite states its own values; some hold a name on purpose in a spelling a check must refuse
   - path: scripts/testdata/
