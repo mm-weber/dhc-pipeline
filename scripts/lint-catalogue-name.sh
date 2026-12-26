@@ -4,8 +4,8 @@
 # The validate-side check for Req 7.18 (task 29.2), built one case at a time.
 # It holds six kinds of place to the two names <root>/catalogue-policy.yaml
 # declares; root defaults to the repository this script sits in. With these
-# six every place of the criterion is read; what is still missing is some of
-# the refusals of exit 2 (last paragraph).
+# six every place of the criterion is read; what is still missing is the
+# handling of a place that is no text (last paragraph).
 #
 # Held to the source repository,
 # verification.provenance.expectations.source_repository: in the policy file,
@@ -43,20 +43,23 @@
 # definition's, the key (dotted, the source annotation's own name in double
 # quotes), the value, the declared name that place is held to (that one alone)
 # and the criterion; a place that agrees is not named, and no all-green line
-# stands beside a fault. Exit 2 when the policy file does not declare one of
-# its two names as text, the source repository asked first: the key not
-# written, empty, written with no value, or no text (a list, a map, a number,
-# true, false or a date). Then no place is judged, the places held to the
-# other name neither, since a verdict on them alone would read as a verdict on
-# the tree: one line on standard error that starts with
-# '::error::lint-catalogue-name: ', names catalogue-policy.yaml and the key
-# and cites the criterion, and nothing on standard output. A policy file that
-# parses and declares nothing, an empty one or one that is no map, gets that
-# refusal for the source repository. The other refusals of exit 2 are not
-# built yet: with no catalogue-policy.yaml under the root, a policy file or a
-# definition that does not parse as one YAML document, or a place written as a
-# list or a map, python3 stops with its own error on standard error and a
-# status that is not 0, and prints no verdict line.
+# stands beside a fault. Exit 2 when nothing could be judged: one line on
+# standard error that starts with '::error::lint-catalogue-name: ', names the
+# cause and cites the criterion, and nothing on standard output, so no verdict
+# on the places that could be read either. The causes, in the order they are
+# asked: no catalogue-policy.yaml under the root; a policy file that does not
+# parse as one YAML document; a policy file that does not declare one of its
+# two names as text, the source repository asked first (the key not written,
+# empty, written with no value, or no text: a list, a map, a number, true,
+# false or a date), where a verdict on the places held to the other name alone
+# would read as a verdict on the tree; a definition that does not parse as one
+# YAML document, named by its path under the root. A policy file that parses
+# and declares nothing, an empty one or one that is no map, gets the refusal
+# for the source repository. The parser's own message is left out of a
+# refusal: it spans lines, and the refusal is one line. One stop is not built
+# yet: on a place written as a list or a map python3 ends with its own error
+# on standard error and a status that is not 0, and prints no verdict line;
+# so it does on a file that is there and cannot be opened.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -92,10 +95,27 @@ def at(node, dotted):
         node = child(node, key)
     return node
 
-def compose(rel):
-    with open(os.path.join(root, rel), encoding="utf-8") as f:
-        return yaml.compose(f, Loader=yaml.SafeLoader)
+def refuse(cause):
+    # Nothing could be judged: one line on standard error, no verdict on
+    # standard output, exit 2.
+    print("::error::lint-catalogue-name: %s (Req 7.18)" % cause, file=sys.stderr)
+    sys.exit(2)
 
+def compose(rel):
+    # The one reader of a file: the policy file and every definition go
+    # through it, so a file that is no YAML document refuses the run by its
+    # own name, whichever file it is. Read as bytes, so that text PyYAML
+    # cannot decode is its error too and no error of open().
+    try:
+        with open(os.path.join(root, rel), "rb") as f:
+            return yaml.compose(f, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        refuse("%s does not parse as one YAML document, so no place is judged" % rel)
+
+# A policy file that is not there is no empty one: the refusal names the file
+# and no key in it, and does not send its reader to look for a key.
+if not os.path.isfile(os.path.join(root, POLICY)):
+    refuse("no %s under %s, so there is no declared name to hold a place to and no place is judged" % (POLICY, root))
 doc = compose(POLICY)
 
 def declared(key, what):
@@ -105,8 +125,7 @@ def declared(key, what):
     # the places held to the other name too.
     node = at(doc, key)
     if not (isinstance(node, yaml.ScalarNode) and node.tag == "tag:yaml.org,2002:str" and node.value):
-        print("::error::lint-catalogue-name: %s declares no %s as text (%s), so there is no name to hold a place to and no place is judged (Req 7.18)" % (POLICY, what, key), file=sys.stderr)
-        sys.exit(2)
+        refuse("%s declares no %s as text (%s), so there is no name to hold a place to and no place is judged" % (POLICY, what, key))
     return node.value
 
 source = declared(SOURCE_KEY, "source repository")
