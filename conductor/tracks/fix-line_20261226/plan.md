@@ -212,9 +212,9 @@ Dependency: phase 0 merged. Written for the drafted answer A to the open questio
 
 ### Verification (orchestrator)
 
-- [ ] In `triage/rescan`: `go test ./...`, `go vet ./...`, `gofmt -l .` empty
-- [ ] `scripts/control-check_test.sh`, `scripts/lint-rescan-reads_test.sh`, `scripts/lint-rescan-reads.sh`
-- [ ] `node .claude/skills/ears-notation/scripts/ears-validator.js .specs/dhc-catalogue-mvp/requirements.md` (it exits 1 on 24 older criteria; neither 6.56 nor 6.78 among them); `bash scripts/lint-live-evidence.sh .`; `bash scripts/lint-conventions.sh .`; `bash scripts/lint-trust-table.sh .`; `bash scripts/lint-time.sh .`; `bash scripts/lint-log-anchors.sh all .`; `scripts/render-tracking.sh --check`
+- [x] In `triage/rescan`: `go test ./...`, `go vet ./...`, `gofmt -l .` empty
+- [x] `scripts/control-check_test.sh`, `scripts/lint-rescan-reads_test.sh`, `scripts/lint-rescan-reads.sh`
+- [x] `node .claude/skills/ears-notation/scripts/ears-validator.js .specs/dhc-catalogue-mvp/requirements.md` (it exits 1 on 24 older criteria; neither 6.56 nor 6.78 among them); `bash scripts/lint-live-evidence.sh .`; `bash scripts/lint-conventions.sh .`; `bash scripts/lint-trust-table.sh .`; `bash scripts/lint-time.sh .`; `bash scripts/lint-log-anchors.sh all .`; `scripts/render-tracking.sh --check`
 
 ## Phase 2: seen live (task 26.7.5)
 
