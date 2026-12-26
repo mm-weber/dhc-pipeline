@@ -118,7 +118,7 @@ func TestIndexStatus_NamesEveryFileWithItsCounts(t *testing.T) {
 // What a definition's file holds is not repeated there, and with nothing
 // left over there is no such file.
 func TestSplitStatus_WhatNoDefinitionHoldsIsInItsRepositorysOwnFile(t *testing.T) {
-	const drill = "ghcr.io/mm-weber/dhc/drill-app"
+	const drill = "ghcr.io/mm-weber/dhc-copy/drill-app"
 	oldIdx := "sha256:" + strings.Repeat("d", 64)
 	defs := pageDefinitions()
 
@@ -181,7 +181,7 @@ func TestSplitStatus_WhatNoDefinitionHoldsIsInItsRepositorysOwnFile(t *testing.T
 // grafana's row of the same ID. The definitions are not in name order, so
 // the order of the joined rows cannot come from the order of the files.
 func TestJoinStatus_GivesBackWhatWasSplit(t *testing.T) {
-	const drill = "ghcr.io/mm-weber/dhc/drill-app"
+	const drill = "ghcr.io/mm-weber/dhc-copy/drill-app"
 	bothIdx := "sha256:" + strings.Repeat("e", 64)
 	oldIdx := "sha256:" + strings.Repeat("d", 64)
 	one, ten := 1.0, 10.0

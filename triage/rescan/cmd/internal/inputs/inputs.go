@@ -16,7 +16,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/mm-weber/dhc-pipeline/triage/rescan"
+	"github.com/mm-weber/dhc-pipeline-copy/triage/rescan"
 )
 
 // LoadSupported reads the enumeration and, for every supported digest, its

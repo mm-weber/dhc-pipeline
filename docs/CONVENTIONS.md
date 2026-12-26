@@ -14,15 +14,15 @@ with both, with a `Check:` naming no file in the repository, or with a
 
 ## Naming (Req 2.3)
 
-- Images: `ghcr.io/mm-weber/dhc/<name>:<semver>-<os><osver>[-<variant>]`
-  - Example: `ghcr.io/mm-weber/dhc/hardened-app:0.1.0-alpine3.23`
+- Images: `ghcr.io/mm-weber/dhc-copy/<name>:<semver>-<os><osver>[-<variant>]`
+  - Example: `ghcr.io/mm-weber/dhc-copy/hardened-app:0.1.0-alpine3.23`
   - A definition's `image:` is the declared registry namespace
     (`verification.registry` in `catalogue-policy.yaml`), a slash and a name
     of one or more segments, none empty, over every definition on every
     pull request and for its own definition in each build job (Req 7.15).
     Check: `scripts/lint-definition-registry.sh`.
     Example: under `ghcr.io/acme/dhc`, `ghcr.io/acme/dhc/valkey` and
-    `ghcr.io/acme/dhc/team/valkey` pass; `ghcr.io/mm-weber/dhc/valkey`,
+    `ghcr.io/acme/dhc/team/valkey` pass; `ghcr.io/mm-weber/dhc-copy/valkey`,
     `ghcr.io/acme/dhc-other/valkey` and `ghcr.io/acme/dhc//valkey` fail by
     the definition's name.
   - `<semver>` is the upstream version, without a `v` prefix
@@ -57,7 +57,7 @@ with both, with a `Check:` naming no file in the repository, or with a
   `https://github.com/acme/catalogue/.github/workflows/build.yml@refs/heads/main`
   and the home address `https://github.com/acme/catalogue` pass;
   `https://github.com/acme/catalogue-fork/issues` and
-  `https://github.com/mm-weber/dhc-pipeline/issues` fail by file and line.
+  `https://github.com/mm-weber/dhc-pipeline-copy/issues` fail by file and line.
 - Variants: no suffix = runtime (non-root, minimal). `-dev` = build-stage tooling,
   root permitted, never deployed. `-compat` = runtime plus shell/coreutils for
   charts that assume them; using it requires a documented decision (Req 4.5).
@@ -292,7 +292,7 @@ check that holds it or `Held at review.`:
   although its digest is valid. Check: `scripts/lint-pins.sh`.
 
 - Top-level `image:` is the publish name — a bare repository reference
-  (`ghcr.io/mm-weber/dhc/<name>`): its digest cannot exist before the build,
+  (`ghcr.io/mm-weber/dhc-copy/<name>`): its digest cannot exist before the build,
   and release tags live under `tags:`. Check: `scripts/lint-pins.sh`.
 - Every `uses:` value is digest-pinned unless it has the frontend's action
   form, `<name>/<name>@v<N>`: pipeline actions (`go/build@v1`, `go/bump@v2`)

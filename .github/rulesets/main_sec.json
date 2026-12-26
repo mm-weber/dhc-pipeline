@@ -3,7 +3,7 @@
   "name": "main_sec",
   "target": "branch",
   "source_type": "Repository",
-  "source": "mm-weber/dhc-pipeline",
+  "source": "mm-weber/dhc-pipeline-copy",
   "enforcement": "active",
   "conditions": {
     "ref_name": {

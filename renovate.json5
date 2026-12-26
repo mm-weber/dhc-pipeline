@@ -230,7 +230,7 @@
       // are both captured so a same-tag rebuild (digest drift) reaches the
       // chart too, not just version bumps.
       //
-      // The docker datasource resolves ghcr.io/mm-weber/dhc/* anonymously —
+      // The docker datasource resolves ghcr.io/mm-weber/dhc-copy/* anonymously —
       // the packages are public since go-live. A chart-pin PR trails its
       // definition bump by one main build (the image must publish before a
       // tag exists to bump to), and its values change triggers the e2e
@@ -238,7 +238,7 @@
       customType: "regex",
       managerFilePatterns: ["/^chart/.+/(config/values-hardened|values)\\.yaml$/"],
       matchStrings: [
-        "repository:\\s*(?<depName>ghcr\\.io/mm-weber/dhc/[^\\s\"']+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})",
+        "repository:\\s*(?<depName>ghcr\\.io/mm-weber/dhc-copy/[^\\s\"']+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})",
       ],
       datasourceTemplate: "docker",
     },
@@ -254,7 +254,7 @@
       customType: "regex",
       managerFilePatterns: ["/^chart/.+/(config/values-hardened|values)\\.yaml$/"],
       matchStrings: [
-        "registry:\\s*\"?(?<registry>[^\\s\"']+)\"?\\s*\\n\\s*repository:\\s*\"?(?<repository>mm-weber/dhc/[^\\s\"']+)\"?\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+        "registry:\\s*\"?(?<registry>[^\\s\"']+)\"?\\s*\\n\\s*repository:\\s*\"?(?<repository>mm-weber/dhc-copy/[^\\s\"']+)\"?\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"'@]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
       ],
       depNameTemplate: "{{{registry}}}/{{{repository}}}",
       datasourceTemplate: "docker",
@@ -393,9 +393,9 @@
       // three separate PRs would each fail the e2e upgrade path against a
       // half-bumped trio.
       matchDepNames: [
-        "ghcr.io/mm-weber/dhc/cert-manager-controller",
-        "ghcr.io/mm-weber/dhc/cert-manager-webhook",
-        "ghcr.io/mm-weber/dhc/cert-manager-cainjector",
+        "ghcr.io/mm-weber/dhc-copy/cert-manager-controller",
+        "ghcr.io/mm-weber/dhc-copy/cert-manager-webhook",
+        "ghcr.io/mm-weber/dhc-copy/cert-manager-cainjector",
       ],
       groupName: "cert-manager chart pins",
     },
@@ -542,7 +542,7 @@
       // reviewed. The build-layer rule below is ordered after this one so
       // its automerge: false wins for the build layer, which is docker too.
       matchDatasources: ["docker"],
-      matchPackageNames: ["ghcr.io/mm-weber/dhc/**"],
+      matchPackageNames: ["ghcr.io/mm-weber/dhc-copy/**"],
       matchUpdateTypes: ["digest"],
       automerge: true,
     },

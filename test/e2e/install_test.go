@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/mm-weber/dhc-pipeline/test/harness"
-	"github.com/mm-weber/dhc-pipeline/test/install"
+	"github.com/mm-weber/dhc-pipeline-copy/test/harness"
+	"github.com/mm-weber/dhc-pipeline-copy/test/install"
 )
 
 // repoRoot resolves the catalogue root from this test file's location

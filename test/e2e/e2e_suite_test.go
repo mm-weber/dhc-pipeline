@@ -15,8 +15,8 @@ import (
 	"sigs.k8s.io/e2e-framework/pkg/envfuncs"
 	"sigs.k8s.io/e2e-framework/support/kind"
 
-	"github.com/mm-weber/dhc-pipeline/test/checks"
-	"github.com/mm-weber/dhc-pipeline/test/harness"
+	"github.com/mm-weber/dhc-pipeline-copy/test/checks"
+	"github.com/mm-weber/dhc-pipeline-copy/test/harness"
 )
 
 // chartFlag selects which catalogue component this run provisions and exercises,

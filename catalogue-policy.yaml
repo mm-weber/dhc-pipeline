@@ -122,7 +122,7 @@ active_set:
 # through one validation.
 removed:
   - definition: drill-app
-    repository: ghcr.io/mm-weber/dhc/drill-app
+    repository: ghcr.io/mm-weber/dhc-copy/drill-app
     date: 2026-11-08
     reason: the live-drill fixture, retired with pull request 378 (task 16.16)
 
@@ -227,7 +227,7 @@ verification:
   # pass GitHub's own token, which only GitHub's registry accepts; a move
   # to another registry edits those three places with their credentials
   # (register row M34 in docs/CONVENTIONS.md).
-  registry: ghcr.io/mm-weber/dhc
+  registry: ghcr.io/mm-weber/dhc-copy
   issuer: https://token.actions.githubusercontent.com
   # The transparency log, the public record every signature is entered in
   # (Req 7.7, 7.13; task 21.3). scripts/render-verification.sh writes it as
@@ -242,10 +242,10 @@ verification:
   # Roles are attestor lists a fork extends; no role is widened (Req 2.23).
   roles:
     releaser:
-      identity: https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main
+      identity: https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/build.yml@refs/heads/main
       attests: [spdxjson, cyclonedx, vuln, openvex]
     re-attester:
-      identity: https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main
+      identity: https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/rescan.yml@refs/heads/main
       attests: [openvex, vuln]
   # What the rendered policy demands on every admitted image (Req 2.23): the
   # signature and SPDX SBOM solely from the releaser; OpenVEX from either role.
@@ -266,9 +266,9 @@ verification:
   provenance:
     predicate_type: https://slsa.dev/provenance/v1
     expectations:
-      builder_identity: https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main
+      builder_identity: https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/build.yml@refs/heads/main
       build_type: https://actions.github.io/buildtypes/workflow/v1
-      source_repository: https://github.com/mm-weber/dhc-pipeline
+      source_repository: https://github.com/mm-weber/dhc-pipeline-copy
       workflow_path: .github/workflows/build.yml
       ref: refs/heads/main
   # Req 2.24's must-reject control for the daily proof (task 9.6): a digest
@@ -276,7 +276,7 @@ verification:
   # no signature. The amd64 child manifest of grafana:13.0.4-alpine3.23,
   # whose index was signed alone by the pre-9.1 path; it persists as long as
   # that superseded index does. The successor mints its own (task 12.1).
-  control: ghcr.io/mm-weber/dhc/grafana@sha256:46607ae250514e845150142fb10ec1941891684acd0cbd8ea3cc66c202153d01
+  control: ghcr.io/mm-weber/dhc-copy/grafana@sha256:46607ae250514e845150142fb10ec1941891684acd0cbd8ea3cc66c202153d01
 
 # Req 6.49 (task 10.1): the decision aperture and the clocks. Every value is
 # a fork switch; scripts/triage-policy.sh is the one reader, so the lint,
@@ -328,7 +328,7 @@ triage:
   # feed of one entry, the drill definition's HIGH, for task 16.3 (Req 6.51).
   drills:
     kev-outage: https://kev-feed.invalid/known_exploited_vulnerabilities.json
-    kev-synthetic: https://raw.githubusercontent.com/mm-weber/dhc-pipeline/main/triage/drills/kev-synthetic.json
+    kev-synthetic: https://raw.githubusercontent.com/mm-weber/dhc-pipeline-copy/main/triage/drills/kev-synthetic.json
   # The labels the rescan closes cve issues with, one per evidence grade
   # (task 10.6, Req 6.56): fixed and removed on the attested SBOMs,
   # not_affected and accepted on a covering statement or exception, absent
