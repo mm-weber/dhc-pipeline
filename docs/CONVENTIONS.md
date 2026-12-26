@@ -45,6 +45,19 @@ with both, with a `Check:` naming no file in the repository, or with a
     `0.1-alpine3.23` and `0-alpine3.23` pass. A missing alias, a fourth tag
     and the three in another order each fail as `release tags` (low finding
     F44).
+- The catalogue's own name: `catalogue-policy.yaml` declares its source
+  repository (`verification.provenance.expectations.source_repository`) and
+  its registry namespace (`verification.registry`). Its signer identities and
+  its builder identity name that repository, its unsigned control digest lies
+  under that namespace, and every definition's `os-release.home-url`,
+  `os-release.bug-report-url` and `org.opencontainers.image.source`
+  annotation name that repository, on every pull request (Req 7.18).
+  Check: `scripts/lint-catalogue-name.sh`.
+  Example: under `https://github.com/acme/catalogue`, the identity
+  `https://github.com/acme/catalogue/.github/workflows/build.yml@refs/heads/main`
+  and the home address `https://github.com/acme/catalogue` pass;
+  `https://github.com/acme/catalogue-fork/issues` and
+  `https://github.com/mm-weber/dhc-pipeline/issues` fail by file and line.
 - Variants: no suffix = runtime (non-root, minimal). `-dev` = build-stage tooling,
   root permitted, never deployed. `-compat` = runtime plus shell/coreutils for
   charts that assume them; using it requires a documented decision (Req 4.5).
