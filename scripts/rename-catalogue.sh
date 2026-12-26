@@ -111,16 +111,31 @@
 # and nothing in a file the list names is read.
 #
 # A name that stays: where a new name is the very text the policy file
-# declares, that name stays, and nothing of it is looked for. No place of it
-# is written, no address of it is counted as a past event, and no spelling of
-# it is a name left behind: a run that gives a new namespace and the declared
-# repository does not fail on Acme/Catalogue. The other name is written and
-# looked for as on any run, so a copy may take one new name alone. Where both
-# names stay, no file is opened beyond the policy file and the list, and the
-# run ends with 0 and says 'wrote 0 file(s)'. That is a second run with the
-# same two names on a root where the first run's changes are committed: it
-# finds both names declared. Where those changes are not committed, the second
-# run is refused as any run on such a tree is (Exit 2).
+# declares, that name stays. No place of it is written, no address of it is
+# counted as a past event, and no spelling of it is a name left behind: a run
+# that gives a new namespace and the declared repository does not fail on
+# Acme/Catalogue. The other name is written and looked for as on any run, so
+# a copy may take one new name alone.
+# A place of a name that stays is that name's place, and never the other
+# name's. A namespace may lie under its repository's name, as
+# ghcr.io/acme/catalogue/images beside acme/catalogue: its path begins with
+# the repository's text. Where that namespace stays and the repository is
+# new, a place of the namespace in a spelling the command writes is found as
+# the namespace's, the longer text before the shorter one, and keeps its
+# bytes: the repository is not written inside it, and it is not named as the
+# repository left behind. A file that holds no other place is not counted as
+# written. The longer text is taken on every run, so on such a root the
+# repository before the rest of the namespace's path, as in
+# https://github.com/acme/catalogue/images/logo.png, is read as the
+# namespace. And the namespace in a spelling the command does not write, as
+# ghcr.io/Acme/Catalogue/Images, holds the repository's parts: where the
+# repository is new, it is named as the repository left behind.
+# Where both names stay, nothing is looked for: no file is opened beyond the
+# policy file and the list, and the run ends with 0 and says
+# 'wrote 0 file(s)'. That is a second run with the same two names on a root
+# where the first run's changes are committed: it finds both names declared.
+# Where those changes are not committed, the second run is refused as any run
+# on such a tree is (Exit 2).
 #
 # On every run that ends with 0 or with 1 standard output holds two lines.
 # One starts with 'rename-catalogue: left as written: <K> file(s)', <K> the
@@ -130,7 +145,7 @@
 # left as the address of a past event in the files the command read, 0 where
 # there is none, and names the former repository in single quotes. Where the
 # repository stays the line says '0 address(es)' and, with the repository in
-# single quotes, that it stays and no address of it is looked for.
+# single quotes, that it stays and no address of it is counted.
 #
 # Exit 0 when no name is left behind, with a last line on standard output
 # that starts with 'rename-catalogue: wrote <N> file(s)', <N> the number of
@@ -390,40 +405,44 @@ def loose(which, name, behind):
     parts = JOINER.join(re.escape(part.encode()) for part in name.split("/"))
     return rb"(?P<" + which + rb">" + LOOSE_BEFORE + rb"(?i:" + parts + rb")" + behind + rb")"
 
+# The bytes of each former text with the bytes written in their place. The
+# repository stands twice: as it is, and as the address of its pages, the
+# owner before .github.io and the repository's name behind the slash. The
+# path stands twice: with each slash written %2F, as a package URL's
+# repository_url holds it, and as it is. Where the repository is the same text
+# as the path, the two keys are one, and so are the two new texts: a run with
+# two was refused above.
 # A name whose new text is the very text the policy file declares stays, and
-# nothing of it is looked for: no place of it is written, no address of it is
-# a past event, and no spelling of it is a name left behind.
+# its texts stand here with the same bytes: a place of it is found as its own
+# and written back as it was found, so the other name is not found inside it.
+former_repository = repository.encode()
+former_encoded = former_path.replace("/", "%2F").encode()
+new = {
+    former_repository: new_repository.encode(),
+    repository.replace("/", ".github.io/", 1).encode(): new_repository.replace("/", ".github.io/", 1).encode(),
+    former_encoded: new_path.replace("/", "%2F").encode(),
+    former_path.encode(): new_path.encode(),
+}
+# The places a text is looked for, each with what stands before and behind it:
+# every text under the rule, and the two places that are whole names beside
+# it.
+places = [(BEFORE, text, BEHIND) for text in new] + [
+    # The percent-encoded path behind %2F, whose F is a letter.
+    (rb"(?<=%2F)", former_encoded, BEHIND),
+    (BEFORE, former_repository, GIT),
+]
+# Two more things are looked for, and only of a name that changes: the address
+# of a past event, which stands before the repository's own place, and the
+# name left behind. Of a name that stays no address is a past event and no
+# spelling is a name left behind.
 repository_stays = new_repository == repository
 namespace_stays = new_namespace == namespace
-
-# What a name that changes is looked for by: in new, the bytes of each former
-# text with the bytes written in their place; in places, where a text is a
-# whole name beside the rule, with what stands before and behind it; and its
-# loose alternative.
-new, places, left_behind = {}, [], []
+left_behind = []
 if not repository_stays:
-    # The repository stands twice: as it is, and as the address of its pages,
-    # the owner before .github.io and the repository's name behind the slash.
-    former_repository = repository.encode()
-    new[former_repository] = new_repository.encode()
-    new[repository.replace("/", ".github.io/", 1).encode()] = new_repository.replace("/", ".github.io/", 1).encode()
-    # The address of a past event, and the repository before .git.
-    places += [(BEFORE, former_repository, PAST), (BEFORE, former_repository, GIT)]
+    places.insert(0, (BEFORE, former_repository, PAST))
     left_behind.append(loose(b"repository", repository, rb"(?:" + BEHIND + rb"|" + GIT + rb")"))
 if not namespace_stays:
-    # The path stands twice: with each slash written %2F, as a package URL's
-    # repository_url holds it, and as it is. Where the repository is the same
-    # text as the path, the two keys are one, and so are the two new texts: a
-    # run with two was refused above.
-    former_encoded = former_path.replace("/", "%2F").encode()
-    new[former_encoded] = new_path.replace("/", "%2F").encode()
-    new[former_path.encode()] = new_path.encode()
-    # The percent-encoded path behind %2F, whose F is a letter.
-    places.append((rb"(?<=%2F)", former_encoded, BEHIND))
     left_behind.append(loose(b"namespace", former_path, BEHIND))
-# Every text under the rule. They stand behind the places above, so that the
-# address of a past event is tried before the repository's own place.
-places += [(BEFORE, text, BEHIND) for text in new]
 
 # One pattern, an alternative per place, replaces all in one pass over a
 # file's bytes: what one replacement wrote is never read as another text.
@@ -436,10 +455,10 @@ places += [(BEFORE, text, BEHIND) for text in new]
 # command writes and the address of a past event are found first and are
 # never read as a name left behind. Where both names stay there is nothing to
 # look for and no pattern.
-former = re.compile(b"|".join([
+former = None if repository_stays and namespace_stays else re.compile(b"|".join([
     before + re.escape(text) + behind
     for before, text, behind in sorted(places, key=lambda place: len(place[1]), reverse=True)
-] + left_behind)) if places else None
+] + left_behind))
 
 past = 0
 # The lines that hold a name left behind: a file's name and a line's number,
@@ -448,10 +467,11 @@ still = {}
 
 def written(found):
     # What comes to stand in a found text's place. A text the command writes
-    # gives way to the new one. The address of a past event keeps its bytes
-    # and is counted: the event happened in the former repository. A name left
-    # behind keeps its bytes too, and its line is kept for the run's end: name
-    # is the file the loop below is at.
+    # gives way to the new one, which of a name that stays is the same bytes.
+    # The address of a past event keeps its bytes and is counted: the event
+    # happened in the former repository. A name left behind keeps its bytes
+    # too, and its line is kept for the run's end: name is the file the loop
+    # below is at.
     global past
     if found.lastgroup is None:
         return new[found.group()]
@@ -482,7 +502,7 @@ for name in tracked:
 
 print("rename-catalogue: left as written: %d file(s) git tracks and %s names, records of past events and fixtures (Req 7.19)" % (left, LIST))
 if repository_stays:
-    print("rename-catalogue: past events: 0 address(es), for the repository '%s' stays and no address of it is looked for (Req 7.19)" % repository)
+    print("rename-catalogue: past events: 0 address(es), for the repository '%s' stays and no address of it is counted (Req 7.19)" % repository)
 else:
     print("rename-catalogue: past events: %d address(es) of a run, a pull request, an issue, a commit or an advisory of '%s' left as written (Req 7.19)" % (past, repository))
 if still:
