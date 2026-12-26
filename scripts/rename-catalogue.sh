@@ -14,8 +14,8 @@
 # https://github.com/acme/catalogue, of which the text behind
 # https://github.com/ is the repository, acme/catalogue. In every file git
 # tracks under the root (git -C <root> ls-files) each former name is replaced
-# with the new one wherever it stands, in the policy file's two declaring
-# lines too:
+# with the new one wherever it stands as a whole name, in the policy file's
+# two declaring lines too. The texts looked for:
 #   the repository where its text stands: in an address, in a Go module path
 #     such as github.com/acme/catalogue/test, and bare;
 #   the repository in the address of its pages, where the owner stands before
@@ -36,15 +36,31 @@
 #     new path is written the same way, globex%2Fhardened. The escape in lower
 #     case, %2f, is another text and is not looked for.
 # Of the namespace the path alone is looked for, in these two spellings, and
-# the new namespace's path is written in its place. What stands before the
-# path, a host, plain or escaped, another text or nothing, is never read and
-# never written, so a host keeps every byte it stood with, its backslashes
-# too: the new namespace is taken to stand on the former one's host, and that
-# is not checked yet. All the texts are replaced in one pass over a file's
-# bytes, so what one replacement wrote is never read as another former text,
-# and where one former text is the start of another, the longer one is taken.
-# The files are read and written as bytes, not as text, and a file is written
-# only when its bytes change. A file git does not track is never opened.
+# the new namespace's path is written in its place. No host is asked for
+# before the path and none is written, so a host keeps every byte it stood
+# with, its backslashes too: the new namespace is taken to stand on the former
+# one's host, and that is not checked yet.
+#
+# A text is replaced only where it stands as a whole name, so a name that
+# only holds it is left: a longer namespace (ghcr.io/acme/dhc-other), a fork
+# (acme/catalogue-fork), another owner whose name ends with this one's
+# (ghcr.io/team-acme/dhc).
+#   Before the text stands no letter, digit, hyphen, underscore or dot. One
+#     more place is a whole name: the percent-encoded path behind %2F, whose F
+#     is a letter.
+#   Behind the text stands no letter, digit, hyphen or underscore, and no dot
+#     that a letter or a digit follows: acme/dhc.v2 is another name, and a
+#     name before the full stop of a sentence is written. One more place is a
+#     whole name: the repository before .git, as a clone address ends,
+#     https://github.com/acme/catalogue.git, where no letter, digit, hyphen or
+#     underscore stands behind .git. There .git is kept.
+# What stands around a text is looked at and never written, and a text at the
+# very start or the very end of a file is found. All the texts are replaced in
+# one pass over a file's bytes, so what one replacement wrote is never read as
+# another former text, and where one former text is the start of another, the
+# longer one is taken. The files are read and written as bytes, not as text,
+# and a file is written only when its bytes change. A file git does not track
+# is never opened.
 #
 # Exit 0 with a last line on standard output that starts with
 # 'rename-catalogue: wrote <N> file(s)', <N> the number of files written, and
@@ -71,9 +87,8 @@ namespace = verification["registry"]
 repository = verification["provenance"]["expectations"]["source_repository"].removeprefix("https://github.com/")
 
 # A namespace is a host and, behind the host's slash, a path. The path alone
-# is looked for and written, so what stands before it, a host, plain or
-# escaped, or nothing, is never read and keeps every byte. The new namespace
-# is taken to stand on the former one's host.
+# is looked for and written, so a host before it, plain or escaped, keeps
+# every byte. The new namespace is taken to stand on the former one's host.
 former_path = namespace.split("/", 1)[1]
 new_path = new_namespace.split("/", 1)[1]
 
@@ -83,19 +98,43 @@ new_path = new_namespace.split("/", 1)[1]
 # path stands twice: with each slash written %2F, as a package URL's
 # repository_url holds it, and as it is. A path of one part is the same text
 # both ways, and of two equal keys the one written last is kept, the plain one.
+former_repository = repository.encode()
+former_encoded = former_path.replace("/", "%2F").encode()
 new = {
-    repository.encode(): new_repository.encode(),
+    former_repository: new_repository.encode(),
     repository.replace("/", ".github.io/", 1).encode(): new_repository.replace("/", ".github.io/", 1).encode(),
-    former_path.replace("/", "%2F").encode(): new_path.replace("/", "%2F").encode(),
+    former_encoded: new_path.replace("/", "%2F").encode(),
     former_path.encode(): new_path.encode(),
 }
-# One pattern, an alternative per former text, replaces all in one pass over a
+
+# A text is replaced only where it stands as a whole name. BEFORE it stands no
+# letter, digit, underscore, hyphen or dot. BEHIND it stands none of the first
+# four, and no dot that a letter or a digit follows: a dot before anything
+# else ends a sentence and goes on with no name. In a pattern of bytes \w is a
+# letter of ASCII, a digit or an underscore. Both only look: what stands
+# around a text is no part of what is found, so it is never written, and a
+# text at the very start or end of a file is found.
+BEFORE = rb"(?<![\w.-])"
+BEHIND = rb"(?![\w-]|\.[A-Za-z0-9])"
+# The places a text is looked for, each with what stands before and behind it:
+# every text under the rule, and the two places that are whole names beside it.
+places = [(BEFORE, text, BEHIND) for text in new] + [
+    # The percent-encoded path behind %2F, whose F is a letter.
+    (rb"(?<=%2F)", former_encoded, BEHIND),
+    # The repository before .git, as a clone address ends, where nothing
+    # behind .git goes on with a name.
+    (BEFORE, former_repository, rb"(?=\.git(?![\w-]))"),
+]
+# One pattern, an alternative per place, replaces all in one pass over a
 # file's bytes: what one replacement wrote is never read as another text.
 # Of the alternatives the first that fits is taken, not the longest, so the
-# longer text stands first: where one former text is the start of the other,
-# as acme/dhc is of acme/dhc-charts, the shorter one standing first would be
-# taken in every place the longer one stands in.
-former = re.compile(b"|".join(re.escape(text) for text in sorted(new, key=len, reverse=True)))
+# longer text stands first: where one former text is the start of another,
+# the shorter one standing first would be taken in a place the longer one
+# stands in.
+former = re.compile(b"|".join(
+    before + re.escape(text) + behind
+    for before, text, behind in sorted(places, key=lambda place: len(place[1]), reverse=True)
+))
 
 # git names the files, so a file it does not track is never opened. The names
 # and the files' contents stay bytes: neither has to be UTF-8 text.
