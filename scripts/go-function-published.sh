@@ -261,6 +261,21 @@ if [ "${#args[@]}" -gt 0 ]; then
   # scripts/go-function-notice.sh writes them. Where it cannot, the read ends here, before the
   # section is printed, and the guard on the way out names the manifest.
   "$HERE/go-function-notice.sh" "$ref" "$work/report.md"
+  # DRILL, never merged: the report's rows by another reader, to compare with the notices, and two
+  # messages that measure where GitHub cuts one.
+  python3 -I - "$work/report.md" <<'DRILL'
+import re, sys
+out, label = [], ""
+for line in open(sys.argv[1], encoding="utf-8"):
+    if line.startswith("#### "):
+        label = line[6:].strip().rstrip("`").rsplit("/", 1)[-1]
+    elif line.startswith("| ") and "-20" in line.split(" | ")[-5]:
+        c = line.split(" | ")
+        out.append(f"{label}!{c[-5]}!{c[-4].strip()}!{c[0][2:].split(':')[0]}")
+print("::notice::DRILL-ROWS " + "#".join(out))
+print("::notice::DRILL-4000 " + "x" * 3988 + "E")
+print("::notice::DRILL-4200 " + "x" * 4188 + "E")
+DRILL
 fi
 
 # The section goes to standard output and, where GITHUB_STEP_SUMMARY names a file, is appended to
