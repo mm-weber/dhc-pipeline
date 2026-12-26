@@ -36,11 +36,11 @@
 #     policy file the path is catalogue-policy.yaml and the key is named
 #     dotted, a role by its name as written
 #     (verification.roles.re-attester.identity); for a definition the path is
-#     image/<name>/image.yaml and the line names <name>, the definition's
-#     directory under image/, by that path at the least, and the key, dotted
-#     from the top of its file (os-release.home-url). A place that agrees is
-#     not named, nor a definition whose places all agree, and no line of the
-#     exit 0 shape stands beside a fault.
+#     image/<name>/image.yaml and the message names <name>, the definition's
+#     directory under image/, and a colon before the key, which is dotted
+#     from the top of its file (beta: os-release.home-url). A place that
+#     agrees is not named, nor a definition whose places all agree, and no
+#     line of the exit 0 shape stands beside a fault.
 #   Exit 2: nothing could be judged. One line on standard error that starts
 #     with '::error::lint-catalogue-name: ', names the cause and cites
 #     Req 7.18, and no verdict line on standard output. The causes: no
@@ -227,8 +227,10 @@ agrees() { # name
 # The quotes are part of the needles: a value that begins with the declared name's text holds that text, and would stand for it without them.
 # One ::error line on either stream and no more: every other place agrees and is not named. And no all-green line: a run that names a fault
 # does not say beside it that the tree passes. Where the case gives the other declared name too, the one the place is not held to, no line of
-# that start holds it in single quotes: a script that holds a place to the wrong name, or prints both, puts it there
-disagrees() { # name, the file under the root, the line of the value in it, the key as the line names it, the value, the declared name, the other declared name if the case gives it
+# that start holds it in single quotes: a script that holds a place to the wrong name, or prints both, puts it there.
+# A definition's key is given with the definition's directory and a colon before it, as the message names it: the directory alone stands in
+# the file's path too, so alone it would pin nothing of the message
+disagrees() { # name, the file under the root, the line of the value in it, the key as the message names it, the value, the declared name, the other declared name if the case gives it
   local name="$1" start="::error file=$2,line=$3::lint-catalogue-name: " key="$4" value="$5" declared="$6" other="${7:-}" errors green
   run
   errors=$(grep -cF -- "::error" <<<"$seen")
@@ -287,12 +289,22 @@ disagrees "a control digest that begins with the namespace's text, but not at a 
 
 # 5: a definition's home address that names another repository fails, by file and line (Req 7.18).
 # os-release.home-url is the address an image gives as its home: left on another repository, it sends its reader to that repository
-# beta's alone, the repository under another owner: line 15 of image/beta/image.yaml, which names the definition by its directory. The four
-# places of the policy file agree, so a script that stops at that file passes the tree. alpha and gamma agree in their three places and are
+# beta's alone, the repository under another owner: line 15 of image/beta/image.yaml, and the message names the definition before the key. The
+# four places of the policy file agree, so a script that stops at that file passes the tree. alpha and gamma agree in their three places and are
 # not named: one ::error line and no more. The upstream source on line 11 of beta's file is a url: key too, and an address, and is no place
 value=https://github.com/elsewhere/catalogue
 fresh; definition beta home "home-url: $value"
-disagrees "a definition's home address on another repository fails by file and line: one annotation at image/beta/image.yaml line 15 with its key, its value, the declared source repository and Req 7.18, alpha and gamma not named, no all-green line" image/beta/image.yaml 15 os-release.home-url "$value" "$SOURCE"
+disagrees "a definition's home address on another repository fails by file and line: one annotation at image/beta/image.yaml line 15 with its name and key, its value, the declared source repository and Req 7.18, alpha and gamma not named, no all-green line" image/beta/image.yaml 15 "beta: os-release.home-url" "$value" "$SOURCE"
+
+# 6: a definition's bug-report address that names another repository fails, by file and line (Req 7.18).
+# os-release.bug-report-url is the address an image gives for a fault report: left on another repository, the report goes to that repository
+# gamma's alone, the definition outside the active set the policy file lists: its file is read all the same, and a script that reads the active
+# definitions alone passes the tree. The value begins with the repository's text and has no slash behind that text: catalogue-fork is another
+# repository, and its issues are not the declared one's. Line 16 of image/gamma/image.yaml; the home address on the line before it agrees and
+# is not named, so a script that holds a definition's first address alone, or names both of the os-release block, fails here
+value=https://github.com/acme/catalogue-fork/issues
+fresh; definition gamma bugs "bug-report-url: $value"
+disagrees "a definition's bug-report address that begins with the repository's text, but not at a slash, fails by file and line, in a definition outside the active set: one annotation at image/gamma/image.yaml line 16 with its name and key, its value, the declared source repository and Req 7.18, no other place named, no all-green line" image/gamma/image.yaml 16 "gamma: os-release.bug-report-url" "$value" "$SOURCE"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
