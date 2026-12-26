@@ -13,15 +13,22 @@
 # verification.provenance.expectations.source_repository, an address such as
 # https://github.com/acme/catalogue, of which the text behind
 # https://github.com/ is the repository, acme/catalogue. In every file git
-# tracks under the root (git -C <root> ls-files) the text of each former name
-# is replaced with the new name wherever it stands, in the policy file's two
-# declaring lines too: the namespace as the policy file declares it, and the
-# repository in an address, in a Go module path such as
-# github.com/acme/catalogue/test, and bare. Both names are replaced in one
-# pass over a file's bytes, so what one replacement wrote is never read as the
-# other name. The files are read and written as bytes, not as text, and a file
-# is written only when its bytes change. A file git does not track is never
-# opened.
+# tracks under the root (git -C <root> ls-files) each former name is replaced
+# with the new one wherever it stands, in the policy file's two declaring
+# lines too:
+#   the repository where its text stands: in an address, in a Go module path
+#     such as github.com/acme/catalogue/test, and bare;
+#   the namespace where it stands with its host plain, as the policy file
+#     declares it, and where backslashes stand before the dots of its host,
+#     as a regular expression writes it: ghcr\.io/acme/dhc in a shell script,
+#     ghcr\\.io/acme/dhc in a JSON5 string.
+# Of the namespace only the path behind its host is written. The host keeps
+# every byte it stood with, its backslashes too: the new namespace is taken to
+# stand on the former one's host, and that is not checked yet. Both names are
+# replaced in one pass over a file's bytes, so what one replacement wrote is
+# never read as the other name. The files are read and written as bytes, not
+# as text, and a file is written only when its bytes change. A file git does
+# not track is never opened.
 #
 # Exit 0 with a last line on standard output that starts with
 # 'rename-catalogue: wrote <N> file(s)', <N> the number of files written, and
@@ -47,11 +54,28 @@ namespace = verification["registry"]
 # the host, the text that stands in a Go module path and bare too.
 repository = verification["provenance"]["expectations"]["source_repository"].removeprefix("https://github.com/")
 
-# The bytes of each former name with the bytes written in their place. One
-# pattern, an alternative per former name, replaces both in one pass over a
-# file's bytes: what one replacement wrote is never read as the other name.
-new = {repository.encode(): new_repository.encode(), namespace.encode(): new_namespace.encode()}
-former = re.compile(b"|".join(re.escape(text) for text in new))
+# A namespace is a host and, behind the host's slash, a path. The path alone
+# is written: the new namespace is taken to stand on the former one's host.
+host, former_path = namespace.encode().split(b"/", 1)
+new_path = new_namespace.encode().split(b"/", 1)[1]
+
+# One pattern, an alternative per former name, replaces both in one pass over
+# a file's bytes: what one replacement wrote is never read as the other name.
+# The repository is found as its text. The namespace is found with any number
+# of backslashes before a dot of its host, none too: a regular expression
+# writes the dot escaped, and how many backslashes that takes is its file's
+# matter.
+former = re.compile(b"%s|(?P<host>%s)/%s" % (
+    re.escape(repository.encode()),
+    rb"\\*\.".join(re.escape(part) for part in host.split(b".")),
+    re.escape(former_path),
+))
+
+def new(found):
+    # No host was found with the repository. The namespace's host is written
+    # back as it stood, every backslash kept, with the new path behind it.
+    stood = found.group("host")
+    return new_repository.encode() if stood is None else stood + b"/" + new_path
 
 # git names the files, so a file it does not track is never opened. The names
 # and the files' contents stay bytes: neither has to be UTF-8 text.
@@ -62,7 +86,7 @@ for name in subprocess.check_output(["git", "-C", root, "ls-files", "-z"]).split
     path = os.path.join(os.fsencode(root), name)
     with open(path, "rb") as f:
         held = f.read()
-    renamed = former.sub(lambda found: new[found.group()], held)
+    renamed = former.sub(new, held)
     if renamed != held:
         with open(path, "wb") as f:
             f.write(renamed)
