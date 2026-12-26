@@ -40,7 +40,7 @@ spec:
       cosign:
         keyless:
           identities:
-            - subject: https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/rescan.yml@refs/heads/main
+            - subject: https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main
               issuer: https://token.actions.githubusercontent.com
         ctlog:
           url: https://rekor.sigstore.dev

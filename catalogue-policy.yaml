@@ -245,7 +245,7 @@ verification:
       identity: https://github.com/mm-weber/dhc-pipeline/.github/workflows/build.yml@refs/heads/main
       attests: [spdxjson, cyclonedx, vuln, openvex]
     re-attester:
-      identity: https://github.com/mm-weber/dhc-pipeline-copy/.github/workflows/rescan.yml@refs/heads/main
+      identity: https://github.com/mm-weber/dhc-pipeline/.github/workflows/rescan.yml@refs/heads/main
       attests: [openvex, vuln]
   # What the rendered policy demands on every admitted image (Req 2.23): the
   # signature and SPDX SBOM solely from the releaser; OpenVEX from either role.
