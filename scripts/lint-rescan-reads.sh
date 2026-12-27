@@ -248,12 +248,19 @@
 #      read from the status branch and committed there, by the tested
 #      scripts/status-branch.sh. Each line below is exact and carries no
 #      fallback:
-#      (a) step status_previous has, after its 'set -e...' line,
+#      (a) step status_store has, after its 'set -e...' line,
 #          branch=$(scripts/triage-policy.sh . status-branch), then
 #          store=$(scripts/status-branch.sh fetch "$branch" "$OUT/status/previous")
 #          and, in the group that writes GITHUB_OUTPUT,
 #          echo "store=${store%% *}". A failed fetch read as "absent" would
-#          restart every clock on an outage;
+#          restart every clock on an outage. Its if: is exactly always() and
+#          it lies before step lifecycle in that step's job: the decision
+#          reads the fetched record of the versions seen (Req 6.79). And step
+#          status_previous has under env: exactly
+#          STORE: ${{ steps.status_store.outputs.store }}, the line
+#          [ "$STORE" = present ] || [ "$STORE" = absent ] || { ... exit 1; }
+#          as STORE_KNOWN below holds it, so a failed fetch builds no status,
+#          and, in the group that writes GITHUB_OUTPUT, echo "store=${STORE}";
 #      (b) every command of step status that calls cmd/rescan-status carries
 #          --previous-dir "$OUT/status/previous", given once, and
 #          --previous-body "$OUT/status/previous.md";
@@ -266,7 +273,8 @@
 #          steps runs
 #          scripts/status-branch.sh commit "$branch" status-data "$MESSAGE"
 #          after the same read of the branch's name;
-#      (e) no other step calls scripts/status-branch.sh.
+#      (e) no other step calls scripts/status-branch.sh, step status_previous
+#          included.
 #      And (Req 6.71; task 26.5) that job pushes with a deploy key, which no
 #      other job can read, and no job pushes with the workflow token:
 #      (f) the permissions of status-data are contents: read and nothing
@@ -404,9 +412,26 @@
 #      nothing decided. Example: the check's directory renamed in step
 #      lifecycle_control alone; the decision finds no answer, holds every
 #      close on absence, day after day, and the job stays green.
+#   R14 (Req 6.79) the record of the versions each finding was reported on is
+#      handed to the decision, written into the status data and never lost.
+#      Step lifecycle has under env: exactly
+#      STORE: ${{ steps.status_store.outputs.store }}, and before its call of
+#      cmd/rescan-lifecycle the line
+#      if [ "$STORE" = present ] || [ "$STORE" = absent ]; then seen=(--seen-previous "$OUT/status/previous/seen-versions.json"); fi
+#      which is its only line naming --seen-previous: after a failed fetch
+#      there is no file, and no file reads as "no record yet". Every command
+#      of the step calling cmd/rescan-lifecycle carries
+#      ${seen[@]+"${seen[@]}"} and
+#      --seen-out "$OUT/status/data/seen-versions.json", each once: the job
+#      status-data commits that folder. And step status has, before its call
+#      of cmd/rescan-status, the four lines of SEEN_CARRY below, which copy
+#      the fetched record there when the decision wrote none, else the commit
+#      would drop it. Example: the decision holds because the record does not
+#      parse and writes nothing; without the copy that day's commit removes
+#      the file, and the next run reads "no record yet".
 # A call and its backslash-continued lines are one command, so "that line" in
-# R2, R5, R6, R7, R8, R9, R10, R11, R12 and R13 is the whole command and a "||" counts wherever it sits
-# in it.
+# R2, R5, R6, R7, R8, R9, R10, R11, R12, R13 and R14 is the whole command and a "||" counts wherever it
+# sits in it.
 # Comment lines are dropped before the joining, so a comment is never a call.
 #
 # What this lint does not hold: it reads text, not shell, except the lines
@@ -539,6 +564,10 @@
 #   the same inputs (where they differ the documents differ, and each such
 #   close is held by name), a --control-plan on the deciding call, and a
 #   directory written over between the two steps are not found.
+#   For R14 also: the line seen=() and the array set or emptied again without
+#   naming --seen-previous, the carrying lines placed inside another
+#   condition, and a later line that removes the written or carried file are
+#   not found.
 # The always() of the last step's if: is held by scripts/lint-rescan-steps.sh.
 #
 # Why a lint: the workflow itself is not run by any test, so nothing else
@@ -590,6 +619,19 @@ STORE_SCRIPT = "scripts/status-branch.sh"              # the reader and writer o
 BRANCH_READ = "branch=$(scripts/triage-policy.sh . status-branch)"  # the whole line before each call of it (R6, task 26.1)
 STORE_FETCH = 'store=$(scripts/status-branch.sh fetch "$branch" "$OUT/status/previous")'  # the whole command (R6, task 26.1)
 STORE_OUT = 'echo "store=${store%% *}"'                # present or absent, handed on (R6, task 26.1)
+STORE_READ = "status_store"                            # step id fetching the status branch before the decision (R6, Req 6.79)
+STORE_IF = "always()"                                  # its whole if: (R6, Req 6.79)
+STORE_ENV = "${{ steps.status_store.outputs.store }}"  # STORE under env: of steps lifecycle and status_previous (R6, R14)
+STORE_KNOWN = '[ "$STORE" = present ] || [ "$STORE" = absent ] || { echo "::error::catalogue status: the status branch was not fetched (the step that fetches it reports why); no status is built on a guess (Req 6.47)"; exit 1; }'  # the whole line of status_previous (R6)
+STORE_HANDED = 'echo "store=${STORE}"'                 # status_previous hands that word on (R6)
+SEEN_GUARD = 'if [ "$STORE" = present ] || [ "$STORE" = absent ]; then seen=(--seen-previous "$OUT/status/previous/seen-versions.json"); fi'  # the whole line (R14)
+SEEN_PREVIOUS = re.compile(r'(?<![\w-])--?seen-previous(?![\w-])')  # the flag, on no other line of step lifecycle (R14)
+SEEN_ARGS = '${seen[@]+"${seen[@]}"}'                  # how the command takes it (R14)
+SEEN_OUT_ARG = '--seen-out "$OUT/status/data/seen-versions.json"'  # the day's record, in the folder that is committed (R14)
+SEEN_CARRY = ['if [ ! -e "$OUT/status/data/seen-versions.json" ] && [ -e "$OUT/status/previous/seen-versions.json" ]; then',
+              'mkdir -p "$OUT/status/data"',
+              'cp "$OUT/status/previous/seen-versions.json" "$OUT/status/data/seen-versions.json"',
+              'fi']                                    # step status, before the build (R14)
 STORE_PRESENT = f"steps.{STATUS_READ}.outputs.store == 'present'"  # in the if: of step status_publish (R6, task 26.1)
 PREVIOUS_DIR_ARG = '--previous-dir "$OUT/status/previous"'  # the fetched files handed to the build (R6, task 26.1)
 PREVIOUS_BODY_ARG = '--previous-body "$OUT/status/previous.md"'  # the issue, read while there is no branch (R6, task 26.1)
@@ -1067,25 +1109,50 @@ def holds_store_call(who, lines, call, why):
         if l != call:
             err(f"{who} calls {STORE_SCRIPT} in the command '{l}'" + (" with a fallback ('||')" if "||" in l else "") + f", which is not exactly '{call}'; {why} (Req 6.47, 6.67, R6)")
     return found[0]
-# (a) the fetch
-fetch_at = holds_store_call(f"step '{STATUS_READ}'", prev_lines, STORE_FETCH, "a failed fetch fails the step, since read as 'absent' it would restart every clock on an outage")
-if fetch_at is not None:
-    holds_branch_read(f"step '{STATUS_READ}'", prev_lines, fetch_at)
-    set_at = next((i for i, l in enumerate(prev_lines) if re.match(r'\s*set\s+-[A-Za-z]*e', l)), len(prev_lines))
-    if any(STORE_SCRIPT in l or l.strip() == BRANCH_READ for l in prev_lines[:set_at]):
-        err(f"step '{STATUS_READ}' has no line 'set -e...' (set -e or set -euo pipefail) before its read of the branch's name and its call of {STORE_SCRIPT}; the job's shell is 'bash {{0}}', so only that line makes a failed fetch fail the step (Req 6.47, R6)")
-    in_group = handed_on = False
-    group_has_it = False
-    for l in (x.strip() for x in prev_lines[fetch_at + 1:]):
+# (a) the fetch, in a step of its own before the decision, which reads what
+# it fetches (Req 6.79)
+def handed_on(lines, line):
+    # line stands in a group '{ ... } >> "$GITHUB_OUTPUT"'
+    group = None
+    for l in (x.strip() for x in lines):
         if l == "{":
-            in_group, group_has_it = True, False
+            group = []
         elif l.startswith("}"):
-            handed_on = handed_on or (in_group and group_has_it and l == '} >> "$GITHUB_OUTPUT"')
-            in_group = False
-        elif l == STORE_OUT and in_group:
-            group_has_it = True
-    if not handed_on:
-        err(f"step '{STATUS_READ}' has no line '{STORE_OUT}' after the fetch, inside the group '{{ ... }} >> \"$GITHUB_OUTPUT\"'; the later steps read from it whether the status branch was there (Req 6.47, R6)")
+            if group is not None and line in group and l == '} >> "$GITHUB_OUTPUT"':
+                return True
+            group = None
+        elif group is not None:
+            group.append(l)
+    return False
+store_step = by_id.get(STORE_READ)
+if store_step is None:
+    err(f"no step with `id: {STORE_READ}` in any job; it fetches the status branch before step '{LIFECYCLE}' decides, and the later steps read from it whether the branch was there (Req 6.47, 6.79, R6)")
+else:
+    who = f"step '{STORE_READ}'"
+    store_lines = run_lines(store_step)
+    fetch_at = holds_store_call(who, store_lines, STORE_FETCH, "a failed fetch fails the step, since read as 'absent' it would restart every clock on an outage")
+    if fetch_at is not None:
+        holds_branch_read(who, store_lines, fetch_at)
+        set_at = next((i for i, l in enumerate(store_lines) if re.match(r'\s*set\s+-[A-Za-z]*e', l)), len(store_lines))
+        if any(STORE_SCRIPT in l or l.strip() == BRANCH_READ for l in store_lines[:set_at]):
+            err(f"{who} has no line 'set -e...' (set -e or set -euo pipefail) before its read of the branch's name and its call of {STORE_SCRIPT}; the job's shell is 'bash {{0}}', so only that line makes a failed fetch fail the step (Req 6.47, R6)")
+        if not handed_on(store_lines[fetch_at + 1:], STORE_OUT):
+            err(f"{who} has no line '{STORE_OUT}' after the fetch, inside the group '{{ ... }} >> \"$GITHUB_OUTPUT\"'; the later steps read from it whether the status branch was there (Req 6.47, R6)")
+    cond = str(store_step.get("if") or "")
+    if cond != STORE_IF:
+        what = "declares no if:" if not cond else f"has if: '{cond}'"
+        err(f"{who} {what}, which is not exactly '{STORE_IF}'; the decision and the status read what it fetches, also after a red step (Req 6.47, 6.79, R6)")
+    job_steps = steps_of[LIFECYCLE]
+    decision_at = next(i for i, s in enumerate(job_steps) if s is by_id[LIFECYCLE])
+    if not any(s is store_step for s in job_steps[:decision_at]):
+        err(f"step '{STORE_READ}' does not come before step '{LIFECYCLE}' in the job of step '{LIFECYCLE}'; the decision reads the record of the versions seen from the fetched branch (Req 6.79, R6)")
+who = f"step '{STATUS_READ}'"
+if (by_id[STATUS_READ].get("env") or {}).get("STORE") != STORE_ENV:
+    err(f"{who} does not have 'STORE: {STORE_ENV}' under env:, exactly; whether the status branch was there is what step '{STORE_READ}' fetched (Req 6.47, R6)")
+if not any(l.strip() == STORE_KNOWN for l in prev_lines):
+    err(f"{who} has no line '{STORE_KNOWN}'; after a failed fetch STORE is empty, and that line alone keeps a status from being built without the previous one (Req 6.47, R6)")
+if not handed_on(prev_lines, STORE_HANDED):
+    err(f"{who} has no line '{STORE_HANDED}' inside the group '{{ ... }} >> \"$GITHUB_OUTPUT\"'; the later steps read from it whether the status branch was there (Req 6.47, R6)")
 # (b) the build
 for i in builds:
     l = build_lines[i]
@@ -1163,11 +1230,11 @@ for jid, job in jobs.items():
     if jid != DATA_JOB and str(environment_of(job) or "").lower() == DATA_ENV:
         err(f"job '{jid}' names the environment {DATA_ENV}; the job '{DATA_JOB}' alone may, since that environment holds the deploy key (Req 6.71, R6)")
     for n, s in enumerate(job.get("steps") or [], 1):
-        if s is by_id[STATUS_READ] or s is data_step or not any(STORE_SCRIPT in l for l in run_lines(s)):
+        if s is store_step or s is data_step or not any(STORE_SCRIPT in l for l in run_lines(s)):
             continue
         who = s.get("id") or s.get("name")
         who = f"step '{who}'" if who else f"step {n}"
-        err(f"{who} of job '{jid}' calls {STORE_SCRIPT}; step '{STATUS_READ}' alone fetches the status branch and one step of the job '{DATA_JOB}' alone commits to it (Req 6.67, R6)")
+        err(f"{who} of job '{jid}' calls {STORE_SCRIPT}; step '{STORE_READ}' alone fetches the status branch and one step of the job '{DATA_JOB}' alone commits to it (Req 6.67, R6)")
 # (j) the secret, named once: on the ssh-key line of (h)
 KEY_LINE = ("jobs", DATA_JOB, "steps", 0, "with", "ssh-key")
 named_in = [at for at, text in texts(wf) if DATA_SECRET.lower() in text.lower() and not (at == KEY_LINE and text == DATA_KEY)]
@@ -1418,8 +1485,27 @@ cond = str(by_id[LIFECYCLE].get("if") or "")
 if cond != CONTROL_IF:
     what = "declares no if:" if not cond else f"has if: '{cond}'"
     err(f"step '{LIFECYCLE}' {what}, which is not exactly '{CONTROL_IF}'; it runs also after a red step '{CONTROL}', to hold and name each close that got no answer and to decide the rest (Req 6.78, R13)")
+# the record of the versions seen is handed over, written and carried (R14,
+# Req 6.79)
+if (by_id[LIFECYCLE].get("env") or {}).get("STORE") != STORE_ENV:
+    err(f"step '{LIFECYCLE}' does not have 'STORE: {STORE_ENV}' under env:, exactly; the fetched record is handed over only when step '{STORE_READ}' says the fetch answered (Req 6.79, R14)")
+first_decide = next((i for i, l in enumerate(decide_lines) if LIFECYCLE_TOOL in l), len(decide_lines))
+if not any(l.strip() == SEEN_GUARD for l in decide_lines[:first_decide]):
+    err(f"step '{LIFECYCLE}' has no line '{SEEN_GUARD}' before its call of {LIFECYCLE_TOOL}; --seen-previous is set by that line alone, since after a failed fetch there is no file, and no file reads as no record yet (Req 6.79, R14)")
+for l in decide_lines:
+    if SEEN_PREVIOUS.search(l) and l.strip() != SEEN_GUARD:
+        err(f"step '{LIFECYCLE}' names --seen-previous in the command '{l.strip()}', outside its guard; the command takes it as {SEEN_ARGS} only (Req 6.79, R14)")
+for l in decides:
+    if l.count(SEEN_ARGS) != 1:
+        err(f"step '{LIFECYCLE}' calls {LIFECYCLE_TOOL} in the command '{l.strip()}', which does not carry {SEEN_ARGS} exactly once; --seen-previous reaches the command through it, and without the record every close that needs it is held (Req 6.79, R14)")
+    if SEEN_OUT_ARG not in l or len(re.findall(r'(?<!\S)--?seen-out(?=[\s=]|$)', l)) != 1:
+        err(f"step '{LIFECYCLE}' calls {LIFECYCLE_TOOL} in the command '{l.strip()}', which does not carry {SEEN_OUT_ARG} exactly once; the commit holds the files of that folder only, so a record written elsewhere, or not at all, is lost (Req 6.79, R14)")
+before_build = [l.strip() for l in (build_lines[:builds[0]] if builds else build_lines)]
+if not any(before_build[i:i + len(SEEN_CARRY)] == SEEN_CARRY for i in range(len(before_build))):
+    carry = " / ".join(SEEN_CARRY)
+    err(f"step '{STATUS}' does not carry seen-versions.json: it lacks, before its call of {STATUS_TOOL}, the lines '{carry}'; on a day the decision wrote none, the commit would drop the record (Req 6.79, R14)")
 if violations:
     print(f"lint-rescan-reads: {violations} violation(s)")
     sys.exit(1)
-print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STATUS_READ}' ('{STORE_FETCH}'), handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, the decided closes and reopens, their evidence written with {EVIDENCE_ARG}, are applied by the job '{APPLY_JOB}' alone, through {APPLY_SCRIPT} with the commit '{DATA_JOB}' made, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment, and step '{FILING}' files the new cve issues through {FILING_CALL}, its exit code kept and ending the step, with no gh create of its own, and step '{CONTROL}', after step '{EARLIER}' and before step '{LIFECYCLE}', plans with --control-plan and then calls {CONTROL_SCRIPT} with no fallback, on the folder step '{LIFECYCLE}' reads as --control-dir, whose if: is exactly '{CONTROL_IF}'")
+print(f"lint-rescan-reads: {len(READS)} read(s) of the cve issues go through {SCRIPT} with no fallback, {len(CONSUMERS)} consumer(s) are keyed on their read's success, the record of the failed scans is held (written by step '{SCAN}', read back by the job's last step through {CHECK}), the status issue is read by step '{STATUS_READ}' through {STATUS_SCRIPT} with no fallback, as the exact assignment after a 'set -e...' line, step '{STATUS}' keyed on its success and refusing a missing or empty re-attestation record by name (a line testing {RECORD_TEST}; the lines through the last such line, naming no variable but {', '.join(GUARD_NAMES)}, run under bash, exit non-zero with an '::error::' line naming reattest.jsonl without a record and with an empty one, and run to their end with a record of one line) before it calls {STATUS_TOOL} with {RECORD_ARG} (no other step calls it) and with {REMOVED_ARG}, written before the first call by the exact line '{REMOVED_WRITE}' after a 'set -e...' line with no 'set +e' between and named ({REMOVED_FILE}) by no other command of the step but the calls, step '{STATUS_READ}' hands the answer on in a file and step '{PUBLISH}' runs exactly '{PUBLISH_CALL}' with no gh call of its own, the status data is fetched from the status branch by step '{STORE_READ}' ('{STORE_FETCH}', if: {STORE_IF}) before step '{LIFECYCLE}', its word present or absent refused when it is another and handed on by step '{STATUS_READ}', the files handed to {STATUS_TOOL} with {PREVIOUS_DIR_ARG} and committed by the job '{DATA_JOB}' alone, which pushes with the deploy key {DATA_SECRET} of the environment {DATA_ENV}, named nowhere else, while no job has contents: write, the decided closes and reopens, their evidence written with {EVIDENCE_ARG}, are applied by the job '{APPLY_JOB}' alone, through {APPLY_SCRIPT} with the commit '{DATA_JOB}' made, step '{FILL}' hands the reporter the ids step '{ENRICH}' asked ({ASKED_ARG} beside {EPSS_ARG}), and step '{SCAN}' calls {COMPILE} with no fallback inside 'if ! ', reads the definition of a digest through {DEFINITION} as the exact command '{DEFINITION_CALL}' and hands it to {COMPILE} ({COMPILE_ARGS}) and {IMAGE_SCAN} ({SCAN_ARGS}), the workflow never names {OVERRIDE}, and step '{SUMMARY}' says '{NOT_EVALUATED}' for a compat check step '{AUTH}' did not finish or count (no fallback on {LAPSED_OUT}), and, run with a record whose last line is cut off, reaches its end and writes into GITHUB_STEP_SUMMARY a line naming {SUMMARY_FAILED}, the digest of the record's failed line, with '{NOT_REATTESTED}' and '{RECORD_CUT}', and, run with a whole record of a re-attested, an unchanged and a skipped digest, reaches its end writing neither there, and step '{LIFECYCLE}', after step '{REATTEST}' in its job, calls {LIFECYCLE_TOOL} with {RECORD_ARG}, and step '{LIFECYCLE_EVIDENCE}' lists the cve issues with {FILED_FIELD}, and a step '{SWITCHES}', where there is one, reads each release switch as a plain assignment, and step '{FILING}' files the new cve issues through {FILING_CALL}, its exit code kept and ending the step, with no gh create of its own, and step '{CONTROL}', after step '{EARLIER}' and before step '{LIFECYCLE}', plans with --control-plan and then calls {CONTROL_SCRIPT} with no fallback, on the folder step '{LIFECYCLE}' reads as --control-dir, whose if: is exactly '{CONTROL_IF}', and the record of the versions seen is handed to the decision only after a fetch that answered, written as {SEEN_OUT_ARG} and carried by step '{STATUS}' when none was written (R14)")
 PY

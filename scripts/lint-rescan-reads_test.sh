@@ -82,23 +82,37 @@ NL=$'\n'                         # a new line inside a variable's value
 # The status_previous step's lines after the read (F72): the answer's mode,
 # number and close list handed to the publish step. Inert, no case overrides
 # them; they replace the former 'echo "number=${number}"' of the one-number
-# read. The group they open is closed by STATUS_OUT_CLOSE below.
+# read. reads_wf closes the group they open.
 STATUS_HANDOFF='read -r mode number <<<"$(head -n 1 <<<"$answer")"'"${NL}          "'{'"${NL}          "'  echo "mode=${mode}"; echo "number=${number}"; echo "close=$(sed -n "s/^close //p" <<<"$answer" | paste -sd " ")"'
-# The status branch (Req 6.47, 6.61, 6.62, 6.66, 6.67; task 26.1; R6). Step
-# status_previous reads the branch's name from the policy file, fetches the
-# branch beside the lookup and hands on whether it was there; the build gets
-# the fetched folder (in STATUS_BUILD_GOOD below); the issue is written only
-# when the branch was there; and a job of its own, status-data, commits the
-# day's status. reads_wf writes all of it by default; cases 86 to 90
-# override one variable for one variant each and restore it.
+# The status branch (Req 6.47, 6.61, 6.62, 6.66, 6.67, 6.79; task 26.1; R6,
+# task 26.9 slice S10). Step status_store, before step lifecycle, reads the
+# branch's name from the policy file, fetches the branch and hands on whether
+# it was there; step status_previous takes that word from it and hands it on;
+# the build gets the fetched folder (in STATUS_BUILD_GOOD below); the issue is
+# written only when the branch was there; and a job of its own, status-data,
+# commits the day's status. reads_wf writes all of it by default; cases 86 to
+# 90 override one variable for one variant each and restore it.
 BRANCH_READ_GOOD='branch=$(scripts/triage-policy.sh . status-branch)'
 STORE_FETCH_GOOD='store=$(scripts/status-branch.sh fetch "$branch" "$OUT/status/previous")'
 STORE_OUT_GOOD='echo "store=${store%% *}"'
-STATUS_OUT_CLOSE_GOOD='} >> "$GITHUB_OUTPUT"'
-BRANCH_READ="$BRANCH_READ_GOOD"  # the status_previous step's line reading the branch's name
-STORE_FETCH="$STORE_FETCH_GOOD"  # the status_previous step's line fetching the branch
-STORE_OUT="$STORE_OUT_GOOD"      # the status_previous step's line handing on present or absent
-STATUS_OUT_CLOSE="$STATUS_OUT_CLOSE_GOOD"  # the status_previous step's line closing the group that writes GITHUB_OUTPUT
+STORE_OUT_CLOSE_GOOD='} >> "$GITHUB_OUTPUT"'
+STORE_SET="$STATUS_SET_GOOD"     # the status_store step's set line
+BRANCH_READ="$BRANCH_READ_GOOD"  # the status_store step's line reading the branch's name
+STORE_FETCH="$STORE_FETCH_GOOD"  # the status_store step's line fetching the branch
+STORE_OUT="$STORE_OUT_GOOD"      # the status_store step's line handing on present or absent
+STORE_OUT_CLOSE="$STORE_OUT_CLOSE_GOOD"  # the status_store step's line closing the group that writes GITHUB_OUTPUT
+STORE_ENV='STORE: ${{ steps.status_store.outputs.store }}'  # env: of steps lifecycle and status_previous
+STORE_KNOWN='[ "$STORE" = present ] || [ "$STORE" = absent ] || { echo "::error::catalogue status: the status branch was not fetched (the step that fetches it reports why); no status is built on a guess (Req 6.47)"; exit 1; }'
+# The record of the versions seen (Req 6.79; R14): step lifecycle hands the
+# fetched one to the decision and has the day's one written into the status
+# data folder, and step status carries the fetched one when none was written.
+# Case 105 mutates these lines in the real rescan.yml.
+SEEN_GUARD='if [ "$STORE" = present ] || [ "$STORE" = absent ]; then seen=(--seen-previous "$OUT/status/previous/seen-versions.json"); fi'
+SEEN_ARGS='${seen[@]+"${seen[@]}"}'
+SEEN_OUT='--seen-out "$OUT/status/data/seen-versions.json"'
+CARRY_IF='if [ ! -e "$OUT/status/data/seen-versions.json" ] && [ -e "$OUT/status/previous/seen-versions.json" ]; then'
+CARRY_MKDIR='mkdir -p "$OUT/status/data"'
+CARRY_CP='cp "$OUT/status/previous/seen-versions.json" "$OUT/status/data/seen-versions.json"'
 PUBLISH_IF_GOOD="always() && steps.status.outcome == 'success' && steps.status_previous.outputs.store == 'present'"
 PUBLISH_IF="$PUBLISH_IF_GOOD"    # the status_publish step's if:
 DATA_IF_GOOD="always() && needs.rescan.outputs.generated != ''"
@@ -319,7 +333,9 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
     removed)  tail=("${upload[@]}") ;;
   esac
   local decide=('      - name: issue lifecycle, decided on evidence' '        id: lifecycle' "        if: $LIFECYCLE_IF" \
-                '        run: |' '          set -euo pipefail' "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"'" $EVIDENCE_DIR $CONTROL_DIR")
+                '        env:' "          $STORE_ENV" \
+                '        run: |' '          set -euo pipefail' '          seen=()' "          $SEEN_GUARD" \
+                "          $LIFECYCLE_CALL $LIFECYCLE_RECORD"' --earlier "$OUT/lifecycle/earlier" --out "$OUT/lifecycle/actions.json"'" $EVIDENCE_DIR $CONTROL_DIR $SEEN_ARGS $SEEN_OUT")
   local asks=("          $LIFECYCLE_CALL_GOOD \\" "            $LIFECYCLE_RECORD_GOOD"' --earlier "$OUT/lifecycle/earlier" \' "            $CONTROL_DIR_GOOD $CONTROL_PLAN")
   local control=('      - name: issue lifecycle, the scanner asked about the versions a close rests on (Req 6.78)' '        id: lifecycle_control' \
                  "        if: $LIFECYCLE_IF_GOOD" '        run: |' '          set -euo pipefail')
@@ -345,6 +361,8 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '        run: |' '          set -euo pipefail' '          mkdir -p "$OUT/lifecycle"' "          $LIFECYCLE_ISSUES" \
      '      - name: open cve issues' '        id: issues_map' "        if: always() && steps.scan.outcome == 'success'" \
      '        run: |' '          set -euo pipefail' "          $1" \
+     '      - name: the status branch fetched' '        id: status_store' '        if: always()' \
+     '        run: |' "          $STORE_SET" '          mkdir -p "$OUT/status"' "          $BRANCH_READ" "          $STORE_FETCH" '          {' "            $STORE_OUT" "          $STORE_OUT_CLOSE" \
      "${decide_before[@]}" \
      '      - name: re-attest' '        id: reattest' "        if: $3" '        run: scripts/reattest.sh' \
      "${control_early[@]}" \
@@ -364,10 +382,12 @@ reads_wf() { # map read line, ids read line, reattest if:, report if:
      '        run: |' '          set -euo pipefail' "          $FILE_APERTURE" '          rc=0' "${FILE_MORE[@]}" "          $FILE_CALL" \
      '          cat "${RUNNER_TEMP}/file-cve-issues.txt" >> "$GITHUB_OUTPUT"' "          $FILE_EXIT" \
      '      - name: previous status issue' '        id: status_previous' "        if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')" \
+     '        env:' "          $STORE_ENV" \
      '        run: |' "          $STATUS_SET" '          mkdir -p "$OUT/status"' "          $STATUS_READ" "          $STATUS_ANSWER" \
-     "          $BRANCH_READ" "          $STORE_FETCH" "          $STATUS_HANDOFF" "            $STORE_OUT" "          $STATUS_OUT_CLOSE" \
+     "          $STORE_KNOWN" "          $STATUS_HANDOFF" '            echo "store=${STORE}"' '          } >> "$GITHUB_OUTPUT"' \
      '      - name: catalogue status' '        id: status' "        if: $STATUS_IF" \
-     '        run: |' '          set -euo pipefail' "          $RECORD_GUARD" "          $REMOVED_WRITE" "          $STATUS_BUILD" \
+     '        run: |' '          set -euo pipefail' "          $RECORD_GUARD" "          $REMOVED_WRITE" \
+     "          $CARRY_IF" "            $CARRY_MKDIR" "            $CARRY_CP" '          fi' "          $STATUS_BUILD" \
      '      - name: catalogue status, published' '        id: status_publish' "        if: $PUBLISH_IF" \
      '        run: |' '          set -euo pipefail' "          $STATUS_PUBLISH" \
      '      - name: authenticity signals' '        id: authenticity' '        if: always()' \
@@ -2505,8 +2525,8 @@ reading="$SWITCH_PAGE_READ || true"
 switches_wf "$reading${NL}${IND}"'echo "page=$page" >> "$GITHUB_OUTPUT"'
 switch_refused "R11 (F47): the switch page read by an assignment with a fallback ('$reading', the exit code swallowed) fails naming switches, page and the plain assignment" page "$reading" "$SWITCH_PAGE_READ"
 
-# 86: step status_previous reads the status branch (Req 6.47, 6.67; task
-#     26.1; R6). After its 'set -e...' line it reads the branch's name from
+# 86: step status_store reads the status branch (Req 6.47, 6.67; task 26.1,
+#     26.9; R6). After its 'set -e...' line it reads the branch's name from
 #     the policy file, then fetches the branch into "$OUT/status/previous",
 #     each a plain assignment without a fallback, and writes store=present
 #     or store=absent into GITHUB_OUTPUT. A fetch that fails must fail the
@@ -2530,23 +2550,23 @@ store_refused() { # name, needles... (all on one '::error' line); judges the var
   pass "$name"
 }
 STORE_FETCH='true'; reads_wf_good; STORE_FETCH="$STORE_FETCH_GOOD"
-store_refused "R6 (task 26.1, a): a status_previous that never fetches the status branch fails naming the step and the command" "step 'status_previous'" "$STORE_FETCH_GOOD" "R6"
+store_refused "R6 (task 26.1, a): a status_store that never fetches the status branch fails naming the step and the command" "step 'status_store'" "$STORE_FETCH_GOOD" "R6"
 STORE_FETCH="$STORE_FETCH_GOOD || store=absent"; reads_wf_good; STORE_FETCH="$STORE_FETCH_GOOD"
-store_refused "R6 (task 26.1, a): the fetch with '|| store=absent' behind it (an outage read as a first run) fails naming status_previous and the command" "step 'status_previous'" "$STORE_FETCH_GOOD" "||" "R6"
+store_refused "R6 (task 26.1, a): the fetch with '|| store=absent' behind it (an outage read as a first run) fails naming status_store and the command" "step 'status_store'" "$STORE_FETCH_GOOD" "||" "R6"
 BRANCH_READ='branch=status'; reads_wf_good; BRANCH_READ="$BRANCH_READ_GOOD"
-store_refused "R6 (task 26.1, a): the branch's name typed into status_previous fails naming the step and the read of the policy file" "step 'status_previous'" "$BRANCH_READ_GOOD" "R6"
+store_refused "R6 (task 26.1, a): the branch's name typed into status_store fails naming the step and the read of the policy file" "step 'status_store'" "$BRANCH_READ_GOOD" "R6"
 BRANCH_READ="$BRANCH_READ_GOOD || branch=status"; reads_wf_good; BRANCH_READ="$BRANCH_READ_GOOD"
-store_refused "R6 (task 26.1, a): the read of the branch's name with a fallback fails naming status_previous and the read" "step 'status_previous'" "$BRANCH_READ_GOOD" "||" "R6"
+store_refused "R6 (task 26.1, a): the read of the branch's name with a fallback fails naming status_store and the read" "step 'status_store'" "$BRANCH_READ_GOOD" "||" "R6"
 BRANCH_READ="$STORE_FETCH_GOOD"; STORE_FETCH="$BRANCH_READ_GOOD"; reads_wf_good; BRANCH_READ="$BRANCH_READ_GOOD"; STORE_FETCH="$STORE_FETCH_GOOD"
-store_refused "R6 (task 26.1, a): the branch's name read only after the fetch fails naming status_previous and the read" "step 'status_previous'" "$BRANCH_READ_GOOD" "R6"
-STATUS_SET="$BRANCH_READ_GOOD${NL}${IND}$STORE_FETCH_GOOD${NL}${IND}$STATUS_SET_GOOD"; BRANCH_READ='true'; STORE_FETCH='true'; reads_wf_good
-STATUS_SET="$STATUS_SET_GOOD"; BRANCH_READ="$BRANCH_READ_GOOD"; STORE_FETCH="$STORE_FETCH_GOOD"
-store_refused "R6 (task 26.1, a): the fetch above the step's 'set -euo pipefail' (a failed fetch goes on) fails naming status_previous, the script and 'set -e'" "step 'status_previous'" "scripts/status-branch.sh" "set -e" "R6"
+store_refused "R6 (task 26.1, a): the branch's name read only after the fetch fails naming status_store and the read" "step 'status_store'" "$BRANCH_READ_GOOD" "R6"
+STORE_SET="$BRANCH_READ_GOOD${NL}${IND}$STORE_FETCH_GOOD${NL}${IND}$STATUS_SET_GOOD"; BRANCH_READ='true'; STORE_FETCH='true'; reads_wf_good
+STORE_SET="$STATUS_SET_GOOD"; BRANCH_READ="$BRANCH_READ_GOOD"; STORE_FETCH="$STORE_FETCH_GOOD"
+store_refused "R6 (task 26.1, a): the fetch above the step's 'set -euo pipefail' (a failed fetch goes on) fails naming status_store, the script and 'set -e'" "step 'status_store'" "scripts/status-branch.sh" "set -e" "R6"
 STORE_OUT='true'; reads_wf_good; STORE_OUT="$STORE_OUT_GOOD"
-store_refused "R6 (task 26.1, a): a status_previous that does not hand on store= fails naming the step and the line" "step 'status_previous'" "$STORE_OUT_GOOD" "R6"
-STORE_OUT='true'; STATUS_OUT_CLOSE="$STATUS_OUT_CLOSE_GOOD${NL}${IND}$STORE_OUT_GOOD"; reads_wf_good
-STORE_OUT="$STORE_OUT_GOOD"; STATUS_OUT_CLOSE="$STATUS_OUT_CLOSE_GOOD"
-store_refused "R6 (task 26.1, a): store= echoed below the group that writes GITHUB_OUTPUT (it reaches the step log only) fails naming status_previous, the line and GITHUB_OUTPUT" "step 'status_previous'" "$STORE_OUT_GOOD" "GITHUB_OUTPUT" "R6"
+store_refused "R6 (task 26.1, a): a status_store that does not hand on store= fails naming the step and the line" "step 'status_store'" "$STORE_OUT_GOOD" "R6"
+STORE_OUT='true'; STORE_OUT_CLOSE="$STORE_OUT_CLOSE_GOOD${NL}${IND}$STORE_OUT_GOOD"; reads_wf_good
+STORE_OUT="$STORE_OUT_GOOD"; STORE_OUT_CLOSE="$STORE_OUT_CLOSE_GOOD"
+store_refused "R6 (task 26.1, a): store= echoed below the group that writes GITHUB_OUTPUT (it reaches the step log only) fails naming status_store, the line and GITHUB_OUTPUT" "step 'status_store'" "$STORE_OUT_GOOD" "GITHUB_OUTPUT" "R6"
 
 # 87: the build is handed the fetched folder (Req 6.47, 6.66; task 26.1;
 #     R6). Every call of cmd/rescan-status in step status carries
@@ -2598,7 +2618,7 @@ store_refused "R6 (task 26.1, d): status-data's read of the branch's name with a
 # 90: one writer (Req 6.67; task 26.1; R6). No job of the workflow holds
 #     contents: write (status-data and write-all: case 94), so the rescan's
 #     token, which runs scanners over foreign images, never can push; and no
-#     step but status_previous and status-data's commit calls
+#     step but status_store and status-data's commit calls
 #     scripts/status-branch.sh
 reads_wf_good
 sed -i 's/^  rescan:$/  rescan:\n    permissions:\n      contents: write/' "$SB/rescan.yml"
@@ -2915,6 +2935,110 @@ for cond in "always() && steps.lifecycle_control.outcome == 'success'" 'always()
   LIFECYCLE_IF="$cond"; reads_wf_good; LIFECYCLE_IF="$LIFECYCLE_IF_GOOD"
   store_refused "R13: step lifecycle with if: $cond (skipped after a red check, so nothing is held or decided) fails naming the step and the condition" "step 'lifecycle'" "if:" "6.78" "R13"
 done
+
+# 105: the rescan fetches the status branch before it decides, and the record
+#      of the versions seen is handed over and carried (Req 6.79, 6.47; R6,
+#      R14; task 26.9, slice S10). Each variant is the real rescan.yml, which
+#      passes (case 1), with one step edited: real_step_edit fails the case
+#      when the step, or the text to replace, is not there exactly once
+real_step_edit() { # name, step id, then: remove | after ID | sub OLD NEW...; writes $SB/rescan.yml
+  local name="$1" msg; shift
+  fresh
+  if ! msg=$(python3 - "$REAL" "$SB/rescan.yml" "$@" 2>&1 <<'PY'
+import re, sys
+src, dst, sid, how, args = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
+lines = open(src).read().split("\n")
+def block(sid):  # the first and the past-the-end line of the step with this id
+    at = [i for i, l in enumerate(lines) if l == "        id: " + sid]
+    if len(at) != 1:
+        sys.exit(f"the real rescan.yml holds 'id: {sid}' {len(at)} time(s), wanted once")
+    a = at[0]
+    while not lines[a].startswith("      - "):
+        a -= 1
+    b = a + 1
+    while b < len(lines) and (not lines[b].strip() or lines[b].startswith(("        ", "      #"))):
+        b += 1
+    return a, b
+a, b = block(sid)
+if how == "remove":
+    del lines[a:b]
+elif how == "after":
+    step = lines[a:b]
+    del lines[a:b]
+    end = block(args[0])[1]
+    lines[end:end] = step
+else:
+    text = "\n".join(lines[a:b]) + "\n"
+    for old, new in zip(args[::2], args[1::2]):
+        hits = [m.start() for m in re.finditer(re.escape(old), text)
+                if not text[text.rfind("\n", 0, m.start()) + 1:].lstrip().startswith("#")]
+        if len(hits) != 1:
+            sys.exit(f"step {sid} holds {old!r} {len(hits)} time(s) outside comments, wanted once")
+        text = text[:hits[0]] + new + text[hits[0] + len(old):]
+    lines[a:b] = text[:-1].split("\n")
+open(dst, "w").write("\n".join(lines))
+PY
+  ); then fail "$name" "$msg" "fix the edit in this case, the lint was not run on it"; return 1; fi
+  if cmp -s "$REAL" "$SB/rescan.yml"; then fail "$name" "the variant is the real rescan.yml unchanged; fix the edit in this case, the lint was not run on it"; return 1; fi
+}
+
+name="R6 (S10): a rescan without the step status_store fails naming it"
+real_step_edit "$name" status_store remove &&
+  store_refused "$name" "status_store" "R6"
+name="R6 (S10): step status_store behind step lifecycle (the decision has no record at hand) fails naming both steps"
+real_step_edit "$name" status_store after lifecycle &&
+  store_refused "$name" "step 'status_store'" "step 'lifecycle'" "R6"
+name="R6 (S10): status_store's fetch with '|| store=absent' behind it fails naming the step, the command and the '||'"
+real_step_edit "$name" status_store sub "$STORE_FETCH_GOOD" "$STORE_FETCH_GOOD || store=absent" &&
+  store_refused "$name" "step 'status_store'" "$STORE_FETCH_GOOD" "||" "R6"
+name="R6 (S10): step status_store with if: success() (no fetch after a red step) fails naming the step and always()"
+real_step_edit "$name" status_store sub "        if: always()$NL" "        if: success()$NL" &&
+  store_refused "$name" "step 'status_store'" "always()" "R6"
+# the needle names status_previous as the subject of the line: rule (e)'s line
+# about another step names status_previous too
+name="R6 (S10): step status_previous fetching the status branch again fails naming the step and the script"
+real_step_edit "$name" status_previous sub "$STATUS_READ_GOOD" "$STATUS_READ_GOOD$NL$IND$BRANCH_READ_GOOD$NL$IND$STORE_FETCH_GOOD" &&
+  store_refused "$name" "lint-rescan-reads: step 'status_previous'" "scripts/status-branch.sh" "R6"
+name="R6 (S10): step status_previous without its refusal of another word than present or absent fails naming the step and the line"
+real_step_edit "$name" status_previous sub "$STORE_KNOWN" 'true' &&
+  store_refused "$name" "step 'status_previous'" '[ "$STORE" = present ] || [ "$STORE" = absent ]' "R6"
+# the output of a step that has not run yet where the lint reads it: empty
+OTHER_STORE_ENV='STORE: ${{ steps.status_previous.outputs.store }}'
+name="R6 (S10): step status_previous taking STORE from another expression than status_store's output fails naming the step and STORE"
+real_step_edit "$name" status_previous sub "$STORE_ENV" "$OTHER_STORE_ENV" &&
+  store_refused "$name" "step 'status_previous'" "STORE" "R6"
+name="R6 (S10): step status_previous not handing on store= (the steps after it read an empty word) fails naming the step and the line"
+real_step_edit "$name" status_previous sub 'echo "store=${STORE}"' 'true' &&
+  store_refused "$name" "step 'status_previous'" "store=" "R6"
+
+name="R14: step lifecycle without --seen-out (the day's record is never written) fails naming the step and the argument"
+real_step_edit "$name" lifecycle sub "$SEEN_OUT" '' &&
+  store_refused "$name" "step 'lifecycle'" "--seen-out" "R14"
+OTHER_OUT='--seen-out "$OUT/lifecycle/seen-versions.json"'
+name="R14: --seen-out into another folder than --evidence-dir names (not committed) fails naming the step and the argument"
+real_step_edit "$name" lifecycle sub "$SEEN_OUT" "$OTHER_OUT" &&
+  store_refused "$name" "step 'lifecycle'" "--seen-out" "R14"
+name="R14: --seen-out given twice (the last one wins) fails naming the step and the argument"
+real_step_edit "$name" lifecycle sub "$SEEN_OUT" "$SEEN_OUT $OTHER_OUT" &&
+  store_refused "$name" "step 'lifecycle'" "--seen-out" "R14"
+name="R14: --seen-previous written into the command, outside its guard, fails naming the step and the argument"
+real_step_edit "$name" lifecycle sub "$SEEN_ARGS" '--seen-previous "$OUT/status/previous/seen-versions.json"' &&
+  store_refused "$name" "step 'lifecycle'" "--seen-previous" "R14"
+name="R14: the array of --seen-previous set without its guard (after a failed fetch too) fails naming the step and the argument"
+real_step_edit "$name" lifecycle sub "$SEEN_GUARD" 'seen=(--seen-previous "$OUT/status/previous/seen-versions.json")' &&
+  store_refused "$name" "step 'lifecycle'" "--seen-previous" "R14"
+name="R14: step lifecycle taking STORE from another expression (no record handed over, every close held) fails naming the step and STORE"
+real_step_edit "$name" lifecycle sub "$STORE_ENV" "$OTHER_STORE_ENV" &&
+  store_refused "$name" "step 'lifecycle'" "STORE" "R14"
+name="R14: the command of step lifecycle without the array of --seen-previous fails naming the step and the argument"
+real_step_edit "$name" lifecycle sub "$SEEN_ARGS" '' &&
+  store_refused "$name" "step 'lifecycle'" "--seen-previous" "R14"
+name="R14: step status without the two lines that carry the record ('true' in their place) fails naming the step and the file"
+real_step_edit "$name" status sub "$CARRY_MKDIR" 'true' "$CARRY_CP" 'true' &&
+  store_refused "$name" "step 'status'" "seen-versions.json" "R14"
+name="R14: step status without the whole block that carries the record fails naming the step and the file"
+real_step_edit "$name" status sub "$IND$CARRY_IF$NL$IND  $CARRY_MKDIR$NL$IND  $CARRY_CP$NL${IND}fi$NL" '' &&
+  store_refused "$name" "step 'status'" "seen-versions.json" "R14"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

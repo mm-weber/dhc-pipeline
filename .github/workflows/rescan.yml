@@ -474,6 +474,26 @@ jobs:
             --control-dir "$OUT/lifecycle/control" --control-plan
           scripts/control-check.sh . "$OUT/lifecycle/control" triage/control-pairs.cdx.json
 
+      # The status branch is fetched here because the decision below reads
+      # the record of the versions each finding was reported on from it (Req
+      # 6.79; task 26.9); the status steps read the same files (Req 6.47). No
+      # branch yet is "absent". A fetch that fails stops this step, so an
+      # outage never reads as a first run: the decision then gets no record
+      # and step status_previous refuses. The shape is held by
+      # scripts/lint-rescan-reads.sh (R6).
+      - name: catalogue status, the status branch fetched (Req 6.47, 6.79)
+        id: status_store
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT/status"
+          branch=$(scripts/triage-policy.sh . status-branch)
+          store=$(scripts/status-branch.sh fetch "$branch" "$OUT/status/previous")
+          echo "status branch ${branch}: ${store}"
+          {
+            echo "store=${store%% *}"
+          } >> "$GITHUB_OUTPUT"
+
       # The decision (Req 6.52 to 6.57; FR-2 to FR-4), after the
       # re-attestation: cmd/rescan-lifecycle reads the record itself
       # (--reattest-record; a line cut off is refused by file and line, and
@@ -488,8 +508,15 @@ jobs:
       - name: issue lifecycle, decided on evidence (tested)
         id: lifecycle
         if: always() && steps.lifecycle_evidence.outcome == 'success'
+        env:
+          STORE: ${{ steps.status_store.outputs.store }}
         run: |
           set -euo pipefail
+          # The record of the versions seen (Req 6.79) is handed over only
+          # when the fetch answered. Without it the decision holds each close
+          # that needs it.
+          seen=()
+          if [ "$STORE" = present ] || [ "$STORE" = absent ]; then seen=(--seen-previous "$OUT/status/previous/seen-versions.json"); fi
           go -C triage/rescan run ./cmd/rescan-lifecycle \
             --enumeration "$OUT/enumeration.tsv" --reports "$OUT/trivy" --sboms "$OUT/lifecycle/sbom" \
             --issues "$OUT/lifecycle/issues.json" --scanner "$OUT/lifecycle/scanner.json" \
@@ -498,6 +525,7 @@ jobs:
             --reattest-record "$OUT/reattest.jsonl" --earlier "$OUT/lifecycle/earlier" \
             --evidence-lines "$(scripts/triage-policy.sh . comment-evidence-lines)" --evidence-dir "$OUT/status/data" \
             --control-dir "$OUT/lifecycle/control" \
+            ${seen[@]+"${seen[@]}"} --seen-out "$OUT/status/data/seen-versions.json" \
             --out "$OUT/lifecycle/actions.json"
           for k in close reopen relabel kept held; do
             echo "${k}=$(jq ".${k} | length" "$OUT/lifecycle/actions.json")" >> "$GITHUB_OUTPUT"
@@ -1078,6 +1106,7 @@ jobs:
         if: always() && (steps.reattest.outcome == 'success' || steps.reattest.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STORE: ${{ steps.status_store.outputs.store }}
         run: |
           set -euo pipefail
           mkdir -p "$OUT/status"
@@ -1092,10 +1121,10 @@ jobs:
           # among them, and writes the body of N or M (empty with 'none').
           answer=$(scripts/status-issue.sh "$OUT/status/previous.md" "$MONTH")
           # The status data itself is on the status branch (Req 6.47, task
-          # 26.1). No branch yet is "absent"; a fetch that fails stops this
-          # step, so an outage never reads as a first run.
-          branch=$(scripts/triage-policy.sh . status-branch)
-          store=$(scripts/status-branch.sh fetch "$branch" "$OUT/status/previous")
+          # 26.1), fetched by step status_store. Any other word than present
+          # or absent means that step failed, and an outage must not read as
+          # a first run.
+          [ "$STORE" = present ] || [ "$STORE" = absent ] || { echo "::error::catalogue status: the status branch was not fetched (the step that fetches it reports why); no status is built on a guess (Req 6.47)"; exit 1; }
           # The whole answer goes to the publish step in a file
           # (scripts/status-publish.sh reads its close and legacy lines).
           printf '%s\n' "$answer" > "$OUT/status/answer.txt"
@@ -1107,12 +1136,11 @@ jobs:
           esac
           close=$(sed -n 's/^close //p' <<<"$answer" | paste -sd ' ')
           echo "status issue for ${MONTH}: ${mode}${number:+ #${number}}${close:+, to close: ${close}}"
-          echo "status branch ${branch}: ${store}"
           {
             echo "month=${MONTH}"
             echo "mode=${mode}"
             echo "number=${number}"
-            echo "store=${store%% *}"
+            echo "store=${STORE}"
           } >> "$GITHUB_OUTPUT"
 
       # The detective half of Req 1.15 (review D7): an inactive definition's
@@ -1121,8 +1149,9 @@ jobs:
       # is the preventive control; this asserts the outcome whatever the
       # path, against the one record that persists from day to day (the
       # status data on the status branch, or the issue's body while there is
-      # no branch, both fetched by the step above). Per tag, not per
-      # repository: the active sibling of a shared repository may move.
+      # no branch, fetched by steps status_store and status_previous). Per
+      # tag, not per repository: the active sibling of a shared repository may
+      # move.
       - name: no inactive definition gained a digest or a tag (Req 1.15)
         id: inactive
         if: always() && steps.status_previous.outcome == 'success' && steps.enumerate.outcome == 'success'
@@ -1236,6 +1265,13 @@ jobs:
           page=()
           if [ "$PAGE_SWITCH" = true ]; then
             page=(--page-url "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/")
+          fi
+          # The commit holds the files of the data folder and no other, so on a
+          # day the decision wrote no record of the versions seen, the fetched
+          # one is carried, else the commit would drop it (Req 6.79).
+          if [ ! -e "$OUT/status/data/seen-versions.json" ] && [ -e "$OUT/status/previous/seen-versions.json" ]; then
+            mkdir -p "$OUT/status/data"
+            cp "$OUT/status/previous/seen-versions.json" "$OUT/status/data/seen-versions.json"
           fi
           go -C triage/rescan run ./cmd/rescan-status \
             --enumeration "$OUT/enumeration.tsv" --reattest "$OUT/reattest" --reattest-record "$OUT/reattest.jsonl" --reports "$OUT/trivy" \
