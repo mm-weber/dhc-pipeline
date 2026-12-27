@@ -43,7 +43,7 @@ Which six are present cannot be read from it. So a program cannot compare the re
 | How long may a notice be? | 4,096 characters; GitHub's runner cuts the rest without a word | the runner's source at v2.339.1, `ExecutionContext.cs` lines 146 and 813 |
 | How many notices does one step keep? | 10; later ones are in the log only | the same file, lines 144 and 849 |
 | How long is the longest notice in the new form? | 3,004 characters for grafana's server with 42 advisories; 1,811 for the elasticsearch plugin with 25 | computed over the reports in supply-chain-agent's replays |
-| How many entries fit in an issue? | 928 of 62 characters (a repository of 44, a tag of 18), 1,291 without the tag | `imageRows` of #604's code; 1,000 tagged entries give 59,961 bytes and `73 of 1000` |
+| How many entries fit in an issue? | 928 of 62 characters (a repository of 43, a tag of 18), 913 with a repository of 44; without the tag 1,291 names of 44 characters | `imageRows` of #604's code; 1,000 tagged entries give 59,961 bytes and `73 of 1000` |
 
 ### The design
 
@@ -98,12 +98,12 @@ WHEN THE Scan Pipeline builds a cve issue's body THE Scan Pipeline SHALL name in
 
 **Acceptance criteria:**
 
-- [ ] A grafana digest carrying `13-alpine3.23`, `13.1-alpine3.23` and `13.1.11-alpine3.23`, two platform manifests: one entry, `ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23`; seen failing first
-- [ ] `valkey` and `valkey-compat`, which publish to one repository: two entries, `...:9.2.2-alpine3.23` and `...:9.2.2-alpine3.23-compat`
-- [ ] A digest that is supported through a floating tag alone while its full tag is no longer listed: named with the full tag it still carries
-- [ ] A digest with floating tags alone: the bare repository
-- [ ] The title and `Issue.Images` unchanged
-- [ ] An enumeration that is missing or cannot be read: the step fails by name and no issue set is built, never a row without tags
+- [x] A grafana digest carrying `13-alpine3.23`, `13.1-alpine3.23` and `13.1.11-alpine3.23`, two platform manifests: one entry, `ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23`; seen failing first
+- [x] `valkey` and `valkey-compat`, which publish to one repository: two entries, `...:9.2.2-alpine3.23` and `...:9.2.2-alpine3.23-compat`
+- [x] A digest that is supported through a floating tag alone while its full tag is no longer listed: named with the full tag it still carries
+- [x] A digest with floating tags alone: the bare repository
+- [x] The title and `Issue.Images` unchanged
+- [x] An enumeration that is missing or cannot be read: the step fails by name and no issue set is built, never a row without tags
 
 ### FR-4: The budget and the close count entries (Req 6.75, 6.56)
 
@@ -111,8 +111,8 @@ THE Scan Pipeline SHALL hold a cve issue's whole body to 60,000 bytes and count 
 
 **Acceptance criteria:**
 
-- [ ] The two limits of today's tests measured again with tagged entries; the documents carry the new figures
-- [ ] An issue filed with digests, with bare names and with tags is graded the same on the same SBOMs; proved by mutation
+- [x] The two limits of today's tests measured again with tagged entries; the documents carry the new figures
+- [x] An issue filed with digests, with bare names and with tags is graded the same on the same SBOMs; proved by mutation
 
 ### FR-5: Seen live and recorded (Req 7.11)
 

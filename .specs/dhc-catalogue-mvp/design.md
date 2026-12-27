@@ -755,13 +755,20 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      does not fit, which is two shapes to test and read, the short one first seen on the day
      it is needed. The tests: `triage/rescan/lifecycle_test.go`,
      `scripts/lifecycle-apply_test.sh`, and rule R6 of `lint-rescan-reads.sh`, parts (k) to (q).
-   - **Specified 2026-12-26, not built yet (task 30.3, track
-     notice-and-release-names_20261226; Req 6.75, 6.56)**: the row "Affected images" of a new
-     cve issue names the release too, `ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23`. The
-     reporter takes the tags from the day's enumeration and keeps the full release tags, those
-     no other tag of the repository continues; a digest without one is named by its bare
-     repository. The title, `Issue.Images` and the grade of a close do not change. The second
-     row keeps its label and counts entries. Until task 30.3 the passage below holds.
+   - **As built, 2026-12-27 (task 30.3, track notice-and-release-names_20261226; Req 6.75,
+     6.56)**: the row "Affected images" of a new cve issue names the release too,
+     `ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23`. Built and tested, not yet run on main.
+     `ParseReleases` reads the day's enumeration and gives each platform manifest of a supported
+     digest the full release tags of that digest, those no other tag of the repository continues;
+     a tag its definition no longer lists counts too, since the digest still carries it. A digest
+     with floating tags alone is named by its bare repository. The title, `Issue.Images` and the
+     grade of a close do not change. The second row keeps its label and counts entries.
+     `rescan-report` needs `--enumeration`: a missing or malformed file, or a scanned image it
+     does not hold, ends it by name with no issue printed, because a row that silently lacks a
+     release would read as complete. The price is a day without new issues. Entries are longer
+     than names: with a tag of 18 characters 928 of a repository of 43 characters fit whole (913
+     of 44), and 1,000 give `73 of 1000`. The passage below describes the row before this change
+     in its points (1) and (2) and in its measures; the rest holds.
    - **As built, 2026-12-25 (task 26.6, track issue-body-size_20261225; Req 6.3, 6.56, 6.75,
      6.76)**: the body of a new cve issue stays within GitHub's limit, and one refused issue no
      longer stops the others. Built and tested, not yet run on main. Before, `renderIssue` wrote
@@ -3062,7 +3069,7 @@ ports:
 | A definition gains a platform after such a statement was recorded (from task 27.4) | validate.yml fails naming each such statement and the new platform until a later log entry carries that report on a line that names the statement's id; the statement and its entry stay as recorded | 6.74, 6.22 |
 | The advisories of one Go binary do not all fit its notice's 4,000 bytes (from task 30.2) | the notice names as many as fit, hand-written ids first and then the newest, and its last part states how many are left out of how many; the job summary holds every row | 6.77 |
 | A notice on a Go binary cannot be written, because its report holds a row of another form, an input error or no binary (from task 30.2) | the script names the binary and the line and prints no notice of that report; the read's leg, or the evidence gate of the pull request's own build, is red | 6.77 |
-| The enumeration that gives the reporter each digest's tags is missing or cannot be read (from task 30.3) | the step that builds the issue set fails by name and no issue is filed that day, never one whose row silently lacks its releases; the next rescan files it | 6.75 |
+| The enumeration that gives the reporter each digest's tags is missing or cannot be read, or lacks a scanned image (from task 30.3) | the step that builds the issue set fails by name and no issue is filed that day, never one whose row silently lacks its releases; the next rescan files it | 6.75 |
 | The repository names of a new cve issue do not all fit its body's 60,000 bytes (from task 26.6) | the row holds as many names as fit, in order, and a second row states how many are left out of how many; a later close of that issue on absence is graded `resolved:absent` and its comment and evidence file say why, with the count | 6.75, 6.56 |
 | The body of a new cve issue is over 60,000 bytes with no repository named (from task 26.6) | the row names none, the second row states the count, and the issue is still handed to the filing step; a refusal there is the next row | 6.75 |
 | GitHub refuses one new cve issue, or the call that files it fails (from task 26.6) | the filing step names that finding's id in an `::error::` line, files every other issue of the day and is red; the finding has no marker on GitHub, so the next rescan that still reports it files it and none is filed twice | 6.76 |
