@@ -1095,3 +1095,174 @@ func TestLifecycle_ACloseCarriesWhatTheRecordHeld(t *testing.T) {
 		}
 	})
 }
+
+// -----------------------------------------------------------------------------
+// every open issue is asked at every run (Req 6.79)
+// -----------------------------------------------------------------------------
+
+// cmOnlyDay is closeDay's day for #90 naming cert-manager alone, its entry
+// complete and last asked in full the day before.
+func cmOnlyDay() LifecycleInputs {
+	in := closeDay(comp("stdlib", "go1.26.11"))
+	in.Issues = []CVEIssue{issue90("2026-09-01T06:45:10Z")}
+	in.Issues[0].Images = []string{cmRepo}
+	in.Seen = recordBefore(lastAsked(true, "2026-09-04T06:20:00Z"))
+	return in
+}
+
+func grafanaUnscanned(in *LifecycleInputs) { in.Digests[0].Reports = nil }
+func cmNotAttested(in *LifecycleInputs) {
+	in.Digests[1].Attestation, in.Digests[1].AttestationFailed = DigestNotReattestedToday, "scan report attestation"
+}
+
+// cmEarlier keeps cert-manager's digest examined on the scan report attested
+// before today: what that one names, and the day of its database.
+func cmEarlier(in *LifecycleInputs, db string, named ...TrivyVuln) {
+	cmNotAttested(in)
+	in.Earlier = map[string]EarlierReport{cmAmd: {Report: manifestReport(cmRepo, cmAmd, named), AttestedAt: "2026-09-04T06:41:12Z",
+		Scanner: Scanner{Version: "0.71.0", DBUpdatedAt: db}}}
+}
+
+// keptIs holds #90 to the one reason it is kept for, held under it or not.
+func keptIs(t *testing.T, a LifecycleActions, reason string, held bool) {
+	t.Helper()
+	kept, wantHeld := []KeptIssue{{90, "CVE-2026-00090", reason}}, []KeptIssue{}
+	if held {
+		wantHeld = kept
+	}
+	if !reflect.DeepEqual(a.Kept, kept) || !reflect.DeepEqual(a.Held, wantHeld) || len(a.Close) != 0 {
+		t.Errorf("kept %+v\nheld %+v\nclose %+v\nwant kept %+v\nheld %+v", a.Kept, a.Held, a.Close, kept, wantHeld)
+	}
+}
+
+// documentsFor is the manifests #90's documents are about.
+func documentsFor(a LifecycleActions) []string {
+	manifests := []string{}
+	for _, c := range a.Checks {
+		manifests = append(manifests, c.Manifest)
+	}
+	return manifests
+}
+
+// An issue whose finding is gone waits while any supported digest is unscanned,
+// also another image's. Asked only when reported or closing, two such runs would
+// leave its entry not complete for good although its own images could be asked.
+func TestLifecycle_EveryOpenIssueIsAskedAtEveryRun(t *testing.T) {
+	const (
+		yesterday = "2026-09-04T06:20:00Z" // the entry's asked
+		today     = "2026-09-05T06:20:00Z" // the reports of the day
+		listed    = "pkg:golang/stdlib@1.27.5"
+		answered  = "2026-09-05T06:31:00Z"
+	)
+	var (
+		grafana = refOf(grafanaRepo, grafanaIdx)
+		absent  = "; absence cannot be read"
+		both    = "incomplete evidence today: " + refOf(cmRepo, cmIdx) + " (scan reports of manifest(s) " + short(cmAmd) + " not attested today); " +
+			grafana + " (scan reports of manifest(s) " + short(grafanaAmd) + " not attested today)" + absent
+	)
+	for _, tc := range []struct {
+		name   string
+		spoil  func(*LifecycleInputs)
+		reason string
+		held   bool
+	}{
+		{"another image unscanned", grafanaUnscanned,
+			"incomplete evidence today: " + grafana + " (no report today)" + absent, false},
+		{"another image not attested", grafanaNotAttested,
+			"incomplete evidence today: " + grafana + " (scan reports of manifest(s) " + short(grafanaAmd) + " not attested today)" + absent, true},
+		{"the earlier report and the day's scan disagree", func(in *LifecycleInputs) {
+			cmEarlier(in, "2026-09-03T12:00:00Z", high("CVE-2026-00090"))
+		}, "no evidence on manifest(s) " + short(cmAmd) + ": the scan report attested before today and the day's scan, not attested, disagree on CVE-2026-00090 (FR-3)", true},
+		{"the earlier database older than the filing", func(in *LifecycleInputs) {
+			cmEarlier(in, "2026-08-31T12:00:00Z")
+		}, "no evidence on manifest(s) " + short(cmAmd) + ": the scan report attested before today was made with a vulnerability database older than the day the issue was filed, 2026-09-01, so it proves nothing on CVE-2026-00090 (FR-3)", true},
+	} {
+		day := func() LifecycleInputs {
+			in := cmOnlyDay()
+			tc.spoil(&in)
+			return in
+		}
+		// check holds the run to its one document, cert-manager's, and #90's
+		// entry to what it is after it.
+		check := func(t *testing.T, a LifecycleActions, asked string, versions ...SeenVersion) {
+			t.Helper()
+			keptIs(t, a, tc.reason, tc.held)
+			if got := documentsFor(a); !slices.Equal(got, []string{cmAmd}) {
+				t.Errorf("documents for %q, want cert-manager's alone", got)
+			}
+			e := entryOf(t, a, 90)
+			if !e.Complete || e.Asked != asked || !reflect.DeepEqual(e.Versions, append([]SeenVersion{}, versions...)) {
+				t.Errorf("entry %+v, want complete, asked %s, versions %+v", e, asked, versions)
+			}
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			check(t, decide(day()), today)
+		})
+		t.Run(tc.name+", the finding still listed on a version", func(t *testing.T) {
+			check(t, decide(day(), listed), today, SeenVersion{PURL: listed, First: answered, Last: answered})
+		})
+		// The planning run has no answers yet: it must be handed the document.
+		t.Run(tc.name+", no answer", func(t *testing.T) {
+			check(t, Lifecycle(day()), yesterday)
+		})
+	}
+
+	for _, tc := range []struct {
+		name      string
+		spoil     func(*LifecycleInputs)
+		documents []string
+		versions  int
+		reason    string
+	}{
+		{"its own image unscanned", func(in *LifecycleInputs) {
+			in.Issues[0].Images = []string{grafanaRepo, cmRepo}
+			grafanaUnscanned(in)
+		}, []string{cmAmd}, 1, "incomplete evidence today: " + grafana + " (no report today)" + absent},
+		{"its only image not attested", cmNotAttested, []string{}, 0,
+			"incomplete evidence today: " + refOf(cmRepo, cmIdx) + " (scan reports of manifest(s) " + short(cmAmd) + " not attested today)" + absent},
+		{"no supported digest examined", func(in *LifecycleInputs) {
+			grafanaNotAttested(in)
+			cmNotAttested(in)
+		}, []string{}, 0, both},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := cmOnlyDay()
+			tc.spoil(&in)
+			a := decide(in, listed)
+			keptIs(t, a, tc.reason, !strings.Contains(tc.reason, "no report today"))
+			if got := documentsFor(a); !slices.Equal(got, tc.documents) {
+				t.Errorf("documents for %q, want %q", got, tc.documents)
+			}
+			if e := entryOf(t, a, 90); e.Asked != yesterday || len(e.Versions) != tc.versions {
+				t.Errorf("entry %+v, want asked %s and %d versions", e, yesterday, tc.versions)
+			}
+		})
+	}
+
+	// Three runs kept by the other image, then a full one.
+	for _, tc := range []struct {
+		name  string
+		spoil func(*LifecycleInputs)
+	}{
+		{"three days with another image unscanned, then a close", grafanaUnscanned},
+		{"three days with another image not attested, then a close", grafanaNotAttested},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := cmOnlyDay().Seen
+			for _, made := range []string{today, "2026-09-06T06:20:00Z", "2026-09-07T06:20:00Z"} {
+				in := cmOnlyDay()
+				in.Seen = before
+				tc.spoil(&in)
+				a := decide(madeAt(in, made))
+				if e := entryOf(t, a, 90); !e.Complete || e.Asked != made {
+					t.Errorf("%s: entry %+v, want complete and asked that day", made, e)
+				}
+				before = SeenBefore{State: SeenRead, Record: *a.Seen}
+			}
+			in := cmOnlyDay()
+			in.Seen = before
+			a := decide(madeAt(in, "2026-09-08T06:20:00Z"))
+			closesWith(t, a, "resolved:fixed", "the scanner still reports CVE-2026-00090 on it (HIGH, fixed in 1.26.12, 1.27.5) and on no version found now: go1.27.5 ("+short(cmAmd)+")")
+		})
+	}
+}

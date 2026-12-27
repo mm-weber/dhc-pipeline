@@ -552,10 +552,13 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				}
 			}
 		}
+		// An issue that stays open is asked what its close would be, also while
+		// it waits for another image: two runs without that, and its record
+		// would never again count as complete (Req 6.79).
 		switch {
 		case len(reportedAt) > 0:
 			keep("reported on " + strings.Join(reportedAt, ", "))
-			ask(absentGrade(is, examined, in, seen)) // what its close would be asked
+			ask(absentGrade(is, examined, in, seen))
 			continue
 		case len(unscanned) > 0:
 			reason := "incomplete evidence today: " + strings.Join(unscanned, "; ") + "; absence cannot be read"
@@ -564,6 +567,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			} else {
 				keep(reason)
 			}
+			ask(absentGrade(is, examined, in, seen))
 			continue
 		case len(examined) == 0:
 			keep("no supported digest examined today")
@@ -574,6 +578,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				ms = append(ms, short(m))
 			}
 			hold("no evidence on manifest(s) " + strings.Join(ms, ", ") + ": the scan report attested before today and the day's scan, not attested, disagree on " + is.ID + " (FR-3)")
+			ask(absentGrade(is, examined, in, seen))
 			continue
 		case len(olderDB) > 0:
 			why := "was made with a vulnerability database older than the day the issue was filed, " + day(is.Filed)
@@ -581,6 +586,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 				why = "cannot be shown to use a vulnerability database as new as the day the issue was filed, which is unknown (" + orNA(is.Filed) + ")"
 			}
 			hold("no evidence on manifest(s) " + strings.Join(olderDB, ", ") + ": the scan report attested before today " + why + ", so it proves nothing on " + is.ID + " (FR-3)")
+			ask(absentGrade(is, examined, in, seen))
 			continue
 		}
 		conclude := closeAbsent
