@@ -59,8 +59,9 @@ rests on.
 
 > [!IMPORTANT]
 > **What a signature means here.** A signed, admitted digest is one this
-> repository built, scanned and attested, with every known HIGH or CRITICAL
-> carrying a published status; it is not a digest free of known findings.
+> repository built, scanned and attested, with every known finding rated LOW
+> or higher carrying a published status; it is not a digest free of known
+> findings.
 > The pull request gate blocks an uncovered finding before the merge. The
 > release on `main` does not, by its declared default
 > (`release.fail_closed: false`, Req 2.12): an advisory landing between a
@@ -95,7 +96,7 @@ cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
 { cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" 2>/dev/null \
   || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \
   | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester
-trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH "$REF"   # authoritative consumer
+trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH,MEDIUM,LOW "$REF" # authoritative consumer
 grype "$REF" --vex openvex.json                                                    # declared consumer, informational
 # BuildKit provenance is attached at build time as supplementary detail; no policy verifies it
 # (Req 2.25). Inspect it with the buildx CLI plugin:
@@ -114,8 +115,8 @@ cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
 
 The PR scan gate (Trivy, the authoritative VEX consumer; Grype as a declared
 second consumer, its results in the VEX portability block) fails on any
-HIGH/CRITICAL not covered by a VEX statement (the release on `main` does not
-block; see "What a signature means here" above) (`fixed`, or `not_affected`
+finding rated LOW or higher not covered by a VEX statement (the release on
+`main` does not block; see "What a signature means here" above) (`fixed`, or `not_affected`
 with its evidence in the log, such as the govulncheck step's report that the
 binary holds none of the functions the advisory lists) or a time-boxed
 accepted-risk exception

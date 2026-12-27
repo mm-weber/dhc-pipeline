@@ -71,7 +71,7 @@ From that day the finding reappears, the gate goes red (Req 6.9), the compiled d
 as `under_investigation` naming the lapse with its original first-seen time
 (Req 6.41), and somebody has to decide again.
 **Risk acceptance decays back to un-triaged on its own.** That is why the ceiling
-is the policy file's largest ceiling from `decided_at` (`scripts/lint-accepted-risk.sh`, reading `catalogue-policy.yaml` `triage.ceilings`: 90 days for HIGH, 30 for CRITICAL, 14 for anything CISA lists as exploited, enforced per finding by `scripts/check-exceptions.sh` in the gate and the rescan) and why the daily rescan reports
+is the policy file's largest ceiling from `decided_at` (`scripts/lint-accepted-risk.sh`, reading `catalogue-policy.yaml` `triage.ceilings`: 180 days for MEDIUM and LOW, 90 for HIGH, 30 for CRITICAL, 14 for anything CISA lists as exploited, enforced per finding by `scripts/check-exceptions.sh` in the gate and the rescan) and why the daily rescan reports
 anything within the policy's warning window of lapsing (Req 6.10).
 `validate` bounds every entry by the
 largest ceiling; the PR gate and the daily rescan hold each entry to the
@@ -182,7 +182,7 @@ definition a PR builds, after the image is built and loaded into the docker
 daemon:
 
 1. **Trivy** scans it over the policy file's decision aperture
-   (`triage.aperture`, HIGH and CRITICAL here), reading `triage/vex/` as
+   (`triage.aperture`, LOW and higher here), reading `triage/vex/` as
    `scripts/compile-vex.sh` compiled it for this image's digest (one `--vex` per
    compiled document; Trivy never reads the folder itself) and
    `triage/accepted-risk/<image>.yaml` via `--ignorefile`, and no other input of
@@ -196,7 +196,7 @@ daemon:
 3. **Each exception is held to its tier** against the KEV feed (Req 6.50): an
    entry past the ceiling its finding earns, or a feed that cannot be read
    (Req 6.59), fails the PR by name.
-4. The gate **fails the PR** if any `HIGH` or `CRITICAL` survives suppression
+4. The gate **fails the PR** if any finding rated `LOW` or higher survives suppression
    (Req 6.1). Trivy and Grype reports are attached as workflow artifacts, and the
    counts are written to the job summary.
 
@@ -897,7 +897,7 @@ So correct every claim on the finding that is wrong, here the versionless
 one as well, at its versionless product: a versionless correction survives in
 every build and is the newest there. In the same pull request comes the
 decision that follows. Where
-the finding is in the gate's aperture (HIGH or CRITICAL here), that is an
+the finding is in the gate's aperture (LOW or higher here), that is an
 exception under `accepted-risk/`, published as `affected`, or the fix;
 without one the scan gate fails the build of the image on the finding. Where
 nothing else is decided, the compiler publishes the finding as

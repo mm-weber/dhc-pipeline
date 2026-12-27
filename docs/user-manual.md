@@ -38,7 +38,7 @@ as attestations.
 The repository is also the *operation* of that catalogue. Two unattended loops
 keep it honest: self-hosted Renovate opens version-bump pull requests every few
 hours, and a daily rescan of the published images files a GitHub issue for
-every new HIGH or CRITICAL CVE. A pull-request scan gate refuses to merge
+every new CVE rated LOW or higher. A pull-request scan gate refuses to merge
 anything carrying an unexcused finding, and the only ways to excuse one are
 recorded, reviewable decisions — an OpenVEX statement or a time-boxed risk
 exception.
@@ -181,7 +181,7 @@ cosign verify-attestation $ISSUER $BUILD --type spdxjson "$REF" \
 { cosign verify-attestation $ISSUER $BUILD --type openvex "$REF" 2>/dev/null \
   || cosign verify-attestation $ISSUER $RESCAN --type openvex "$REF"; } \
   | jq -r '.payload | @base64d | fromjson | .predicate' > openvex.json   # VEX: releaser or re-attester
-trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH "$REF"   # authoritative consumer
+trivy image --vex openvex.json --show-suppressed --severity CRITICAL,HIGH,MEDIUM,LOW "$REF" # authoritative consumer
 grype "$REF" --vex openvex.json                                                    # declared consumer, informational
 # BuildKit provenance is attached at build time as supplementary detail; no policy verifies it
 # (Req 2.25). Inspect it with the buildx CLI plugin:
@@ -546,7 +546,7 @@ The heart of the PR path. For each affected definition (matrix), the job:
    build (digest stamped in, out-of-scope statements dropped — see
    [Writing a VEX statement](#writing-a-vex-statement)), then one Trivy run
    over the policy file's decision aperture (`catalogue-policy.yaml`
-   `triage.aperture`, HIGH and CRITICAL here, which `scan-image.sh` passes
+   `triage.aperture`, LOW and higher here, which `scan-image.sh` passes
    as `--severity`; Req 6.49) consumes both suppression inputs: `--vex` (compiled
    applicability claims) and `--ignorefile triage/accepted-risk/<image>.yaml`
    (time-boxed risk decisions). `--show-suppressed` keeps both visible.
@@ -630,7 +630,7 @@ The heart of the PR path. For each affected definition (matrix), the job:
    unavailable, so the exception tiers cannot be evaluated; this pull request
    fails closed (Req 6.59)` (ledger row 6.59 in
    [`live-evidence.md`](live-evidence.md)).
-9. **Gate.** Any surviving HIGH or CRITICAL fails the job (Req 6.1), with an
+9. **Gate.** Any surviving finding rated LOW or higher fails the job (Req 6.1), with an
    error message that names each finding (id, package, installed and fixed
    version) and the four ways out, strongest first: avoid · fix · prove it
    does not apply · accept/transfer for a bounded time. Scan reports upload
@@ -2251,8 +2251,8 @@ and, in `openvex_before.index`, `"openvex":1`. That day:
   affected on 2026-11-05, keeps its status, both dates and its attested
   decision, and is marked `held since` the day before, `not scanned
   completely today` ([held rows](#held-rows)). Before pull request D it read `undecided` that day, its age
-  counted from 2026-11-02 against the ceiling (90 days for a HIGH, 30 for a
-  CRITICAL), so a finding older than its ceiling showed over it: 2 of
+  counted from 2026-11-02 against the ceiling (180 days for a MEDIUM or a
+  LOW, 90 for a HIGH, 30 for a CRITICAL), so a finding older than its ceiling showed over it: 2 of
   grafana's 14 decided rows did in the review's run on the data of the
   live status issue #479;
 - a finding new in the amd64 report reads `undecided`, first seen at the
@@ -2771,7 +2771,7 @@ The gate's own error message names the ways out, strongest first. Work them
 in order; the lane you end in determines what gets published:
 
 ```
-HIGH/CRITICAL survives suppression — the gate is red
+finding rated LOW or higher survives suppression — the gate is red
   │
   ├─ 1. avoid — can we drop the component? ────► definition change;
   │                                              nothing vulnerable ships
@@ -2920,7 +2920,7 @@ Example: the `not_affected` of 2026-10-21 for CVE-2026-100349 on grafana
    `status_notes` saying why, with the LOG citation; no `justification`,
    `impact_statement` or `action_statement`. Leave the claim as it is.
 3. In the same pull request, decide the finding again. In the gate's aperture
-   (HIGH, CRITICAL) that is an exception in
+   (LOW and higher) that is an exception in
    `triage/accepted-risk/grafana.yaml` ([writing an accepted-risk
    exception](#writing-an-accepted-risk-exception)) or the fix. Without one the
    scan gate fails the build of the image the statement names. grafana is
@@ -4533,7 +4533,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
   `-dev` (build stage), `-compat` (runtime + minimal shell, by documented
   decision).
 - **Scan gate** — the PR-side Trivy run in build.yml that fails on any
-  HIGH/CRITICAL not excused by VEX or an unexpired exception (Req 6.1).
+  finding rated LOW or higher not excused by VEX or an unexpired exception (Req 6.1).
 - **VEX / OpenVEX** — machine-readable statements about whether a
   vulnerability applies to a product. Here: hand-authored source in
   `triage/vex/` (`not_affected`, `fixed`), compiled per digest together with

@@ -2261,6 +2261,22 @@ else
   done
 fi
 
+# 2026-12-26 (Req 2.25, 6.49; LOG of that day): a longer aperture used up the
+# column the comment stands in, and the step read `"$REF"# authoritative
+# consumer`. A shell takes a # inside a word as text, so trivy was handed
+# `<ref>#` and three more words. The step is run here with a stub trivy: its
+# last argument is the reference and nothing follows it.
+fresh
+sed -i 's/^  aperture: \[CRITICAL, HIGH\]$/  aperture: [CRITICAL, HIGH, MEDIUM, LOW]/' "$SB/catalogue-policy.yaml"
+out=$("$RENDER" "$SB" 2>&1); rc=$?
+for doc in README.md docs/user-manual.md; do
+  step=$(grep '^trivy image ' "$SB/$doc")
+  got=$(REF=registry.example/img@sha256:abc bash -c 'trivy() { printf "%s|" "$@"; }; eval "$1"' _ "$step" 2>&1)
+  want='image|--vex|openvex.json|--show-suppressed|--severity|CRITICAL,HIGH,MEDIUM,LOW|registry.example/img@sha256:abc|'
+  name="four severities declared: $doc's trivy step scans the reference, its comment no part of the command"
+  if [ "$rc" -eq 0 ] && [ "$got" = "$want" ]; then pass "$name"; else fail "$name" "exit=$rc" "want $want" "got  $got" "$out"; fi
+done
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all render-verification tests passed"

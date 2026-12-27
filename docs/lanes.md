@@ -376,7 +376,7 @@ The scan gate fails the leg on a finding; the two evidence gates follow it, and 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart TB
-    AP[/"triage.aperture<br/>CRITICAL, HIGH · Req 6.49"/]
+    AP[/"triage.aperture<br/>CRITICAL, HIGH, MEDIUM, LOW · Req 6.49"/]
     CO[/"consumers: trivy authoritative,<br/>grype informational · Req 9.11"/]
     CE[/"triage ceilings, kev_ceiling,<br/>kev_feed · Req 6.49"/]
     IMG(["The image from the graph above"])
@@ -798,7 +798,7 @@ This lane keeps watching what is already published. New advisories land against 
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
 flowchart TB
     SCHED[/"workflows: rescan.yml, schedule<br/>daily 06:17 UTC · Req 2.22, 7.10"/]
-    AP[/"triage.aperture<br/>CRITICAL, HIGH · Req 6.49"/]
+    AP[/"triage.aperture<br/>CRITICAL, HIGH, MEDIUM, LOW · Req 6.49"/]
     ROLES[/"verification.roles<br/>who may attest what · Req 2.23, 6.58"/]
     LBL[/"triage.resolved_labels<br/>Req 6.56"/]
     AGE[/"triage.report_max_age<br/>7 days · Req 6.42"/]

@@ -802,8 +802,8 @@ publish stays complete and verifiable. Reactivation is adding the line back
 
 ## Scanning & triage (Req 6)
 
-- Every image a PR builds is scanned by Trivy for `HIGH,CRITICAL` in
-  `build.yml`; the gate fails on any finding **not** excused by an OpenVEX
+- Every image a PR builds is scanned by Trivy for the policy file's
+  severities (`triage.aperture`, LOW and higher) in `build.yml`; the gate fails on any finding **not** excused by an OpenVEX
   statement in `triage/vex/` or a time-boxed exception in
   `triage/accepted-risk/<image>.yaml`. Check: `.github/workflows/build.yml`.
 - A Grype second opinion runs on any surviving `CRITICAL` (the criterion
@@ -843,7 +843,7 @@ digest for CVEs that land after merge, attests a scan report again when its
 findings changed or the attested one is as old as `triage.report_max_age`
 (7 days), and re-attests the OpenVEX document when the decisions changed, both
 replacing (exactly one OpenVEX attestation per digest, Req 6.42 to 6.44). Over the supported set it files one
-issue per new HIGH/CRITICAL finding, closes issues on evidence with graded
+issue per new finding rated LOW or higher, closes issues on evidence with graded
 `resolved:*` labels and reopens them on recurrence (Req 6.52 to 6.57), and
 commits every finding's clocks to the status branch and rewrites the catalogue
 status issue as their summary (Req 6.46, 6.47), all through the unit-tested `triage/rescan/` Go tools. See

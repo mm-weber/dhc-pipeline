@@ -18,7 +18,7 @@ An exception is published in the image's OpenVEX document as an `affected`
 statement, **never** as `not_affected` or `fixed` (Req 6.8, 6.38); it suppresses
 nothing. Every entry carries `decided_at`, the clock the policy file's ceilings
 run from (`catalogue-policy.yaml` `triage`: 30 days for a CRITICAL, 90 for a
-HIGH, 14 for a finding CISA lists as exploited), and `expired_at` within that
+HIGH, 180 for a MEDIUM or a LOW, 14 for a finding CISA lists as exploited), and `expired_at` within that
 ceiling. `expired_at` is the first day without coverage: the entry covers through
 the day before, and from midnight UTC at the start of `expired_at` Trivy counts
 the finding again and the lint fails. A lapsed entry publishes as `under_investigation` naming the lapse

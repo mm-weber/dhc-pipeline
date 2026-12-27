@@ -327,7 +327,7 @@ for c in ordered:
         sys.exit(2)
     cmd = scan_step[name].format(ap=aperture, vex=" --vex openvex.json" if vex_roles else "")
     tag = "# authoritative consumer" if c.get("authoritative") else "# declared consumer, informational"
-    snip.append(f"{cmd:<83}{tag}")
+    snip.append(f"{cmd:<82} {tag}")  # the blank stands however long cmd is: a # inside a word is no comment
 snip += [
     "# BuildKit provenance is attached at build time as supplementary detail; no policy verifies it",
     "# (Req 2.25). Inspect it with the buildx CLI plugin:",

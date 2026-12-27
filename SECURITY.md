@@ -45,11 +45,12 @@ changing numbers and the committed ruleset, not the machinery.
 
 Declared in `catalogue-policy.yaml`, section `triage`, the only home of these
 values; the scan gate, the exception lint, the issue filer and the status
-clocks all read them there. Snapshot 2026-09-07: the aperture is CRITICAL and
-HIGH; an accepted-risk exception runs at most 30 days (CRITICAL) or 90 days
-(HIGH) from its decision date, and 14 days for anything CISA's KEV catalogue
-lists; the rescan warns 14 days before an exception lapses. A finding outside
-the aperture gets no issue and no clock.
+clocks all read them there. Snapshot 2026-12-26: the aperture is CRITICAL,
+HIGH, MEDIUM and LOW; an accepted-risk exception runs at most 30 days
+(CRITICAL), 90 days (HIGH) or 180 days (MEDIUM and LOW) from its decision date,
+and 14 days for anything CISA's KEV catalogue lists; the rescan warns 14 days
+before an exception lapses. A finding outside the aperture, one whose severity
+is UNKNOWN because nobody has rated it yet, gets no issue and no clock.
 
 ## Digest states, the epoch, retention
 

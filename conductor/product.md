@@ -46,7 +46,7 @@ Reviewers of the repository: interviewers and anyone evaluating maintainer craft
 
 ### Key benefits
 
-1. A transparency promise with teeth: every published digest signed by a pinned identity, every known HIGH or CRITICAL finding carrying a published machine-readable status, time-to-decision and time-to-fix measured and published.
+1. A transparency promise with teeth: every published digest signed by a pinned identity, every known finding rated LOW or higher carrying a published machine-readable status, time-to-decision and time-to-fix measured and published.
 2. Every rule enforced by a named check that fails by name, with its criterion number, and a live-evidence ledger that says when each mechanism last ran for real.
 3. Real tools only (BuildKit and the DHI frontend, Renovate, Ginkgo and kind, Trivy, Grype, Syft, cosign, Kyverno, OpenVEX), custom code only as thin glue.
 
@@ -64,7 +64,7 @@ Reviewers of the repository: interviewers and anyone evaluating maintainer craft
 | Metric | Target | Measurement method |
 | --- | --- | --- |
 | Live-evidence coverage | every criterion with evidence or a stated reason by 2026-11-21 | `docs/live-evidence.md`, `scripts/lint-live-evidence.sh` |
-| Time to decision on a new finding | within the declared ceilings (30 days CRITICAL, 90 days HIGH, 14 days KEV) | the daily status issue and the catalogue page |
+| Time to decision on a new finding | within the declared ceilings (30 days CRITICAL, 90 days HIGH, 180 days MEDIUM and LOW, 14 days KEV) | the daily status issue and the catalogue page |
 | Green operation | the nightly build and the daily rescan green without hands | GitHub Actions history |
 
 ### North star metric

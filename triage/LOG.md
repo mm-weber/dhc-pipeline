@@ -7542,3 +7542,44 @@ always asked as `%2B`.
 **Not seen live.** The known questions on a scheduled rescan, and the first close
 graded this way (ledger row 6.78). A control gone silent, a version not read and
 a held close are proved by test, the held one also in the run above.
+
+## 2026-12-26: MEDIUM and LOW need a decision too, the range widened in the policy file (Req 6.49)
+
+**Today, before this change.** `triage.aperture` is `[CRITICAL, HIGH]`, so the
+gate, the daily rescan and the clocks do not see a MEDIUM or a LOW.
+CVE-2026-128085 (MEDIUM, `go.opentelemetry.io/otel` v1.45.0, fixed in v1.47.0,
+published 2026-11-13) is in cert-manager's controller, webhook and cainjector
+1.21.3 and had no issue, no statement and no clock.
+
+**Decided by the owner.** The range is `[CRITICAL, HIGH, MEDIUM, LOW]`. The
+ceilings of the two new severities, 180 days each, were proposed with the change
+and are open to overrule before the merge. The two are equal because
+`lint-accepted-risk` takes the largest ceiling as the bound of every entry
+(Req 6.11): that bound goes from 90 to 180 days, and 365 for a LOW would have
+taken it to 365. The gate and the rescan still hold each entry to its own
+finding's ceiling (Req 6.50).
+
+**What it brings on the first day.** Trivy on 2026-12-26, linux/amd64, the
+published images. Raw scans, without this repository's statements and exceptions:
+
+| Image | New in the range |
+|---|---|
+| cert-manager controller, webhook, cainjector | CVE-2026-128085 (MEDIUM), one advisory in all three |
+| grafana 13.1.11 | CVE-2026-97047 and CVE-2026-97054 (MEDIUM), in the server and the bundled zipkin plugin |
+| valkey, hardened-app | none |
+| valkey-compat | not scanned; it differs from valkey by its variant |
+
+No LOW in any of them. arm64 was not scanned. The next rescan files an issue
+for each advisory, and the next pull request that builds a cert-manager image
+stays red until its bump or a decision. grafana was red on HIGH findings
+already (the entry on the copy's drill above).
+
+**UNKNOWN stays out.** GO-2026-5932 in grafana (`golang.org/x/crypto`, the
+unmaintained openpgp package) carries no rating and gets no issue. The policy
+schema admits UNKNOWN, so a fork can add it with a ceiling.
+
+**Found on the way.** The recipe in the README and the manual is rendered with
+the range in it. The longer list used up the column before the comment, and the
+line read `"$REF"# authoritative consumer`: a shell takes that `#` as text, so
+trivy was handed `<ref>#`. `render-verification.sh` now writes the blank
+whatever the length, and a test runs the rendered step.

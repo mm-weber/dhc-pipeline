@@ -285,14 +285,18 @@ verification:
 triage:
   # Severities that require a recorded decision, in rank order (Req 6.1,
   # 6.3, 2.8, 2.22): the scanners' --severity and the issue filer's ranking.
-  # A fork widens the list; every entry needs a ceiling below.
-  aperture: [CRITICAL, HIGH]
+  # A fork widens or narrows the list; every entry needs a ceiling below.
+  # Widened from CRITICAL and HIGH on 2026-12-26 (the owner's decision, LOG of
+  # that day). UNKNOWN stays out: an advisory nobody has rated yet.
+  aperture: [CRITICAL, HIGH, MEDIUM, LOW]
   # How long an accepted-risk exception may run from its decision date, per
   # severity of the finding it covers (Req 6.50, 6.51); the largest is the
   # outer bound the lint enforces on every entry (Req 6.11).
   ceilings:
     CRITICAL: 30d
     HIGH: 90d
+    MEDIUM: 180d
+    LOW: 180d
   # A finding listed in CISA KEV is being exploited: its exception ceiling,
   # whatever the severity (Req 6.50), and the clock an undecided listed
   # finding's age is measured against (Req 6.47). Drill 16.5 (track
