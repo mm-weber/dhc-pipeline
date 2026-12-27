@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] preflight_20261226: What a copy needs outside its files, declared and checked before its first run
+
+**Description:** A copy of this repository needs things GitHub keeps and no file holds: three secrets of the repository, two environments, one secret of an environment, one deploy key, three rulesets and five settings. Today they stand in prose in the manual and in four register rows, nothing holds that prose to the workflows, and a missing one shows when a run fails on it (rescan run 41748083578 of 2026-11-04, 19 minutes in). The secrets and the environments are to be declared in `catalogue-policy.yaml`'s `workflows` map and held to the workflow files by `scripts/lint-workflow-policy.sh`; one command, run on a person's machine before a copy's first push, is to read what GitHub holds and change nothing, with one line per thing: held, missing, or not read with the permission GitHub's answer names (Req 7.21 to 7.23 new, 7.7 and 7.10 amended; task group 32; step 7 of RFC 0003's proposal)
+**Priority:** medium (no clock; task 12.1, the successor's cut, sets these things up once)
+**Folder:** [./tracks/preflight_20261226/](./tracks/preflight_20261226/)
+
+---
+
 ### [~] seen-versions_20261226: The versions a finding was reported on, kept while its issue is open, so that a silence on one of them is not read as a fix
 
 **Description:** A close is graded `resolved:fixed` when the scanner still reports the finding on the version the issue recorded and on no version found (Req 6.78). An issue records one version per package and its images hold several: #550 records `stdlib` v1.27.4, and grafana also holds go1.26.11 and go1.27.3, both reported on 2026-12-27. If the database stops listing go1.26.11 while grafana keeps it (made up; real for CVE-2026-97050, where 1.26.11 is not listed), the close reads `resolved:fixed` though nobody touched that version. The pipeline will keep, per open cve issue, every package URL its scanner reported the finding on, in one file on the status branch, `seen-versions.json`, filled each day by asking the scanner the documents the close would ask. At the close a version on that record that is still held and no longer reported shows no fix; an entry that does not cover the issue's whole open time shows none either; a record that cannot be read holds the close. A row of the status data, the candidate, does not live until the close: a month's first run leaves 9 of 57 real rows. Measured on a prototype with Trivy 0.77.0 on two real SBOMs (Req 6.79 added, one phrase each of 6.56 and 6.78 reworded; task 26.9). Two open questions for the owner, each drafted to its recommendation.
