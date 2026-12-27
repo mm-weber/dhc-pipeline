@@ -434,3 +434,114 @@ func TestReportsAt_PassesOverWhatIsNoScanTime(t *testing.T) {
 		}
 	}
 }
+
+// -----------------------------------------------------------------------------
+// a version on record and no longer reported (Req 6.79)
+// -----------------------------------------------------------------------------
+
+// onRecord is a record before with #90's complete entry: both versions grafana
+// held were reported until yesterday.
+func onRecord() SeenBefore {
+	return recordBefore(SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Versions: []SeenVersion{
+		{PURL: "pkg:golang/stdlib@1.26.11", First: "2026-09-02T06:31:00Z", Last: "2026-09-04T06:31:00Z"},
+		{PURL: "pkg:golang/stdlib@1.27.3", First: "2026-09-02T06:31:00Z", Last: "2026-09-04T06:31:00Z"},
+	}})
+}
+
+// closing90 is a close day of #90, filed long before the record before.
+func closing90(seen SeenBefore, grafana ...SBOMComponent) LifecycleInputs {
+	in := closeDay(grafana...)
+	in.Issues = []CVEIssue{issue90("2026-09-01T06:45:10Z")}
+	in.Seen = seen
+	return in
+}
+
+// closesWith holds #90's close to its label and to the line of its package.
+func closesWith(t *testing.T, a LifecycleActions, label, line string) CloseAction {
+	t.Helper()
+	const head = "- `stdlib` recorded v1.27.4 when filed; "
+	c := closeFor(t, a, 90)
+	if c.Label != label {
+		t.Errorf("label = %s, want %s:\n%s", c.Label, label, c.Comment)
+	}
+	if !slices.Contains(strings.Split(c.Comment, "\n"), head+line) {
+		t.Errorf("the comment lacks the line %q:\n%s", head+line, c.Comment)
+	}
+	return c
+}
+
+// reportsNothing is a scanner that no longer knows the finding.
+func reportsNothing(ControlCheck, string) (ControlFinding, bool) { return ControlFinding{}, false }
+
+// A version the scanner listed and lists no more, still held, reads like a
+// repaired one. The record is what tells them apart.
+func TestLifecycle_AVersionOnRecordAndNoLongerReportedShowsNoFix(t *testing.T) {
+	const older = "pkg:golang/stdlib@1.26.11"
+	day := func(versions ...string) LifecycleInputs {
+		var held []SBOMComponent
+		for _, v := range versions {
+			held = append(held, comp("stdlib", v))
+		}
+		return closing90(onRecord(), held...)
+	}
+
+	t.Run("on record and no longer reported", func(t *testing.T) {
+		a := decide(day("go1.26.11", "go1.27.5"))
+		closesWith(t, a, "resolved:absent", "no fix shown: the scanner reported CVE-2026-00090 on a version found now and no longer lists it: go1.26.11 (sha256:cc46dc5b6979…; reported until 2026-09-04)")
+		if got, want := entryOf(t, a, 90), onRecord().Record.Entries[0]; !reflect.DeepEqual(got, want) {
+			t.Errorf("entry %+v, want it as on record %+v", got, want)
+		}
+	})
+	t.Run("another version in its place", func(t *testing.T) {
+		a := decide(day("go1.26.12", "go1.27.5"))
+		closesWith(t, a, "resolved:fixed", "the scanner still reports CVE-2026-00090 on it (HIGH, fixed in 1.26.12, 1.27.5) and on no version found now: go1.27.5 (sha256:42a9c93208a9…), go1.26.12 (sha256:cc46dc5b6979…), go1.27.5 (sha256:cc46dc5b6979…)")
+		if got, want := entryOf(t, a, 90), onRecord().Record.Entries[0]; !reflect.DeepEqual(got, want) {
+			t.Errorf("entry %+v, want it as on record %+v", got, want)
+		}
+	})
+	t.Run("still reported", func(t *testing.T) {
+		a := decide(day("go1.26.11", "go1.27.5"), older)
+		closesWith(t, a, "resolved:absent", "no fix shown: the scanner still reports CVE-2026-00090 on go1.26.11 (sha256:cc46dc5b6979…; HIGH, fixed in 1.26.12, 1.27.5)")
+		want := SeenVersion{PURL: older, First: "2026-09-02T06:31:00Z", Last: "2026-09-05T06:31:00Z"}
+		if got := entryOf(t, a, 90).Versions; !slices.Contains(got, want) {
+			t.Errorf("versions %+v, want %+v among them", got, want)
+		}
+	})
+	t.Run("beside a version not read", func(t *testing.T) {
+		closesWith(t, decide(day("go1.26.11", "go1.28rc1")), "resolved:absent",
+			"no fix shown: the scanner is not known to read go1.28rc1 (sha256:cc46dc5b6979…)")
+	})
+	t.Run("the control silent", func(t *testing.T) {
+		closesWith(t, decideWith(day("go1.26.11"), reportsNothing), "resolved:absent",
+			"no fix shown: the scanner no longer reports CVE-2026-00090 on that version itself, so its silence shows nothing on go1.27.5 (sha256:42a9c93208a9…), go1.26.11 (sha256:cc46dc5b6979…)")
+	})
+	t.Run("the package gone", func(t *testing.T) {
+		in := closing90(onRecord(), comp("google.golang.org/grpc", "v1.83.1"))
+		in.SBOMs[cmAmd] = []SBOMComponent{comp("golang.org/x/crypto", "v0.54.0")}
+		closesWith(t, decide(in), "resolved:removed", "in no supported manifest's SBOM now; fixed in 1.26.12, 1.27.5")
+	})
+}
+
+// A rebuild on a newer base changes what stands behind the version in a package
+// URL and not the version. Read as another version, it would hide the silence.
+func TestSeenEntry_HoldsAVersionWhateverItsQualifiers(t *testing.T) {
+	const apk = "pkg:apk/alpine/libcrypto3@3.1.4-r0"
+	older := SeenVersion{PURL: apk + "?arch=aarch64&distro=alpine-3.18.3", First: "2026-09-02T06:31:00Z", Last: "2026-09-02T06:31:00Z"}
+	later := SeenVersion{PURL: apk + "?arch=x86_64&distro=alpine-3.18.3&upstream=openssl", First: "2026-09-02T06:31:00Z", Last: "2026-09-04T06:31:00Z"}
+	e := SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Versions: []SeenVersion{older, later}}
+	for _, purl := range []string{later.PURL, apk + "?arch=x86_64&distro=alpine-3.18.4&upstream=openssl", apk} {
+		if got, ok := e.holds(purl); !ok || got != later {
+			t.Errorf("holds(%q) = %+v, %t, want the one reported last, %+v", purl, got, ok, later)
+		}
+	}
+	for _, purl := range []string{
+		"pkg:apk/alpine/libcrypto3@3.1.4-r1?arch=x86_64&distro=alpine-3.18.3&upstream=openssl",
+		"pkg:apk/alpine/libcrypto3@3.1.4-r?arch=x86_64",
+		"pkg:apk/alpine/libssl3@3.1.4-r0?arch=x86_64",
+		"",
+	} {
+		if got, ok := e.holds(purl); ok {
+			t.Errorf("holds(%q) = %+v, want nothing", purl, got)
+		}
+	}
+}

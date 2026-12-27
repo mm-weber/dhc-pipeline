@@ -273,6 +273,13 @@ type grading struct {
 	reportedOn []SeenVersion     // the versions found that the answers report the finding on (Req 6.79)
 }
 
+// seenView is what the record of the run before holds on the issue graded
+// (Req 6.79).
+type seenView struct {
+	read  bool // a record was read, or the status branch holds none
+	entry SeenEntry
+}
+
 // controlGrade is the grade the scanner's answers give (Req 6.78, 6.56), with
 // its evidence lines, the packages' evidence, the documents it wants asked and
 // the manifests it waits for. A package's line and what its evidence says are
@@ -280,8 +287,8 @@ type grading struct {
 // finding is still reported on every control and on no version found, so no
 // version is compared here. Without a control's report the silence on the
 // versions found shows nothing, and neither does a version found that is not
-// read.
-func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) (g grading) {
+// read, or one on record as reported and silent now.
+func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer, seen seenView) (g grading) {
 	type manifestAsked struct {
 		manifest string
 		packages map[string]packageCheck
@@ -315,7 +322,7 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 			g.lines = append(g.lines, fmt.Sprintf("- `%s`: the issue recorded no installed version, so no bump can be shown", p.Name))
 			continue
 		}
-		var found, reported, unread []string
+		var found, reported, unread, dropped []string
 		var onControl ControlFinding // the first control's, for the line
 		silent := 0
 		for _, a := range asked {
@@ -350,6 +357,10 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 				case !readableVersion(c.PURL):
 					occurrence.Answer = answerNotRead
 					unread = append(unread, at)
+				default:
+					if v, held := seen.entry.holds(c.PURL); held {
+						dropped = append(dropped, fmt.Sprintf("%s (%s; reported until %s)", c.Version, short(a.manifest), day(v.Last)))
+					}
 				}
 				e.Found = append(e.Found, occurrence)
 			}
@@ -372,6 +383,9 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 		case len(e.Controls) == 0 || silent > 0:
 			e.Shown = "not shown"
 			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the scanner no longer reports %s on that version itself, so its silence shows nothing on %s", is.ID, strings.Join(found, ", ")))
+		case len(dropped) > 0:
+			e.Shown = "not shown"
+			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the scanner reported %s on a version found now and no longer lists it: %s", is.ID, strings.Join(dropped, ", ")))
 		default:
 			e.Shown = "fixed"
 			g.lines = append(g.lines, head+fmt.Sprintf("the scanner still reports %s on it (%s) and on no version found now: %s", is.ID, onControl.verdict(), strings.Join(found, ", ")))

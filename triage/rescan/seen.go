@@ -111,6 +111,24 @@ func (e SeenEntry) with(purl, at string) SeenEntry {
 	return e
 }
 
+// holds is the version on the entry with this package URL's type, name and
+// version, the one reported last where several have them. What follows "?" or
+// "#" is left out: a rebuild on a newer base changes it and keeps the version.
+func (e SeenEntry) holds(purl string) (held SeenVersion, ok bool) {
+	unqualified := func(p string) string {
+		if i := strings.IndexAny(p, "?#"); i >= 0 {
+			return p[:i]
+		}
+		return p
+	}
+	for _, v := range e.Versions {
+		if purl != "" && unqualified(v.PURL) == unqualified(purl) && (!ok || v.Last > held.Last) {
+			held, ok = v, true
+		}
+	}
+	return held, ok
+}
+
 // ParseSeenRecord refuses whatever lacks a part: read half, a record would hide
 // a version from a close, which then reads fixed. A missing "complete" reads as
 // false, which shows no fix.
