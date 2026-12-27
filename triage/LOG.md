@@ -7642,6 +7642,65 @@ no `sleep 30` it started is left running, and saw the two other runs' own
 ("pid(s) 196907 196909"). Run again alone on that copy it passed, "all
 lint-rescan-reads tests passed"; the table counts that run.
 
+## 2026-12-27: a version the scanner no longer lists is not read as repaired (task 26.9)
+
+*Images: grafana's SBOMs, read only; no triage decision. Req 6.79, 6.56, 6.78.*
+
+**Before.** An issue records one version per package, its images hold several.
+#550 (CVE-2026-97053) records Go v1.27.4; grafana also holds go1.26.11 and
+go1.27.3. Had the database stopped listing go1.26.11 while grafana kept it, #550
+would have closed `resolved:fixed`, though nobody touched it.
+
+**Now.**
+
+1. Every rescan asks the scanner, for each open cve issue, what its close would
+   ask, and keeps each version it reports in `seen-versions.json` on the status
+   branch.
+2. A version on that record that an image still holds and the scanner no longer
+   lists shows no fix: `resolved:absent`, with the day it was last reported.
+3. An issue whose record does not cover its whole open time shows no fix either:
+   the five open on the first run (#546, #548, #549, #550, #554), a reopened one,
+   and one the scanner was not asked about in full for more than 60 hours.
+4. A record that cannot be read holds each close that would read fixed.
+
+**Run on real data**, by hand, with the command and `scripts/control-check.sh` as
+built, Trivy 0.77.0 and its database of 2026-12-27T07:16:26Z: grafana's two real
+SBOMs, downloaded without a signature check, and the real bodies of #550 and
+#554. Made up: three days of scan reports, on the third go1.27.3 raised to
+go1.27.5 with go1.26.11 kept, and #554 filed again as #900 after the first day.
+
+| The third day | #550 (CVE-2026-97053) | #900 (CVE-2026-97050) |
+| --- | --- | --- |
+| the record as the two days before left it | `resolved:absent`, go1.26.11 still reported | `resolved:fixed`, the scanner never listed go1.26.11 for it |
+| go1.26.11 put on #900's record by hand | as above | `resolved:absent`, "no longer lists it: go1.26.11 (…; reported until 2026-12-28)" |
+| the record damaged, or none handed over | as above | held, no record written |
+
+**Found while building.** Three ways to a wrong `resolved:fixed` that the
+specification had left open, each reproduced by test and closed: days on which
+an image was not asked about, a record put back from weeks ago, and an image
+rebuilt on a newer Alpine that keeps the affected package version. The last is a
+precaution: every published build looked at says `alpine-3.23`, so it waits for
+the move to 3.24.
+
+**The 60 hours against the past.** Of the gaps between successful rescans on
+main since 2026-07-23 (174 runs) the longest is 55 hours, 2026-12-03 to
+2026-12-05, around a failed run. None is over 60. A green run does not show that
+every image was asked about, so this is a lower bound.
+
+**Limits.**
+
+- A version reported only on the day a finding first appears, or on one missed
+  day, and listed no more after it, is not on record.
+- After more than 60 hours without a full asking an issue never reads
+  `resolved:fixed`, whatever was repaired.
+- An issue closed on a statement reads neither the answers nor the record, also
+  for its images without a statement. An image or a package the issue does not
+  name is not asked. Both are older rules and are left to a follow-up.
+- A version replaced after the database stopped listing it still reads
+  `resolved:fixed` (the owner's choice of 2026-12-27).
+
+**Not seen live.** The changed rescan has not run (ledger row 6.79).
+
 ## 2026-12-27: the notice on each Go binary names every advisory, read live on a drill pull request (task 30.2)
 
 *Images: grafana, read only; no statement recorded. Req 6.77.*

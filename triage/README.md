@@ -341,8 +341,10 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    absent, reported or suppressed, from every supported digest's report, with
    the label the attested CycloneDX SBOMs justify (`resolved:fixed` only when
    the scanner, asked again, still reports the finding on the recorded version
-   and on no version those images hold, Req 6.78; `resolved:removed`, else `resolved:absent` naming the scanner and database
-   versions), or when it is covered wherever listed (`resolved:accepted`,
+   and on no version those images hold, Req 6.78, and none of those versions was
+   reported on an earlier day, Req 6.79; `resolved:removed`, else `resolved:absent`
+   naming the scanner and database versions, also where the record of earlier days,
+   `seen-versions.json` on the status branch, does not reach back), or when it is covered wherever listed (`resolved:accepted`,
    `resolved:not_affected`, `resolved:fixed`, the weakest grade first, naming
    the covering artifact). A closed issue reopens, history intact, when its
    finding is reported again on a supported digest. A digest with a platform
