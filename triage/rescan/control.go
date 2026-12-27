@@ -265,11 +265,12 @@ func (f ControlFinding) verdict() string {
 // grading is the grade of a close on absence with what it rests on, and what it
 // still waits for.
 type grading struct {
-	grade    string
-	lines    []string
-	packages []PackageEvidence // nil: graded without the scanner
-	checks   []ControlCheck    // the documents it wants asked
-	waiting  []string          // manifests, shortened, whose document has no answer: the grade does not count
+	grade      string
+	lines      []string
+	packages   []PackageEvidence // nil: graded without the scanner
+	checks     []ControlCheck    // the documents it wants asked
+	waiting    []string          // manifests, shortened, whose document has no answer: the grade does not count
+	reportedOn []SeenVersion     // the versions found that the answers report the finding on (Req 6.79)
 }
 
 // controlGrade is the grade the scanner's answers give (Req 6.78, 6.56), with
@@ -301,6 +302,7 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 		// no checksum, so it is waited for like one given on another document.
 		if answer.DocumentSHA256 != fmt.Sprintf("%x", sha256.Sum256(doc)) {
 			g.waiting = append(g.waiting, short(m))
+			answer = ControlAnswer{} // what another document was told is neither graded nor recorded
 		}
 		asked = append(asked, manifestAsked{m, byPackage, answer})
 	}
@@ -344,6 +346,7 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 				case ok:
 					occurrence.Answer, occurrence.Severity, occurrence.FixedNow = answerReported, f.Severity, f.Fixed
 					reported = append(reported, fmt.Sprintf("%s (%s; %s)", c.Version, short(a.manifest), f.verdict()))
+					g.reportedOn = append(g.reportedOn, SeenVersion{PURL: c.PURL, First: a.answer.AskedAt, Last: a.answer.AskedAt})
 				case !readableVersion(c.PURL):
 					occurrence.Answer = answerNotRead
 					unread = append(unread, at)

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -84,6 +86,22 @@ func (b SeenBefore) entryFor(is CVEIssue, now string) SeenEntry {
 		}
 	}
 	return SeenEntry{Issue: is.Number, ID: is.ID, Since: now, Versions: []SeenVersion{}}
+}
+
+// with is the entry with a package URL reported at that time, its versions
+// sorted. A time the record cannot spell is left out: the next run would refuse
+// the whole file for it.
+func (e SeenEntry) with(purl, at string) SeenEntry {
+	if !isSeenTime(at) {
+		return e
+	}
+	if i := slices.IndexFunc(e.Versions, func(v SeenVersion) bool { return v.PURL == purl }); i >= 0 {
+		e.Versions[i].Last = max(e.Versions[i].Last, at)
+	} else {
+		e.Versions = append(e.Versions, SeenVersion{PURL: purl, First: at, Last: at})
+	}
+	slices.SortFunc(e.Versions, func(a, b SeenVersion) int { return strings.Compare(a.PURL, b.PURL) })
+	return e
 }
 
 // ParseSeenRecord refuses whatever lacks a part: read half, a record would hide
