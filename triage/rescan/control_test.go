@@ -1065,7 +1065,7 @@ func TestControlPairs_EveryFormHasItsPair(t *testing.T) {
 // a close fixed on a version still affected. A guard on the files that grade,
 // by the names the comparison went under.
 func TestControl_NoVersionIsCompared(t *testing.T) {
-	for _, name := range []string{"lifecycle.go", "control.go", "evidence.go"} {
+	for _, name := range []string{"lifecycle.go", "control.go", "evidence.go", "seen.go"} {
 		src, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
