@@ -2560,18 +2560,21 @@ every release, whose report has no row for an advisory published later, and the
 daily rescan, which would export every platform image every day (the owner's
 choice of 2026-12-24).
 
-**The notice names each advisory (Req 6.77; specified 2026-12-26, task 30.2,
-conductor track notice-and-release-names_20261226, not built yet).** The notice
-on each Go binary counts the four answers and names hand-written entries alone.
-From task 30.2 on it goes on, for each row of the report, with
+**The notice names each advisory (Req 6.77; built 2026-12-26, task 30.2,
+conductor track notice-and-release-names_20261226).** The notice on each Go
+binary counts the four answers and goes on, for each row of the report, with
 `; <id> (<aliases>): <answer>`, the answer one of the four fixed texts and the
 reason of a `not measured` row left to the report. One script,
 `scripts/go-function-notice.sh`, writes it for the published images and for a
 pull request's own build. A notice is held to 4,000 bytes, below the 4,096
-characters at which GitHub's runner cuts it silently. The rows are named in the
-report's order reversed, so what is left out are the oldest ids, and a last part
+characters at which GitHub's runner cuts it silently. The rows are named newest
+first by number, so what is left out are the oldest ids, and a last part
 counts them: `; <n> of <m> advisories left out`. The longest report known, 42
-rows for grafana's server, takes 3,004 characters.
+rows for grafana's server, takes 3,004 characters. A report the script cannot
+read gives no notice at all and a red check: the read's own leg, or the
+evidence gate of a pull request's build, whose step runs without `-e` and would
+otherwise lose the notice with nobody told (the owner's choice of 2026-12-26;
+its price is that a fault in the notice can hold up an image that is fine).
 
 **Statement identity (Req 6.17–6.22).** A VEX statement that matches nothing is
 indistinguishable from one that worked, so `scripts/lint-vex-product.sh` checks
@@ -3058,6 +3061,7 @@ ports:
 | An absence or call-site statement recorded from 2026-12-24 on cites no report for a platform of a published image it names, or names a product no definition publishes for a platform (from task 27.4) | validate.yml fails naming the statement, the image and the platform | 6.74 |
 | A definition gains a platform after such a statement was recorded (from task 27.4) | validate.yml fails naming each such statement and the new platform until a later log entry carries that report on a line that names the statement's id; the statement and its entry stay as recorded | 6.74, 6.22 |
 | The advisories of one Go binary do not all fit its notice's 4,000 bytes (from task 30.2) | the notice names as many as fit, hand-written ids first and then the newest, and its last part states how many are left out of how many; the job summary holds every row | 6.77 |
+| A notice on a Go binary cannot be written, because its report holds a row of another form, an input error or no binary (from task 30.2) | the script names the binary and the line and prints no notice of that report; the read's leg, or the evidence gate of the pull request's own build, is red | 6.77 |
 | The enumeration that gives the reporter each digest's tags is missing or cannot be read (from task 30.3) | the step that builds the issue set fails by name and no issue is filed that day, never one whose row silently lacks its releases; the next rescan files it | 6.75 |
 | The repository names of a new cve issue do not all fit its body's 60,000 bytes (from task 26.6) | the row holds as many names as fit, in order, and a second row states how many are left out of how many; a later close of that issue on absence is graded `resolved:absent` and its comment and evidence file say why, with the count | 6.75, 6.56 |
 | The body of a new cve issue is over 60,000 bytes with no repository named (from task 26.6) | the row names none, the second row states the count, and the issue is still handed to the filing step; a refusal there is the next row | 6.75 |

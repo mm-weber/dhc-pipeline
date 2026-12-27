@@ -21,7 +21,8 @@
 #     that holds the report, or, for a manifest that holds no Go binary, the build step's
 #     sentence that says so;
 #   prints one ::notice:: line per Go binary, which names the manifest and the binary with its
-#     answers counted, as the build's step does.
+#     answers counted and every row of its table named (Req 6.77), as scripts/go-function-notice.sh
+#     writes it for <repository>@<digest> and the report; its suite says how a line reads.
 # It exits 0 when every Go binary of the manifest was read, also when it holds none.
 # A manifest that cannot be pulled is red by name: after docker's own text, standard error ends
 # with the one line
@@ -87,10 +88,11 @@
 # Every tool is a stand-in here: a small script in the case's sandbox, first on PATH, that appends
 # its name and arguments to one log and prints fixed output. The docker stand-in's export prints a
 # tar archive of a filesystem the case built in its sandbox. The scripts the one tested runs,
-# scripts/go-advisories-db.sh, scripts/go-function-scan.sh with scripts/go-candidates.sh and
-# scripts/go-function-report.sh, are the real ones, and so are jq and tar. So a case reads what
-# was called, with what, and what was printed, without a registry, Docker, Go, govulncheck or a
-# real binary. ADVISORIES points at a folder in the sandbox, so no case reads
+# scripts/go-advisories-db.sh, scripts/go-function-scan.sh with scripts/go-candidates.sh,
+# scripts/go-function-report.sh and scripts/go-function-notice.sh, are the real ones, and so are
+# jq and tar; only case 16 runs a copy of the scripts with a stand-in for the last. So a case
+# reads what was called, with what, and what was printed, without a registry, Docker, Go,
+# govulncheck or a real binary. ADVISORIES points at a folder in the sandbox, so no case reads
 # triage/go-advisories.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -764,6 +766,72 @@ elif ! grep -qFx -- "$want_error" <<<"$ERR"; then fail "$name" "no line on stder
 elif [ "$(grep -c . <<<"$errors")" -ne 1 ]; then fail "$name" "not exactly one ::error:: line, the refused binary's" "$errors"
 elif ! grep -qFx -- "$heading" <<<"$OUT"; then fail "$name" "no line on stdout: $heading" "--- stdout:" "$OUT"
 elif [ -z "$want" ] || [[ "$below" != *"$want"* ]]; then fail "$name" "below the heading, stdout does not hold the section scripts/go-function-report.sh writes for the two binaries:" "$want" "--- stdout:" "$OUT"
+else pass "$name"; fi
+
+# 15: the notice names every advisory of a binary, Go's own too (Req 6.77). The manifest of
+# case 1, and a scan with two findings at module level in golang.org/x/net: GO-2026-9901, without
+# an alias, lists a function of golang.org/x/net/http2, a package the extract does not hold;
+# GO-2026-9902, alias CVE-2026-999675, lists idna ToASCII, which it holds. The report's rows stand
+# in the order of the ids, 9901 first. The notice counts the two answers and then names each row
+# with its identifier, its aliases, where it has any, and its answer, the newest id first.
+name="a scan with two Go advisories for the binary: the one notice counts the answers and names both, newest first, GO-2026-9902 (CVE-2026-999675): listed functions present; GO-2026-9901: no listed package present; exit 0"
+fresh
+elf "$IMAGE/usr/bin/app"
+printf '%s\n' \
+  '{"osv":{"schema_version":"1.3.1","id":"GO-2026-9901","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","summary":"Made up for this suite: a package the binary does not hold","affected":[{"package":{"name":"golang.org/x/net","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.63.0"}]}],"ecosystem_specific":{"imports":[{"path":"golang.org/x/net/http2","symbols":["Framer.ReadFrame"]}]}}]}}' \
+  '{"osv":{"schema_version":"1.3.1","id":"GO-2026-9902","modified":"2026-12-15T00:00:00Z","published":"2026-12-15T00:00:00Z","aliases":["CVE-2026-999675"],"summary":"Made up for this suite: a function the binary holds","affected":[{"package":{"name":"golang.org/x/net","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"0.63.0"}]}],"ecosystem_specific":{"imports":[{"path":"golang.org/x/net/idna","symbols":["ToASCII"]}]}}]}}' \
+  '{"finding":{"osv":"GO-2026-9901","fixed_version":"v0.63.0","trace":[{"module":"golang.org/x/net","version":"v0.62.0"}]}}' \
+  '{"finding":{"osv":"GO-2026-9902","fixed_version":"v0.63.0","trace":[{"module":"golang.org/x/net","version":"v0.62.0"}]}}' \
+  >> "$FIX/scan.json"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+run "$repo" 1.0,1 linux/arm64 "$digest"
+want="::notice::$repo@$digest: usr/bin/app: 1 listed functions present, 0 package present without a listed function, 1 no listed package present, 0 not measured; GO-2026-9902 (CVE-2026-999675): listed functions present; GO-2026-9901: no listed package present"
+notices=$(grep -E '^::notice::' <<<"$OUT")
+# The two rows the notice is written from, as the report prints them.
+rows=$(grep -E '^\| [^|]+ \| GO-2026-990[12] \|' <<<"$OUT" | cut -d'|' -f2-4)
+want_rows=$' no listed package present | GO-2026-9901 |  \n listed functions present | GO-2026-9902 | CVE-2026-999675 '
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: $PUBLISHED is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 0 ]; then fail "$name" "exit=$RC, wanted 0" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ "$rows" != "$want_rows" ]; then fail "$name" "the report does not hold the two rows the notice is to name:" "$want_rows" "--- stdout:" "$OUT"
+elif [ "$notices" != "$want" ]; then fail "$name" "the ::notice:: lines on stdout are not the one line:" "$want" "--- found:" "$notices"
+else pass "$name"; fi
+
+# 16: a notice that cannot be written ends the read red by the manifest's name (Req 6.73, 6.77,
+# finding F21). The manifest of case 1. The read is run from a copy of the scripts, in which a
+# stand-in for go-function-notice.sh refuses the report as the real one refuses a row it cannot
+# read: its one ::error:: line on standard error, nothing on standard output, exit 1. That line
+# names a binary and no manifest, so the read ends with its own, as for every failure without a
+# line of its own. Standard output holds no section and no notice, and the summary file
+# GITHUB_STEP_SUMMARY names is as it was.
+name="a notice that cannot be written, go-function-notice.sh exiting 1: stderr holds its ::error:: line and ends with one ::error:: line naming <repository>@<digest>, the platform and exit 1, no section and no notice on stdout, nothing appended to the summary, exit 1"
+fresh
+elf "$IMAGE/usr/bin/app"
+mkdir -p "$SB/repo/scripts" "$SB/repo/triage/rescan"
+cp "$HERE"/*.sh "$SB/repo/scripts/"
+notice_error='::error::go-function-notice: usr/bin/app: a row of the report cannot be read'
+standin go-function-notice.sh <<SH
+printf '%s\n' '$notice_error' >&2
+exit 1
+SH
+mv "$SB/bin/go-function-notice.sh" "$SB/repo/scripts/go-function-notice.sh"
+SUMMARY="$SB/summary.md"
+printf '%s\n' '_a line an earlier step left_' > "$SUMMARY"
+cp "$SUMMARY" "$SB/summary.before"
+repo=ghcr.io/acme/imgs/app
+digest=sha256:9f2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b0d1f3579bd2c4e6a8b
+real=$PUBLISHED
+PUBLISHED="$SB/repo/scripts/go-function-published.sh"
+run "$repo" 1.0,1 linux/arm64 "$digest"
+PUBLISHED=$real
+want="::error::$repo@$digest (linux/arm64): the read ended early with exit 1 (the lines above say where), so nothing more of this manifest is reported (Req 6.73, finding F21)"
+if [ "$RC" -eq 126 ] || [ "$RC" -eq 127 ]; then fail "$name" "exit=$RC: the copy of $real is missing or cannot be run" "$OUT" "--- stderr:" "$ERR"
+elif [ "$RC" -ne 1 ]; then fail "$name" "exit=$RC, wanted 1" "$OUT" "--- stderr:" "$ERR" "--- calls:" "$(cat "$CALLS")"
+elif [ -n "$OUT" ]; then fail "$name" "stdout is not empty: it is to hold no section and no notice" "$OUT"
+elif ! cmp -s "$SB/summary.before" "$SUMMARY"; then fail "$name" "the summary file is not as it was (< before, > now):" "$(diff "$SB/summary.before" "$SUMMARY")"
+elif ! grep -qE "^go-function-notice\.sh $repo@$digest [^ ]+\$" "$CALLS"; then fail "$name" "no call: go-function-notice.sh $repo@$digest <report>" "--- calls:" "$(cat "$CALLS")"
+elif ! grep -qFx -- "$notice_error" <<<"$ERR"; then fail "$name" "stderr does not hold the line of go-function-notice.sh: $notice_error" "--- stderr:" "$ERR"
+elif [ "$(tail -n1 <<<"$ERR")" != "$want" ] || [ "$(grep -c '^::error::' <<<"$ERR")" -ne 2 ]; then fail "$name" "stderr does not end with the read's ::error:: line, the second of two:" "$want" "--- stderr:" "$ERR"
 else pass "$name"; fi
 
 echo

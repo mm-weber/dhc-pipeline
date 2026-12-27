@@ -500,6 +500,9 @@ jobs:
       - name: go-function-report unit tests (Req 6.13, 6.16, 6.69)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/go-function-report_test.sh
+      - name: go-function-notice unit tests (Req 6.77)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/go-function-notice_test.sh
       - name: go-function-scan unit tests (Req 6.13, 6.16, 6.69)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/go-function-scan_test.sh
