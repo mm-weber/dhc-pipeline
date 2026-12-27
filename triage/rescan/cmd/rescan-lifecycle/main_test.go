@@ -299,7 +299,7 @@ func TestRescanLifecycle_WritesTheDocumentsItWantsAsked(t *testing.T) {
 	t.Run("3 with the answers the issue closes as fixed", func(t *testing.T) {
 		dir, args := lifecycleFixture(t, true, true)
 		control, decide := askedAndAnswered(t, bin, dir, args)
-		if stdout, stderr, err := runLifecycle(bin, decide); err != nil {
+		if stdout, stderr, err := runLifecycle(bin, withRecordOf22(t, dir, decide)); err != nil {
 			t.Fatalf("%v; want exit 0 (stderr: %q)", err, stderr)
 		} else if strings.Contains(stdout, "::error::") {
 			t.Errorf("an error line beside a full answer:\n%s", stdout)
@@ -315,8 +315,8 @@ func TestRescanLifecycle_WritesTheDocumentsItWantsAsked(t *testing.T) {
 		if err := json.Unmarshal([]byte(readFile(t, filepath.Join(dir, "status", "evidence", "22.json"))), &e); err != nil {
 			t.Fatal(err)
 		}
-		if e.SchemaVersion != 2 {
-			t.Errorf("evidence/22.json: schema_version %d, want 2", e.SchemaVersion)
+		if e.SchemaVersion != 3 {
+			t.Errorf("evidence/22.json: schema_version %d, want 3", e.SchemaVersion)
 		}
 		if e.SBOM == nil || len(e.SBOM.Checks) != 1 {
 			t.Fatalf("evidence/22.json: want one entry under sbom.checks; got %+v", e.SBOM)
@@ -463,7 +463,7 @@ func TestRescanLifecycle_ReadsTheRecordAndTheEarlierReports(t *testing.T) {
 	t.Run("1 with the record and the earlier reports the issue closes on the earlier attested report", func(t *testing.T) {
 		dir, args := fixture(t, true)
 		_, args = askedAndAnswered(t, bin, dir, args)
-		if stderr, err := run(args); err != nil {
+		if stderr, err := run(withRecordOf22(t, dir, args)); err != nil {
 			t.Fatalf("%v; want exit 0 (stderr: %q)", err, stderr)
 		}
 		data, err := os.ReadFile(filepath.Join(dir, "actions.json"))
@@ -714,5 +714,162 @@ func TestRescanLifecycle_WritesOneEvidenceFilePerCloseAndReopen(t *testing.T) {
 		if _, err := os.Stat(evidenceDir); !os.IsNotExist(err) {
 			t.Errorf("%s: got error %v, want it not to exist, so nothing is committed that day", evidenceDir, err)
 		}
+	})
+}
+
+// recordOf22 is the record of the day before the fixture's reports: #22's entry,
+// complete and last asked in full then.
+const recordOf22 = `{"schema_version":1,"reports_at":"2026-12-17T06:00:00Z","entries":[{"issue":22,"id":"CVE-2026-27145","since":"2026-12-17T06:00:00Z","complete":true,"asked":"2026-12-17T06:00:00Z","versions":[]}]}`
+
+// withRecordOf22 is the deciding run's flags with that record handed over.
+func withRecordOf22(t *testing.T, dir string, decide []string) []string {
+	t.Helper()
+	path := filepath.Join(dir, "ok.json")
+	writeFile(t, path, recordOf22)
+	return append(slices.Clone(decide), "--seen-previous", path)
+}
+
+// Req 6.79: the command reads the record it is handed and writes the day's. The
+// fixture's #22 closes resolved:fixed with its answers, unless the record says
+// otherwise.
+func TestRescanLifecycle_ReadsAndWritesTheRecord(t *testing.T) {
+	const (
+		reportsAt = "2026-12-18T06:00:00Z"
+		heldLine  = "::error::issue lifecycle: #22 (" + cve + ") held: the record of the versions " + cve + " was reported on was not read ("
+		heldEnd   = "), so a version no longer listed cannot be told from a fix and the close waits for the next run (Req 6.79)"
+		damaged   = "seen-versions.json: schema_version is 2, not 1"
+	)
+	bin := buildLifecycle(t)
+	// fixture is the asked and answered input set, with the file the day's record
+	// is to be written to. Its folder is not there: a day without a close or a
+	// reopen writes no evidence file that would make it.
+	fixture := func(t *testing.T) (dir string, decide []string, out string) {
+		t.Helper()
+		dir, args := lifecycleFixture(t, true, true)
+		_, decide = askedAndAnswered(t, bin, dir, args)
+		return dir, decide, filepath.Join(dir, "out", "seen-versions.json")
+	}
+	run := func(t *testing.T, dir string, args []string) (stdout string, a rescan.LifecycleActions) {
+		t.Helper()
+		stdout, stderr, err := runLifecycle(bin, args)
+		if err != nil {
+			t.Fatalf("%v; want exit 0 (stderr: %q)", err, stderr)
+		}
+		if err := json.Unmarshal([]byte(readFile(t, filepath.Join(dir, "actions.json"))), &a); err != nil {
+			t.Fatal(err)
+		}
+		return stdout, a
+	}
+	// written is the record the run wrote, held to its form: what the command
+	// reads back, indented by two spaces and ended by one newline.
+	written := func(t *testing.T, out string) rescan.SeenRecord {
+		t.Helper()
+		data := readFile(t, out)
+		record, err := rescan.ParseSeenRecord([]byte(data))
+		if err != nil {
+			t.Fatalf("%v:\n%s", err, data)
+		}
+		want, err := json.MarshalIndent(record, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data != string(want)+"\n" {
+			t.Errorf("record file:\n%q\nwant:\n%q", data, string(want)+"\n")
+		}
+		return record
+	}
+	absent := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s was written (stat: %v)", path, err)
+		}
+	}
+	held := func(t *testing.T, stdout string, a rescan.LifecycleActions, why string) {
+		t.Helper()
+		if len(a.Close) != 0 || len(a.Held) != 1 || a.Held[0].Number != 22 {
+			t.Errorf("want #22 held and nothing closed; got close %+v, held %+v", a.Close, a.Held)
+		}
+		if line := heldLine + why + heldEnd; !slices.Contains(strings.Split(stdout, "\n"), line) {
+			t.Errorf("standard output has no line %q\nstdout:\n%s", line, stdout)
+		}
+	}
+
+	t.Run("1 a record read, the day's written", func(t *testing.T) {
+		dir, decide, out := fixture(t)
+		stdout, a := run(t, dir, append(withRecordOf22(t, dir, decide), "--seen-out", out))
+		if len(a.Close) != 1 || a.Close[0].Number != 22 || a.Close[0].Label != "resolved:fixed" || len(a.Held) != 0 {
+			t.Fatalf("want #22 closed as resolved:fixed and nothing held; got close %+v, held %+v", a.Close, a.Held)
+		}
+		if strings.Contains(stdout, "::error::") {
+			t.Errorf("an error line beside a record that was read:\n%s", stdout)
+		}
+		want := rescan.SeenRecord{SchemaVersion: 1, ReportsAt: reportsAt, Entries: []rescan.SeenEntry{{
+			Issue: 22, ID: cve, Since: "2026-12-17T06:00:00Z", Complete: true, Asked: reportsAt, Versions: []rescan.SeenVersion{},
+		}}}
+		if got := written(t, out); !reflect.DeepEqual(got, want) {
+			t.Errorf("record %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("2 no record handed over", func(t *testing.T) {
+		dir, decide, out := fixture(t)
+		stdout, a := run(t, dir, append(decide, "--seen-out", out))
+		held(t, stdout, a, "no --seen-previous was given")
+		if errorLine(stdout, "::error::seen versions:") {
+			t.Errorf("no file was named, so none is to be put back:\n%s", stdout)
+		}
+		absent(t, out)
+	})
+
+	t.Run("3 a file that is no record is left as it is", func(t *testing.T) {
+		dir, decide, out := fixture(t)
+		previous := filepath.Join(dir, "seen-versions.json")
+		writeFile(t, previous, `{"schema_version":2}`)
+		stdout, a := run(t, dir, append(decide, "--seen-previous", previous, "--seen-out", out))
+		held(t, stdout, a, damaged)
+		const line = "::error::seen versions: " + damaged + "; no close that could read fixed is graded and the file is left as it is until it is put back or removed (Req 6.79)"
+		var lines []string
+		for _, l := range strings.Split(stdout, "\n") {
+			if strings.HasPrefix(l, "::error::seen versions:") {
+				lines = append(lines, l)
+			}
+		}
+		if !slices.Equal(lines, []string{line}) {
+			t.Errorf("lines %q, want the one %q", lines, line)
+		}
+		absent(t, out)
+	})
+
+	t.Run("4 no record on the status branch is a first run", func(t *testing.T) {
+		dir, decide, out := fixture(t)
+		stdout, a := run(t, dir, append(decide, "--seen-previous", filepath.Join(dir, "seen-versions.json"), "--seen-out", out))
+		const line = "- `stdlib` recorded v1.26.3 when filed; no fix shown: the versions " + cve + " was reported on are on record since 2026-12-18 only and this issue was filed 2026-12-01, so a version reported before and no longer listed would not be seen"
+		if len(a.Close) != 1 || a.Close[0].Label != "resolved:absent" || !slices.Contains(strings.Split(a.Close[0].Comment, "\n"), line) {
+			t.Errorf("want #22 closed as resolved:absent with the line %q; got %+v", line, a.Close)
+		}
+		if strings.Contains(stdout, "::error::") {
+			t.Errorf("an error line on a first run:\n%s", stdout)
+		}
+		want := rescan.SeenRecord{SchemaVersion: 1, ReportsAt: reportsAt, Entries: []rescan.SeenEntry{{
+			Issue: 22, ID: cve, Since: reportsAt, Versions: []rescan.SeenVersion{},
+		}}}
+		if got := written(t, out); !reflect.DeepEqual(got, want) {
+			t.Errorf("record %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("5 plan mode reads and writes no record", func(t *testing.T) {
+		dir, args := lifecycleFixture(t, true, true)
+		previous := filepath.Join(dir, "seen-versions.json")
+		writeFile(t, previous, `{"schema_version":2}`)
+		out := filepath.Join(dir, "seen-out.json")
+		control, stdout := planControl(t, bin, dir, append(args, "--seen-previous", previous, "--seen-out", out))
+		if got, want := filesUnder(t, control), []string{wantedDocument}; !reflect.DeepEqual(got, want) {
+			t.Errorf("files under --control-dir: got %v, want %v", got, want)
+		}
+		if strings.Contains(stdout, "::error::") {
+			t.Errorf("plan mode printed an error line:\n%s", stdout)
+		}
+		absent(t, out)
 	})
 }

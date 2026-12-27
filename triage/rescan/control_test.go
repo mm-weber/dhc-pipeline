@@ -784,8 +784,8 @@ func checkEvidenceFile(t *testing.T, e Evidence, asked []ControlCheck) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.SchemaVersion != 2 {
-		t.Errorf("#%d: schema_version = %d, want 2", e.Issue, e.SchemaVersion)
+	if e.SchemaVersion != 3 {
+		t.Errorf("#%d: schema_version = %d, want 3", e.Issue, e.SchemaVersion)
 	}
 	for _, gone := range []string{"null", "bumped"} {
 		if strings.Contains(string(data), gone) {

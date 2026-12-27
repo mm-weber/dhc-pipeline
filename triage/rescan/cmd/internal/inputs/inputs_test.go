@@ -613,3 +613,51 @@ func TestLoadReattestRecord_RefusesALineCutOff(t *testing.T) {
 		t.Errorf("the error names the record and its line 2 as %q; got %q", record+":2:", err.Error())
 	}
 }
+
+// Req 6.79: no record file on a fetched status branch is a first run. One that
+// cannot be read is no record, and says why.
+func TestLoadSeen(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "seen-versions.json")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// notRead holds what is no record: no state, the reason, and nothing else.
+	notRead := func(name, got string, seen rescan.SeenBefore, note string) {
+		t.Helper()
+		if seen.State != "" || seen.Why != got || note != got || len(seen.Record.Entries) != 0 {
+			t.Errorf("%s: %+v, note %q, want no state and %q for both", name, seen, note, got)
+		}
+	}
+
+	if seen, note := LoadSeen(""); seen.State != "" || seen.Why != "no --seen-previous was given" || note != "" {
+		t.Errorf("no path: %+v, note %q", seen, note)
+	}
+	if seen, note := LoadSeen(path); seen.State != rescan.SeenNone || seen.Why != "" || note != "" {
+		t.Errorf("no file: %+v, note %q, want state %q", seen, note, rescan.SeenNone)
+	}
+	write(`{"schema_version":1,"reports_at":"2026-09-04T06:20:00Z","entries":[]}`)
+	seen, note := LoadSeen(path)
+	if seen.State != rescan.SeenRead || seen.Record.SchemaVersion != 1 || seen.Record.ReportsAt != "2026-09-04T06:20:00Z" || seen.Why != "" || note != "" {
+		t.Errorf("a record: %+v, note %q", seen, note)
+	}
+	write(`{"schema_version":2}`)
+	seen, note = LoadSeen(path)
+	notRead("another schema_version", "seen-versions.json: schema_version is 2, not 1", seen, note)
+
+	// A folder where the file should be: it is there and cannot be read.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seen, note = LoadSeen(path)
+	if !strings.HasPrefix(seen.Why, "seen-versions.json: ") {
+		t.Errorf("a folder: why %q, want it to start with the file's name", seen.Why)
+	}
+	notRead("a folder", seen.Why, seen, note)
+}

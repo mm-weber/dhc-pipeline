@@ -797,3 +797,301 @@ func TestParseSeenRecord_HoldsAskedToARecordsTime(t *testing.T) {
 		}
 	}
 }
+
+// -----------------------------------------------------------------------------
+// an entry that is not complete (Req 6.79)
+// -----------------------------------------------------------------------------
+
+// incomplete is a record before whose entry of #90 began after the issue was
+// filed, and holds what is given.
+func incomplete(versions ...SeenVersion) SeenBefore {
+	return recordBefore(SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-03T06:20:00Z", Complete: false, Versions: append([]SeenVersion{}, versions...)})
+}
+
+// What was reported before the entry began is unknown, so a version listed then
+// and not now would pass for repaired.
+func TestLifecycle_AnEntryThatIsNotCompleteShowsNoFix(t *testing.T) {
+	const (
+		notSince = "no fix shown: the versions CVE-2026-00090 was reported on are on record since "
+		notSeen  = " only and this issue was filed 2026-09-01, so a version reported before and no longer listed would not be seen"
+		gap      = "no fix shown: the record of the versions CVE-2026-00090 was reported on is complete until 2026-09-02 only, after that the scanner was not asked about every image of this issue for more than two days, so a version reported then and no longer listed would not be seen"
+	)
+	day := func(seen SeenBefore, lower string) LifecycleInputs {
+		return closing90(seen, comp("stdlib", lower), comp("stdlib", "go1.27.5"))
+	}
+
+	t.Run("the record does not reach back", func(t *testing.T) {
+		closesWith(t, decide(day(incomplete(), "go1.26.12")), "resolved:absent", notSince+"2026-09-03"+notSeen)
+	})
+	t.Run("a first run", func(t *testing.T) {
+		closesWith(t, decide(day(SeenBefore{State: SeenNone}, "go1.26.12")), "resolved:absent", notSince+"2026-09-05"+notSeen)
+	})
+	t.Run("not asked for more than two days", func(t *testing.T) {
+		seen := recordBefore(SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-01T06:20:00Z", Complete: false, Asked: "2026-09-02T06:20:00Z", Versions: []SeenVersion{}})
+		closesWith(t, decide(day(seen, "go1.26.12")), "resolved:absent", gap)
+	})
+	t.Run("a gap found on the closing day", func(t *testing.T) {
+		seen := onRecord()
+		seen.Record.Entries[0].Asked = "2026-09-02T06:20:00Z"
+		closesWith(t, decide(day(seen, "go1.26.12")), "resolved:absent", gap)
+	})
+	// Each of these closed resolved:fixed while grafana still held a version
+	// listed no more.
+	for _, tc := range []struct {
+		name  string
+		spoil func(*LifecycleInputs)
+	}{
+		{"after three days with a digest not examined", grafanaNotAttested},
+		{"after three days with an SBOM missing", cmWithoutSBOM},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			records := threeDays(t, tc.spoil)
+			if c := closeFor(t, decide(fourthDay(records[2])), 90); c.Label != "resolved:absent" {
+				t.Errorf("label = %s, want resolved:absent:\n%s", c.Label, c.Comment)
+			}
+		})
+	}
+	t.Run("filed long after a stale record", func(t *testing.T) {
+		in := day(recordAt("2026-08-10T06:20:00Z"), "go1.26.11")
+		in.Issues = []CVEIssue{issue90("2026-08-11T06:45:10Z")}
+		if c := closeFor(t, decide(in), 90); c.Label != "resolved:absent" {
+			t.Errorf("label = %s, want resolved:absent:\n%s", c.Label, c.Comment)
+		}
+	})
+	t.Run("a version on record says more", func(t *testing.T) {
+		seen := incomplete(SeenVersion{PURL: "pkg:golang/stdlib@1.26.11", First: "2026-09-03T06:31:00Z", Last: "2026-09-04T06:31:00Z"})
+		closesWith(t, decide(day(seen, "go1.26.11")), "resolved:absent",
+			"no fix shown: the scanner reported CVE-2026-00090 on a version found now and no longer lists it: go1.26.11 (sha256:cc46dc5b6979…; reported until 2026-09-04)")
+	})
+	t.Run("a version still reported says more", func(t *testing.T) {
+		closesWith(t, decide(day(incomplete(), "go1.26.12"), "pkg:golang/stdlib@1.26.12"), "resolved:absent",
+			"no fix shown: the scanner still reports CVE-2026-00090 on go1.26.12 (sha256:cc46dc5b6979…; HIGH, fixed in 1.26.12, 1.27.5)")
+	})
+}
+
+// -----------------------------------------------------------------------------
+// a record that was not read (Req 6.79)
+// -----------------------------------------------------------------------------
+
+// coveredAndReopened adds to a close day an issue that closes as covered, as in
+// TestLifecycle_CoveredWhereverListed, and one that reopens, as in
+// TestLifecycle_Reopen.
+func coveredAndReopened(in *LifecycleInputs) {
+	in.Digests[0].Reports = []TrivyReport{manifestReport(grafanaRepo, grafanaAmd, nil, exception("CVE-2026-39822"))}
+	in.Digests[1].Reports = []TrivyReport{manifestReport(cmRepo, cmAmd, []TrivyVuln{high("CVE-2026-56852")})}
+	in.Issues = append(in.Issues,
+		CVEIssue{Number: 26, ID: "CVE-2026-39822", State: "open", Images: []string{grafanaRepo + ":13-alpine3.23", cmRepo + ":1.21.0-alpine3.23"},
+			Packages: []Package{{Name: "stdlib", Installed: "v1.26.3"}}},
+		CVEIssue{Number: 39, ID: "CVE-2026-56852", State: "closed", Labels: []string{"cve", "resolved:fixed"}})
+}
+
+// evidenceFile is the evidence as the command writes it, and the record part of
+// its sbom, nil where the file has none.
+func evidenceFile(t *testing.T, e Evidence) (string, json.RawMessage) {
+	t.Helper()
+	data, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		SBOM struct {
+			Record json.RawMessage `json:"record"`
+		} `json:"sbom"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("%v:\n%s", err, data)
+	}
+	return string(data), file.SBOM.Record
+}
+
+// Without the record a version no longer listed cannot be told from a fix, and
+// a closed issue is not graded again: so the close waits.
+func TestLifecycle_ARecordNotReadHoldsTheClose(t *testing.T) {
+	const notFetched = "the status branch was not fetched"
+	unread := func(why, lower string) LifecycleInputs {
+		return closing90(SeenBefore{Why: why}, comp("stdlib", lower), comp("stdlib", "go1.27.5"))
+	}
+	heldFor := func(t *testing.T, a LifecycleActions, why string) {
+		t.Helper()
+		want := []KeptIssue{{90, "CVE-2026-00090", "the record of the versions CVE-2026-00090 was reported on was not read (" + why +
+			"), so a version no longer listed cannot be told from a fix and the close waits for the next run (Req 6.79)"}}
+		if len(a.Close) != 0 {
+			t.Errorf("closed: %+v", a.Close)
+		}
+		if !reflect.DeepEqual(a.Held, want) || !reflect.DeepEqual(a.Kept, want) {
+			t.Errorf("held %+v, kept %+v, want both %+v", a.Held, a.Kept, want)
+		}
+		if a.Seen != nil {
+			t.Errorf("record %+v, want none written", *a.Seen)
+		}
+	}
+
+	t.Run("not fetched", func(t *testing.T) {
+		heldFor(t, decide(unread(notFetched, "go1.26.12")), notFetched)
+	})
+	t.Run("no record", func(t *testing.T) {
+		const why = "seen-versions.json: schema_version is 2, not 1"
+		heldFor(t, decide(unread(why, "go1.26.12")), why)
+	})
+	t.Run("none handed over", func(t *testing.T) {
+		in := answered(unread(notFetched, "go1.26.12"))
+		in.Seen = SeenBefore{} // the helper would fill it
+		heldFor(t, Lifecycle(in), "none was handed over")
+	})
+	t.Run("no fix either way", func(t *testing.T) {
+		a := decide(unread(notFetched, "go1.26.11"), "pkg:golang/stdlib@1.26.11")
+		c := closesWith(t, a, "resolved:absent", "no fix shown: the scanner still reports CVE-2026-00090 on go1.26.11 (sha256:cc46dc5b6979…; HIGH, fixed in 1.26.12, 1.27.5)")
+		if len(a.Held) != 0 {
+			t.Errorf("held %+v, want nothing", a.Held)
+		}
+		if file, record := evidenceFile(t, c.Evidence); record != nil {
+			t.Errorf("the evidence file holds a record that was not read:\n%s", file)
+		}
+		if a.Seen != nil {
+			t.Errorf("record %+v, want none written", *a.Seen)
+		}
+	})
+	t.Run("what asks no version", func(t *testing.T) {
+		in := unread(notFetched, "go1.26.12")
+		coveredAndReopened(&in)
+		a := decide(in)
+		if len(a.Held) != 1 || a.Held[0].Number != 90 {
+			t.Errorf("held %+v, want #90 alone", a.Held)
+		}
+		c := closeFor(t, a, 26)
+		if c.Label != "resolved:accepted" {
+			t.Errorf("an exception is the covering artifact: accepted; got %+v", c)
+		}
+		for _, want := range []string{"Req 6.53", "triage/accepted-risk/grafana.yaml", "transfer: waiting on a grafana release", grafanaAmd[:19], "cert-manager-controller"} {
+			if !strings.Contains(c.Comment, want) {
+				t.Errorf("comment lacks %q:\n%s", want, c.Comment)
+			}
+		}
+		if len(a.Reopen) != 1 || a.Reopen[0].Number != 39 || !reflect.DeepEqual(a.Reopen[0].RemoveLabels, []string{"resolved:fixed"}) {
+			t.Fatalf("want #39 reopened, its resolved label removed; got %+v", a.Reopen)
+		}
+		for _, want := range []string{"Req 6.57", cmIdx[:19], cmAmd[:19], "HIGH", "trivy 0.72.0"} {
+			if !strings.Contains(a.Reopen[0].Comment, want) {
+				t.Errorf("reopen comment lacks %q:\n%s", want, a.Reopen[0].Comment)
+			}
+		}
+	})
+	t.Run("a reported day", func(t *testing.T) {
+		in := reportedDay()
+		in.Issues = []CVEIssue{issue90("2026-09-01T06:45:10Z")}
+		in.Seen = SeenBefore{}
+		a := Lifecycle(in) // not decide, which would hand over a record
+		kept := []KeptIssue{{90, "CVE-2026-00090", "reported on ghcr.io/mm-weber/dhc/grafana@sha256:cc46dc5b6979… (HIGH)"}}
+		if !reflect.DeepEqual(a.Kept, kept) || len(a.Held) != 0 || len(a.Close) != 0 {
+			t.Errorf("kept %+v, held %+v, close %+v, want only %+v", a.Kept, a.Held, a.Close, kept)
+		}
+		if len(a.Checks) != 2 {
+			t.Errorf("checks %+v, want the two documents", a.Checks)
+		}
+		if a.Seen != nil {
+			t.Errorf("record %+v, want none written", *a.Seen)
+		}
+	})
+}
+
+// -----------------------------------------------------------------------------
+// the evidence file says what the record held (Req 6.79, 6.72)
+// -----------------------------------------------------------------------------
+
+// A reader of the file must see what the record held when the label was chosen.
+func TestLifecycle_ACloseCarriesWhatTheRecordHeld(t *testing.T) {
+	const (
+		kept   = `{"since":"2026-09-02T06:20:00Z","complete":true,"asked":"2026-09-04T06:20:00Z","versions":2}`
+		onCM   = `{"manifest":"sha256:42a9c93208a95fab3c78dbecf68b4f4a505da1ef05fc4deb2d0aaaaaaaaaaaaa",`
+		onGraf = `{"manifest":"sha256:cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170",`
+		found  = `[` + onCM + `"version":"go1.27.5","purl":"pkg:golang/stdlib@1.27.5","answer":"not reported"},` +
+			onGraf + `"version":"go1.26.11","purl":"pkg:golang/stdlib@1.26.11","answer":"not reported","reported_until":"2026-09-04T06:31:00Z"},` +
+			onGraf + `"version":"go1.27.5","purl":"pkg:golang/stdlib@1.27.5","answer":"not reported"}]`
+	)
+	day := func(seen SeenBefore, lower string) LifecycleInputs {
+		return closing90(seen, comp("stdlib", lower), comp("stdlib", "go1.27.5"))
+	}
+	// file is #90's evidence file and its record part, held to schema 3 and to
+	// no null.
+	file := func(t *testing.T, a LifecycleActions) (string, json.RawMessage) {
+		t.Helper()
+		e := closeFor(t, a, 90).Evidence
+		data, record := evidenceFile(t, e)
+		if e.SchemaVersion != 3 {
+			t.Errorf("schema_version = %d, want 3", e.SchemaVersion)
+		}
+		if strings.Contains(data, "null") {
+			t.Errorf("the evidence file holds null:\n%s", data)
+		}
+		return data, record
+	}
+	// written holds the record to its text: its keys in order, asked left out
+	// where empty.
+	written := func(t *testing.T, got json.RawMessage, want string) {
+		t.Helper()
+		if string(got) != want {
+			t.Errorf("record %s\nwant %s", got, want)
+		}
+	}
+	same := func(t *testing.T, got json.RawMessage, want string) {
+		t.Helper()
+		if got == nil {
+			t.Fatalf("the evidence file lacks %s", want)
+		}
+		if !reflect.DeepEqual(parsedJSON(t, got), parsedJSON(t, []byte(want))) {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+
+	t.Run("a version on record", func(t *testing.T) {
+		data, record := file(t, decide(day(onRecord(), "go1.26.11")))
+		written(t, record, kept)
+		var e struct {
+			SBOM struct {
+				Packages []struct {
+					Found json.RawMessage `json:"found"`
+				} `json:"packages"`
+			} `json:"sbom"`
+		}
+		if err := json.Unmarshal([]byte(data), &e); err != nil || len(e.SBOM.Packages) != 1 {
+			t.Fatalf("%v: want one package under sbom.packages:\n%s", err, data)
+		}
+		same(t, e.SBOM.Packages[0].Found, found)
+	})
+	t.Run("a fixed close", func(t *testing.T) {
+		data, record := file(t, decide(day(onRecord(), "go1.26.12")))
+		written(t, record, kept)
+		if strings.Contains(data, "reported_until") {
+			t.Errorf("reported_until on a version not on record:\n%s", data)
+		}
+	})
+	t.Run("an entry not complete", func(t *testing.T) {
+		_, record := file(t, decide(day(incomplete(), "go1.26.12")))
+		written(t, record, `{"since":"2026-09-03T06:20:00Z","complete":false,"versions":0}`)
+	})
+	t.Run("the scanner not asked", func(t *testing.T) {
+		in := closing90(onRecord(), comp("google.golang.org/grpc", "v1.83.1"))
+		in.SBOMs[cmAmd] = []SBOMComponent{comp("golang.org/x/crypto", "v0.54.0")}
+		a := decide(in)
+		if c := closeFor(t, a, 90); c.Label != "resolved:removed" {
+			t.Errorf("label = %s, want resolved:removed", c.Label)
+		}
+		if data, record := file(t, a); record != nil {
+			t.Errorf("a record on a close graded without the scanner:\n%s", data)
+		}
+	})
+	t.Run("coverage and reopen", func(t *testing.T) {
+		in := day(onRecord(), "go1.26.12")
+		coveredAndReopened(&in)
+		a := decide(in)
+		if len(a.Reopen) != 1 {
+			t.Fatalf("want one reopen, got %+v", a.Reopen)
+		}
+		for _, e := range []Evidence{closeFor(t, a, 26).Evidence, a.Reopen[0].Evidence} {
+			data, _ := evidenceFile(t, e)
+			if strings.Contains(data, `"record"`) || strings.Contains(data, "null") {
+				t.Errorf("#%d: the evidence file holds a record or null:\n%s", e.Issue, data)
+			}
+		}
+	})
+}

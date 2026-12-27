@@ -595,6 +595,14 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 			hold("the control check gave no answer for manifest(s) " + strings.Join(g.waiting, ", ") + ", so nothing is graded and the close waits for the next run (Req 6.78)")
 			continue
 		}
+		if g.unrecorded {
+			why := in.Seen.Why
+			if why == "" {
+				why = "none was handed over"
+			}
+			hold("the record of the versions " + is.ID + " was reported on was not read (" + why + "), so a version no longer listed cannot be told from a fix and the close waits for the next run (Req 6.79)")
+			continue
+		}
 		out.Close = append(out.Close, CloseAction{Number: is.Number, ID: is.ID, Label: evidence.Label,
 			RemoveLabels: without(in.resolvedLabels(is.Labels), evidence.Label), Comment: comment, Evidence: evidence})
 	}
@@ -771,6 +779,9 @@ func closeCovered(is CVEIssue, sightings []sighting, examined []digestRef, scann
 func closeAbsent(is CVEIssue, sightings []sighting, examined []digestRef, scanner Scanner, in LifecycleInputs, seen seenView) (Evidence, string, grading) {
 	g := absentGrade(is, examined, in, seen)
 	e := absentEvidence(is, in.labelFor(g.grade), examined, sightings, scanner, in, g)
+	if seen.read && len(g.checks) > 0 {
+		e.SBOM.Record = &RecordEvidence{Since: seen.entry.Since, Complete: seen.entry.Complete, Asked: seen.entry.Asked, Versions: len(seen.entry.Versions)}
+	}
 	reason := fmt.Sprintf("Closed by the rescan on evidence, not a decision (Req 6.52, 6.54): %s appears, reported or suppressed, in no supported digest's attested scan report today.", is.ID)
 	return e, commentOf(reason, g.lines, e, in.EvidenceLines), g
 }
