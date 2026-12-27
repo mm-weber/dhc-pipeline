@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] seen-versions_20261226: The versions a finding was reported on, kept while its issue is open, so that a silence on one of them is not read as a fix
+
+**Description:** A close is graded `resolved:fixed` when the scanner still reports the finding on the version the issue recorded and on no version found (Req 6.78). An issue records one version per package and its images hold several: #550 records `stdlib` v1.27.4, and grafana also holds go1.26.11 and go1.27.3, both reported on 2026-12-27. If the database stops listing go1.26.11 while grafana keeps it (made up; real for CVE-2026-97050, where 1.26.11 is not listed), the close reads `resolved:fixed` though nobody touched that version. The pipeline will keep, per open cve issue, every package URL its scanner reported the finding on, in one file on the status branch, `seen-versions.json`, filled each day by asking the scanner the documents the close would ask. At the close a version on that record that is still held and no longer reported shows no fix; an entry that does not cover the issue's whole open time shows none either; a record that cannot be read holds the close. A row of the status data, the candidate, does not live until the close: a month's first run leaves 9 of 57 real rows. Measured on a prototype with Trivy 0.77.0 on two real SBOMs (Req 6.79 added, one phrase each of 6.56 and 6.78 reworded; task 26.9). Two open questions for the owner, each drafted to its recommendation.
+**Priority:** high (the owner, 2026-12-26: the verdict on an image and its reason are the main value of this project, and a wrong "fixed" is the worst outcome; no wrong live grade is known; five open issues are graded by this when they close)
+**Folder:** [./tracks/seen-versions_20261226/](./tracks/seen-versions_20261226/)
+
+---
+
 ### [~] seed-positions_20261226: The positions a new catalogue starts with
 
 **Description:** RFC 0003 names three positions a copy of `catalogue-policy.yaml` inherits without their reasons: `release.provenance`, `release.fail_closed` and `consumers.gating`. Decisions already taken answer all three (`required`, off, off), and one value differs from this repository's, so no second file is drafted: each switch's comment is to state the position a new catalogue starts with and its reason, the records of five drills leave the comments for the ledger rows that hold them, and the manual's section for a copy names the provenance mode as the fifth thing a person sets. Three copies of the tree run through every validate step found two test suites that fail where a catalogue turns `consumers.gating` on; each is to set the switch in its own sandbox. No criterion added; two pull requests, the track first (Req 7.7, 7.11, 2.28, 9.19, 9.12, 9.13; task group 31; step 6 of RFC 0003's proposal)
