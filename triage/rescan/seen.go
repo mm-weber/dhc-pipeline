@@ -10,6 +10,23 @@ import (
 	"time"
 )
 
+// seenTime is the one spelling of a time in the record, so that two of them
+// compare as text.
+const seenTime = "2006-01-02T15:04:05Z"
+
+// SeenBefore is the record of the run before, as it was handed over. The zero
+// value is a record that was not read.
+type SeenBefore struct {
+	State  string // SeenRead or SeenNone
+	Record SeenRecord
+	Why    string // why it was not read
+}
+
+const (
+	SeenRead = "read"
+	SeenNone = "none" // the status branch was fetched and holds no record
+)
+
 type SeenRecord struct {
 	SchemaVersion int         `json:"schema_version"`
 	ReportsAt     string      `json:"reports_at"`
@@ -30,12 +47,43 @@ type SeenVersion struct {
 	Last  string `json:"last"`
 }
 
-// isSeenTime holds a time of the record to one spelling, so that two of them
-// compare as text. Parsing alone also takes a fraction and a one-digit hour.
+// isSeenTime holds a time of the record to that spelling. Parsing alone also
+// takes a fraction and a one-digit hour.
 func isSeenTime(s string) bool {
-	const layout = "2006-01-02T15:04:05Z"
-	t, err := time.Parse(layout, s)
-	return err == nil && t.Format(layout) == s
+	t, err := time.Parse(seenTime, s)
+	return err == nil && t.Format(seenTime) == s
+}
+
+// reportsAt is the latest time a scan report of this run was made. A report
+// whose CreatedAt is missing or no time is passed over. With none left it is
+// empty, and then no record is written.
+func reportsAt(digests []SupportedDigest) string {
+	latest := ""
+	for _, d := range digests {
+		for _, r := range d.Reports {
+			t, err := time.Parse(time.RFC3339, r.CreatedAt)
+			if err != nil {
+				continue
+			}
+			// UTC can carry a time out of the years the record can spell.
+			if at := t.UTC().Format(seenTime); isSeenTime(at) && at > latest {
+				latest = at
+			}
+		}
+	}
+	return latest
+}
+
+// entryFor is the open issue's entry on the record before, else one that begins
+// now. Its versions are a copy, so the record handed in stays as it was.
+func (b SeenBefore) entryFor(is CVEIssue, now string) SeenEntry {
+	for _, e := range b.Record.Entries {
+		if e.Issue == is.Number && e.ID == is.ID {
+			e.Versions = append([]SeenVersion{}, e.Versions...)
+			return e
+		}
+	}
+	return SeenEntry{Issue: is.Number, ID: is.ID, Since: now, Versions: []SeenVersion{}}
 }
 
 // ParseSeenRecord refuses whatever lacks a part: read half, a record would hide

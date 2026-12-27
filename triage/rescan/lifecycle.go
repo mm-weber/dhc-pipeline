@@ -168,6 +168,7 @@ type LifecycleInputs struct {
 	EvidenceLines int // the most evidence lines a comment shows (catalogue-policy.yaml, triage.comment_evidence_lines)
 
 	Control map[string]ControlAnswer // the scanner's answers to the control documents, by ControlCheck.Key (Req 6.78)
+	Seen    SeenBefore               // the record of the versions reported, as the run before left it (Req 6.79)
 }
 
 // ControlCheck is one control document the decision wants asked: one issue on
@@ -232,6 +233,7 @@ type LifecycleActions struct {
 	Kept    []KeptIssue     `json:"kept"`
 	Held    []KeptIssue     `json:"held"` // the actions kept because evidence on a manifest was missing today (FR-4)
 	Checks  []ControlCheck  `json:"-"`    // what the closes on absence ask the scanner (Req 6.78)
+	Seen    *SeenRecord     `json:"-"`    // the record to write; nil when none is to be written (Req 6.79)
 }
 
 const grades = "fixed removed not_affected accepted absent"
@@ -482,10 +484,19 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		}
 	}
 
+	// Without a record before there is nothing to carry, and without a scan
+	// report no time to date the record by.
+	if at := reportsAt(in.Digests); in.Seen.State != "" && at != "" {
+		out.Seen = &SeenRecord{SchemaVersion: 1, ReportsAt: at, Entries: []SeenEntry{}}
+	}
+
 	// open issues: close on evidence, or keep with the reason
 	for _, is := range in.Issues {
 		if is.State != "open" {
 			continue
+		}
+		if out.Seen != nil {
+			out.Seen.Entries = append(out.Seen.Entries, in.Seen.entryFor(is, out.Seen.ReportsAt))
 		}
 		var reportedAt []string
 		for _, s := range sightings[is.ID] {
@@ -633,6 +644,9 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	sort.Slice(out.Kept, func(i, j int) bool { return out.Kept[i].Number < out.Kept[j].Number })
 	sort.Slice(out.Held, func(i, j int) bool { return out.Held[i].Number < out.Held[j].Number })
 	sort.SliceStable(out.Checks, func(i, j int) bool { return out.Checks[i].Issue < out.Checks[j].Issue })
+	if out.Seen != nil {
+		sort.Slice(out.Seen.Entries, func(i, j int) bool { return out.Seen.Entries[i].Issue < out.Seen.Entries[j].Issue })
+	}
 	return out
 }
 
