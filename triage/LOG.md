@@ -7543,6 +7543,105 @@ always asked as `%2B`.
 graded this way (ledger row 6.78). A control gone silent, a version not read and
 a held close are proved by test, the held one also in the run above.
 
+## 2026-12-26: the positions a new catalogue starts with, rehearsed on copies of this tree (task 31.2)
+
+*Images: none (the repository's own files). Req 7.7, 2.28, 9.19, 9.12, 9.13.
+Step 6 of RFC 0003's proposal and its open question 2; conductor track
+seed-positions_20261226, specified with #611.*
+
+**The question.** RFC 0003 named three positions a copy of
+`catalogue-policy.yaml` inherits without their reasons, `release.provenance`,
+`release.fail_closed` and `consumers.gating`, and proposed a second file, a
+seed, with the positions the product stands for.
+
+**The answer, from decisions already taken.**
+
+| Switch | Here | A new catalogue | Decided where |
+|---|---|---|---|
+| `release.provenance` | `report` | `required` | design Decision 15; the owner's call of 2026-10-28 for the successor (task 12.1) |
+| `release.fail_closed` | `false` | `false` | design Decision 6, option A |
+| `consumers.gating` | `false` | `false` | design Decision 10 |
+
+One value differs. This repository stays at `report`: the digests it released
+before 2026-11-18 carry no provenance statement and none can be attested
+after the fact (`SECURITY.md`, "SLSA Build level"). On this day the status
+issue #479 (rescan run 51953877636) read "21 of 21 supported digests and
+platform manifests carry an admissible SLSA provenance attestation (mode
+report, Req 2.29)".
+
+**What was written.** No second file. Each of the three switches says in its
+comment which position a new catalogue starts with and why. The comments of
+five switches recorded a drill with its run (`fail_closed`, `publish_policy`,
+`page`, `provenance`, `kev_ceiling`); each now names the ledger rows that hold
+the run. The file's parsed content equals what it was: no value changed. The
+manual's section for a copy names the provenance mode as the fifth thing a
+person sets.
+
+**The rehearsal.** Three copies of main 57512cf8, the tracked files alone,
+each run through every step of validate's three jobs in the devcontainer: 145
+steps. The step "renovate validator signatures" was left out, since its host
+cannot be reached from there.
+
+| Copy | exit 0 | not run | exit 1 |
+|---|---|---|---|
+| unchanged | 143 | 2 | 0 |
+| `release.provenance: required`, then `scripts/render-verification.sh` | 143 | 2 | 0 |
+| `required`, `release.fail_closed: true`, `consumers.gating: true`, rendered | 141 | 2 | 2 |
+
+The two steps not run need a pull request's base: "active-set coherence and
+scope (Req 1.16, 1.18, 1.19)" and "published pairs leave recorded, published
+VEX claims stay, compat review dates move with a decision (F8, F17, F23)".
+
+On the second copy `scripts/render-verification.sh --check` first named
+`policies/verify-catalogue-images.yaml`, `README.md` and
+`docs/user-manual.md` as differing from their rendered form. The rendering
+wrote 17 lines and took 4 away; the policy gained the attestation
+`provenance` and the rule whose message is "no SLSA provenance attestation
+from the releaser with the five declared values (Req 2.28)", and the check
+passed. `scripts/release-policy.sh . check` printed `release-policy:
+public=true fail_closed=false publish_policy=on-change page=true
+provenance=required schedule="47 4 * * *" 2 platform(s): linux/amd64,
+linux/arm64`.
+
+**What the third copy found.** Two steps were red, both suites of this
+repository and neither a script they test:
+
+| Step | Result | First line |
+|---|---|---|
+| vex-portability block unit tests (Req 9.12) | 1 case failed | `FAIL exit` |
+| consumer-smoke unit tests (Req 9.13) | 8 cases failed | `FAIL good day` |
+
+Each suite copies the live policy file into its sandbox and its cases assume
+that `consumers.gating` is off. With the switch on, the script under test did
+what the switch asks: `::error::vex-portability: smoke
+ghcr.io/acme/dhc/grafana@sha256:aaaa: CVE-2026-2002
+(pkg:apk/alpine/libssl3@3.5.7-r1) suppressed by trivy is reported by grype
+(consumers.gating is true)`. So a catalogue that turns the switch on, which
+the policy file calls a fork switch, would have found validate red at both
+steps. `release.fail_closed: true` turned no step red.
+
+**The correction.** Each of the two suites now sets its sandbox copy of the
+policy file to `gating: false` right after the copy, and stops by name when
+no single such line is there. No case was removed or changed. With the live
+switch off and with it on, `scripts/vex-portability_test.sh` passes its 15
+cases and `scripts/consumer-smoke_test.sh` its 65.
+`scripts/portability-step_test.sh` (33 cases) and
+`scripts/vex-consumer_test.sh` (52), which copy the policy file too, pass
+in both places unchanged.
+
+**After it.** A fourth copy, of main 57512cf8 with the track and the
+correction, all three switches strict and rendered, run alone through the
+same 145 steps: 143 exit 0, 2 not run, none exit 1. `scripts/release-policy.sh . check` printed
+`release-policy: public=true fail_closed=true publish_policy=on-change
+page=true provenance=required schedule="47 4 * * *" 2 platform(s):
+linux/amd64, linux/arm64`.
+
+**A detour, not a finding.** The three copies ran side by side. On the third
+the step "rescan reads lint unit tests" failed once: its case R6 checks that
+no `sleep 30` it started is left running, and saw the two other runs' own
+("pid(s) 196907 196909"). Run again alone on that copy it passed, "all
+lint-rescan-reads tests passed"; the table counts that run.
+
 ## 2026-12-27: the notice on each Go binary names every advisory, read live on a drill pull request (task 30.2)
 
 *Images: grafana, read only; no statement recorded. Req 6.77.*

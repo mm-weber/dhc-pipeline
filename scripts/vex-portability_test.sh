@@ -15,6 +15,11 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 
 SB=$(mktemp -d); mkdir -p "$SB/root"; cp "$ROOT/catalogue-policy.yaml" "$SB/root/"
+# The cases start with the gating switch off, so the sandbox copy is set to
+# off whatever the live file declares: a catalogue that turns the switch on
+# must not get a red suite (found on 2026-12-26 on a copy with the switch on).
+sed -i 's/^  gating: .*$/  gating: false/' "$SB/root/catalogue-policy.yaml"
+[ "$(grep -c '^  gating: false$' "$SB/root/catalogue-policy.yaml")" -eq 1 ] || { echo "FAIL the sandbox policy file has no single consumers.gating line to set to false: the suite ends here"; exit 1; }
 row() { # consumer vuln key suppressed by status
   printf '{"consumer":"%s","vulnerability":"%s","purl":"%s","key":"%s","suppressed":%s,"by":"%s","status":"%s"}\n' "$1" "$2" "$3" "$3" "$4" "$5" "$6"
 }

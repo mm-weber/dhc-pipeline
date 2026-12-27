@@ -15,26 +15,26 @@ release:
   # private). Flipped true at the 2026-08-13 public release.
   public: true
   # Req 2.12/2.13: off = an uncovered finding releases as under_investigation;
-  # on = sign nothing, tag nothing, red run. Drill 16.9 (track
-  # fail-closed-release_20261027) turned it on for one dispatched build of
-  # drill-app, whose HIGH was uncovered (run 40691384018, 2026-10-28): the
-  # gate refused the release by name and the digest stays frozen; off again
-  # here the same day (LOG 2026-10-27).
+  # on = sign nothing, tag nothing, red run. A new catalogue starts with off,
+  # the product's position (design Decision 6, option A): a rebuild that
+  # carries fixes is not held back by a finding nobody has decided yet, and
+  # the release says so in its attested statement, in the status and in an
+  # issue. On is for a catalogue whose consumers would sooner keep the
+  # previous digest than receive one with an undecided finding. A pull
+  # request is refused on such a finding whatever this switch says (its scan
+  # gate, design Decision 5). Shown live in both positions (ledger rows 2.12
+  # and 2.13).
   fail_closed: false
   # Req 2.15/2.17: on-change discards a scheduled rebuild whose package set
-  # equals the published one; always publishes every rebuild. Drill 16.13
-  # (track switches_20261030) set it to always for one scheduled rebuild,
-  # run 41302227631 of 2026-11-01, which published every active definition
-  # whatever the comparator said; on-change again here (LOG 2026-11-01).
+  # equals the published one; always publishes every rebuild. Shown live in
+  # both positions (ledger rows 2.15 and 2.17).
   publish_policy: on-change
   # Req 6.61/6.62: on = the rescan renders the catalogue page and deploys it
   # with the day's status JSON to this repository's GitHub Pages site, an
   # artifact deployment (no commit), and fails by name when Pages is off or
   # the served data is not the run's. A fork without Pages turns it off and
-  # its rescan stays green (design Decision 12; register row M23). Drill
-  # 16.13 (track switches_20261030) turned it off for one scheduled rescan,
-  # run 41311884446 of 2026-11-01, the page job skipped and the served page
-  # left with the previous day's data; on again here (LOG 2026-11-01).
+  # its rescan stays green (design Decision 12; register row M23). Shown
+  # live in both positions (ledger rows 6.61 and 6.62).
   page: true
   # Req 2.30/7.7: the SLSA provenance mode, one of three (design Decision
   # 15). off = no provenance is attested, a digest releases with every other
@@ -50,12 +50,16 @@ release:
   # no tag (Req 2.9). Written unquoted and in lower case: a bare off is a
   # boolean to one of the two YAML readers in play, so
   # scripts/release-policy.sh returns the text as written and refuses
-  # anything outside the three. Task 18.7 (track slsa-build-l2_20261028,
-  # Decision 13's switch rule) set it to off for one dispatched release,
-  # build run 44763409487 of 2026-11-20 (valkey-compat released with its
-  # signature and every other attestation and no provenance statement), and
-  # one rescan, run 44764641823, whose status said that provenance is off;
-  # report again here the same day.
+  # anything outside the three. A new catalogue starts with required: every
+  # digest it releases carries provenance from its first release on, so the
+  # rendered policy can demand it and its security policy may claim Build L2
+  # (Req 9.19). This repository stands at report: the digests it released
+  # before 2026-11-18 carry no provenance statement and none can be attested
+  # after the fact, so required would refuse them here (SECURITY.md, "SLSA
+  # Build level"). After an edit of this value scripts/render-verification.sh
+  # renders the policy and the consumer recipe again (Req 7.9). Off and
+  # report are shown live (ledger rows 2.30 and 2.29); required is carried to
+  # the successor (row 2.28).
   provenance: report
   # Req 2.14's daily rebuild cron; task 9.2 wires it into build.yml as the
   # literal GitHub requires, and lint-workflow-policy keeps the two equal.
@@ -295,11 +299,8 @@ triage:
     HIGH: 90d
   # A finding listed in CISA KEV is being exploited: its exception ceiling,
   # whatever the severity (Req 6.50), and the clock an undecided listed
-  # finding's age is measured against (Req 6.47). Drill 16.5 (track
-  # over-ceiling_20261027) lowered it to one day for one dispatched rescan
-  # reading the kev-synthetic feed (run 40578319282, 2026-10-27), which
-  # published the drill definition's undecided HIGH over its ceiling; the
-  # value is restored here the same day (LOG 2026-10-27).
+  # finding's age is measured against (Req 6.47). Shown live with the value
+  # lowered to one day (ledger rows 6.46 and 6.47).
   kev_ceiling: 14d
   # The rescan reports every exception lapsing within this window (Req 6.10).
   expiry_warning: 14d
@@ -398,8 +399,13 @@ feeds:
 # `gating` switch, off here, is what a fork flips to fail a run on a
 # divergence (design Decision 10's rejected-for-now option): the PR leg's
 # "VEX portability gate", the rescan's portability step and the consumer
-# smoke test each fail on it (finding F34). A block that was not written
-# fails all three whatever the switch says (finding F33). The
+# smoke test each fail on it (finding F34). A new catalogue starts with off,
+# the product's position (design Decision 10): a statement is written for
+# the authoritative scanner's matcher, and whether it lands in another
+# scanner is a measurement, named in the block and stopping nothing. On is
+# for a catalogue that promises its statements to every listed scanner. A
+# block that was not written fails all three whatever the switch says
+# (finding F33). The
 # authoritative consumer is trivy by name (Req 6.1 as amended by review D5):
 # the gate is built on Trivy's ignore file and suppressed-finding
 # reporting, so marking another consumer authoritative is a refusal until a
