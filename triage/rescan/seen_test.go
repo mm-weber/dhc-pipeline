@@ -355,3 +355,82 @@ func TestLifecycle_AReportedIssueIsAskedAndRecorded(t *testing.T) {
 		}
 	}
 }
+
+// -----------------------------------------------------------------------------
+// when an entry is complete (Req 6.79)
+// -----------------------------------------------------------------------------
+
+// closeDay is a day on which no report names #90's finding: cert-manager holds
+// go1.27.5 and grafana what the test gives it.
+func closeDay(grafana ...SBOMComponent) LifecycleInputs {
+	in := baseLifecycle()
+	in.SBOMs[grafanaAmd] = grafana
+	in.SBOMs[cmAmd] = []SBOMComponent{comp("stdlib", "go1.27.5")}
+	return in
+}
+
+// A complete entry covers the issue's whole open time. Only an issue filed
+// after the record before was made can be shown to have no earlier one.
+func TestLifecycle_AnEntryIsCompleteForAnIssueFiledAfterTheRecordBefore(t *testing.T) {
+	const after = "2026-09-04T06:45:10Z"
+	fixedDay := func() LifecycleInputs { return closeDay(comp("stdlib", "go1.26.12"), comp("stdlib", "go1.27.5")) }
+	for _, tc := range []struct {
+		name     string
+		seen     SeenBefore
+		filed    string
+		day      func() LifecycleInputs
+		complete bool
+		label    string // of #90's close, where the row names one
+	}{
+		{"a first run", SeenBefore{State: SeenNone}, after, reportedDay, false, ""},
+		{"filed after the record before", recordBefore(), after, reportedDay, true, ""},
+		{"filed after it and closing", recordBefore(), after, fixedDay, true, "resolved:fixed"},
+		{"filed long before it", recordBefore(), "2026-08-01T07:00:00Z", reportedDay, false, ""},
+		{"filed in the record's own second", recordBefore(), "2026-09-04T06:20:00Z", reportedDay, false, ""},
+		{"the filing time unknown", recordBefore(), "", reportedDay, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tc.day()
+			in.Issues = []CVEIssue{issue90(tc.filed)}
+			in.Seen = tc.seen
+			a := decide(in, "pkg:golang/stdlib@1.26.11")
+			e := entryOf(t, a, 90)
+			if e.Complete != tc.complete {
+				t.Errorf("complete = %t, want %t: %+v", e.Complete, tc.complete, e)
+			}
+			if e.Since != "2026-09-05T06:20:00Z" {
+				t.Errorf("since = %q, want 2026-09-05T06:20:00Z", e.Since)
+			}
+			if tc.label != "" {
+				if c := closeFor(t, a, 90); c.Label != tc.label {
+					t.Errorf("label = %s, want %s:\n%s", c.Label, tc.label, c.Comment)
+				}
+			}
+		})
+	}
+}
+
+// A time no scan was made at would date the record before every issue, and each
+// new entry would read complete.
+func TestReportsAt_PassesOverWhatIsNoScanTime(t *testing.T) {
+	at := func(times ...string) []SupportedDigest {
+		var d SupportedDigest
+		for _, created := range times {
+			d.Reports = append(d.Reports, TrivyReport{CreatedAt: created})
+		}
+		return []SupportedDigest{d}
+	}
+	for _, tc := range []struct {
+		digests []SupportedDigest
+		want    string
+	}{
+		{at("0001-01-01T00:00:00Z"), ""},
+		{at("", "yesterday", "2026-09-05"), ""},
+		{at("2026-09-05T06:20:00Z", "2026-09-05T08:19:00.5+02:00", ""), "2026-09-05T06:20:00Z"},
+		{at("2026-09-05T06:20:00Z", "2026-09-05T08:21:00.5+02:00"), "2026-09-05T06:21:00Z"},
+	} {
+		if got := reportsAt(tc.digests); got != tc.want {
+			t.Errorf("reportsAt(%+v) = %q, want %q", tc.digests, got, tc.want)
+		}
+	}
+}

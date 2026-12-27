@@ -57,14 +57,15 @@ func isSeenTime(s string) bool {
 }
 
 // reportsAt is the latest time a scan report of this run was made. A report
-// whose CreatedAt is missing or no time is passed over. With none left it is
-// empty, and then no record is written.
+// whose CreatedAt is missing, no time or Go's zero time is passed over: a record
+// dated in year 1 would make every issue count as filed after it. With none left
+// it is empty, and then no record is written.
 func reportsAt(digests []SupportedDigest) string {
 	latest := ""
 	for _, d := range digests {
 		for _, r := range d.Reports {
 			t, err := time.Parse(time.RFC3339, r.CreatedAt)
-			if err != nil {
+			if err != nil || t.IsZero() {
 				continue
 			}
 			// UTC can carry a time out of the years the record can spell.
@@ -77,7 +78,10 @@ func reportsAt(digests []SupportedDigest) string {
 }
 
 // entryFor is the open issue's entry on the record before, else one that begins
-// now. Its versions are a copy, so the record handed in stays as it was.
+// now. Its versions are a copy, so the record handed in stays as it was. A new
+// one is complete only where the record before was read and the issue was filed
+// after its scan reports were made: an older issue may have been reported on a
+// version that nothing wrote down.
 func (b SeenBefore) entryFor(is CVEIssue, now string) SeenEntry {
 	for _, e := range b.Record.Entries {
 		if e.Issue == is.Number && e.ID == is.ID {
@@ -85,7 +89,10 @@ func (b SeenBefore) entryFor(is CVEIssue, now string) SeenEntry {
 			return e
 		}
 	}
-	return SeenEntry{Issue: is.Number, ID: is.ID, Since: now, Versions: []SeenVersion{}}
+	filed, filedOK := parseTime(is.Filed)
+	before, beforeOK := parseTime(b.Record.ReportsAt)
+	complete := b.State == SeenRead && filedOK && beforeOK && filed.After(before)
+	return SeenEntry{Issue: is.Number, ID: is.ID, Since: now, Complete: complete, Versions: []SeenVersion{}}
 }
 
 // with is the entry with a package URL reported at that time, its versions
