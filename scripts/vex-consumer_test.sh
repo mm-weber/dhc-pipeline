@@ -17,6 +17,9 @@ fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/  
 SB=$(mktemp -d)
 mkdir -p "$SB/bin" "$SB/vex" "$SB/root"
 cp "$ROOT/catalogue-policy.yaml" "$SB/root/"
+# The range is the sandbox's own: case 3 needs a severity outside it, whatever
+# this catalogue declares (Req 6.49).
+sed -i 's/^  aperture: .*/  aperture: [CRITICAL, HIGH]/' "$SB/root/catalogue-policy.yaml"
 echo '{"@context":"https://openvex.dev/ns/v0.2.0","statements":[]}' > "$SB/vex/doc.openvex.json"
 
 # A trivy report the way scan-image.sh writes one: reported findings, one
