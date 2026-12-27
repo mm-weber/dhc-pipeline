@@ -6,6 +6,7 @@ package rescan
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -122,6 +123,8 @@ type Inputs struct {
 	Existing  map[string]bool
 	// BodyBudget is the most bytes a body takes; zero means IssueBodyBudget.
 	BodyBudget int
+	// Releases is <repository>@<platform manifest> to its full release tags (ParseReleases, Req 6.75).
+	Releases map[string][]string
 }
 
 // Aggregate collapses all HIGH/CRITICAL vulns across reports into one Finding
@@ -554,6 +557,10 @@ func parseKEVItems(data []byte) ([]KEVItem, error) {
 		return nil, fmt.Errorf("KEV catalogue: 'count' is %d but 'vulnerabilities' holds %d entries", *cat.Count, len(cat.Vulnerabilities))
 	}
 	return cat.Vulnerabilities, nil
+}
+
+func ParseReleases(data []byte) (map[string][]string, error) {
+	return nil, errors.New("not built")
 }
 
 func ParseExisting(data []byte) (map[string]bool, error) { // input is a JSON array of CVE strings -> set{cve:true}
