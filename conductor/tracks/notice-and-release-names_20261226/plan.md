@@ -3,7 +3,7 @@
 **Track ID:** notice-and-release-names_20261226
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-26
-**Status:** [~] phase 0 written; nothing is built
+**Status:** [~] phases 0 and 1 built; phase 2 is next
 
 ## Overview
 
@@ -23,15 +23,15 @@ Files: `scripts/go-function-notice.sh` and `scripts/go-function-notice_test.sh` 
 
 Changed on 2026-12-26 after a review by four roles and the owner's yes to its four trade-offs (the deviations log names each).
 
-- [ ] **1.1 RED and GREEN: every row named** (FR-1). Input: a report with one binary and three rows, `GO-2026-9901` (alias `CVE-2026-999674`, listed functions present), `GO-2026-9902` (no alias, no listed package present) and `x_DHC-2026-137181` (aliases `CVE-2026-137181, GHSA-637h-v79h-mvqf`, as its entry has them, listed functions present). Assert the whole line: today's text up to `0 not measured`, then `; x_DHC-2026-137181 (CVE-2026-137181, GHSA-637h-v79h-mvqf): listed functions present; GO-2026-9902: no listed package present; GO-2026-9901 (CVE-2026-999674): listed functions present`
-- [ ] **1.2 RED and GREEN: the reason stays in the report** (FR-1). A row `not measured: the part for a | b; c names 3 not measured`: the notice reads `<id>: not measured`, and the `|` shifts no column
-- [ ] **1.3 RED and GREEN: what does not fit is counted** (FR-2). 100 rows; the last row count that fits whole and one more; the count itself inside the 4,000 bytes; a first binary cut beside a second that is whole
-- [ ] **1.4 RED and GREEN: newest first by number** (FR-2). `GO-2026-10000` stands before `GO-2026-9999`: as text it would sort as the older one and be cut first
-- [ ] **1.5 RED and GREEN: refused by name** (FR-1). An answer outside the four or a row with too few columns: exit 1, one `::error::` line, nothing on stdout. A missing or empty report or a wrong call: exit 2
-- [ ] **1.6 Guards** (FR-1): a refused binary counts one and names none; a binary no advisory affects counts nothing; two binaries give two lines; the real report of grafana 13.1.7's server, 42 rows on linux/arm64, gives one whole line, every id in it (2,987 bytes behind the published reference; the amd64 report measured for the design gives 3,004)
-- [ ] **1.7 RED and GREEN: the callers.** `go-function-published.sh` calls the script, held by a case whose scan has a finding (its fixture had none). `build.yml` calls it, records whether the notices were written, and its evidence gate is red when they were not; the suite gets its step in `validate.yml`
-- [ ] **1.8** The texts: the manual (the notice's form, the script's row, the failure rows), `docs/lanes.md`, `triage/README.md`, the design's passage as built, one LOG entry
-- [ ] **1.9** The drill, on a pull request of its own cut from this branch and closed without a merge: one made-up execute-path statement naming grafana's current tag. Each notice read through `GET /check-runs/<job>/annotations` and its ids compared with the report in the same job's section; six notices, three binaries on two platforms. Red by design there: validate at the citation of reports, and grafana's own build at the scan gate. Ledger row 6.77
+- [x] **1.1 RED and GREEN: every row named** (FR-1). Input: a report with one binary and three rows, `GO-2026-9901` (alias `CVE-2026-999674`, listed functions present), `GO-2026-9902` (no alias, no listed package present) and `x_DHC-2026-137181` (aliases `CVE-2026-137181, GHSA-637h-v79h-mvqf`, as its entry has them, listed functions present). Assert the whole line: today's text up to `0 not measured`, then `; x_DHC-2026-137181 (CVE-2026-137181, GHSA-637h-v79h-mvqf): listed functions present; GO-2026-9902: no listed package present; GO-2026-9901 (CVE-2026-999674): listed functions present`
+- [x] **1.2 RED and GREEN: the reason stays in the report** (FR-1). A row `not measured: the part for a | b; c names 3 not measured`: the notice reads `<id>: not measured`, and the `|` shifts no column
+- [x] **1.3 RED and GREEN: what does not fit is counted** (FR-2). 100 rows; the last row count that fits whole and one more; the count itself inside the 4,000 bytes; a first binary cut beside a second that is whole
+- [x] **1.4 RED and GREEN: newest first by number** (FR-2). `GO-2026-10000` stands before `GO-2026-9999`: as text it would sort as the older one and be cut first
+- [x] **1.5 RED and GREEN: refused by name** (FR-1). An answer outside the four or a row with too few columns: exit 1, one `::error::` line, nothing on stdout. A missing or empty report or a wrong call: exit 2
+- [x] **1.6 Guards** (FR-1): a refused binary counts one and names none; a binary no advisory affects counts nothing; two binaries give two lines; the real report of grafana 13.1.7's server, 42 rows on linux/arm64, gives one whole line, every id in it (2,987 bytes behind the published reference; the amd64 report measured for the design gives 3,004)
+- [x] **1.7 RED and GREEN: the callers.** `go-function-published.sh` calls the script, held by a case whose scan has a finding (its fixture had none). `build.yml` calls it, records whether the notices were written, and its evidence gate is red when they were not; the suite gets its step in `validate.yml`
+- [x] **1.8** The texts: the manual (the notice's form, the script's row, the failure rows), `docs/lanes.md`, `triage/README.md`, the design's passage as built, one LOG entry
+- [x] **1.9** The drill, on a pull request of its own cut from this branch and closed without a merge: one made-up execute-path statement naming grafana's current tag. Each notice read through `GET /check-runs/<job>/annotations` and its ids compared with the report in the same job's section; six notices, three binaries on two platforms. Red by design there: validate at the citation of reports, and grafana's own build at the scan gate. Ledger row 6.77
 - [ ] **1.10** The exact line and the fixture sent to the session of supply-chain-agent, as it asked
 - [ ] **1.11** The pull request; the owner merges (checkpoint)
 
@@ -71,3 +71,4 @@ Files: `triage/rescan/report.go`, `triage/rescan/cmd/rescan-report/main.go`, the
 | 2026-12-26 | 1.5, 1.7 | A notice that cannot be written turns the check red in both places | `build.yml`'s step runs without `-e`: the notice would be missing with nobody told | The owner's yes of 2026-12-26, its price named: a fault in the notice can hold up a good update |
 | 2026-12-26 | 1.1 | The hand-written entry of the first test has its two aliases | The plan's row had none; a script that drops them would have passed | Found by the QA role |
 | 2026-12-26 | 1.4 | Ids are ordered by number, where the plan said the report's order reversed | The report sorts ids as text, so `GO-2026-10000` counts as older than `GO-2026-9901` | A slice of its own |
+| 2026-12-27 | 1.9 | The report's rows were printed as one more notice by a second reader, on the drill's branch alone | The log of a job could not be downloaded from the workspace, whose firewall does not allow that address | Compared through the API: equal for all six notices |

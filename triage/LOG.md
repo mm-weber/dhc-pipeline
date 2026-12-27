@@ -7542,3 +7542,43 @@ always asked as `%2B`.
 **Not seen live.** The known questions on a scheduled rescan, and the first close
 graded this way (ledger row 6.78). A control gone silent, a version not read and
 a held close are proved by test, the held one also in the run above.
+
+## 2026-12-27: the notice on each Go binary names every advisory, read live on a drill pull request (task 30.2)
+
+*Images: grafana, read only; no statement recorded. Req 6.77.*
+
+**Before.** The notice counted the answers and named hand-written advisories
+alone. For grafana's server it said `6 listed functions present` and named
+`x_DHC-2026-137181`; which other five was in the job summary, which GitHub's
+API does not give out.
+
+**Now.** `scripts/go-function-notice.sh` names every advisory with its aliases
+and answer, for the published images and for a pull request's own build. The
+same notice goes on with, for example, `GO-2026-7051 (CVE-2026-97044): listed
+functions present` and `GO-2026-5932: no listed package present`.
+
+**Seen live** on #612, a drill pull request closed without a merge, with one
+made-up statement (CVE-2026-999674) naming grafana `13.1.11-alpine3.23`. Build
+run 52017209574 read both platforms green and printed six notices. Read back
+through the API, each names what its report holds, compared by identifier,
+aliases and answer: 9 of 9 for the server, 7 of 7 for the zipkin plugin and 7
+of 7 for the elasticsearch plugin, on linux/amd64 and on linux/arm64. The
+longest had 815 characters. The report's rows were printed by a second reader
+in the same step, on that branch alone, because the job's log could not be
+downloaded where the comparison ran.
+
+**The limit, measured in the same run.** A message of 4,000 characters arrived
+whole; one of 4,200 arrived with its first 4,096 and no sign of the cut. So the
+script holds a notice to 4,000 bytes and counts what it leaves out.
+
+**A notice that cannot be written is red** in both places (the owner's choice of
+2026-12-26). The price: a fault in the notice can hold up an image that is fine.
+
+**Red there by design, and not this change's:** validate, because the made-up
+statement cites no report (Req 6.74); `build grafana` at the scan gate, with 17
+HIGH findings of CVE-2026-97044, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050
+and CVE-2026-97053, whose issues #546, #548, #549, #554 and #550 are open.
+
+**Not seen live.** A notice that leaves advisories out: about 60 rows fill one,
+and the longest report known has 42. A notice that cannot be written. Both are
+held by `scripts/go-function-notice_test.sh`.

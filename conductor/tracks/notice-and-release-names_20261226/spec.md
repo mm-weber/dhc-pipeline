@@ -77,10 +77,10 @@ WHEN THE Scan Pipeline reports on a platform manifest under criterion 6.73 THE S
 
 **Acceptance criteria:**
 
-- [ ] A report with a Go id with one alias, one with none and a hand-written id with two: the exact line of the form above; seen failing first
-- [ ] A `not measured` row with a reason that holds `;` and a number: the notice reads `<id>: not measured` and holds no part of the reason
-- [ ] The text up to `not measured` is byte for byte today's
-- [ ] A binary the scan refused, which has no rows: its notice counts `1 not measured` and names no advisory
+- [x] A report with a Go id with one alias, one with none and a hand-written id with two: the exact line of the form above; seen failing first
+- [x] A `not measured` row with a reason that holds `;` and a number: the notice reads `<id>: not measured` and holds no part of the reason
+- [x] The text up to `not measured` is byte for byte today's
+- [x] A binary the scan refused, which has no rows: its notice counts `1 not measured` and names no advisory
 
 ### FR-2: What does not fit is counted (Req 6.77)
 
@@ -88,9 +88,9 @@ IF a notice cannot hold every such advisory THEN THE Scan Pipeline SHALL state i
 
 **Acceptance criteria:**
 
-- [ ] A report with 100 rows: at most 4,000 bytes, the last part `; <n> of 100 advisories left out`, and named plus left out is 100; seen failing first
-- [ ] The last length at which every advisory fits has no such part; one row more has it
-- [ ] The hand-written ids and the newest Go ids are the ones named
+- [x] A report with 100 rows: at most 4,000 bytes, the last part `; <n> of 100 advisories left out`, and named plus left out is 100; seen failing first
+- [x] The last length at which every advisory fits has no such part; one row more has it
+- [x] The hand-written ids and the newest Go ids are the ones named
 
 ### FR-3: The issue names the release (Req 6.75)
 
@@ -120,9 +120,9 @@ THE Repository SHALL record each addition's first live reading in its ledger and
 
 **Acceptance criteria:**
 
-- [ ] Addition 1: the notices read back through GitHub's API on a drill pull request that is closed without a merge, each one's ids equal to those of the report in the same job
+- [x] Addition 1: the notices read back through GitHub's API on a drill pull request that is closed without a merge, each one's ids equal to those of the report in the same job
 - [ ] Addition 2: the first cve issue a scheduled rescan files after its merge
-- [ ] The left-out count of a notice is proved by test alone, and row 6.77 says so
+- [x] The left-out count of a notice is proved by test alone, and row 6.77 says so
 
 ## Scope
 
