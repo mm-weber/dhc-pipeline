@@ -54,7 +54,7 @@ func seenNothing(issues []CVEIssue) SeenBefore {
 	entries := []SeenEntry{}
 	for _, is := range issues {
 		if is.State == "open" {
-			entries = append(entries, SeenEntry{Issue: is.Number, ID: is.ID, Since: "2026-09-04T06:20:00Z", Complete: true, Versions: []SeenVersion{}})
+			entries = append(entries, SeenEntry{Issue: is.Number, ID: is.ID, Since: "2026-09-04T06:20:00Z", Complete: true, Asked: "2026-09-04T06:20:00Z", Versions: []SeenVersion{}})
 		}
 	}
 	return recordBefore(entries...)

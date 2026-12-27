@@ -348,6 +348,7 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 	earlierOf := map[string]bool{} // repo@digest -> counted on the scan reports attested before today (FR-3)
 	supported := []digestRef{}     // every supported digest, scanned completely today or not
 	examined := []digestRef{}
+	unexamined := map[string]bool{} // repository -> a supported digest of it is not examined today
 	unscanned := []string{}
 	notAttested := []string{} // the entries of unscanned whose scan reports were not attested today, with no earlier report standing in (FR-4)
 	for _, d := range in.Digests {
@@ -459,6 +460,8 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		}
 		if complete {
 			examined = append(examined, ref)
+		} else {
+			unexamined[d.Repository] = true
 		}
 	}
 	sort.Strings(unscanned)
@@ -500,16 +503,22 @@ func Lifecycle(in LifecycleInputs) LifecycleActions {
 		seen := seenView{read: in.Seen.State != "", entry: in.Seen.entryFor(is, now)}
 		var entry *SeenEntry // the issue's on the day's record, nil when none is written
 		if out.Seen != nil {
-			out.Seen.Entries = append(out.Seen.Entries, in.Seen.entryFor(is, out.Seen.ReportsAt))
+			out.Seen.Entries = append(out.Seen.Entries, in.Seen.entryFor(is, now))
 			entry = &out.Seen.Entries[len(out.Seen.Entries)-1]
 		}
-		// ask hands the documents out and puts what their answers report on
-		// record (Req 6.79).
+		// ask hands the documents out, puts what their answers report on record
+		// and notes a run that asked in full (Req 6.79): every digest of the
+		// issue's images, a grade from the scanner and no answer missing.
 		ask := func(g grading) {
 			out.Checks = append(out.Checks, g.checks...)
 			if entry != nil {
 				for _, v := range g.reportedOn {
 					*entry = entry.with(v.PURL, v.First)
+				}
+				skipped := len(is.Images) == 0 && len(unexamined) > 0 ||
+					slices.ContainsFunc(is.Images, func(image string) bool { return unexamined[imageRepo(image)] })
+				if entry.Complete && g.packages != nil && len(g.waiting) == 0 && !skipped {
+					entry.Asked = now
 				}
 			}
 		}

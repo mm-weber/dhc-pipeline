@@ -16,6 +16,10 @@ import (
 // compare as text.
 const seenTime = "2006-01-02T15:04:05Z"
 
+// askedGap is the longest an entry stays complete without the scanner being
+// asked in full: rescans run daily, one may be missed, two in a row may not.
+const askedGap = 60 * time.Hour
+
 // SeenBefore is the record of the run before, as it was handed over. The zero
 // value is a record that was not read.
 type SeenBefore struct {
@@ -40,6 +44,7 @@ type SeenEntry struct {
 	ID       string        `json:"id"`
 	Since    string        `json:"since"`
 	Complete bool          `json:"complete"`
+	Asked    string        `json:"asked,omitempty"` // the reports_at of the latest run that asked in full
 	Versions []SeenVersion `json:"versions"`
 }
 
@@ -77,22 +82,36 @@ func reportsAt(digests []SupportedDigest) string {
 	return latest
 }
 
-// entryFor is the open issue's entry on the record before, else one that begins
-// now. Its versions are a copy, so the record handed in stays as it was. A new
-// one is complete only where the record before was read and the issue was filed
-// after its scan reports were made: an older issue may have been reported on a
-// version that nothing wrote down.
+// inAskedGap says whether now is at most askedGap after then. A time that cannot
+// be read shows no such thing.
+func inAskedGap(then, now string) bool {
+	from, fromOK := parseTime(then)
+	to, toOK := parseTime(now)
+	return fromOK && toOK && to.Sub(from) <= askedGap
+}
+
+// entryFor is the open issue's entry for the run dated now: the one on the
+// record before, else a new one. Its versions are a copy, so the record handed
+// in stays as it was. A new one is complete only where the record before was
+// read and the issue was filed after its scan reports were made: an older issue
+// may have been reported on a version that nothing wrote down. No entry is
+// complete once the scanner was not asked in full for longer than askedGap, a
+// new one counted from its filing.
 func (b SeenBefore) entryFor(is CVEIssue, now string) SeenEntry {
 	for _, e := range b.Record.Entries {
 		if e.Issue == is.Number && e.ID == is.ID {
 			e.Versions = append([]SeenVersion{}, e.Versions...)
+			e.Complete = e.Complete && inAskedGap(e.Asked, now)
 			return e
 		}
 	}
+	e := SeenEntry{Issue: is.Number, ID: is.ID, Since: now, Versions: []SeenVersion{}}
 	filed, filedOK := parseTime(is.Filed)
 	before, beforeOK := parseTime(b.Record.ReportsAt)
-	complete := b.State == SeenRead && filedOK && beforeOK && filed.After(before)
-	return SeenEntry{Issue: is.Number, ID: is.ID, Since: now, Complete: complete, Versions: []SeenVersion{}}
+	if b.State == SeenRead && filedOK && beforeOK && filed.After(before) && inAskedGap(is.Filed, now) {
+		e.Complete, e.Asked = true, filed.UTC().Format(seenTime)
+	}
+	return e
 }
 
 // with is the entry with a package URL reported at that time, its versions
@@ -157,6 +176,12 @@ func ParseSeenRecord(data []byte) (SeenRecord, error) {
 		issues[e.Issue] = true
 		if !isSeenTime(e.Since) {
 			return SeenRecord{}, fmt.Errorf("#%d: since %q is no time in UTC to the second", e.Issue, e.Since)
+		}
+		if e.Asked != "" && !isSeenTime(e.Asked) {
+			return SeenRecord{}, fmt.Errorf("#%d: asked %q is no time in UTC to the second", e.Issue, e.Asked)
+		}
+		if e.Complete && e.Asked == "" {
+			return SeenRecord{}, fmt.Errorf("#%d: complete without the time it was last asked in full", e.Issue)
 		}
 		if e.Versions == nil {
 			return SeenRecord{}, fmt.Errorf("#%d: no versions list", e.Issue)

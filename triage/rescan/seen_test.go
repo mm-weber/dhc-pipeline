@@ -19,7 +19,7 @@ func TestParseSeenRecord_ReadsARecordAndRefusesWhatIsNone(t *testing.T) {
 	const (
 		head    = `{"schema_version":1,"reports_at":"2026-09-04T06:20:00Z","entries":[`
 		version = `{"purl":"pkg:golang/stdlib@1.26.11","first":"2026-09-02T06:31:00Z","last":"2026-09-04T06:31:00Z"}`
-		entry   = `{"issue":90,"id":"CVE-2026-00090","since":"2026-09-02T06:20:00Z","complete":true,"versions":[` + version + `]}`
+		entry   = `{"issue":90,"id":"CVE-2026-00090","since":"2026-09-02T06:20:00Z","complete":true,"asked":"2026-09-04T06:20:00Z","versions":[` + version + `]}`
 		text    = head + entry + `]}`
 	)
 	// without is the text with one part of it written otherwise.
@@ -31,7 +31,7 @@ func TestParseSeenRecord_ReadsARecordAndRefusesWhatIsNone(t *testing.T) {
 		return strings.Replace(text, old, new, 1)
 	}
 	want := SeenRecord{SchemaVersion: 1, ReportsAt: "2026-09-04T06:20:00Z", Entries: []SeenEntry{{
-		Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true,
+		Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Asked: "2026-09-04T06:20:00Z",
 		Versions: []SeenVersion{{PURL: "pkg:golang/stdlib@1.26.11", First: "2026-09-02T06:31:00Z", Last: "2026-09-04T06:31:00Z"}},
 	}}}
 
@@ -118,7 +118,7 @@ func reportedDay() LifecycleInputs {
 
 // entry90 is #90's entry on the record before, with two versions on it.
 func entry90() SeenEntry {
-	return SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Versions: []SeenVersion{
+	return SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Asked: "2026-09-04T06:20:00Z", Versions: []SeenVersion{
 		{PURL: "pkg:golang/stdlib@1.26.11", First: "2026-09-02T06:31:00Z", Last: "2026-09-04T06:31:00Z"},
 		{PURL: "pkg:golang/stdlib@1.26.9", First: "2026-09-02T06:31:00Z", Last: "2026-09-03T06:31:00Z"},
 	}}
@@ -134,7 +134,7 @@ func TestLifecycle_TheRecordCarriesEachOpenIssuesEntry(t *testing.T) {
 		{Number: 92, ID: "CVE-2026-00092", State: "open", Filed: "2026-09-01T06:45:10Z"},
 	}
 	in.Seen = recordBefore(entry90(),
-		SeenEntry{Issue: 91, ID: "CVE-2026-00091", Since: "2026-09-02T06:20:00Z", Complete: true, Versions: []SeenVersion{}})
+		SeenEntry{Issue: 91, ID: "CVE-2026-00091", Since: "2026-09-02T06:20:00Z", Complete: true, Asked: "2026-09-04T06:20:00Z", Versions: []SeenVersion{}})
 
 	got := Lifecycle(in).Seen
 	if got == nil {
@@ -311,7 +311,7 @@ func TestLifecycle_AReportedIssueIsAskedAndRecorded(t *testing.T) {
 	// today stays as it was.
 	in := today()
 	in.Seen = recordBefore(entry90())
-	entry = SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Versions: []SeenVersion{
+	entry = SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Asked: "2026-09-05T06:20:00Z", Versions: []SeenVersion{
 		seenAt(older, before, asked),
 		seenAt("pkg:golang/stdlib@1.26.9", before, "2026-09-03T06:31:00Z"),
 		seenAt(newer, asked, asked),
@@ -442,10 +442,18 @@ func TestReportsAt_PassesOverWhatIsNoScanTime(t *testing.T) {
 // onRecord is a record before with #90's complete entry: both versions grafana
 // held were reported until yesterday.
 func onRecord() SeenBefore {
-	return recordBefore(SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Versions: []SeenVersion{
+	return recordBefore(SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Asked: "2026-09-04T06:20:00Z", Versions: []SeenVersion{
 		{PURL: "pkg:golang/stdlib@1.26.11", First: "2026-09-02T06:31:00Z", Last: "2026-09-04T06:31:00Z"},
 		{PURL: "pkg:golang/stdlib@1.27.3", First: "2026-09-02T06:31:00Z", Last: "2026-09-04T06:31:00Z"},
 	}})
+}
+
+// askedToday is the entry of onRecord after a day on which the scanner was fully
+// asked.
+func askedToday() SeenEntry {
+	e := onRecord().Record.Entries[0]
+	e.Asked = "2026-09-05T06:20:00Z"
+	return e
 }
 
 // closing90 is a close day of #90, filed long before the record before.
@@ -488,15 +496,15 @@ func TestLifecycle_AVersionOnRecordAndNoLongerReportedShowsNoFix(t *testing.T) {
 	t.Run("on record and no longer reported", func(t *testing.T) {
 		a := decide(day("go1.26.11", "go1.27.5"))
 		closesWith(t, a, "resolved:absent", "no fix shown: the scanner reported CVE-2026-00090 on a version found now and no longer lists it: go1.26.11 (sha256:cc46dc5b6979…; reported until 2026-09-04)")
-		if got, want := entryOf(t, a, 90), onRecord().Record.Entries[0]; !reflect.DeepEqual(got, want) {
-			t.Errorf("entry %+v, want it as on record %+v", got, want)
+		if got, want := entryOf(t, a, 90), askedToday(); !reflect.DeepEqual(got, want) {
+			t.Errorf("entry %+v, want it as on record, asked today: %+v", got, want)
 		}
 	})
 	t.Run("another version in its place", func(t *testing.T) {
 		a := decide(day("go1.26.12", "go1.27.5"))
 		closesWith(t, a, "resolved:fixed", "the scanner still reports CVE-2026-00090 on it (HIGH, fixed in 1.26.12, 1.27.5) and on no version found now: go1.27.5 (sha256:42a9c93208a9…), go1.26.12 (sha256:cc46dc5b6979…), go1.27.5 (sha256:cc46dc5b6979…)")
-		if got, want := entryOf(t, a, 90), onRecord().Record.Entries[0]; !reflect.DeepEqual(got, want) {
-			t.Errorf("entry %+v, want it as on record %+v", got, want)
+		if got, want := entryOf(t, a, 90), askedToday(); !reflect.DeepEqual(got, want) {
+			t.Errorf("entry %+v, want it as on record, asked today: %+v", got, want)
 		}
 	})
 	t.Run("still reported", func(t *testing.T) {
@@ -542,6 +550,250 @@ func TestSeenEntry_HoldsAVersionWhateverItsQualifiers(t *testing.T) {
 	} {
 		if got, ok := e.holds(purl); ok {
 			t.Errorf("holds(%q) = %+v, want nothing", purl, got)
+		}
+	}
+}
+
+// -----------------------------------------------------------------------------
+// an entry stays complete only while the scanner is fully asked (Req 6.79)
+// -----------------------------------------------------------------------------
+
+// madeAt is the same day's inputs with its scan reports made at another time.
+func madeAt(in LifecycleInputs, made string) LifecycleInputs {
+	in.Digests = slices.Clone(in.Digests)
+	for i := range in.Digests {
+		in.Digests[i].Reports = slices.Clone(in.Digests[i].Reports)
+		for j := range in.Digests[i].Reports {
+			in.Digests[i].Reports[j].CreatedAt = made
+		}
+	}
+	return in
+}
+
+// recordAt is recordBefore with its scan reports made at another time.
+func recordAt(made string, entries ...SeenEntry) SeenBefore {
+	b := recordBefore(entries...)
+	b.Record.ReportsAt = made
+	return b
+}
+
+// lastAsked is #90's entry, last asked in full when the test says.
+func lastAsked(complete bool, asked string) SeenEntry {
+	return SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: complete, Asked: asked, Versions: []SeenVersion{}}
+}
+
+// Two of the ways a day leaves the scanner not fully asked about #90.
+func grafanaNotAttested(in *LifecycleInputs) {
+	in.Digests[0].Attestation, in.Digests[0].AttestationFailed = DigestNotReattestedToday, "scan report attestation"
+}
+func cmWithoutSBOM(in *LifecycleInputs) { delete(in.SBOMs, cmAmd) }
+
+// everyVersion is what the scanner reports of the versions found on reportedDay.
+var everyVersion = []string{"pkg:golang/stdlib@1.26.11", "pkg:golang/stdlib@1.27.3", "pkg:golang/stdlib@1.27.4"}
+
+// threeDays runs three days on which #90 is reported and spoil keeps the scanner
+// from being fully asked. It returns the record of each.
+func threeDays(t *testing.T, spoil func(*LifecycleInputs)) (records []SeenRecord) {
+	t.Helper()
+	before := recordBefore()
+	for _, made := range []string{"2026-09-05T06:20:00Z", "2026-09-06T06:20:00Z", "2026-09-07T06:20:00Z"} {
+		in := reportedDay()
+		in.Issues, in.Seen = []CVEIssue{issue90("2026-09-04T06:45:10Z")}, before
+		spoil(&in)
+		a := decide(madeAt(in, made), everyVersion...)
+		if a.Seen == nil {
+			t.Fatalf("%s: Seen is nil, want a record", made)
+		}
+		records = append(records, *a.Seen)
+		before = SeenBefore{State: SeenRead, Record: *a.Seen}
+	}
+	return records
+}
+
+// fourthDay is the close after them: everything at hand, and grafana still holds
+// go1.26.11, which is listed no more.
+func fourthDay(before SeenRecord) LifecycleInputs {
+	in := closing90(SeenBefore{State: SeenRead, Record: before}, comp("stdlib", "go1.26.11"), comp("stdlib", "go1.27.5"))
+	in.Issues = []CVEIssue{issue90("2026-09-04T06:45:10Z")}
+	return madeAt(in, "2026-09-08T06:20:00Z")
+}
+
+// A version reported while the scanner is not asked is not on record. One run
+// may be missed, two in a row may not: 60 hours from the last full one.
+func TestLifecycle_AnEntryStaysCompleteOnlyWhileTheScannerIsFullyAsked(t *testing.T) {
+	const (
+		filed     = "2026-09-04T06:45:10Z"
+		today     = "2026-09-05T06:20:00Z" // the reports of the day
+		yesterday = "2026-09-04T06:20:00Z"
+		atLimit   = "2026-09-02T18:20:00Z" // 60 hours before today
+		pastLimit = "2026-09-02T18:19:59Z"
+	)
+	day := func(before SeenBefore, filed string) LifecycleInputs {
+		in := reportedDay()
+		in.Issues, in.Seen = []CVEIssue{issue90(filed)}, before
+		return in
+	}
+	// run decides a reported day, with the scanner's answers or without.
+	run := func(in LifecycleInputs, answeredToo bool) LifecycleActions {
+		if !answeredToo {
+			return Lifecycle(in)
+		}
+		return decide(in, everyVersion...)
+	}
+	holds := func(t *testing.T, a LifecycleActions, complete bool, asked string) {
+		t.Helper()
+		if e := entryOf(t, a, 90); e.Complete != complete || e.Asked != asked {
+			t.Errorf("complete = %t, asked = %q, want %t and %q", e.Complete, e.Asked, complete, asked)
+		}
+	}
+
+	for _, tc := range []struct {
+		name     string
+		before   SeenBefore
+		filed    string
+		answered bool
+		complete bool
+		asked    string
+	}{
+		{"new, fully asked", recordBefore(), filed, true, true, today},
+		{"new, no answer", recordBefore(), filed, false, true, filed},
+		{"new, the filing time in another zone", recordBefore(), "2026-09-04T08:45:10+02:00", false, true, filed},
+		{"new, filed 60 hours ago", recordAt("2026-09-01T06:20:00Z"), atLimit, false, true, atLimit},
+		{"new, filed 60 hours and a second ago", recordAt("2026-09-01T06:20:00Z"), pastLimit, true, false, ""},
+		{"carried, one day missed", recordBefore(lastAsked(true, "2026-09-03T06:20:00Z")), filed, true, true, today},
+		{"carried, 60 hours, fully asked", recordBefore(lastAsked(true, atLimit)), filed, true, true, today},
+		{"carried, 60 hours, no answer", recordBefore(lastAsked(true, atLimit)), filed, false, true, atLimit},
+		{"carried, 60 hours and a second", recordBefore(lastAsked(true, pastLimit)), filed, true, false, pastLimit},
+		{"not complete stays so", recordBefore(lastAsked(false, yesterday)), filed, true, false, yesterday},
+		{"not complete, never asked in full", recordBefore(lastAsked(false, "")), filed, true, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			holds(t, run(day(tc.before, tc.filed), tc.answered), tc.complete, tc.asked)
+		})
+	}
+
+	// Anything short of every supported digest of the issue's images, every SBOM
+	// and every answer leaves the time of the last full run where it was.
+	for _, tc := range []struct {
+		name  string
+		spoil func(*LifecycleInputs)
+	}{
+		{"a digest not examined", grafanaNotAttested},
+		{"an SBOM missing", cmWithoutSBOM},
+		{"an SBOM without components", func(in *LifecycleInputs) { in.SBOMs[cmAmd] = []SBOMComponent{} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := day(recordBefore(lastAsked(true, yesterday)), filed)
+			tc.spoil(&in)
+			holds(t, decide(in, everyVersion...), true, yesterday)
+		})
+	}
+	t.Run("one answer of two missing", func(t *testing.T) {
+		in := answered(day(recordBefore(lastAsked(true, yesterday)), filed), everyVersion...)
+		delete(in.Control, "90/cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170")
+		holds(t, Lifecycle(in), true, yesterday)
+	})
+	t.Run("a digest of an image the issue does not name", func(t *testing.T) {
+		in := day(recordBefore(lastAsked(true, yesterday)), filed)
+		in.Issues[0].Images = []string{cmRepo}
+		grafanaNotAttested(&in)
+		holds(t, decide(in, everyVersion...), true, today)
+	})
+
+	closing := func(asked string) LifecycleInputs {
+		return closing90(recordBefore(lastAsked(true, asked)), comp("stdlib", "go1.26.12"), comp("stdlib", "go1.27.5"))
+	}
+	t.Run("a close fully asked", func(t *testing.T) {
+		holds(t, decide(closing(yesterday)), true, today)
+	})
+	t.Run("a close held for its answers", func(t *testing.T) {
+		in := closing(yesterday)
+		in.Seen.Record.Entries[0].Asked = yesterday
+		a := Lifecycle(in)
+		if len(a.Held) != 1 {
+			t.Fatalf("held %+v, want #90", a.Held)
+		}
+		holds(t, a, true, yesterday)
+	})
+	t.Run("nothing asked on an incomplete day", func(t *testing.T) {
+		in := closing(yesterday)
+		in.Digests[1].Reports = nil
+		holds(t, decide(in), true, yesterday)
+	})
+	t.Run("a gap found on the closing day", func(t *testing.T) {
+		holds(t, decide(closing("2026-09-02T06:20:00Z")), false, "2026-09-02T06:20:00Z")
+	})
+
+	// Three days of one of these, then a close with everything at hand.
+	for _, tc := range []struct {
+		name     string
+		spoil    func(*LifecycleInputs)
+		versions int // on record after the three days
+	}{
+		{"three days with a digest not examined", grafanaNotAttested, 1}, // cert-manager's alone
+		{"three days with an SBOM missing", cmWithoutSBOM, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			records := threeDays(t, tc.spoil)
+			for i, complete := range []bool{true, true, false} {
+				e := records[i].Entries[0]
+				if e.Complete != complete || e.Asked != filed || len(e.Versions) != tc.versions {
+					t.Errorf("day %d: entry %+v, want complete %t, asked %s, %d versions", i+1, e, complete, filed, tc.versions)
+				}
+			}
+			holds(t, decide(fourthDay(records[2])), false, filed)
+		})
+	}
+
+	// A record put back from weeks ago: the issue was open all that time with
+	// nothing recorded.
+	t.Run("filed long after a stale record", func(t *testing.T) {
+		in := closing90(recordAt("2026-08-10T06:20:00Z"), comp("stdlib", "go1.26.11"), comp("stdlib", "go1.27.5"))
+		in.Issues = []CVEIssue{issue90("2026-08-11T06:45:10Z")}
+		a := decide(in)
+		holds(t, a, false, "")
+		data, err := json.Marshal(entryOf(t, a, 90))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "asked") {
+			t.Errorf("an entry never asked in full holds no asked: %s", data)
+		}
+	})
+}
+
+// A complete entry without the time of its last full run could not be held to
+// the 60 hours.
+func TestParseSeenRecord_HoldsAskedToARecordsTime(t *testing.T) {
+	entry := func(fields string) []byte {
+		return []byte(`{"schema_version":1,"reports_at":"2026-09-04T06:20:00Z","entries":[{"issue":90,"id":"CVE-2026-00090","since":"2026-09-02T06:20:00Z",` + fields + `"versions":[]}]}`)
+	}
+	for _, tc := range []struct {
+		name, fields, says string
+	}{
+		{"complete without asked", `"complete":true,`, "#90: complete without the time it was last asked in full"},
+		{"asked is a day", `"complete":true,"asked":"2026-09-04",`, `#90: asked "2026-09-04" is no time in UTC to the second`},
+		{"asked with a fraction, not complete", `"complete":false,"asked":"2026-09-04T06:20:00.5Z",`, `#90: asked "2026-09-04T06:20:00.5Z" is no time in UTC to the second`},
+	} {
+		got, err := ParseSeenRecord(entry(tc.fields))
+		if err == nil {
+			t.Errorf("%s: no error, got %+v", tc.name, got)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.says) {
+			t.Errorf("%s: error %q, want it to say %q", tc.name, err, tc.says)
+		}
+	}
+	for _, tc := range []struct {
+		name, fields, asked string
+	}{
+		{"not complete without asked", `"complete":false,`, ""},
+		{"not complete with asked", `"complete":false,"asked":"2026-09-04T06:20:00Z",`, "2026-09-04T06:20:00Z"},
+		{"complete with asked", `"complete":true,"asked":"2026-09-04T06:20:00Z",`, "2026-09-04T06:20:00Z"},
+	} {
+		got, err := ParseSeenRecord(entry(tc.fields))
+		if err != nil || len(got.Entries) != 1 || got.Entries[0].Asked != tc.asked {
+			t.Errorf("%s: %v %+v, want one entry asked %q", tc.name, err, got, tc.asked)
 		}
 	}
 }
