@@ -958,7 +958,9 @@ jobs:
           # The EPSS argument (F18): the scores when the lookup answered, the
           # day it failed on otherwise; epss.json is an input only in the
           # first case.
-          inputs=("$OUT/kev.json" "$OUT/existing.json")
+          # The enumeration gives each image its release (Req 6.75): without it no
+          # issue is built today, never one that silently lacks its releases.
+          inputs=("$OUT/enumeration.tsv" "$OUT/kev.json" "$OUT/existing.json")
           if [ -n "$EPSS_FAILED_ON" ]; then
             epss=(--epss-failed-on "$EPSS_FAILED_ON")
           else
@@ -970,6 +972,7 @@ jobs:
           done
           go -C triage/rescan run ./cmd/rescan-report \
             --aperture "$(scripts/triage-policy.sh . aperture)" \
+            --enumeration "$OUT/enumeration.tsv" \
             --trivy "$OUT/trivy" "${epss[@]}" --kev "$OUT/kev.json" --existing "$OUT/existing.json" \
             > "$OUT/issues.json"
           n=$(jq 'length' "$OUT/issues.json")
