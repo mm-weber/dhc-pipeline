@@ -1027,5 +1027,38 @@ answer "$MAIN_SEC_DETAIL" anon 500 '{"message": "Server Error"}'
 run
 expect_no_line "found and not read: no missing line for that ruleset" "ruleset main_sec" missing
 
+# 22: a ruleset GitHub holds for which no file is committed. The governance
+# script lists each such ruleset in its record's `live_only`, with its name
+# and id, in the order of GitHub's list, and only those that are active and
+# target branches. Each gets a line of its own that says missing, that
+# .github/rulesets/ holds no file for it, and the two ways out. The lines
+# stand directly after the last committed ruleset's line, in the record's
+# order; both committed rulesets are still ok, and the result is 1.
+# Two such rulesets are added to GitHub's list, each the first entry on file
+# under another name and id: old, then abandoned, whose name and id both
+# sort in front of old's, so the order wanted is neither. Run 2 is a guard on
+# what the script lists: old disabled and old-tags targeting tags are no
+# entries of `live_only`, so they get no line and the result is 0.
+another_ruleset() { # name id [filter]: one more entry for GitHub's list of rulesets, its first entry under that name and id, changed further by the filter
+  printf '(.[0] | .name = "%s" | .id = %s | ._links.self.href |= sub("[0-9]+$"; "%s") | ._links.html.href |= sub("[0-9]+$"; "%s") | %s)' "$1" "$2" "$2" "$2" "${3:-.}"
+}
+begin "22 a live ruleset without a committed file"
+OLD_LINE="missing   ruleset old (live, id 19534405; Req 9.8, register row M15): .github/rulesets/ holds no file for it; commit its export or delete it at https://github.com/acme/cat/settings/rules"
+ABANDONED_LINE="missing   ruleset abandoned (live, id 19000001; Req 9.8, register row M15): .github/rulesets/ holds no file for it; commit its export or delete it at https://github.com/acme/cat/settings/rules"
+edit_answer "$RULESETS" anon ". + [$(another_ruleset old 19534405), $(another_ruleset abandoned 19000001)]"
+run
+expect_line "the first: missing, with its id, and the two ways out" "$OLD_LINE"
+expect_line "the second: missing, with its id, and the two ways out" "$ABANDONED_LINE"
+expect_after "the first stands directly after the last committed ruleset's line" "$WRITER_LINE" "$OLD_LINE"
+expect_after "the second stands directly after the first, in the order of GitHub's list" "$OLD_LINE" "$ABANDONED_LINE"
+expect_line "the first committed ruleset is still ok" "$MAIN_SEC_LINE"
+expect_rc "result 1" 1
+base
+edit_answer "$RULESETS" anon ". + [$(another_ruleset old 19534405 '.enforcement = "disabled"'), $(another_ruleset old-tags 19000001 '.target = "tag"')]"
+run
+expect_no_line "a disabled one: no line for it" "ruleset old"
+expect_no_line "one that targets tags: no line for it" "ruleset old-tags"
+expect_rc "a disabled one and one that targets tags: result 0" 0
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

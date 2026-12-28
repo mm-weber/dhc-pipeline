@@ -10,8 +10,9 @@
 # <root>/.github/rulesets/*.json, and prints one line per thing on standard
 # output: the secrets of the repository first, then the environments, each
 # with its rules, then the secrets of the environments, then the deploy
-# keys, then private vulnerability reporting, then the committed rulesets.
-# The state is padded to 8 characters and followed by two spaces.
+# keys, then private vulnerability reporting, then the committed rulesets,
+# then the live rulesets without a committed file. The state is padded to 8
+# characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -152,6 +153,15 @@
 #             register row M15): GitHub holds none or several active rulesets
 #             of this name; import the file or delete all but one at
 #             <web>/settings/rules
+#
+# Then the live rulesets without a committed file, one `missing` line for
+# each entry of the record's `live_only`, in the record's order, with its
+# name and id and the two ways out. The governance script lists there what
+# is active and targets branches, nothing else (one line, wrapped here):
+#
+#   missing   ruleset old (live, id 19534405; Req 9.8, register row M15):
+#             .github/rulesets/ holds no file for it; commit its export or
+#             delete it at <web>/settings/rules
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -368,6 +378,11 @@ for path, ruleset in committed:
         # No live ruleset carries the name, or several do: none was compared.
         line("missing", thing, needs, "GitHub holds none or several active rulesets of this name",
              f"import the file or delete all but one at {web}/settings/rules")
+
+# Each live ruleset the record lists as having no committed file.
+for live in record["live_only"]:
+    line("missing", f"ruleset {live['name']}", f"live, id {live['id']}; Req 9.8, register row M15",
+         ".github/rulesets/ holds no file for it", f"commit its export or delete it at {web}/settings/rules")
 
 sys.exit(1 if "missing" in states else 0)
 PY
