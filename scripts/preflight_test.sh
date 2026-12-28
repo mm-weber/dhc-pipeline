@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+# Tests for scripts/preflight.sh: the one read-only run that asks GitHub
+# whether it holds what a copy of this repository needs outside its files
+# (task 32.3, Req 7.21 to 7.23).
+#
+# GitHub is one stand-in server on 127.0.0.1, started once for the whole
+# suite. Nothing here talks to api.github.com: DHC_GITHUB_API points every
+# run at the stand-in, and GH_TOKEN and GITHUB_TOKEN of the caller are
+# dropped before anything runs.
+#
+# The stand-in answers from files, read anew for each request:
+#
+#   $SB/github/<path, / as __>.anon.json    the answer to a request without
+#                                           an Authorization header
+#   $SB/github/<path, / as __>.token.json   the answer to one that carries
+#                                           the suite's token
+#   $SB/github/<the same>.queue/<n>.json    answers given once each, lowest
+#                                           number first, before the standing
+#                                           one (the rate limit cases)
+#
+# An answer is {"path", "status", "headers", "body"}; a body of null is no
+# body at all. The path is matched without its query. A path with no answer
+# on file for that credential gets 404 {"message": "Not Found"}; any method
+# other than GET gets 405.
+#
+# Every request is one line of $LOG, with its query:
+#
+#   GET /repos/acme/cat/keys?per_page=100 auth=present
+#
+#   auth=present   the header is exactly `Authorization: Bearer <the token>`
+#   auth=other     any other Authorization value; answered 401
+#                  {"message": "Bad credentials"}
+#   auth=none      no Authorization header
+#   headers=bad    one more word at the line's end when the request lacks
+#                  `Accept: application/vnd.github+json`,
+#                  `X-GitHub-Api-Version: 2022-11-28` or a User-Agent that
+#                  begins with `dhc-pipeline `; it is answered as usual
+#
+# `run` fails a case whose log holds `auth=other` or `headers=bad`.
+#
+# The base state is "GitHub holds everything" for the repository acme/cat:
+# the answers of scripts/testdata/preflight/ (its README.md says where each
+# comes from) and a root with a small catalogue-policy.yaml and two committed
+# rulesets. Every case starts from it (`begin`), changes one thing (`answer`,
+# `edit_answer`, `queue`, or a file under $ROOT), runs the command once
+# (`run`) and asserts its own line and result, never the whole output.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PREFLIGHT="$HERE/preflight.sh"
+DATA="$HERE/testdata/preflight"
+TOKEN="tok-preflight-suite-0000" # made up; `run` fails a case whose output holds it
+unset GH_TOKEN GITHUB_TOKEN
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+die() { echo "preflight_test.sh: $*" >&2; exit 2; }
+
+SB=$(mktemp -d)
+ROOT="$SB/root"
+LOG="$SB/requests.log"
+mkdir -p "$SB/base/github" "$SB/base/root/.github/rulesets"
+
+# ---- the stand-in for GitHub ------------------------------------------------
+cat > "$SB/server.py" <<'PY'
+import http.server, json, os, sys
+answers, log, portfile, token = sys.argv[1:5]
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def __getattr__(self, name):  # do_GET, do_POST, do_anything: one answer, so every method is logged
+        if name.startswith("do_"):
+            return self.answer
+        raise AttributeError(name)
+
+    def answer(self):
+        sent = self.headers.get("Authorization")
+        auth = "none" if sent is None else "present" if sent == f"Bearer {token}" else "other"
+        owed = (self.headers.get("Accept") == "application/vnd.github+json"
+                and self.headers.get("X-GitHub-Api-Version") == "2022-11-28"
+                and (self.headers.get("User-Agent") or "").startswith("dhc-pipeline "))
+        with open(log, "a") as f:
+            f.write(f"{self.command} {self.path} auth={auth}{'' if owed else ' headers=bad'}\n")
+        if self.command != "GET":
+            return self.reply(405, {}, {"message": "Method Not Allowed"})
+        if auth == "other":
+            return self.reply(401, {}, {"message": "Bad credentials"})
+        cred = "token" if auth == "present" else "anon"
+        stem = os.path.join(answers, self.path.split("?")[0].strip("/").replace("/", "__") + "." + cred)
+        queue = stem + ".queue"
+        left = sorted(os.listdir(queue), key=lambda name: int(name.split(".")[0])) if os.path.isdir(queue) else []
+        chosen = os.path.join(queue, left[0]) if left else stem + ".json"
+        if not os.path.isfile(chosen):
+            return self.reply(404, {}, {"message": "Not Found"})
+        with open(chosen) as f:
+            answer = json.load(f)
+        if left:
+            os.remove(chosen)
+        self.reply(answer["status"], answer.get("headers") or {}, answer.get("body"))
+
+    def reply(self, status, headers, body):
+        data = b"" if body is None else json.dumps(body).encode()
+        self.send_response(status)
+        for k, v in headers.items():
+            self.send_header(k, str(v))
+        if data and not any(k.lower() == "content-type" for k in headers):
+            self.send_header("Content-Type", "application/json")
+        if status != 204:
+            self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+with open(portfile, "w") as f:
+    f.write(str(server.server_address[1]))
+server.serve_forever()
+PY
+python3 "$SB/server.py" "$SB/github" "$LOG" "$SB/port" "$TOKEN" >"$SB/server.log" 2>&1 &
+SERVER=$!
+trap 'kill "$SERVER" 2>/dev/null; rm -rf "$SB"' EXIT
+for _ in $(seq 50); do [ -s "$SB/port" ] && break; sleep 0.1; done
+[ -s "$SB/port" ] || die "the stand-in for GitHub did not start: $(cat "$SB/server.log")"
+API="http://127.0.0.1:$(cat "$SB/port")"
+export DHC_GITHUB_API="$API"
+
+# ---- the base state, laid out once ------------------------------------------
+# The answers: each file of testdata named <read>.<anon|token>.json, under
+# the name the stand-in looks for. A file with a third word in its name
+# (<read>.<anon|token>.<variant>.json) is no part of the base state.
+key() { local path=${1%%\?*}; printf '%s' "${path//\//__}"; }
+for f in "$DATA"/*.json; do
+  name=$(basename "$f" .json); cred=${name##*.}; read_name=${name%.*}
+  case "$cred" in anon|token) ;; *) continue ;; esac
+  case "$read_name" in *.*) continue ;; esac
+  path=$(jq -er '.path' "$f") || die "$f names no path"
+  cp "$f" "$SB/base/github/$(key "$path").$cred.json"
+done
+
+# The root: three workflows, written in an order that is not the order of
+# their names, so that "file order" is this file's. Three secrets of the
+# repository across the first two (two of them declared by both), a job that
+# names neither an environment nor a secret, and two environments named by
+# two jobs of the third, one of them with one secret. The release keys are
+# the real file's, as scripts/release-policy.sh insists on all of them.
+cat > "$SB/base/root/catalogue-policy.yaml" <<'YAML'
+release:
+  public: true
+  fail_closed: false
+  publish_policy: on-change
+  page: true
+  provenance: report
+  schedule: "47 4 * * *"
+  platforms:
+    - linux/amd64
+    - linux/arm64
+workflows:
+  renovate.yml:
+    secrets: [DHI_USERNAME, DHI_TOKEN, RENOVATE_TOKEN]
+  build.yml:
+    secrets: [DHI_USERNAME, DHI_TOKEN]
+    jobs:
+      release:
+        permissions:
+          contents: read
+  rescan.yml:
+    jobs:
+      page:
+        environment: github-pages
+      status-data:
+        environment: status-data
+        secrets: [STATUS_DATA_DEPLOY_KEY]
+YAML
+# Two committed rulesets, one of them with a deploy key as bypass actor: this
+# repository's own two files, the source renamed. Their conditions and rules
+# are those of the measured answers ruleset-main_sec.anon.json and
+# ruleset-status-data-writer.anon.json: GitHub holds them as committed.
+cat > "$SB/base/root/.github/rulesets/main_sec.json" <<'JSON'
+{
+ "id": 20716271,
+ "name": "main_sec",
+ "target": "branch",
+ "source_type": "Repository",
+ "source": "acme/cat",
+ "enforcement": "active",
+ "conditions": {"ref_name": {"exclude": [], "include": ["~DEFAULT_BRANCH"]}},
+ "rules": [
+  {"type": "non_fast_forward"},
+  {"type": "pull_request", "parameters": {
+   "required_approving_review_count": 1, "dismiss_stale_reviews_on_push": false,
+   "required_reviewers": [], "require_code_owner_review": false,
+   "require_last_push_approval": false, "required_review_thread_resolution": true,
+   "require_extra_approval_for_unattributed_changes": true, "allowed_merge_methods": ["squash"]}},
+  {"type": "required_linear_history"},
+  {"type": "required_status_checks", "parameters": {
+   "strict_required_status_checks_policy": true, "do_not_enforce_on_create": false,
+   "required_status_checks": [
+    {"context": "yamllint, pin lint, policy tests", "integration_id": 15368},
+    {"context": "go module (e2e)", "integration_id": 15368},
+    {"context": "go module (rescan tool)", "integration_id": 15368},
+    {"context": "render + policy gate", "integration_id": 15368},
+    {"context": "e2e gate", "integration_id": 15368},
+    {"context": "build gate", "integration_id": 15368},
+    {"context": "PR body", "integration_id": 15368}]}},
+  {"type": "required_signatures"},
+  {"type": "deletion"},
+  {"type": "code_scanning", "parameters": {"code_scanning_tools": [
+   {"tool": "CodeQL", "security_alerts_threshold": "all", "alerts_threshold": "errors"}]}}
+ ],
+ "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+}
+JSON
+cat > "$SB/base/root/.github/rulesets/status-data-writer.json" <<'JSON'
+{
+ "name": "status-data-writer",
+ "target": "branch",
+ "enforcement": "active",
+ "conditions": {"ref_name": {"include": ["refs/heads/status-data"], "exclude": []}},
+ "rules": [{"type": "creation"}, {"type": "update"}],
+ "bypass_actors": [{"actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always"}]
+}
+JSON
+
+# ---- helpers ----------------------------------------------------------------
+base() { # the base state again: every answer and the root as laid out above, no request logged
+  rm -rf "$SB/github" "$ROOT"
+  cp -R "$SB/base/github" "$SB/github"
+  cp -R "$SB/base/root" "$ROOT"
+  : > "$LOG"
+}
+begin() { # name: a case starts from the base state; its lines carry the name
+  CASE=$1; CMD=$PREFLIGHT; ARGS=(acme/cat "$ROOT")
+  base
+}
+write_answer() { # file path status [body as JSON] ["Header: value" ...]
+  local file=$1 path=$2 status=$3 body=${4:-null}
+  shift 3; [ $# -eq 0 ] || shift
+  jq -n --indent 1 --arg path "${path%%\?*}" --argjson status "$status" --argjson body "$body" \
+    '{path: $path, status: $status, headers: ($ARGS.positional | map(capture("^(?<key>[^:]+): (?<value>.*)$")) | from_entries), body: $body}' \
+    --args "$@" > "$file" || die "no answer written for $path: status '$status', body '$body'"
+}
+answer() { # path anon|token status [body as JSON] ["Header: value" ...]: the standing answer to that read from here on; without a body, none is sent
+  local path=$1 cred=$2; shift 2
+  write_answer "$SB/github/$(key "$path").$cred.json" "$path" "$@"
+}
+edit_answer() { # path anon|token filter: the standing answer's body changed by that jq filter, status and headers as they were
+  local file; file="$SB/github/$(key "$1").$2.json"
+  [ -f "$file" ] || die "edit_answer: no $2 answer on file for $1"
+  jq --indent 1 ".body |= ($3)" "$file" > "$file.new" && mv "$file.new" "$file" || die "edit_answer: $1: the filter failed: $3"
+}
+queue() { # path anon|token status [body as JSON] ["Header: value" ...]: one answer given once, before the standing one; several are given in the order queued
+  local path=$1 cred=$2 dir; shift 2
+  dir="$SB/github/$(key "$path").$cred.queue"
+  mkdir -p "$dir"
+  write_answer "$dir/$(( $(ls "$dir" | wc -l) + 1 )).json" "$path" "$@"
+}
+run() { # [VAR=value ...]: one run of $CMD with $ARGS, the token given unless a VAR takes it away; sets OUT, ERR and RC
+  # It fails the case by itself on a run cut off, on the token's text in the
+  # output, on an Authorization header that is not the token's, and on a
+  # request without the three headers every request owes.
+  local lines
+  : > "$LOG"
+  env GH_TOKEN="$TOKEN" "$@" timeout 20 "$CMD" "${ARGS[@]}" >"$SB/stdout" 2>"$SB/stderr"; RC=$?
+  OUT=$(cat "$SB/stdout"); ERR=$(cat "$SB/stderr")
+  [ "$RC" -ne 124 ] || fail "$CASE: the run was cut off after 20 seconds" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+  if grep -qF -- "$TOKEN" "$SB/stdout" "$SB/stderr"; then
+    fail "$CASE: the output holds the token's text" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+  fi
+  lines=$(grep -E ' auth=other( |$)' "$LOG")
+  [ -z "$lines" ] || fail "$CASE: a request carried an Authorization header that is not exactly 'Bearer <the token>'" "$lines"
+  lines=$(grep ' headers=bad$' "$LOG")
+  [ -z "$lines" ] || fail "$CASE: a request lacked 'Accept: application/vnd.github+json', 'X-GitHub-Api-Version: 2022-11-28' or a User-Agent that begins with 'dhc-pipeline '" "$lines"
+}
+logged() { [ -s "$LOG" ] && cat "$LOG" || echo "(none)"; } # every request since the last run began, for a failure's detail
+reads() { # path: how many requests since the last run began went to that path, whatever their query, method or token
+  awk -v want="/${1%%\?*}" '{ path = $2; sub(/\?.*/, "", path); if (path == want) n++ } END { print n + 0 }' "$LOG"
+}
+expect_line() { # label line: standard output holds that whole line, once
+  local n; n=$(grep -cxF -- "$2" <<<"$OUT")
+  [ "$n" -eq 1 ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted this line once, found it $n time(s):" "$2" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+}
+expect_rc() { # label n: the run's result
+  [ "$RC" -eq "$2" ] && pass "$CASE: $1" || fail "$CASE: $1" "wanted result $2, got $RC" "standard error:" "${ERR:-(nothing)}"
+}
+expect_read() { # label path[?query] present|none [times]: that read sent as written, that often (once), with or without a token, and the path read in no other way
+  local times=${4:-1} exact
+  exact=$(grep -cxF -- "GET /$2 auth=$3" "$LOG")
+  [ "$exact" -eq "$times" ] && [ "$(reads "$2")" -eq "$times" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted $times request(s) 'GET /$2 auth=$3' and no other to that path; all requests of the run:" "$(logged)"
+}
+expect_no_read() { # label path: no request went to that path
+  [ "$(reads "$2")" -eq 0 ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted no request to /$2; all requests of the run:" "$(logged)"
+}
+
+# ---- the footing ------------------------------------------------------------
+# Before any case: the stand-in does what the cases lean on, and the base
+# state is one the two scripts the command runs accept, so a failing case
+# below is the command's and not the suite's.
+base
+ACCEPT=(-H "Accept: application/vnd.github+json"); VERSION=(-H "X-GitHub-Api-Version: 2022-11-28"); AGENT=(-A "dhc-pipeline preflight_test")
+BEARER=(-H "Authorization: Bearer $TOKEN")
+bare() { # curl arguments: the status of one request to the stand-in, its body in $SB/probe
+  curl -s -o "$SB/probe" -w '%{http_code}' "$@"
+}
+probe() { bare "${ACCEPT[@]}" "${VERSION[@]}" "${AGENT[@]}" "$@"; } # the same, with the three headers every request owes
+SECRETS="repos/acme/cat/actions/secrets"
+queue repos/acme/cat anon 429 '{"message": "queued"}' 'retry-after: 30'
+# per path and per credential; no body with 204; nothing on file; another method; a queued answer once
+GOT="$(probe "$API/$SECRETS?per_page=100")"
+GOT="$GOT $(probe "${BEARER[@]}" "$API/$SECRETS?per_page=100") $(jq -r '.secrets | length' "$SB/probe")"
+GOT="$GOT $(probe "${BEARER[@]}" "$API/repos/acme/cat/vulnerability-alerts") $(wc -c < "$SB/probe" | tr -d ' ')"
+GOT="$GOT $(probe "$API/repos/acme/cat/pages")"
+GOT="$GOT $(probe "$API/repos/acme/dog") $(jq -c . "$SB/probe")"
+GOT="$GOT $(probe -X POST "$API/repos/acme/cat/keys?per_page=100")"
+GOT="$GOT $(probe -D "$SB/probe.headers" "$API/repos/acme/cat") $(tr -d '\r' < "$SB/probe.headers" | grep -ci '^retry-after: 30$')"
+GOT="$GOT $(probe "$API/repos/acme/cat") $(jq -r '.full_name' "$SB/probe")"
+# another Authorization value: a longer token, and the right token under another scheme
+GOT="$GOT $(probe -H "Authorization: Bearer $TOKEN-and-more" "$API/$SECRETS") $(jq -c . "$SB/probe")"
+GOT="$GOT $(probe -H "Authorization: token $TOKEN" "$API/repos/acme/cat")"
+# one of the three headers lacking, each in turn: answered as usual, marked in the log
+GOT="$GOT $(bare "${VERSION[@]}" "${AGENT[@]}" "$API/repos/acme/cat")"
+GOT="$GOT $(bare "${ACCEPT[@]}" "${AGENT[@]}" "$API/repos/acme/cat")"
+GOT="$GOT $(bare "${ACCEPT[@]}" "${VERSION[@]}" "${BEARER[@]}" "$API/repos/acme/cat") $(jq -r '.permissions.admin' "$SB/probe")"
+WANT='401 200 4 204 0 404 404 {"message":"Not Found"} 405 429 1 200 acme/cat 401 {"message":"Bad credentials"} 401 200 200 200 true'
+LOGGED=$(cat "$LOG")
+WANT_LOGGED="GET /$SECRETS?per_page=100 auth=none
+GET /$SECRETS?per_page=100 auth=present
+GET /repos/acme/cat/vulnerability-alerts auth=present
+GET /repos/acme/cat/pages auth=none
+GET /repos/acme/dog auth=none
+POST /repos/acme/cat/keys?per_page=100 auth=none
+GET /repos/acme/cat auth=none
+GET /repos/acme/cat auth=none
+GET /$SECRETS auth=other
+GET /repos/acme/cat auth=other
+GET /repos/acme/cat auth=none headers=bad
+GET /repos/acme/cat auth=none headers=bad
+GET /repos/acme/cat auth=present headers=bad"
+[ "$GOT" = "$WANT" ] && [ "$LOGGED" = "$WANT_LOGGED" ] && [ "$(reads "$SECRETS")" -eq 3 ] \
+  && pass "footing: the stand-in answers per path and per credential, 404 where nothing is on file, 405 to another method, 401 to an Authorization header that is not the token's, a queued answer once, and logs every request with its token and its three headers" \
+  || fail "footing: the stand-in for GitHub" "wanted: $WANT" "got:    $GOT" "wanted these requests logged:" "$WANT_LOGGED" "logged:" "$LOGGED"
+
+base
+PUBLIC=$("$HERE/release-policy.sh" "$ROOT" public 2>&1); PAGE=$("$HERE/release-policy.sh" "$ROOT" page 2>&1)
+[ "$PUBLIC" = true ] && [ "$PAGE" = true ] \
+  && pass "footing: release-policy.sh reads public and page as true from the base state's policy file" \
+  || fail "footing: release-policy.sh on the base state's policy file" "public: $PUBLIC" "page: $PAGE"
+
+GOVERNANCE=$(timeout 20 "$HERE/check-governance.sh" "$ROOT/.github/rulesets" acme/cat "$SB/governance.json" 2>&1); GOVERNANCE_RC=$?
+[ "$GOVERNANCE_RC" -eq 0 ] \
+  && jq -e '.reporting.enabled == true and ([.rulesets[] | select(.ok and .differences == []) | .name] == ["main_sec", "status-data-writer"]) and .live_only == []' "$SB/governance.json" >/dev/null 2>&1 \
+  && [ "$(grep -c ' auth=none$' "$LOG")" -eq 4 ] && [ "$(wc -l < "$LOG")" -eq 4 ] \
+  && pass "footing: check-governance.sh ends with 0 against the base state, reporting on and both rulesets as committed, in four reads without a token that carry the three headers" \
+  || fail "footing: check-governance.sh against the base state" "result: $GOVERNANCE_RC" "$GOVERNANCE" "record:" "$(cat "$SB/governance.json" 2>&1)" "requests:" "$(cat "$LOG")"
+
+# ---- the cases --------------------------------------------------------------
+
+# 1: a declared secret of the repository that GitHub holds. DHI_TOKEN is
+# declared by two workflows and is one line, naming them in the order the
+# policy file writes them (renovate.yml before build.yml), not the order of
+# their names; the names of the secrets are read with the token, once.
+begin "1 a secret GitHub holds"
+run
+expect_line "ok, with the workflows that declare it, in the policy file's order" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it"
+expect_read "the secrets' names read once, with the token" "repos/acme/cat/actions/secrets?per_page=100" present
+expect_rc "result 0" 0
+
+echo
+if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -3,7 +3,7 @@
 **Track ID:** preflight_20261226
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-26
-**Status:** [~] in progress (phase 0 merged as #615, 3d80ae2e, on 2026-12-27 without a comment, so the five drafted answers stand; phase 1 built on 2026-12-28 and open as #621, its drill #620 closed without a merge; phase 2 follows its merge)
+**Status:** [~] in progress (phase 0 merged as #615, 3d80ae2e, on 2026-12-27 without a comment, so the five drafted answers stand; phase 1 merged as #621, 0eaa8993, on 2026-12-28 without a comment, so its four choices stand, its drill #620 closed without a merge; phase 2 is being built)
 
 ## Overview
 
@@ -35,7 +35,7 @@ Dependency: phase 0 merged.
 - [x] **1.4** The manual's row for the lint and its failure lines; the design's as-built line; one LOG entry
   - `docs/user-manual.md`: the script table's row, two troubleshooting rows (secrets, environments) with one example each run on a scratch copy, the corrected quote in the runner row, a pointer above the secrets table of "Operator setup"
   - `design.md`: the as-built sentences in the policy-file paragraph and one error-handling row; `catalogue-policy.yaml`: the comment above `workflows:`
-- [~] **1.5** The pull request; the owner merges (checkpoint): #621, open since 2026-12-28, four choices put to the owner in its text
+- [x] **1.5** The pull request; the owner merges (checkpoint): #621, merged on 2026-12-28 as 0eaa8993 without a comment, so the four choices put to the owner in its text stand
 
 ## Phase 2: the command (task 32.3, one pull request)
 
@@ -43,7 +43,7 @@ Dependency: phase 1 merged.
 
 ### Tasks
 
-- [ ] **2.1 RED and GREEN, one slice per line it prints:** a declared secret, an environment and its rules, a secret of an environment, the deploy keys, private vulnerability reporting, the rulesets through `scripts/check-governance.sh`, public, issues, the page's source, Dependabot alerts (FR-2, FR-3)
+- [~] **2.1 RED and GREEN, one slice per line it prints:** a declared secret, an environment and its rules, a secret of an environment, the deploy keys, private vulnerability reporting, the rulesets through `scripts/check-governance.sh`, public, issues, the page's source, Dependabot alerts (FR-2, FR-3)
 - [ ] **2.2 RED and GREEN:** a refused read named with its permission; no token at all; a rate limit; missing and not read in one run; the three results (FR-4)
 - [ ] **2.3 RED and GREEN:** the stand-in for GitHub fails on any request that is not a read (FR-2)
 - [ ] **2.4** One validate step for the suite; the manual's "Operator setup" as one numbered list and the script table's row; register rows M15, M23, M33 and M36 point at the list (FR-5)

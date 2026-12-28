@@ -1,0 +1,86 @@
+# GitHub's answers on file for `scripts/preflight_test.sh`
+
+One JSON file per answer: `path` (under the API, without its query), `status`,
+`headers` and `body`. A `body` of `null` is no body at all. The suite's
+stand-in for GitHub serves them from a copy in its sandbox, so a case changes
+its copy and never a file here.
+
+- `<read>.anon.json` is the answer to a request without an `Authorization`
+  header, `<read>.token.json` the answer to one that carries the token.
+- Together the files are the suite's base state, "GitHub holds everything",
+  for the repository `acme/cat`.
+- A file with a third word in its name, `<read>.<anon|token>.<variant>.json`,
+  is not loaded into the base state. None exists yet; it is the name for an
+  answer a later case puts on file.
+
+The answers have two sources, and no third.
+
+## Source 1: measured on 2026-12-28 against this repository
+
+Read once without a token and once with the token `gh` uses in the
+devcontainer; a ruleset's detail without a token alone. In every file:
+
+- the owner and the repository are renamed to `acme/cat`, in the path and in
+  every address inside the body;
+- the status and the headers are as saved with the measurement
+  (`content-type`, `x-ratelimit-limit`, `x-ratelimit-remaining`, and with the
+  token `x-accepted-github-permissions`, which GitHub sent on answers of 200
+  too; for a ruleset's detail `x-ratelimit-remaining` alone was saved);
+- the body is cut to the fields the command reads plus a few neighbours.
+  `node_id` is cut everywhere: it encodes the real repository's number and
+  nothing reads it.
+
+| File | Path under `repos/acme/cat` | Status | What was cut or changed |
+| --- | --- | --- | --- |
+| `repo.anon.json`, `repo.token.json` | (the repository itself) | 200 | 15 of the 84 fields kept, among them `private`, `has_issues`, `has_pages`, `default_branch`; `owner` cut to its `login`; of the 95 fields with the token the same 15 and `permissions` |
+| `environments.anon.json`, `environments.token.json` | `environments` | 200 | both environments kept, `github-pages` and `status-data`; `node_id` cut |
+| `env-pages-policies.anon.json`, `env-pages-policies.token.json` | `environments/github-pages/deployment-branch-policies` | 200 | `node_id` cut |
+| `env-status-policies.anon.json`, `env-status-policies.token.json` | `environments/status-data/deployment-branch-policies` | 200 | `node_id` cut |
+| `reporting.anon.json`, `reporting.token.json` | `private-vulnerability-reporting` | 200 | nothing |
+| `rulesets.anon.json`, `rulesets.token.json` | `rulesets` | 200 | two of the three entries kept, `main_sec` and `status-data-writer`, the two rulesets the sandbox commits; a third would be a live ruleset without a committed file; `node_id` cut |
+| `ruleset-main_sec.anon.json` | `rulesets/20716271` | 200 | `node_id` cut and nothing else: `scripts/check-governance.sh` compares all of `conditions` and `rules`, so all seven rules and all seven required checks stay |
+| `ruleset-status-data-writer.anon.json` | `rulesets/30314617` | 200 | `node_id` cut and nothing else |
+| `pages.token.json` | `pages` | 200 | nothing but the rename |
+| `pages.anon.json` | `pages` | 404 | nothing: without a token GitHub shows no page |
+| `secrets.anon.json` | `actions/secrets` | 401 | nothing: the refusal without a token |
+| `env-status-secrets.anon.json` | `environments/status-data/secrets` | 401 | nothing: the refusal without a token |
+| `keys.anon.json` | `keys` | 401 | nothing: the refusal without a token |
+| `alerts.anon.json` | `vulnerability-alerts` | 401 | nothing: the refusal without a token |
+
+A ruleset's detail carries no `bypass_actors`, as measured: GitHub withholds
+it from a read without a token. The two rulesets the suite commits in its
+sandbox are this repository's own files of these names, the source renamed;
+their `conditions` and `rules` equal the two details here, which is what the
+base state says: GitHub holds them as committed.
+
+## Source 2: GitHub's published description of its API, version 1.1.4
+
+The answers of 200 and 204 that the token above cannot get (GitHub refused it
+each of these four reads with 403). Each is the description's own example
+for that operation, with the names the sandbox's policy file declares. The
+only header is the content type the description names.
+
+| File | Operation in the description | Status | What was changed |
+| --- | --- | --- | --- |
+| `secrets.token.json` | `actions/list-repo-secrets` | 200 | the example's first entry three times, named `DHI_USERNAME`, `DHI_TOKEN` and `RENOVATE_TOKEN`; its second entry, `GIST_ID`, stays as a secret GitHub holds and no workflow declares |
+| `env-status-secrets.token.json` | `actions/list-environment-secrets` | 200 | the example's first entry, named `STATUS_DATA_DEPLOY_KEY` |
+| `keys.token.json` | `repos/list-deploy-keys` | 200 | the example is one read-only key and stays as key 1; key 2 is the same entry with `read_only` false and the title `status-data writer`, the one key with write access the repository asks for |
+| `alerts.token.json` | `repos/check-vulnerability-alerts` | 204 | nothing: no body and no header, as described |
+
+## Not on file
+
+- The stand-in's own three answers are written in the suite and are no
+  answers of GitHub on file: 404 `Not Found` for a path with no answer here,
+  405 for any method other than GET, 401 `Bad credentials` for an
+  `Authorization` header that is not the suite's token.
+- A ruleset's detail with a token: none was measured and no read asks for
+  one.
+- The measured detail of the third ruleset, `status-data`: the sandbox
+  commits two rulesets.
+- `repos/acme/cat/environments/github-pages/secrets`: the sandbox declares no
+  secret for that environment, so no line needs the read.
+- The other measured answers (the four refusals of 403 with
+  `x-accepted-github-permissions`, the absent environment) and the
+  description's other shapes (an environment's reviewers and wait timer, a
+  page built from a branch) belong to no part of the base state. The case
+  that needs one puts it on file.

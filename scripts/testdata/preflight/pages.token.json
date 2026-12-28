@@ -1,0 +1,26 @@
+{
+ "path": "repos/acme/cat/pages",
+ "status": 200,
+ "headers": {
+  "x-accepted-github-permissions": "pages=read",
+  "x-ratelimit-remaining": "4898",
+  "x-ratelimit-limit": "5000",
+  "content-type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "url": "https://api.github.com/repos/acme/cat/pages",
+  "status": null,
+  "cname": null,
+  "custom_404": false,
+  "html_url": "https://acme.github.io/cat/",
+  "build_type": "workflow",
+  "source": {
+   "branch": "main",
+   "path": "/"
+  },
+  "public": true,
+  "protected_domain_state": null,
+  "pending_domain_unverified_at": null,
+  "https_enforced": true
+ }
+}

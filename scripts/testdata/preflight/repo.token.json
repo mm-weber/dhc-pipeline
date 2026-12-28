@@ -1,0 +1,36 @@
+{
+ "path": "repos/acme/cat",
+ "status": 200,
+ "headers": {
+  "x-accepted-github-permissions": "metadata=read",
+  "x-ratelimit-remaining": "4874",
+  "x-ratelimit-limit": "5000",
+  "content-type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "name": "cat",
+  "full_name": "acme/cat",
+  "private": false,
+  "owner": {
+   "login": "acme"
+  },
+  "html_url": "https://github.com/acme/cat",
+  "fork": false,
+  "has_issues": true,
+  "has_projects": true,
+  "has_wiki": false,
+  "has_pages": true,
+  "has_discussions": false,
+  "archived": false,
+  "disabled": false,
+  "visibility": "public",
+  "default_branch": "main",
+  "permissions": {
+   "admin": true,
+   "maintain": true,
+   "push": true,
+   "triage": true,
+   "pull": true
+  }
+ }
+}

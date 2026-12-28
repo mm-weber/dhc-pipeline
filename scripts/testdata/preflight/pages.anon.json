@@ -1,0 +1,14 @@
+{
+ "path": "repos/acme/cat/pages",
+ "status": 404,
+ "headers": {
+  "x-ratelimit-remaining": "49",
+  "x-ratelimit-limit": "60",
+  "content-type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "message": "Not Found",
+  "documentation_url": "https://docs.github.com/rest/pages/pages#get-a-apiname-pages-site",
+  "status": "404"
+ }
+}
