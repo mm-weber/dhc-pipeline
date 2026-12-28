@@ -2552,6 +2552,104 @@ else
   fi
 fi
 
+# 50 (task 32.2, Req 7.10 as amended; the track's FR-1): a read outside the
+# workflow's jobs. A workflow can name a secret in a value that belongs to no
+# job, its top-level `env:` block for one, and every job then carries it.
+# Until this case the lint walked the jobs only, so such a read was seen by
+# nothing: its declared name failed as one that no job names, and taken out
+# of the declaration it was asked for by nothing. Such a read is held to the
+# workflow's own list, `workflows.<file>.secrets`, in both directions, as a
+# read of a job without an environment is (cases 42 and 43), and its line
+# names no job, because the read belongs to none. One sandbox: a workflow
+# top.yml whose top-level `env:` holds `TOP_TOKEN: ${{ secrets.TOP_TOKEN }}`
+# and whose one job, call, names no environment and reads no secret. The
+# block is declared under `workflows.top.yml.env` as well, variable for
+# variable, because the rule of task 21.3 holds it to that map (cases 12 and
+# 13) and this case is about the secret alone. The workflow also holds two
+# mentions that are no read and must stay none, both of the name NOT_A_READ:
+# its `name:`, which holds no expression at all, and its `run-name:`, which
+# carries an expression naming no secret and the words outside it. That name
+# may stand in nothing any run prints. Three runs:
+# 1. The declaration lists TOP_TOKEN and the tree passes. The workflow and
+#    its declaration are read back first as parsed YAML. Before the lint
+#    read outside the jobs this run failed with case 43's line for TOP_TOKEN
+#    (slice 9 of task 32.2).
+# 2. The declaration's `secrets` line goes, and that is the only fault. One
+#    `::error` line, which holds the workflow, the secret, the key path
+#    `workflows.top.yml.secrets` and, at its end, the criterion, and which
+#    names no job: it holds no `job '`.
+# 3. The top-level block gains `GH: ${{ secrets.github_token }}`, GitHub's
+#    own token in lower case, and the declared `env` map gains the same
+#    variable, so the rule of task 21.3 stays quiet. The token is asked for
+#    in no spelling outside the jobs either (case 48): the run prints the one
+#    line of run 2 again, letter for letter, and nothing that holds the
+#    token's name in any spelling.
+# Each edit is read back as parsed YAML before the lint is judged. Seen in a
+# fake repository, each failing the run named: a lint that counts the read
+# for one of the jobs and names that job (run 2), one that reads a text
+# outside the jobs as a whole, every such text or only one that holds an
+# expression or only one that holds none (run 1, asking for NOT_A_READ), one
+# that takes the read for a read and asks for nothing (run 2, it passes),
+# one that asks and counts no read (run 1, case 43's line), and one that
+# asks for the token outside the jobs (run 3).
+fresh
+cat > "$SB/.github/workflows/top.yml" <<'EOF'
+name: top, the handbook says how secrets.NOT_A_READ is set
+run-name: "top by ${{ github.actor }}, see secrets.NOT_A_READ in the handbook"
+on:
+  pull_request:
+permissions:
+  contents: read
+env:
+  TOP_TOKEN: ${{ secrets.TOP_TOKEN }}
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - run: scripts/call.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  top.yml:
+    schedule: null
+    permissions:
+      contents: read
+    env:
+      TOP_TOKEN: ${{ secrets.TOP_TOKEN }}
+    secrets: [TOP_TOKEN]
+EOF
+t="a secret read outside the workflow's jobs, in its top-level env block, is held to the workflow's list in both directions and its line names no job; GitHub's own token is asked for there in no spelling, and words outside an expression are no read"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/top.yml" 'y["name"] == "top, the handbook says how secrets.NOT_A_READ is set" and y["run-name"] == "top by ${{ github.actor }}, see secrets.NOT_A_READ in the handbook" and y["env"] == {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}"} and y["jobs"] == {"call": {"runs-on": "ubuntu-latest", "steps": [{"run": "scripts/call.sh"}]}}' \
+  || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["top.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "env": {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}"}, "secrets": ["TOP_TOKEN"]}'; then
+  fail "$t" "run 1: the sandbox is not as written: top.yml or its declaration, read as parsed YAML, does not hold the read in the top-level env block, the two mentions, the job without a read, or the declared env map and list"
+elif [ "$rc" -ne 0 ] || grep -qF "NOT_A_READ" <<<"$out"; then
+  fail "$t" "run 1: the sandbox whose top-level env block reads TOP_TOKEN, declared in the workflow's list, does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    secrets: \[TOP_TOKEN\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  outside=$(grep '^::error' <<<"$out")
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["top.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "env": {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}"}}'; then
+    fail "$t" "run 2: the sandbox edit did not go in: top.yml's declaration does not hold its schedule, its permissions and its env map alone"
+  elif [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] \
+    || ! grep -F "top.yml" <<<"$outside" | grep -F "TOP_TOKEN" | grep -F "workflows.top.yml.secrets" | grep -q "(Req 7\.10)$" \
+    || grep -qF "job '" <<<"$outside" || grep -qF "NOT_A_READ" <<<"$out"; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/^  TOP_TOKEN: .*$/&\n  GH: ${{ secrets.github_token }}/' "$SB/.github/workflows/top.yml"
+    sed -i 's/^      TOP_TOKEN: .*$/&\n      GH: ${{ secrets.github_token }}/' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! reads_as "$SB/.github/workflows/top.yml" 'y["env"] == {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}", "GH": "${{ secrets.github_token }}"}' \
+      || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["top.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "env": {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}", "GH": "${{ secrets.github_token }}"}}'; then
+      fail "$t" "run 3: the sandbox edits did not go in: top.yml's top-level env block and its declared env map do not both hold TOP_TOKEN and GH, or the declaration holds a list"
+    elif [ "$rc" -eq 1 ] && [ "$(grep '^::error' <<<"$out")" = "$outside" ] \
+      && ! grep -qiF "github_token" <<<"$out" && ! grep -qF "NOT_A_READ" <<<"$out"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc; wanted the one line of run 2 and no other: $outside" "$out"
+    fi
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
