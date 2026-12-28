@@ -731,5 +731,32 @@ expect_no_read "the names of its secrets are not read" "$STATUS_SECRETS"
 expect_no_read "its list of branches is not read" "$STATUS_BRANCHES"
 expect_rc "result 1" 1
 
+# 13: one deploy key with write access. The committed ruleset
+# status-data-writer lets a deploy key through (a bypass actor of
+# `actor_type` DeployKey), so GitHub must hold exactly one deploy key that
+# may write. The keys on file are a read-only one and one with write access,
+# and a read-only key does not count. The keys are read with the token, once,
+# and the line stands below every line of a secret, an environment, its
+# rules and its secret. The ruleset's name in the line is the `name` its
+# committed file holds, neither a constant nor the file's own name: a second
+# run renames the ruleset in the committed file, whose file name stays, and
+# in the two answers GitHub gives for it, so that GitHub still holds it as
+# committed, and the line carries the new name.
+begin "13 one deploy key with write access"
+run
+expect_line "ok, with the ruleset that lets a deploy key through" "ok        deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds one with write access"
+expect_read "the keys read once, with the token" "repos/acme/cat/keys?per_page=100" present
+expect_below "the line stands below every secret, environment, rules and environment-secret line" "ok        deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds one with write access" \
+  "ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it" \
+  "$PAGES_LINE" "$PAGES_RULES_LINE" "$STATUS_LINE" "$STATUS_RULES_LINE" "$STATUS_SECRET_LINE"
+expect_rc "result 0" 0
+base
+jq --indent 1 '.name = "data-writer"' "$SB/base/root/.github/rulesets/status-data-writer.json" > "$ROOT/.github/rulesets/status-data-writer.json" || die "case 13: the committed ruleset could not be renamed"
+edit_answer repos/acme/cat/rulesets anon 'map(if .name == "status-data-writer" then .name = "data-writer" else . end)'
+edit_answer "$(jq -r '.path' "$DATA/ruleset-status-data-writer.anon.json")" anon '.name = "data-writer"'
+run
+expect_line "the ruleset renamed: the line carries the name its committed file holds" "ok        deploy keys (ruleset data-writer; Req 6.71, register row M36): GitHub holds one with write access"
+expect_rc "the ruleset renamed: result 0" 0
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

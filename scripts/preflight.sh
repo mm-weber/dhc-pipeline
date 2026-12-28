@@ -6,10 +6,11 @@
 # slice by slice, and this comment says what it does today, not what is
 # planned.
 #
-# It reads <root>/catalogue-policy.yaml and prints one line per thing on
-# standard output: the secrets of the repository first, then the
-# environments, each with its rules, then the secrets of the environments.
-# The state is padded to 8 characters and followed by two spaces.
+# It reads <root>/catalogue-policy.yaml and the committed rulesets,
+# <root>/.github/rulesets/*.json, and prints one line per thing on standard
+# output: the secrets of the repository first, then the environments, each
+# with its rules, then the secrets of the environments, then the deploy
+# keys. The state is padded to 8 characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -85,23 +86,35 @@
 #             (rescan.yml job status-data): GitHub holds no secret of this
 #             name in that environment; set it at <web>/settings/environments
 #
+# The deploy keys, only when a committed ruleset lets a deploy key through:
+# it has a bypass actor of `actor_type` `DeployKey`. The line names those
+# rulesets by the `name` their files hold, in the order of the file names,
+# joined with `, `. Asked is exactly one key with write access; a key with
+# `read_only` true does not count. `ok` when GitHub holds exactly one; any
+# other count has no line yet (one line, wrapped here):
+#
+#   ok        deploy keys (ruleset status-data-writer; Req 6.71, register
+#             row M36): GitHub holds one with write access
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its
 # `default_branch`), `environments?per_page=100`, for each environment GitHub
 # holds with a list of branches of its own
-# `environments/<name>/deployment-branch-policies?per_page=100`, and for each
+# `environments/<name>/deployment-branch-policies?per_page=100`, for each
 # environment GitHub holds with a declared secret
-# `environments/<name>/secrets?per_page=100`. Of a list the first 100 entries
-# are read. Each read is a GET with `Accept: application/vnd.github+json`,
-# `X-GitHub-Api-Version: 2022-11-28` and `User-Agent: dhc-pipeline
-# preflight`. GitHub shows the names of secrets, the repository's and an
-# environment's, to no reader without a token, so those reads carry the
-# token of GH_TOKEN as `Authorization: Bearer <token>`. The others it
-# answers to anyone for a public repository, so they carry none, whether or
-# not the run has one. The token is never printed. GitHub shows names and
-# never values, so the command cannot say whether a credential works.
+# `environments/<name>/secrets?per_page=100`, and, when a committed ruleset
+# lets a deploy key through, `keys?per_page=100`. Of a list the first 100
+# entries are read. Each read is a GET with `Accept:
+# application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
+# `User-Agent: dhc-pipeline preflight`. GitHub shows the names of secrets,
+# the repository's and an environment's, and the deploy keys to no reader
+# without a token, so those reads carry the token of GH_TOKEN as
+# `Authorization: Bearer <token>`. The others it answers to anyone for a
+# public repository, so they carry none, whether or not the run has one. The
+# token is never printed. GitHub shows names and never values, so the command
+# cannot say whether a credential works.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com).
 set -uo pipefail
@@ -110,7 +123,7 @@ ROOT="$2"
 API="${DHC_GITHUB_API:-https://api.github.com}"
 
 python3 - "$REPO" "$ROOT" "$API" <<'PY'
-import json, os, sys, urllib.request
+import glob, json, os, sys, urllib.request
 import yaml
 
 repo, root, api = sys.argv[1:4]
@@ -228,6 +241,20 @@ for environment, secrets in environment_secrets.items():
         else:
             line("missing", thing, needs, "GitHub holds no secret of this name in that environment",
                  f"set it at {web}/settings/environments")
+
+# The deploy keys, only when a committed ruleset lets a deploy key through:
+# asked is exactly one key with write access.
+through = []  # the names of those rulesets, in the order of their file names
+for path in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json"))):
+    with open(path) as f:
+        ruleset = json.load(f)
+    if any(actor["actor_type"] == "DeployKey" for actor in ruleset.get("bypass_actors", [])):
+        through.append(ruleset["name"])
+if through:
+    writing = [key for key in get(f"repos/{repo}/keys?per_page=100", token=True) if not key["read_only"]]
+    if len(writing) == 1:
+        line("ok", "deploy keys", f"ruleset {', '.join(through)}; Req 6.71, register row M36",
+             "GitHub holds one with write access")
 
 sys.exit(1 if "missing" in states else 0)
 PY
