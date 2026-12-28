@@ -996,21 +996,22 @@ expect_rc "no check at all: result 1" 1
 # 21: a committed ruleset without a live counterpart. main_sec is taken out
 # of GitHub's list of rulesets, so the governance script finds none of that
 # name and its record's entry is not ok, with no difference and no live id.
-# The line says missing, that GitHub holds no single active ruleset of this
-# name, and where a person imports the file. It stands in that ruleset's
-# place, between the reporting line and the other ruleset's line, which is
-# still ok; no line calls this ruleset ok, and the result is 1.
-# Run 2: GitHub's list holds two rulesets of that name. The script compares
-# neither and writes the same entry, hence "no single": the same line.
+# Run 2: GitHub's list holds two rulesets of that name; the script compares
+# neither and writes the same entry. The record cannot tell the two states
+# apart, so the one line names both and both ways out: GitHub holds none or
+# several active rulesets of this name, and a person imports the file or
+# deletes all but one. It stands in that ruleset's place, between the
+# reporting line and the other ruleset's line, which is still ok; no line
+# calls this ruleset ok, and the result is 1.
 # Run 3 is a guard that keeps another entry apart: GitHub answers the
 # ruleset's own read with a 500, so the entry is not ok either and holds no
 # difference, but it has a live id. That ruleset was found and not read, so
 # it gets no missing line; what it gets instead is another case's matter.
 begin "21 a committed ruleset without a live counterpart"
-MAIN_SEC_LACKING="missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds no single active ruleset of this name; import the file at https://github.com/acme/cat/settings/rules"
+MAIN_SEC_LACKING="missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds none or several active rulesets of this name; import the file or delete all but one at https://github.com/acme/cat/settings/rules"
 edit_answer "$RULESETS" anon 'map(select(.name != "main_sec"))'
 run
-expect_line "none of that name: missing, and the place to import the file" "$MAIN_SEC_LACKING"
+expect_line "none of that name: missing, naming both states and both ways out" "$MAIN_SEC_LACKING"
 expect_no_line "none of that name: no ok line for that ruleset" "ruleset main_sec" ok
 expect_after "none of that name: the line stands directly after the reporting line" "$REPORTING_LINE" "$MAIN_SEC_LACKING"
 expect_after "none of that name: the other ruleset's line, still ok, stands directly after it" "$MAIN_SEC_LACKING" "$WRITER_LINE"
