@@ -710,5 +710,26 @@ expect_line "the name among the repository's secrets: still missing" "$STATUS_SE
 expect_no_line "the name among the repository's secrets: no ok line names it" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" ok
 expect_rc "the name among the repository's secrets: result 1" 1
 
+# 12: an environment GitHub does not hold at all. status-data is taken out
+# of the environments GitHub answers with, as in case 4. What hangs on it is
+# missing for the same reason and with the same place: its rules line,
+# directly after the environment's line, and the line of the secret its job
+# declares. Nothing is read for an environment that is not there: not its
+# list of branches and not the names of its secrets. That last answer stays
+# on file as in the base state, the name in it, so a command that reads it
+# anyway would call the secret ok. The result is 1.
+begin "12 an environment GitHub lacks: its rules and its secret"
+ABSENT="GitHub holds no environment of this name; create it at https://github.com/acme/cat/settings/environments"
+edit_answer repos/acme/cat/environments anon '.environments |= map(select(.name != "status-data")) | .total_count = (.environments | length)'
+run
+expect_line "its rules: missing, no environment of this name, and the place to create it" "missing   rules of environment status-data (register rows M23 and M36): $ABSENT"
+expect_after "its rules line stands directly after the environment's line" "missing   environment status-data (rescan.yml job status-data): $ABSENT" "missing   rules of environment status-data (register rows M23 and M36): $ABSENT"
+expect_no_line "no ok line for its rules" "rules of environment status-data" ok
+expect_line "its secret: missing, no environment of this name, and the place to create it" "missing   secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): $ABSENT"
+expect_no_line "no ok line for its secret" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" ok
+expect_no_read "the names of its secrets are not read" "$STATUS_SECRETS"
+expect_no_read "its list of branches is not read" "$STATUS_BRANCHES"
+expect_rc "result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

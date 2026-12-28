@@ -33,14 +33,20 @@
 #   missing   environment github-pages (rescan.yml job page): GitHub holds no
 #             environment of this name; create it at <web>/settings/environments
 #
-# The rules of each environment GitHub holds, directly after that
-# environment's line. Asked (register rows M23 and M36): it serves the
-# repository's default branch alone, has no reviewer and no wait timer.
-# `ok` when it serves the default branch alone, as GitHub answers it, and
-# has neither; otherwise `missing`, naming what it holds, its parts joined
-# with `, ` in this order: what it serves, its reviewers, its wait timer;
-# then what is asked and the place where a person changes it (each is one
-# line, wrapped here):
+# What hangs on an environment GitHub does not hold is `missing` in the same
+# words, `GitHub holds no environment of this name; create it at
+# <web>/settings/environments`: its rules line and the line of each secret
+# its jobs declare. Nothing is read for it, neither its list of branches nor
+# the names of its secrets.
+#
+# The rules of each environment, directly after that environment's line; of
+# one GitHub holds they are judged. Asked (register rows M23 and M36): it
+# serves the repository's default branch alone, has no reviewer and no wait
+# timer. `ok` when it serves the default branch alone, as GitHub answers it,
+# and has neither; otherwise `missing`, naming what it holds, its parts
+# joined with `, ` in this order: what it serves, its reviewers, its wait
+# timer; then what is asked and the place where a person changes it (each is
+# one line, wrapped here):
 #
 #   ok        rules of environment github-pages (register rows M23 and M36):
 #             it serves main alone, without reviewers or a wait timer
@@ -86,7 +92,7 @@
 # `default_branch`), `environments?per_page=100`, for each environment GitHub
 # holds with a list of branches of its own
 # `environments/<name>/deployment-branch-policies?per_page=100`, and for each
-# environment with a declared secret
+# environment GitHub holds with a declared secret
 # `environments/<name>/secrets?per_page=100`. Of a list the first 100 entries
 # are read. Each read is a GET with `Accept: application/vnd.github+json`,
 # `X-GitHub-Api-Version: 2022-11-28` and `User-Agent: dhc-pipeline
@@ -160,15 +166,18 @@ for file, workflow in policy["workflows"].items():
 repository = get(f"repos/{repo}")
 default = repository["default_branch"]
 there = {e["name"]: e for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
+# What an environment GitHub does not hold gives: its own line, its rules
+# line and the lines of its secrets all say this, and nothing is read for it.
+absent = ("GitHub holds no environment of this name", f"create it at {web}/settings/environments")
 for name, jobs in environments.items():
     thing, needs = f"environment {name}", ", ".join(jobs)
+    rules, rows = f"rules of environment {name}", "register rows M23 and M36"
     if name in there:
         line("ok", thing, needs, "GitHub holds it")
         # Its rules: what it serves, compared with the default branch alone,
         # its reviewers and its wait timer. Its entry says every branch,
         # protected branches or a list of its own; that list is read only
         # where the entry names one.
-        rules, rows = f"rules of environment {name}", "register rows M23 and M36"
         entry = there[name]
         branch_policy = entry["deployment_branch_policy"]
         listed = None
@@ -200,17 +209,21 @@ for name, jobs in environments.items():
                  f"{', '.join(holds)}, asked is {default} alone without reviewers or a wait timer",
                  f"change it at {web}/settings/environments")
     else:
-        line("missing", thing, needs, "GitHub holds no environment of this name",
-             f"create it at {web}/settings/environments")
+        line("missing", thing, needs, *absent)
+        line("missing", rules, rows, *absent)
 
 # Each declared secret of an environment, after all environments: one read
-# of the names per environment that has one declared.
+# of the names per environment GitHub holds that has one declared.
 for environment, secrets in environment_secrets.items():
-    names = {s["name"] for s in get(f"repos/{repo}/environments/{environment}/secrets?per_page=100",
-                                    token=True)["secrets"]}
+    exists = environment in there
+    if exists:
+        names = {s["name"] for s in get(f"repos/{repo}/environments/{environment}/secrets?per_page=100",
+                                        token=True)["secrets"]}
     for secret, jobs in secrets.items():
         thing, needs = f"secret {secret} of environment {environment}", ", ".join(jobs)
-        if secret in names:
+        if not exists:
+            line("missing", thing, needs, *absent)
+        elif secret in names:
             line("ok", thing, needs, "GitHub holds it")
         else:
             line("missing", thing, needs, "GitHub holds no secret of this name in that environment",
