@@ -396,6 +396,7 @@ STATUS_LINE="ok        environment status-data (rescan.yml job status-data): Git
 PAGES_BRANCHES="repos/acme/cat/environments/github-pages/deployment-branch-policies"
 STATUS_BRANCHES="repos/acme/cat/environments/status-data/deployment-branch-policies"
 PAGES_RULES_LINE="ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
+STATUS_RULES_LINE="ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
 
 # 1: a declared secret of the repository that GitHub holds. DHI_TOKEN is
 # declared by two workflows and is one line, naming them in the order the
@@ -529,7 +530,11 @@ expect_rc "protected branches: result 1" 1
 # is that of GitHub's published description 1.1.4: schema
 # `deployment-branch-policy` (`type` is `branch` or `tag`) and its example
 # `deployment-branch-policy-single-tag` (id 364663, name v1, type tag), here
-# with the name v* and without `node_id`, as in the measured lists.
+# with the name v* and without `node_id`, as in the measured lists. A third
+# run is a guard: the one listed policy without any `type`, the shape of the
+# entries in that description's list example `deployment-branch-policies-list`
+# (its schema requires no field). Such an entry is a branch, so the rules are
+# ok and the command does not stumble over the absent field.
 begin "51 a policy of type tag"
 edit_answer "$STATUS_BRANCHES" anon '.branch_policies[0].type = "tag"'
 run
@@ -542,6 +547,22 @@ run
 expect_line "a tag beside main: missing, the branch as its name and the tag as a tag" "missing   rules of environment status-data (register rows M23 and M36): it serves main and tag v*, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
 expect_no_line "a tag beside main: no ok line for its rules" "rules of environment status-data" ok
 expect_rc "a tag beside main: result 1" 1
+base
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies[0] |= del(.type)'
+run
+expect_line "an entry without a type: it is a branch, the rules are ok" "$STATUS_RULES_LINE"
+expect_rc "an entry without a type: result 0" 0
+
+# 52: custom branches and none listed. The environment's entry says it has a
+# list of its own (`custom_branch_policies` true, as in the base state) and
+# that list is empty, so it serves no branch at all. The line says so in
+# words and does not print an empty list.
+begin "52 an environment whose list of branches is empty"
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies = [] | .total_count = 0'
+run
+expect_line "missing, it serves no branch" "missing   rules of environment status-data (register rows M23 and M36): it serves no branch, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "no ok line for its rules" "rules of environment status-data" ok
+expect_rc "result 1" 1
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

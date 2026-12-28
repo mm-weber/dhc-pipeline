@@ -40,12 +40,12 @@
 # branches (`protected_branches` true), or a list of its own, and that list
 # is read then and only then. `ok` when the list is the default branch
 # alone, as GitHub answers it; otherwise `missing`, naming what it serves
-# (`every branch`, `protected branches`, or the listed names joined with
-# ` and `), what is asked and the place where a person changes it. The list
-# holds branches and tags alike: an entry of `type` tag is printed as
-# `tag <name>` and is no branch, whatever its name; an entry without a
-# `type` is a branch. Not judged yet: reviewers and a wait timer (each is
-# one line, wrapped here):
+# (`every branch`, `protected branches`, the listed names joined with
+# ` and `, or `no branch` for a list of its own that is empty), what is
+# asked and the place where a person changes it. The list holds branches and
+# tags alike: an entry of `type` tag is printed as `tag <name>` and is no
+# branch, whatever its name; an entry without a `type` is a branch. Not
+# judged yet: reviewers and a wait timer (each is one line, wrapped here):
 #
 #   ok        rules of environment github-pages (register rows M23 and M36):
 #             it serves main alone, without reviewers or a wait timer
@@ -148,7 +148,7 @@ for name, jobs in environments.items():
             answer = get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
             listed = [f"tag {p['name']}" if p.get("type") == "tag" else p["name"]
                       for p in answer["branch_policies"]]
-            serves = " and ".join(listed)
+            serves = " and ".join(listed) or "no branch"
         if listed == [default]:
             line("ok", rules, rows, f"it serves {default} alone, without reviewers or a wait timer")
         else:
