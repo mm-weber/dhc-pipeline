@@ -397,6 +397,25 @@ PAGES_BRANCHES="repos/acme/cat/environments/github-pages/deployment-branch-polic
 STATUS_BRANCHES="repos/acme/cat/environments/status-data/deployment-branch-policies"
 PAGES_RULES_LINE="ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
 STATUS_RULES_LINE="ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
+# An environment's rules beyond its branches, in the shape of GitHub's
+# published description 1.1.4, example `environments`: the wait timer (rule
+# 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
+# team justice-league), each cut to a few fields and without `node_id`, as
+# in the measured answers. In that example they stand in front of the
+# `branch_policy` rule, the wait timer first.
+USER_REVIEWER='{"type": "User", "reviewer": {"login": "octocat", "id": 1}}'
+TEAM_REVIEWER='{"type": "Team", "reviewer": {"id": 1, "name": "Justice League", "slug": "justice-league"}}'
+wait_rule() { # minutes: a wait_timer rule
+  printf '{"id": 3736, "type": "wait_timer", "wait_timer": %s}' "$1"
+}
+review_rule() { # reviewer...: a required_reviewers rule with these reviewers
+  local joined; joined=$(IFS=,; echo "$*")
+  printf '{"id": 3755, "prevent_self_review": false, "type": "required_reviewers", "reviewers": [%s]}' "$joined"
+}
+status_rules() { # rule...: the edit of the environments answer that puts these rules in front of status-data's measured branch_policy rule
+  local joined; joined=$(IFS=,; echo "$*")
+  printf '(.environments[] | select(.name == "status-data")).protection_rules |= [%s] + .' "$joined"
+}
 
 # 1: a declared secret of the repository that GitHub holds. DHI_TOKEN is
 # declared by two workflows and is one line, naming them in the order the
@@ -566,33 +585,57 @@ expect_rc "result 1" 1
 
 # 8: a reviewer on an environment. Reviewers are a rule of type
 # `required_reviewers` among the `protection_rules` of the environment's
-# entry. The rule's shape is that of GitHub's published description 1.1.4,
-# example `environments`: rule 3755 with its two reviewers, the user octocat
-# and the team justice-league, each cut to a few fields and without
-# `node_id`, as in the measured answers. It stands in front of the measured
-# `branch_policy` rule, as in that example. The environment still serves
+# entry (its shape: see `review_rule` above). The environment still serves
 # main alone, so the line says that in the words of the ok line and then
 # names the count. Two runs: the first of the two reviewers alone, then both.
 begin "8 a reviewer on an environment"
-USER_REVIEWER='{"type": "User", "reviewer": {"login": "octocat", "id": 1}}'
-TEAM_REVIEWER='{"type": "Team", "reviewer": {"id": 1, "name": "Justice League", "slug": "justice-league"}}'
-reviewers() { # reviewer...: the edit that puts a required_reviewers rule with these reviewers on status-data
-  local joined; joined=$(IFS=,; echo "$*")
-  printf '(.environments[] | select(.name == "status-data")).protection_rules |= [{"id": 3755, "prevent_self_review": false, "type": "required_reviewers", "reviewers": [%s]}] + .' "$joined"
-}
-edit_answer repos/acme/cat/environments anon "$(reviewers "$USER_REVIEWER")"
+edit_answer repos/acme/cat/environments anon "$(status_rules "$(review_rule "$USER_REVIEWER")")"
 run
 expect_line "one reviewer: missing, what it serves in the ok line's words, then the count" "missing   rules of environment status-data (register rows M23 and M36): it serves main alone, has 1 reviewer, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
 expect_no_line "one reviewer: no ok line for its rules" "rules of environment status-data" ok
 expect_line "one reviewer: the other environment's rules are still ok" "$PAGES_RULES_LINE"
 expect_rc "one reviewer: result 1" 1
 base
-edit_answer repos/acme/cat/environments anon "$(reviewers "$USER_REVIEWER" "$TEAM_REVIEWER")"
+edit_answer repos/acme/cat/environments anon "$(status_rules "$(review_rule "$USER_REVIEWER" "$TEAM_REVIEWER")")"
 run
 expect_line "two reviewers: missing, the count in the plural" "missing   rules of environment status-data (register rows M23 and M36): it serves main alone, has 2 reviewers, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
 expect_no_line "two reviewers: no ok line for its rules" "rules of environment status-data" ok
 expect_line "two reviewers: the other environment's rules are still ok" "$PAGES_RULES_LINE"
 expect_rc "two reviewers: result 1" 1
+
+# 9: a wait timer on an environment. It is a rule of type `wait_timer` among
+# the entry's `protection_rules`, its value the minutes (its shape: see
+# `wait_rule` above). Run 1: status-data serves main alone and waits 30
+# minutes. Run 2 holds several parts in one line: it serves staging, has one
+# reviewer and waits 30 minutes; the parts stand in this order, joined with
+# ", ", whatever the order of the rules in the answer (there the wait timer
+# comes first, as in the description's example). Run 3 is a guard: a rule
+# whose value is 0 is no wait timer, so the rules are ok. Run 4: a wait timer
+# of 1 is "1 minute", in the singular as "1 reviewer" is.
+begin "9 a wait timer on an environment"
+edit_answer repos/acme/cat/environments anon "$(status_rules "$(wait_rule 30)")"
+run
+expect_line "30 minutes: missing, what it serves in the ok line's words, then the minutes" "missing   rules of environment status-data (register rows M23 and M36): it serves main alone, has a wait timer of 30 minutes, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "30 minutes: no ok line for its rules" "rules of environment status-data" ok
+expect_rc "30 minutes: result 1" 1
+base
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies[0].name = "staging"'
+edit_answer repos/acme/cat/environments anon "$(status_rules "$(wait_rule 30)" "$(review_rule "$USER_REVIEWER")")"
+run
+expect_line "another branch, a reviewer and a wait timer: missing, the three parts in their order" "missing   rules of environment status-data (register rows M23 and M36): it serves staging, has 1 reviewer, has a wait timer of 30 minutes, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "another branch, a reviewer and a wait timer: no ok line for its rules" "rules of environment status-data" ok
+expect_rc "another branch, a reviewer and a wait timer: result 1" 1
+base
+edit_answer repos/acme/cat/environments anon "$(status_rules "$(wait_rule 0)")"
+run
+expect_line "a wait timer of 0: it is none, the rules are ok" "$STATUS_RULES_LINE"
+expect_rc "a wait timer of 0: result 0" 0
+base
+edit_answer repos/acme/cat/environments anon "$(status_rules "$(wait_rule 1)")"
+run
+expect_line "1 minute: missing, the minute in the singular" "missing   rules of environment status-data (register rows M23 and M36): it serves main alone, has a wait timer of 1 minute, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "1 minute: no ok line for its rules" "rules of environment status-data" ok
+expect_rc "1 minute: result 1" 1
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

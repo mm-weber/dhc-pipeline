@@ -35,11 +35,11 @@
 # The rules of each environment GitHub holds, directly after that
 # environment's line. Asked (register rows M23 and M36): it serves the
 # repository's default branch alone, has no reviewer and no wait timer.
-# Judged today are the branches it serves and its reviewers; a wait timer is
-# not judged yet. `ok` when it serves the default branch alone, as GitHub
-# answers it, and has no reviewer; otherwise `missing`, naming what it
-# holds, its parts joined with `, `, then what is asked and the place where
-# a person changes it (each is one line, wrapped here):
+# `ok` when it serves the default branch alone, as GitHub answers it, and
+# has neither; otherwise `missing`, naming what it holds, its parts joined
+# with `, ` in this order: what it serves, its reviewers, its wait timer;
+# then what is asked and the place where a person changes it (each is one
+# line, wrapped here):
 #
 #   ok        rules of environment github-pages (register rows M23 and M36):
 #             it serves main alone, without reviewers or a wait timer
@@ -48,9 +48,9 @@
 #             reviewers or a wait timer; change it at
 #             <web>/settings/environments
 #   missing   rules of environment github-pages (register rows M23 and M36):
-#             it serves main alone, has 2 reviewers, asked is main alone
-#             without reviewers or a wait timer; change it at
-#             <web>/settings/environments
+#             it serves staging, has 1 reviewer, has a wait timer of 30
+#             minutes, asked is main alone without reviewers or a wait timer;
+#             change it at <web>/settings/environments
 #
 # What it serves stands in its entry of the environments answer: `every
 # branch` (`deployment_branch_policy` null), `protected branches`
@@ -60,7 +60,9 @@
 # is no branch, whatever its name, an entry without a `type` is a branch, and
 # an empty list is `no branch`. Its reviewers are the `reviewers` entries of
 # the rule of type `required_reviewers` among the entry's `protection_rules`:
-# `has 1 reviewer`, `has 2 reviewers`.
+# `has 1 reviewer`, `has 2 reviewers`. Its wait timer is the value of the
+# rule of type `wait_timer` there, in minutes: `has a wait timer of 1
+# minute`, `of 30 minutes`; a value of 0 is no wait timer.
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -141,9 +143,9 @@ for name, jobs in environments.items():
     if name in there:
         line("ok", thing, needs, "GitHub holds it")
         # Its rules: what it serves, compared with the default branch alone,
-        # and its reviewers. Its entry says every branch, protected branches
-        # or a list of its own; that list is read only where the entry names
-        # one.
+        # its reviewers and its wait timer. Its entry says every branch,
+        # protected branches or a list of its own; that list is read only
+        # where the entry names one.
         rules, rows = f"rules of environment {name}", "register rows M23 and M36"
         entry = there[name]
         policy = entry["deployment_branch_policy"]
@@ -165,7 +167,11 @@ for name, jobs in environments.items():
                         if rule["type"] == "required_reviewers")
         if reviewers:
             holds.append(f"has {reviewers} reviewer{'s' if reviewers > 1 else ''}")
-        if alone and not reviewers:
+        minutes = sum(rule["wait_timer"] for rule in entry["protection_rules"]
+                      if rule["type"] == "wait_timer")
+        if minutes:
+            holds.append(f"has a wait timer of {minutes} minute{'s' if minutes > 1 else ''}")
+        if alone and not reviewers and not minutes:
             line("ok", rules, rows, f"it serves {default} alone, without reviewers or a wait timer")
         else:
             line("missing", rules, rows,
