@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-28T12:53:53Z",
+  "generated_at": "2026-12-28T17:16:18Z",
   "definition": "hardened-app",
   "repository": "ghcr.io/mm-weber/dhc/hardened-app",
   "digests": [
@@ -18,6 +18,7 @@
       "scanned": true,
       "document": true,
       "attestation": "attested",
+      "reports_kept": 2,
       "admitted": true
     }
   ],
