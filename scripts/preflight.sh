@@ -6,30 +6,41 @@
 # slice by slice, and this comment says what it does today, not what is
 # planned.
 #
-# Today it reports the secrets of the repository. Each name that
-# <root>/catalogue-policy.yaml declares under `workflows.<file>.secrets` is
-# one line on standard output: `ok` when GitHub holds a secret of that name,
-# `missing` when it holds none, and then the line ends with the place where
-# a person sets it (each is one line; the second is wrapped here, and <web>
-# is https://github.com/<owner>/<repository>):
+# It reads <root>/catalogue-policy.yaml and prints one line per thing on
+# standard output, the secrets first, then the environments. The state is
+# padded to 8 characters and followed by two spaces.
+#
+# The secrets of the repository, declared under `workflows.<file>.secrets`:
+# one line per distinct name, in the order of first appearance, with the
+# workflows that declare it in the policy file's order. `ok` when GitHub
+# holds a secret of that name, `missing` when it holds none, and then the
+# line ends with the place where a person sets it (each is one line; the
+# second is wrapped here, and <web> is
+# https://github.com/<owner>/<repository>):
 #
 #   ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it
 #   missing   secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds no
 #             secret of this name; set it at <web>/settings/secrets/actions
 #
-# One line per distinct name, in the order of first appearance, with the
-# workflows that declare it in the policy file's order. The state is padded
-# to 8 characters and followed by two spaces.
+# The environments, declared under `workflows.<file>.jobs.<job>.environment`:
+# one line per distinct name that GitHub holds, with the workflow and job
+# that name it, several joined with `, `. An environment GitHub does not
+# hold has no line yet.
+#
+#   ok        environment github-pages (rescan.yml job page): GitHub holds it
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
-# The one read is `repos/<owner>/<repository>/actions/secrets?per_page=100`,
-# so the first 100 names. It is a GET with `Accept:
-# application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
-# `User-Agent: dhc-pipeline preflight`, and it carries the token of GH_TOKEN
-# as `Authorization: Bearer <token>`, since GitHub shows these names to no
-# reader without one. The token is never printed. GitHub shows names and
-# never values, so the command cannot say whether a credential works.
+# Two reads under `repos/<owner>/<repository>`, each the first 100 entries of
+# its list: `actions/secrets?per_page=100` and `environments?per_page=100`.
+# Each is a GET with `Accept: application/vnd.github+json`,
+# `X-GitHub-Api-Version: 2022-11-28` and `User-Agent: dhc-pipeline
+# preflight`. GitHub shows the secrets' names to no reader without a token,
+# so that read carries the token of GH_TOKEN as `Authorization: Bearer
+# <token>`. It shows a public repository's environments to anyone, so that
+# read carries none, whether or not the run has one. The token is never
+# printed. GitHub shows names and never values, so the command cannot say
+# whether a credential works.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com).
 set -uo pipefail
@@ -79,6 +90,17 @@ for name, files in declared.items():
     else:
         line("missing", thing, needs, "GitHub holds no secret of this name",
              f"set it at {web}/settings/secrets/actions")
+
+# Each declared environment, with the workflow and job that name it.
+environments = {}
+for file, workflow in policy["workflows"].items():
+    for job, entry in workflow.get("jobs", {}).items():
+        if "environment" in entry:
+            environments.setdefault(entry["environment"], []).append(f"{file} job {job}")
+there = {e["name"] for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
+for name, jobs in environments.items():
+    if name in there:
+        line("ok", f"environment {name}", ", ".join(jobs), "GitHub holds it")
 
 sys.exit(1 if "missing" in states else 0)
 PY

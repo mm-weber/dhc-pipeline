@@ -400,5 +400,16 @@ expect_line "the secret declared before it is still ok" "ok        secret DHI_US
 expect_line "the secret declared after it is still ok" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it"
 expect_rc "result 1" 1
 
+# 3: a declared environment GitHub holds. Two jobs of rescan.yml name one
+# each, and each is one line that names the workflow and the job. GitHub
+# shows a public repository's environments to a reader without a token, so
+# that read carries none, although the run has one.
+begin "3 an environment GitHub holds"
+run
+expect_line "github-pages ok, with its workflow and job" "ok        environment github-pages (rescan.yml job page): GitHub holds it"
+expect_line "status-data ok, with its workflow and job" "ok        environment status-data (rescan.yml job status-data): GitHub holds it"
+expect_read "the environments read once, without the token" "repos/acme/cat/environments?per_page=100" none
+expect_rc "result 0" 0
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
