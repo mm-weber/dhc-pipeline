@@ -151,6 +151,11 @@
 # single quotes in an expression is a text and no read: neither the word nor
 # a name is taken from inside it, so
 # `contains(github.event.head_commit.message, 'secrets')` passes.
+# An expression ends where GitHub's runner ends it, at the first `}}`
+# outside a text between single quotes, so a read behind a `}}` that such a
+# text holds, as in `${{ format('{{0}} is {0}', secrets.NAME) }}`, is a
+# read, and an expression that is never closed is read to the end of the
+# YAML text it stands in.
 # An environment is GitHub's named place for a job's secrets and rules.
 # GitHub keeps it as it keeps a secret, so the environment a job names is a
 # declared value too, `workflows.<file>.jobs.<job>.environment`. A job names
@@ -242,7 +247,22 @@ if default_runner is None:
 # neither the word nor a name is taken from inside the quotes. A quote
 # inside a text is written twice, which the scan sees as two texts side by
 # side and passes over just the same.
-expression = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+# Where an expression ends is the runner's rule (actions/runner,
+# TemplateReader.cs): behind `${{` a single quote opens a quoted text and
+# the next one closes it, and the first `}}` outside a quoted text ends the
+# expression. A `}}` inside one does not: `{{` and `}}` are how `format()`
+# writes a literal brace, so in
+# `${{ format('{{0}} is {0}', secrets.NAME) }}` the read stands behind a
+# `}}` and is a read all the same. The pattern goes by the quotes, as the
+# runner does, and never counts `{{` against `}}`: a quoted text may hold
+# either in any number. Nor does it ever take a quote for a plain
+# character, so no second try at the same text can end the expression at a
+# `}}` inside a quoted text. An expression that is never closed, for want
+# of a `}}` outside a quoted text or of a quote's partner, runs to the end
+# of the YAML text it stands in, and all of that is read. GitHub refuses
+# such a file, and here a read behind the fault is not passed over in
+# silence.
+expression = re.compile(r"\$\{\{((?:'[^']*(?:'|\Z)|[^'])*?)(?:\}\}|\Z)")
 secret_read = re.compile(r"""'[^']*'|(?<![\w.-])secrets(?![\w-])(?:\.([A-Za-z_][A-Za-z0-9_-]*)|\s*\[\s*(?:'([^']+)'|"([^"]+)")\s*\])?""", re.I)
 def fold(name):
     return str(name).upper()

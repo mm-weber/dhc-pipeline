@@ -2772,6 +2772,106 @@ EOF
   fi
 fi
 
+# 52 (task 32.2, Req 7.10 as amended; the track's FR-1): where an expression
+# ends. GitHub does not end an expression at a `}}` that stands inside a
+# quoted text: a single quote opens a text and the next one closes it, and
+# `{{` and `}}` are how `format()` writes a brace. So in
+# `${{ format('{{0}} is {0}', secrets.BEHIND_BRACES) }}` the read stands
+# behind a `}}` and is a read all the same. Until this case the lint ended
+# an expression at the first `}}`, cut this one off inside its text and saw
+# no read: the declared name failed as one that nothing names, and taken out
+# of the declaration it was asked for by nothing. One sandbox: a workflow
+# braces.yml whose one job, call, names no environment and whose one step
+# holds that expression in its run text, the name declared in the
+# workflow's list. The same text holds two mentions that are no read and
+# must stay none. Behind the expression's true end, outside any expression,
+# stand the words `secrets.PAST_THE_END`: an expression ends at the first
+# `}}` outside a text and no later, so a lint that read on from the early
+# `}}` to be safe would take them for a read. And a second expression,
+# `${{ format('secrets.IN_QUOTES is {0}', github.run_id) }}`, holds a name
+# inside a text, which is words and no read: the lint has passed over a text
+# since slice 10 of task 32.2, and this case is the first to hold it to
+# that. Neither name may stand in what any run prints. Three runs:
+# 1. The declaration lists BEHIND_BRACES and the tree passes. Before the
+#    lint looked for the end outside a text this run failed with case 43's
+#    line for BEHIND_BRACES (slice 11 of task 32.2).
+# 2. The declaration's `secrets` line goes, and that is the only fault. One
+#    `::error` line, which holds the workflow, `job 'call'`, the secret and,
+#    at its end, the criterion.
+# 3. The read becomes one without a name, behind the same braces:
+#    `${{ format('{{0}} is {0}', toJSON(secrets)) }}`. One `::error` line,
+#    which holds the workflow, `job 'call'`, the text `toJSON(secrets)` and
+#    the criterion at its end (case 51).
+# The job is read back as parsed YAML in every run before the lint is
+# judged. Seen in a fake repository, each failing run 1: a lint that takes a
+# name from inside a text (it asks for IN_QUOTES), and one that, where the
+# first `}}` falls inside a text, reads the rest whole, up to the next
+# expression or to the end of the text (it asks for PAST_THE_END or for
+# IN_QUOTES).
+call_step_reads() {  # call_step_reads <read>: true when braces.yml's job call, as parsed, is one step whose run text holds that read behind the braces, the words past the end and the name in quotes
+  python3 - "$SB/.github/workflows/braces.yml" "$1" 2>/dev/null <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+run = (
+    "echo \"${{ format('{{0}} is {0}', " + sys.argv[2] + ") }}, where secrets.PAST_THE_END is only words\"\n"
+    "echo \"${{ format('secrets.IN_QUOTES is {0}', github.run_id) }}\"\n"
+)
+sys.exit(0 if jobs == {"call": {"runs-on": "ubuntu-latest", "steps": [{"run": run}]}} else 1)
+PY
+}
+fresh
+cat > "$SB/.github/workflows/braces.yml" <<'EOF'
+name: braces
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "${{ format('{{0}} is {0}', secrets.BEHIND_BRACES) }}, where secrets.PAST_THE_END is only words"
+          echo "${{ format('secrets.IN_QUOTES is {0}', github.run_id) }}"
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  braces.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [BEHIND_BRACES]
+EOF
+t="an expression ends at the first }} outside a quoted text: a secret read behind a }} that a text holds is a read, held to the declaration by name or failed as a read without a name, and words behind the expression's end or inside a text are none"
+no_read='IN_QUOTES|PAST_THE_END'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! call_step_reads 'secrets.BEHIND_BRACES' || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["braces.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "secrets": ["BEHIND_BRACES"]}'; then
+  fail "$t" "run 1: the sandbox is not as written: braces.yml's job or its declaration, read as parsed YAML, differs"
+elif [ "$rc" -ne 0 ] || grep -qE "$no_read" <<<"$out"; then
+  fail "$t" "run 1: the sandbox whose job reads BEHIND_BRACES behind a }} inside a text, the name declared, does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    secrets: \[BEHIND_BRACES\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! call_step_reads 'secrets.BEHIND_BRACES' || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["braces.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+    fail "$t" "run 2: the sandbox edit did not go in: braces.yml's declaration does not hold its schedule and its permissions alone, or its job differs"
+  elif [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] \
+    || ! grep '^::error' <<<"$out" | grep -F "braces.yml" | grep -F "job 'call'" | grep -F "BEHIND_BRACES" | grep -q "(Req 7\.10)$" \
+    || grep -qE "$no_read" <<<"$out"; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/secrets\.BEHIND_BRACES/toJSON(secrets)/' "$SB/.github/workflows/braces.yml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! call_step_reads 'toJSON(secrets)'; then
+      fail "$t" "run 3: the sandbox edit did not go in: job call's step does not read toJSON(secrets) in place of secrets.BEHIND_BRACES"
+    elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+      && grep '^::error' <<<"$out" | grep -F "braces.yml" | grep -F "job 'call'" | grep -F "toJSON(secrets)" | grep -q "(Req 7\.10)$" \
+      && ! grep -qE "$no_read" <<<"$out"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc" "$out"
+    fi
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
