@@ -13,7 +13,10 @@
 # keys, then private vulnerability reporting, then the committed rulesets,
 # then the live rulesets without a committed file, then public, then issues,
 # then the page's source, then Dependabot alerts, and last the closing line.
-# The state is padded to 8 characters and followed by two spaces.
+# The state is padded to 8 characters and followed by two spaces. Every
+# control character in a line (all below U+0020, U+007F, U+0085, U+2028 and
+# U+2029) is printed as one space each, so no text from an answer or from
+# the policy file ends a line early and starts one of its own.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -375,9 +378,12 @@ def get_with_token(path):
     return body, unread
 
 def line(state, thing, needs, holds, place=None):
-    """One line; a missing thing's ends with the place where a person sets it."""
+    """One line; a missing thing's ends with the place where a person sets it.
+    Every control character in it is printed as one space, so no text from an
+    answer or from the policy file ends the line early and starts its own."""
     states.append(state)
-    print(f"{state:<8}  {thing} ({needs}): {holds}" + (f"; {place}" if place else ""))
+    text = f"{state:<8}  {thing} ({needs}): {holds}" + (f"; {place}" if place else "")
+    print("".join(" " if ord(c) < 0x20 or ord(c) in (0x7F, 0x85, 0x2028, 0x2029) else c for c in text))
 
 def worded(value):
     """One side of a ruleset's difference: nothing there as absent, a text as it is, a list of

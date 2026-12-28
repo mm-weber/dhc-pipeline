@@ -1736,5 +1736,77 @@ expect_neither "$RUN" "rules of environment status-data"
 expect_read "$RUN: the list of branches read once, without a token" "$STATUS_BRANCHES?per_page=100" none
 expect_went_on "$RUN" 2
 
+# 57: no text starts a line of its own. A line holds texts the command does
+# not write itself: an answer's `message`, a permission, a branch's name, a
+# ruleset's name, the names in the policy file. A line break inside such a
+# text would end the line early, and what follows it would stand there as a
+# line of its own, in any words: an `ok` for a secret nobody declared, say.
+# So every control character in a printed line comes out as one space: a
+# line feed, a carriage return, an escape, everything else below U+0020, and
+# U+007F, U+0085, U+2028 and U+2029, which programs that show a text take
+# for line ends or for commands too. The line stays one line and holds the
+# whole text. The texts here are made up, as those of case 38.
+# Run 1, the deploy keys read answered 500 with a `message` that carries a
+# line feed and a made-up `ok` line behind it. The deploy keys line is one
+# line with a space where the break was; no line stands there for the
+# made-up secret; standard output has as many lines as the closing line
+# counts, and that line.
+# Run 2, the same with a carriage return and a line feed in front of the
+# made-up line (two characters, two spaces), behind it an escape sequence
+# that clears a terminal's line (ESC [2K), and one of each other kind: a
+# tab, U+0001, U+000B, U+000C, U+001C to U+001F, U+007F, U+0085, U+2028 and
+# U+2029. The whole standard output holds none of them, and no control
+# character at all but the line feed that ends each line. U+0000 is left
+# out: bash cannot hold it in the text the assertions read.
+# Run 3, a text that reaches a line by another road: a second branch in the
+# list of status-data whose name carries a line feed and the made-up line.
+# The rules line is one line; the result is 1, as for any other branch
+# beside main.
+expect_line_count() { # label: standard output has as many lines as its closing line counts, and that line itself; a text that started a line of its own would be one more
+  local last lines
+  last=$(tail -n 1 "$SB/stdout"); lines=$(wc -l < "$SB/stdout")
+  if [[ $last =~ ^preflight:\ ([0-9]+)\ ok,\ ([0-9]+)\ missing,\ ([0-9]+)\ not\ read$ ]] \
+    && [ "$lines" -eq $(( BASH_REMATCH[1] + BASH_REMATCH[2] + BASH_REMATCH[3] + 1 )) ]; then
+    pass "$CASE: $1"
+  else
+    fail "$CASE: $1" "standard output has $lines line(s); its last line, which should be the closing line and count one fewer:" "${last:-(nothing)}" "standard output:" "${OUT:-(nothing)}"
+  fi
+}
+expect_no_control() { # label: standard output holds no control character but the line feed that ends each line: nothing else below U+0020, and no U+007F, U+0085, U+2028 or U+2029
+  local found
+  found=$(python3 -c '
+import sys
+text = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
+print(" ".join(sorted({f"U+{ord(c):04X}" for c in text if c != "\n" and (ord(c) < 0x20 or ord(c) in (0x7F, 0x85, 0x2028, 0x2029))})))' "$SB/stdout")
+  [ -z "$found" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted none of them in standard output; found: $found"
+}
+begin "57 no text starts a line of its own"
+MADE_UP="ok        secret MADE_UP (made up): GitHub holds it"
+RUN="a line feed in a message"
+answer repos/acme/cat/keys token 500 '{"message": "Server Error\nok        secret MADE_UP (made up): GitHub holds it", "documentation_url": "https://docs.github.com/rest/deploy-keys/deploy-keys#list-deploy-keys", "status": "500"}' 'content-type: application/json; charset=utf-8'
+run
+expect_line "$RUN: the deploy keys line is one line and holds the whole text, a space where the break was" "not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub answered 500 (Server Error $MADE_UP)"
+expect_no_line "$RUN: no line of its own for the made-up secret" "secret MADE_UP"
+expect_line_count "$RUN: as many lines as the closing line counts, and that line"
+expect_went_on "$RUN" 2
+base
+RUN="every kind of control character in a message"
+answer repos/acme/cat/keys token 500 '{"message": "Server Error\r\nok        secret MADE_UP (made up): GitHub holds it\u001b[2K a\tb\u0001c\u000bd\u000ce\u001cf\u001dg\u001eh\u001fi\u007fj\u0085k\u2028l\u2029m", "documentation_url": "https://docs.github.com/rest/deploy-keys/deploy-keys#list-deploy-keys", "status": "500"}' 'content-type: application/json; charset=utf-8'
+run
+expect_line "$RUN: the deploy keys line is one line, each of them one space" "not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub answered 500 (Server Error  $MADE_UP [2K a b c d e f g h i j k l m)"
+expect_no_line "$RUN: no line of its own for the made-up secret" "secret MADE_UP"
+expect_no_control "$RUN: standard output holds none but the line feeds that end its lines"
+expect_line_count "$RUN: as many lines as the closing line counts, and that line"
+expect_went_on "$RUN" 2
+base
+RUN="a line feed in a branch's name"
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies += [.branch_policies[0] | .name = "release\nok        secret MADE_UP (made up): GitHub holds it" | .id += 1] | .total_count = (.branch_policies | length)'
+run
+expect_line "$RUN: the rules line is one line and holds the whole name, a space where the break was" "missing   rules of environment status-data (register rows M23 and M36): it serves main and release $MADE_UP, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "$RUN: no line of its own for the made-up secret" "secret MADE_UP"
+expect_line_count "$RUN: as many lines as the closing line counts, and that line"
+expect_went_on "$RUN" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
