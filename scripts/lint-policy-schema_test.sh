@@ -728,6 +728,35 @@ if ! one_line "$out" "lint-policy-schema: "; then fail "$name" "exit=$rc; no lin
 elif grep -qF -- "::error" <<<"$out"; then fail "$name" "exit=$rc; an ::error line where the file passes" "$out"
 else expect "$name" 0 "$rc" "$out"; fi
 
+# 18: the secrets and the environments a workflow names (task 32.2): three keys of the workflows section, each of which may be left out. A workflow's secrets
+# lists the repository's secrets that its jobs name. A job's entry holds environment, the environment the job names, and secrets, the secrets of that
+# environment that the job names. scripts/lint-workflow-policy.sh comes to hold the three to what the workflow files name; the form is the schema's own rule:
+# a secret's name is capitals, digits and underscores with no digit first, a list of them is a list, and an environment's name is text that is not empty.
+# This is ONE case under one name, and its four steps run in order: a step runs only when the step before it answered ok, and the first answer that is no ok
+# is shown under the case's name, so the suite counts one line for the case. Each step is an assertion of case 12's kind: it puts ONE workflow of its own,
+# example.yml, right behind the workflows: line, on one line as a flow map, so no declaration of this repository's is changed, and the helper refuses a copy
+# that the line did not go into. The helper runs in a command substitution, where its own ok or FAIL line is the step's answer and is not counted.
+name="a workflow's secrets, a job's environment and a job's secrets are keys the schema names and holds to a form: valid they pass; a name that ends in lower case, an empty environment and a job's secrets that is no list each fail naming their key"
+# step 1, the three keys in valid form, the job's entry holding the two of them and nothing else. Before the schema named them this step failed with each of
+# the three as an unexpected element (slice 0 of task 32.2). The workflow's two names hold what the rule admits beside capitals, a digit behind the first
+# character and an underscore first, so that a schema stricter than the rule fails here: it was seen failing in a fake repository against a pattern of
+# capitals and underscores alone, and against one that asks for a capital first
+added='  example.yml: {schedule: null, permissions: {contents: read}, secrets: [EXAMPLE_TOKEN_2, _EXAMPLE], jobs: {deploy: {environment: example-env, secrets: [EXAMPLE_DEPLOY_KEY]}}}'
+answer=$(added_passes "step 1 of 4: an added workflow that holds secrets and a job's entry of environment and secrets passes" "s|^workflows:\$|&\\n$added|" "$added")
+# each of the three lines below is step 1's with one thing wrong in it: one fault, one violation, which added_not_admitted counts.
+# step 2, a name that ends in lower case: it holds to the rule at its start, EXAMPLE_, and not behind it. A name in lower case throughout would fail at its
+# first character, also under a pattern without its end anchor, which reads a name from its start and asks nothing of its end: such a pattern was seen passing
+# this case in a fake repository while the name here was example_token. yamale names a list's entry by its index, counted from 0, as in case 5
+added='  example.yml: {schedule: null, permissions: {contents: read}, secrets: [EXAMPLE_token], jobs: {deploy: {environment: example-env, secrets: [EXAMPLE_DEPLOY_KEY]}}}'
+[[ "$answer" == "ok "* ]] && answer=$(added_not_admitted "step 2 of 4: a secret's name that ends in lower case fails naming workflows.example.yml.secrets.0" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.secrets.0)
+# step 3, an environment written "", a text that names no environment
+added='  example.yml: {schedule: null, permissions: {contents: read}, secrets: [EXAMPLE_TOKEN_2, _EXAMPLE], jobs: {deploy: {environment: "", secrets: [EXAMPLE_DEPLOY_KEY]}}}'
+[[ "$answer" == "ok "* ]] && answer=$(added_not_admitted "step 3 of 4: a job's environment that is an empty text fails naming workflows.example.yml.jobs.deploy.environment" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.jobs.deploy.environment)
+# step 4, one name written bare where the list belongs, which is text to the parser and no list
+added='  example.yml: {schedule: null, permissions: {contents: read}, secrets: [EXAMPLE_TOKEN_2, _EXAMPLE], jobs: {deploy: {environment: example-env, secrets: EXAMPLE_DEPLOY_KEY}}}'
+[[ "$answer" == "ok "* ]] && answer=$(added_not_admitted "step 4 of 4: a job's secrets that is one bare name and no list fails naming workflows.example.yml.jobs.deploy.secrets" "s|^workflows:\$|&\\n$added|" "$added" workflows.example.yml.jobs.deploy.secrets)
+if [[ "$answer" == "ok "* ]]; then pass "$name"; else fail "$name" "$answer"; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-policy-schema tests passed"

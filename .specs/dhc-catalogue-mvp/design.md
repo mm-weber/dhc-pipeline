@@ -420,7 +420,23 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      The secrets and the environments are declared in the file's `workflows` map, a
      workflow's `secrets`, a job's `environment` and that job's `secrets`, and
      `scripts/lint-workflow-policy.sh` holds them to the workflow files in both
-     directions, as it holds a schedule or a runner. One command, run by a person on
+     directions, as it holds a schedule or a runner. As built with task 32.2
+     (2026-12-28): five declaration lines on this tree, `build.yml` two secrets,
+     `renovate.yml` three, `rescan.yml`'s job `status-data` its environment and one
+     secret, its job `page` its environment (the spec counted six; no job of
+     `rescan.yml` reads a secret of the repository). A job with an `environment:` key
+     has its secrets declared at its own entry, which is stricter than GitHub, where
+     such a job reads the repository's secrets too: the file then says for each secret
+     where a copy sets it. A read is taken as GitHub's runner takes it: `secrets.NAME`
+     or the index form inside an expression or an `if:` value, the word and the name
+     without regard to case, the expression ended at the first `}}` outside a quoted
+     text; a secret named outside the jobs is held to the workflow's list. What no
+     list can hold fails whatever is declared: a read that names no secret
+     (`toJSON(secrets)`, a computed index, `secrets: inherit`) and an environment
+     given by an expression or without a plain name. An environment's name is
+     compared as written, though GitHub compares it without regard to case, and the
+     lint compares the workflows with the file, not with what GitHub holds: that is
+     the command's part. One command, run by a person on
      their own machine before a copy's first push, reads what GitHub holds and changes
      nothing: one line for each declared secret and environment and for each setting,
      saying held, missing or not read. It reads without a token where GitHub answers
@@ -3164,6 +3180,7 @@ ports:
 | A signer identity or a provenance expectation of the policy file names another repository than its source repository, its control lies outside its registry namespace, or a definition's home address, bug-report address or source annotation names another repository (from task 29.2) | validate.yml fails naming the file and the line | 7.18 |
 | A tracked file outside the list of records and fixtures still names the former repository or the former registry namespace when the rename command ends, other than in the address of a past event (from task 29.3) | the command exits non-zero naming the file and the line; what it wrote stays in the work tree, for the maintainer to finish or to discard | 7.20, 7.19 |
 | A workflow names a secret or an environment the policy file does not declare for it, or the file declares one that no job of that workflow names (from task 32.2) | validate.yml fails naming the workflow and the name | 7.10, 7.7 |
+| A workflow reads secrets without naming one (`toJSON(secrets)`, a computed index, `secrets: inherit`), or a job's environment is given by an expression or holds no plain name (from task 32.2) | validate.yml fails naming the workflow, the job and what was written, whatever the policy file declares | 7.10 |
 | GitHub does not hold a declared secret, a declared environment or one of the settings the preflight command asks for (from task 32.3) | the command exits 1 naming each one, what GitHub holds instead and where a person sets it; nothing is changed | 7.22, 7.21 |
 | GitHub refuses or fails a read the preflight command needs (from task 32.3) | each line that read serves is reported as not read, with the permission GitHub's answer names, and none as held; where nothing is missing the command exits 2 | 7.23 |
 | A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |

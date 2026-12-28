@@ -1836,6 +1836,1183 @@ else
   fi
 fi
 
+# 42 (task 32.2, Req 7.10 as amended; the track's FR-1): a secret is kept by
+# GitHub and stands in no file, so the policy file lists the secrets of the
+# repository that a workflow's jobs name, under `workflows.<file>.secrets`,
+# and the lint holds the workflow to that list. A job that names no
+# environment and names a secret the list lacks fails, naming the workflow,
+# the job and the secret: whoever adds a secret to a workflow is told to
+# declare it. One case, two runs on one sandbox: a workflow deploy.yml whose
+# one job, upload, names no environment and reads `secrets.DEPLOY_TOKEN` in a
+# step's `env:` block.
+# 1. The declaration lists DEPLOY_TOKEN, and the tree passes. A guard: it
+#    passes before the rule and must pass with it, because the workflow holds
+#    two mentions that are no reads and that no declaration lists. One is a
+#    commented-out line that carries a whole `${{ secrets.COMMENTED_ONLY }}`:
+#    a comment is no YAML, and a lint that searched the file's text and not
+#    the parsed job would ask for it (rescan.yml names a secret in a comment
+#    and reads none of the repository's). The other is `secrets.PLAIN_TEXT`
+#    in a run text, outside any `${{ }}`: GitHub reads a secret inside an
+#    expression only, so these are words the step prints. The same text
+#    holds an expression that names no secret, `${{ github.run_id }}`, so
+#    that a lint which searched a whole text once it holds an expression
+#    would ask for the name too. Each mention was seen failing this run in a
+#    fake repository: against a lint that searched the file's text, against
+#    one that searched every text of the job, and against one that searched
+#    a whole text that holds an expression.
+# 2. The `secrets` line goes from the declaration, and that is the only
+#    fault. The edit is read back as parsed YAML, so an edit that matched
+#    nothing fails the case. The run must end with 1 and print exactly one
+#    `::error` line, which holds the workflow, the job, the secret and, at
+#    its end, the criterion; and nothing the run prints may hold either of
+#    the two names that are no reads.
+fresh
+cat > "$SB/.github/workflows/deploy.yml" <<'EOF'
+name: deploy
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          # FALLBACK_TOKEN: ${{ secrets.COMMENTED_ONLY }}
+        run: |
+          echo "run ${{ github.run_id }}: the token is secrets.PLAIN_TEXT in the repository's settings"
+          scripts/upload.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  deploy.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [DEPLOY_TOKEN]
+EOF
+t="a secret that a job without an environment names and workflows.<file>.secrets does not list fails naming the workflow, the job and the secret"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox whose declaration lists the secret does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    secrets: \[DEPLOY_TOKEN\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["deploy.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+    fail "$t" "the sandbox edit did not go in: deploy.yml's declaration does not hold its schedule and its permissions alone"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "deploy.yml" | grep -F "job 'upload'" \
+      | grep -F "DEPLOY_TOKEN" | grep -q "(Req 7\.10)$" \
+    && ! grep -qF -e "COMMENTED_ONLY" -e "PLAIN_TEXT" <<<"$out"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
+# 43 (task 32.2, Req 7.10 as amended; the track's FR-1): the other direction
+# of case 42. A name left in `workflows.<file>.secrets` after its last read
+# is gone from the workflow tells whoever copies the repository to set a
+# secret that nothing uses, so a listed secret that no job of the workflow
+# names is refused, naming the workflow and the secret. One case, two runs
+# on one sandbox: case 42's workflow, deploy.yml, whose one job, upload,
+# names no environment and reads `secrets.DEPLOY_TOKEN` in a step's `env:`
+# block.
+# 1. The declaration lists DEPLOY_TOKEN alone, and the tree passes.
+# 2. The list gains STALE_TOKEN, a name no job reads, and that is the only
+#    fault. The edit is read back as parsed YAML, so an edit that matched
+#    nothing fails the case. The run must end with 1 and print exactly one
+#    `::error` line, which holds the workflow and the name and, at its end,
+#    the criterion. Whether DEPLOY_TOKEN stands on that line too is not
+#    asserted: a message may list what the jobs do name.
+# What makes run 2 sharp: the workflow mentions STALE_TOKEN twice and reads
+# it nowhere, as case 42's mentions are no reads. Once in a commented-out
+# line that carries a whole expression, and once as words of a run text
+# outside any expression, in a text that holds an expression of its own. A
+# lint that took either mention for a read would find the name in use and
+# pass run 2. Each was seen doing so in a fake repository: a lint that
+# searched the file's text, one that searched every text of the job, and one
+# that searched a whole text that holds an expression.
+fresh
+cat > "$SB/.github/workflows/deploy.yml" <<'EOF'
+name: deploy
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          # OLD_TOKEN: ${{ secrets.STALE_TOKEN }}
+        run: |
+          echo "run ${{ github.run_id }}: secrets.STALE_TOKEN is read no longer"
+          scripts/upload.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  deploy.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [DEPLOY_TOKEN]
+EOF
+t="a secret that workflows.<file>.secrets lists and no job of the workflow names fails naming the workflow and the secret"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox whose declaration lists the one secret its job reads does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^    secrets: \[DEPLOY_TOKEN\]$/    secrets: [DEPLOY_TOKEN, STALE_TOKEN]/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["deploy.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "secrets": ["DEPLOY_TOKEN", "STALE_TOKEN"]}'; then
+    fail "$t" "the sandbox edit did not go in: deploy.yml's declaration does not list DEPLOY_TOKEN and STALE_TOKEN beside its schedule and its permissions"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "deploy.yml" | grep -F "STALE_TOKEN" | grep -q "(Req 7\.10)$"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
+# 44 (task 32.2, Req 7.10 as amended; the track's FR-1): an environment is
+# GitHub's named place for a job's secrets and rules. GitHub keeps it, as it
+# keeps a secret, and no file holds it, so an environment that a job names is
+# a declared value too: the job's entry under `workflows.<file>.jobs` declares
+# it as `environment: <name>`. A job that names an environment its entry does
+# not declare fails, naming the workflow, the job and the environment. And an
+# entry that holds `environment` and nothing else is an entry: until this
+# case the lint refused it as one that declares neither a runner nor
+# permissions (case 18, run 3), and an environment is a third thing an entry
+# may declare. One case, two runs on one sandbox: a workflow site.yml of two
+# jobs that read no secret. Job deploy names its environment as a text,
+# `environment: production`; job publish names its own as a map of `name` and
+# `url`, the other form GitHub takes and the one rescan.yml's job page uses.
+# 1. The declaration holds an entry for each job, `environment: production`
+#    for deploy and `environment: pages` for publish, each entry that one key
+#    alone, and the tree passes. Before the lint admitted such an entry this
+#    run failed with two lines, each saying that the entry declares neither a
+#    runner nor permissions (slice 3 of task 32.2).
+# 2. deploy's entry goes from the declaration and publish's stays, and that
+#    is the only fault. The edit is read back as parsed YAML, so an edit that
+#    matched nothing fails the case. The run must end with 1 and print
+#    exactly one `::error` line, which holds the workflow, `job 'deploy'`,
+#    the environment's name and, at its end, the criterion; and nothing the
+#    run prints may hold publish or its environment, which is still declared.
+# An environment declared and not named, and a name that differs from the
+# declared one, are the next case's.
+fresh
+cat > "$SB/.github/workflows/site.yml" <<'EOF'
+name: site
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps: [{run: "true"}]
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps: [{run: "true"}]
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  site.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      deploy:
+        environment: production
+      publish:
+        environment: pages
+EOF
+t="an environment that a job names and its entry does not declare fails naming the workflow, the job and the environment, and an entry that holds an environment alone passes"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox whose two entries each declare their job's environment and nothing else does not pass: exit=$rc" "$out"
+else
+  sed -i '/^      deploy:$/,/^        environment: production$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["site.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "jobs": {"publish": {"environment": "pages"}}}'; then
+    fail "$t" "the sandbox edit did not go in: site.yml's declaration does not hold publish's entry alone under its jobs, beside its schedule and its permissions"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "site.yml" | grep -F "job 'deploy'" \
+      | grep -F "production" | grep -q "(Req 7\.10)$" \
+    && ! grep -qF -e "publish" -e "pages" <<<"$out"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
+# 45 (task 32.2, Req 7.10 as amended; the track's FR-1): the other direction
+# of case 44, and the difference. An entry that declares an environment its
+# job does not name tells whoever copies the repository to create one that
+# nothing uses, and an entry that declares another name than its job uses
+# tells them to create the wrong one. Each fails with one line that names the
+# workflow, the job and both sides: the declared name, and the name the job
+# uses or that it uses none. Case 44's sandbox, built by a function because
+# run 3 starts from it again: site.yml, whose job deploy names production as
+# a text and whose job publish names pages inside a map of `name` and `url`,
+# each with an entry that declares its job's environment. Three runs:
+# 1. As built, the tree passes.
+# 2. publish's entry declares staging where its job names pages, and that is
+#    the only fault. One `::error` line, which holds the workflow,
+#    `job 'publish'`, both names and, at its end, the criterion. The job's
+#    name stands inside the map, so this run shows that the lint takes it out
+#    of there: the line holds pages, and it holds nothing else of the map, no
+#    brace, no `'name'` and no page_url, as a lint that printed the map as it
+#    is would. Nothing the run prints may hold deploy or its environment,
+#    which is declared as it is named.
+# 3. From the sandbox as built again: the `environment:` line goes from the
+#    workflow's job deploy, and its entry still declares production. One
+#    `::error` line, which holds the workflow, `job 'deploy'`, the declared
+#    name and, at its end, the criterion.
+# Each edit is read back as parsed YAML before the lint is judged, and with
+# it that publish's environment is a map whose name is pages. A lint that
+# took a map for no environment named cannot pass: once it holds run 3, it
+# refuses publish's entry in run 1. Seen in a fake repository, each failing
+# the run named: that lint (run 1), one that compares the map with the
+# declared name (run 1), one that prints the map (run 2), one that holds the
+# difference and not the missing name (run 3) and the reverse (run 2), and
+# one that reports a difference as two lines, one for each direction (run 2).
+site_sandbox() {  # site_sandbox: fresh, plus site.yml and its declaration, each of the two jobs with an entry that declares the environment it names
+  fresh
+  cat > "$SB/.github/workflows/site.yml" <<'EOF'
+name: site
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps: [{run: "true"}]
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: pages
+      url: ${{ steps.upload.outputs.page_url }}
+    steps: [{run: "true"}]
+EOF
+  cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  site.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      deploy:
+        environment: production
+      publish:
+        environment: pages
+EOF
+}
+publish_in_a_map='y["jobs"]["publish"]["environment"] == {"name": "pages", "url": "${{ steps.upload.outputs.page_url }}"}'
+t="an environment that an entry declares and its job does not name, or names by another name, fails naming the workflow, the job and both sides"
+site_sandbox
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose two entries each declare the environment their job names does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^        environment: pages$/        environment: staging/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["site.yml"]["jobs"] == {"deploy": {"environment": "production"}, "publish": {"environment": "staging"}}' \
+    || ! reads_as "$SB/.github/workflows/site.yml" "$publish_in_a_map and y['jobs']['deploy']['environment'] == 'production'"; then
+    fail "$t" "run 2: the sandbox edit did not go in: publish's entry does not declare staging beside deploy's production, or the workflow's jobs do not name pages in a map and production"
+  elif ! { [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "site.yml" | grep -F "job 'publish'" | grep -F "staging" | grep -F "pages" \
+      | grep -vF -e "page_url" -e "{" -e "'name'" | grep -q "(Req 7\.10)$" \
+    && ! grep -qF -e "deploy" -e "production" <<<"$out"; }; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    site_sandbox
+    sed -i '/^    environment: production$/d' "$SB/.github/workflows/site.yml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! reads_as "$SB/.github/workflows/site.yml" "$publish_in_a_map and y['jobs']['deploy'] == {'runs-on': 'ubuntu-latest', 'steps': [{'run': 'true'}]}" \
+      || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["site.yml"]["jobs"] == {"deploy": {"environment": "production"}, "publish": {"environment": "pages"}}'; then
+      fail "$t" "run 3: the sandbox edit did not go in: the workflow's job deploy still names an environment or publish's moved, or the two entries are not as built"
+    elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+      && grep '^::error' <<<"$out" | grep -F "site.yml" | grep -F "job 'deploy'" | grep -F "production" | grep -q "(Req 7\.10)$"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc" "$out"
+    fi
+  fi
+fi
+
+# 46 (task 32.2, Req 7.10 as amended; the track's FR-1): a job that names an
+# environment has the secrets it names declared at its own entry,
+# `workflows.<file>.jobs.<job>.secrets`, because they are that environment's:
+# whoever copies the repository reads there where each one is to be set, in
+# the environment and not among the repository's secrets (rescan.yml's job
+# status-data reads its deploy key that way). Until this case the lint passed
+# such a job over when it read secrets; cases 42 and 43 hold a job without an
+# environment to the workflow's list. A secret such a job names that its
+# entry does not list fails, naming the workflow, the job and the secret.
+# One sandbox: a workflow data.yml whose one job, push, names the environment
+# status and reads `secrets.DEPLOY_KEY` in a step's `with:` block. Three runs:
+# 1. push's entry declares `environment: status` and `secrets: [DEPLOY_KEY]`,
+#    the workflow declares no list of its own, and the tree passes.
+# 2. The entry's `secrets` line goes and its `environment` stays, and that is
+#    the only fault. One `::error` line, which holds the workflow,
+#    `job 'push'`, the secret and, at its end, the criterion.
+# 3. From there, the name is written where a job without an environment has
+#    its own: `secrets: [DEPLOY_KEY]` at the workflow. The name is declared,
+#    in the wrong place. Still one `::error` line and not two: the line of
+#    run 2 and, beside it, case 43's line for a listed name that no job
+#    without an environment reads would send a reader to two faults where one
+#    line moved. It holds the workflow, `job 'push'`, the secret and both key
+#    paths, where the name stands and where it belongs, and ends with the
+#    criterion.
+# Each edit is read back as parsed YAML before the lint is judged. Seen in a
+# fake repository, each failing the run named: a lint that still passes the
+# job over (run 2), one that takes the workflow's list for such a job (run
+# 3, with no line or with case 43's alone), one that prints both lines (run
+# 3) and one whose line holds one of the two paths (run 3).
+fresh
+cat > "$SB/.github/workflows/data.yml" <<'EOF'
+name: data
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    environment: status
+    steps:
+      - uses: example/checkout@v1
+        with:
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  data.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      push:
+        environment: status
+        secrets: [DEPLOY_KEY]
+EOF
+t="a secret that a job with an environment names and its entry does not list fails naming the workflow, the job and the secret, in one line also where the workflow's list holds the name"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose entry declares the job's environment and the secret it reads does not pass: exit=$rc" "$out"
+else
+  sed -i '/^        secrets: \[DEPLOY_KEY\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["data.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "jobs": {"push": {"environment": "status"}}}'; then
+    fail "$t" "run 2: the sandbox edit did not go in: data.yml's declaration does not hold push's entry with its environment alone, beside its schedule and its permissions"
+  elif ! { [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "data.yml" | grep -F "job 'push'" | grep -F "DEPLOY_KEY" | grep -q "(Req 7\.10)$"; }; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/^  data\.yml:$/&\n    secrets: [DEPLOY_KEY]/' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["data.yml"] == {"secrets": ["DEPLOY_KEY"], "schedule": None, "permissions": {"contents": "read"}, "jobs": {"push": {"environment": "status"}}}'; then
+      fail "$t" "run 3: the sandbox edit did not go in: data.yml's declaration does not list DEPLOY_KEY at the workflow, with push's entry as run 2 left it"
+    elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+      && grep '^::error' <<<"$out" | grep -F "data.yml" | grep -F "job 'push'" | grep -F "DEPLOY_KEY" \
+        | grep -F "workflows.data.yml.secrets" | grep -F "workflows.data.yml.jobs.push.secrets" | grep -q "(Req 7\.10)$"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc" "$out"
+    fi
+  fi
+fi
+
+# 47 (task 32.2, Req 7.10 as amended; the track's FR-1): the other direction
+# of case 46, and the entry that holds a list without an environment. An
+# entry's `secrets` is what whoever copies the repository is told to set in
+# the job's environment, so a name left in it after its last read asks for a
+# secret that nothing uses: a listed name that the job does not name fails,
+# naming the workflow, the job, the secret and the list's key path. And an
+# entry's list holds the secrets of the environment that entry declares, so
+# a list at an entry that declares none belongs to no environment: such an
+# entry fails, naming the workflow, the job and the key path. Three runs, the
+# first two on case 46's sandbox, data.yml, whose job push names the
+# environment status and reads `secrets.DEPLOY_KEY`:
+# 1. push's entry declares its environment and `secrets: [DEPLOY_KEY]`, and
+#    the tree passes.
+# 2. The list gains STALE_KEY, a name the job does not read, and that is the
+#    only fault: one `::error` line, which holds the workflow, `job 'push'`,
+#    the name, the key path `workflows.data.yml.jobs.push.secrets` and, at
+#    its end, the criterion. As in case 43, the workflow mentions STALE_KEY
+#    twice and reads it nowhere, in a commented-out line that carries a whole
+#    expression and as words of a run text outside any expression: a lint
+#    that took either for a read would pass. Then the list gains a second
+#    such name, UNUSED_KEY, and the lines become two, each with the workflow,
+#    the job, the key path and the criterion, each name on one of them: one
+#    line for each name, which a lint that printed one line for the whole
+#    list does not give.
+# 3. A second sandbox: a workflow ci.yml whose one job, build, names no
+#    environment and reads `secrets.BUILD_TOKEN`, and whose entry holds
+#    `secrets: [BUILD_TOKEN]` and no environment, the workflow declaring no
+#    list of its own. Among the `::error` lines exactly one holds the
+#    workflow, `job 'build'`, the key path
+#    `workflows.ci.yml.jobs.build.secrets` and the word environment, and ends
+#    with the criterion. The lines are not counted: beside it may stand case
+#    42's line for BUILD_TOKEN, which the workflow's list lacks, and case
+#    18's for an entry that declares none of a runner, permissions and an
+#    environment, and neither holds that key path.
+# Each edit is read back as parsed YAML before the lint is judged. Seen in a
+# fake repository, each failing the run named: a lint that searched the
+# file's text, one that searched every text of the job and one that searched
+# a whole text that holds an expression (run 2, the first name), one that
+# printed one line for the whole list (run 2, the second name), one whose
+# line lacks the key path (run 2), and one without the line for a list at an
+# entry that declares no environment (run 3).
+fresh
+cat > "$SB/.github/workflows/data.yml" <<'EOF'
+name: data
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    environment: status
+    steps:
+      - uses: example/checkout@v1
+        with:
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+          # token: ${{ secrets.STALE_KEY }}
+      - run: |
+          echo "run ${{ github.run_id }}: secrets.STALE_KEY is read no longer"
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  data.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      push:
+        environment: status
+        secrets: [DEPLOY_KEY]
+EOF
+push_lines() {  # push_lines: the ::error lines of the run that hold data.yml, job 'push' and the key path of its entry's list, and end with the criterion
+  grep '^::error' <<<"$out" | grep -F "data.yml" | grep -F "job 'push'" | grep -F "workflows.data.yml.jobs.push.secrets" | grep "(Req 7\.10)$"
+}
+push_entry_reads() {  # push_entry_reads <the list as a python literal>: data.yml's declaration holds push's entry with its environment and that list, beside its schedule and its permissions
+  reads_as "$SB/catalogue-policy.yaml" "y['workflows']['data.yml'] == {'schedule': None, 'permissions': {'contents': 'read'}, 'jobs': {'push': {'environment': 'status', 'secrets': $1}}}"
+}
+ci_sandbox() {  # ci_sandbox: fresh, plus ci.yml, whose job build names no environment and reads one secret, and a declaration whose entry for build holds a list and no environment
+  fresh
+  cat > "$SB/.github/workflows/ci.yml" <<'EOF'
+name: ci
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          BUILD_TOKEN: ${{ secrets.BUILD_TOKEN }}
+        run: scripts/build.sh
+EOF
+  cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  ci.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      build:
+        secrets: [BUILD_TOKEN]
+EOF
+}
+t="a secret that a job's entry lists and its job does not name fails naming the workflow, the job, the secret and the key path, one line for each name, and so does a list at an entry without an environment"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose entry declares the job's environment and the one secret it reads does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^        secrets: \[DEPLOY_KEY\]$/        secrets: [DEPLOY_KEY, STALE_KEY]/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! push_entry_reads "['DEPLOY_KEY', 'STALE_KEY']"; then
+    fail "$t" "run 2: the sandbox edit did not go in: push's entry does not list DEPLOY_KEY and STALE_KEY beside its environment"
+  elif ! { [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] && [ "$(push_lines | grep -cF "STALE_KEY")" -eq 1 ]; }; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/^        secrets: \[DEPLOY_KEY, STALE_KEY\]$/        secrets: [DEPLOY_KEY, STALE_KEY, UNUSED_KEY]/' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! push_entry_reads "['DEPLOY_KEY', 'STALE_KEY', 'UNUSED_KEY']"; then
+      fail "$t" "run 2, the second name: the sandbox edit did not go in: push's entry does not list DEPLOY_KEY, STALE_KEY and UNUSED_KEY beside its environment"
+    elif ! { [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 2 ] && [ "$(push_lines | grep -c "")" -eq 2 ] \
+      && push_lines | grep -qF "STALE_KEY" && push_lines | grep -qF "UNUSED_KEY"; }; then
+      fail "$t" "run 2, the second name: exit=$rc" "$out"
+    else
+      ci_sandbox
+      out=$("$LINT" "$SB" 2>&1); rc=$?
+      listed_without=$(grep '^::error' <<<"$out" | grep -F "ci.yml" | grep -F "job 'build'" | grep -F "workflows.ci.yml.jobs.build.secrets" | grep -F "environment" | grep -c "(Req 7\.10)$")
+      if [ "$rc" -eq 1 ] && [ "$listed_without" -eq 1 ]; then
+        pass "$t"
+      else
+        fail "$t" "run 3: exit=$rc; $listed_without line(s) hold ci.yml, job 'build', workflows.ci.yml.jobs.build.secrets and environment and end with (Req 7.10), wanted 1" "$out"
+      fi
+    fi
+  fi
+fi
+
+# 48 (task 32.2, Req 7.10 as amended; the track's FR-1): GitHub reads a
+# secret's name without regard to case, so `secrets.deploy_token` and
+# `secrets.DEPLOY_TOKEN` are one secret, and `secrets.github_token` is
+# GitHub's own token, which nobody sets and no declaration lists. Until this
+# case the lint compared names as written and knew the token in capitals
+# only. One sandbox: a workflow api.yml whose one job, call, names no
+# environment. Three runs:
+# 1. The job reads GitHub's own token in three spellings, GITHUB_TOKEN,
+#    github_token and GitHub_Token, and no other secret, and nothing is
+#    declared. The tree passes. Before the lint knew the token in every
+#    spelling this run failed with two lines, each asking for one of the
+#    other two spellings as a secret that the workflow's list lacks (slice 7
+#    of task 32.2).
+# 2. The job gains a read written in lower case, `secrets.deploy_token`, and
+#    the declaration gains `secrets: [DEPLOY_TOKEN]`: one secret in two
+#    spellings, and the tree passes. Both directions are in this run: the
+#    read finds its name in the list (case 42), and the listed name finds
+#    its read (case 43).
+# 3. The declaration's `secrets` line goes, and that is the only fault. One
+#    `::error` line, which holds the workflow, `job 'call'`, the secret and,
+#    at its end, the criterion. Which of the two spellings the line prints is
+#    the lint's choice, so the name is looked for without regard to case.
+#    Nothing the run prints may hold GitHub's own token in any spelling.
+# Each edit is read back as parsed YAML before the lint is judged. Seen in a
+# fake repository, each failing the run named: a lint that compares without
+# regard to case and knows the token in capitals only (run 1), one that
+# knows the token in every spelling and compares the other names as written
+# (run 2), and one that compares without regard to case in one of the two
+# directions only (run 2, either direction).
+fresh
+cat > "$SB/.github/workflows/api.yml" <<'EOF'
+name: api
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TOKEN_A: ${{ secrets.GITHUB_TOKEN }}
+          TOKEN_B: ${{ secrets.github_token }}
+          TOKEN_C: ${{ secrets.GitHub_Token }}
+        run: scripts/call.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  api.yml:
+    schedule: null
+    permissions:
+      contents: read
+EOF
+t="a secret's name is read without regard to case: GitHub's own token is asked for in no spelling, and a secret read in lower case and declared in capitals is one secret"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose job reads GitHub's own token in three spellings and no other secret does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^          TOKEN_C: .*$/&\n          TOKEN_D: ${{ secrets.deploy_token }}/' "$SB/.github/workflows/api.yml"
+  sed -i 's/^  api\.yml:$/&\n    secrets: [DEPLOY_TOKEN]/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/.github/workflows/api.yml" 'y["jobs"]["call"]["steps"][0]["env"] == {"TOKEN_A": "${{ secrets.GITHUB_TOKEN }}", "TOKEN_B": "${{ secrets.github_token }}", "TOKEN_C": "${{ secrets.GitHub_Token }}", "TOKEN_D": "${{ secrets.deploy_token }}"}' \
+    || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["api.yml"] == {"secrets": ["DEPLOY_TOKEN"], "schedule": None, "permissions": {"contents": "read"}}'; then
+    fail "$t" "run 2: the sandbox edits did not go in: job call does not read secrets.deploy_token beside the token's three spellings, or api.yml's declaration does not list DEPLOY_TOKEN"
+  elif [ "$rc" -ne 0 ]; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i '/^    secrets: \[DEPLOY_TOKEN\]$/d' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["api.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+      fail "$t" "run 3: the sandbox edit did not go in: api.yml's declaration does not hold its schedule and its permissions alone"
+    elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+      && grep '^::error' <<<"$out" | grep -F "api.yml" | grep -F "job 'call'" | grep -iF "deploy_token" | grep -q "(Req 7\.10)$" \
+      && ! grep -qiF "github_token" <<<"$out"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc" "$out"
+    fi
+  fi
+fi
+
+# 49 (task 32.2, Req 7.10 as amended; the track's FR-1): the forms a read is
+# written in. Beside `${{ secrets.NAME }}` GitHub takes the index form,
+# `secrets['NAME']` and `secrets["NAME"]`, the context word in any spelling
+# of case, `SECRETS.NAME`, and an `if:` value, which it reads as an
+# expression without the braces. Until this case the lint saw none of the
+# three: a secret read in one of them alone counted as read nowhere, so its
+# declared name failed as one that no job names, and taken out of the
+# declaration it was asked for by nothing. One sandbox: a workflow forms.yml
+# whose one job, call, names no environment and reads four secrets, one in
+# each form and each under its own name, so that a form the lint misses
+# shows by name: INDEX_SINGLE, INDEX_DOUBLE, UPPER_WORD and, in a step's
+# `if:`, BARE_IF. The workflow also holds two mentions that are no read and
+# must stay none: a run text that carries an expression naming no secret
+# and, outside it, the words `secrets['NOT_A_READ']`, and a step's `name:`,
+# which holds no expression at all, with the words
+# `secrets.NOT_A_READ_EITHER`. An `if:` is the one key whose whole value is
+# an expression, so a lint that read every text that way, or every text
+# without braces, or a whole text once it holds an expression, would take
+# one of the two for a read. Neither name may stand in what either run
+# prints. Two runs:
+# 1. The declaration lists the four names and the tree passes. The workflow
+#    is read back first as parsed YAML, so each form reaches the lint as it
+#    is written here. Before the lint read the three forms this run failed
+#    with four lines, one for each declared name that no job was seen to
+#    name (slice 8 of task 32.2).
+# 2. The declaration's `secrets` line goes, and that is the only fault. Four
+#    `::error` lines and no more, each of which holds the workflow,
+#    `job 'call'`, exactly one of the four names and, at its end, the
+#    criterion, and each name stands on exactly one line.
+# Seen in a fake repository: a lint that lacks one of the forms fails run 1
+# with the line for that form's name, the single quotes, the double quotes,
+# the word in capitals and the `if:` each in turn, and each of the three
+# lints named above fails run 1 asking for NOT_A_READ, NOT_A_READ_EITHER or
+# both.
+forms_as_written() {  # true when forms.yml, as parsed, holds the four reads and the two mentions as written below
+  python3 - "$SB/.github/workflows/forms.yml" 2>/dev/null <<'PY'
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["call"]["steps"]
+ok = (
+    steps[0]["name"] == "how secrets.NOT_A_READ_EITHER is set is in the handbook"
+    and steps[0]["env"] == {
+        "TOKEN_A": "${{ secrets['INDEX_SINGLE'] }}",
+        "TOKEN_B": '${{ secrets["INDEX_DOUBLE"] }}',
+        "TOKEN_C": "${{ SECRETS.UPPER_WORD }}",
+    }
+    and steps[0]["run"] == "echo \"run ${{ github.run_id }}: the handbook writes it secrets['NOT_A_READ']\"\n"
+    and steps[1] == {"if": "secrets.BARE_IF != ''", "run": "scripts/call.sh"}
+)
+sys.exit(0 if ok else 1)
+PY
+}
+fresh
+cat > "$SB/.github/workflows/forms.yml" <<'EOF'
+name: forms
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - name: how secrets.NOT_A_READ_EITHER is set is in the handbook
+        env:
+          TOKEN_A: ${{ secrets['INDEX_SINGLE'] }}
+          TOKEN_B: ${{ secrets["INDEX_DOUBLE"] }}
+          TOKEN_C: ${{ SECRETS.UPPER_WORD }}
+        run: |
+          echo "run ${{ github.run_id }}: the handbook writes it secrets['NOT_A_READ']"
+      - if: secrets.BARE_IF != ''
+        run: scripts/call.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  forms.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [INDEX_SINGLE, INDEX_DOUBLE, UPPER_WORD, BARE_IF]
+EOF
+t="a secret is read in each form it is written in: the index form in single and in double quotes, the context word in capitals and a step's if: value without braces are reads, each held to the declaration by name, and the same words outside an expression are none"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! forms_as_written; then
+  fail "$t" "run 1: the sandbox is not as written: forms.yml, read as parsed YAML, does not hold the four reads and the two mentions"
+elif [ "$rc" -ne 0 ] || grep -qF "NOT_A_READ" <<<"$out"; then
+  fail "$t" "run 1: the sandbox whose job reads four secrets, one in each form, all four declared, does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    secrets: \[INDEX_SINGLE, INDEX_DOUBLE, UPPER_WORD, BARE_IF\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  lines=$(grep -c '^::error' <<<"$out")
+  whole=0
+  while IFS= read -r line; do
+    held=0
+    for name in INDEX_SINGLE INDEX_DOUBLE UPPER_WORD BARE_IF; do
+      grep -qF "$name" <<<"$line" && held=$((held+1))
+    done
+    [ "$held" -eq 1 ] && grep -F "forms.yml" <<<"$line" | grep -F "job 'call'" | grep -q "(Req 7\.10)$" && whole=$((whole+1))
+  done < <(grep '^::error' <<<"$out")
+  off=""
+  for name in INDEX_SINGLE INDEX_DOUBLE UPPER_WORD BARE_IF; do
+    [ "$(grep '^::error' <<<"$out" | grep -cF "$name")" -eq 1 ] || off="$off $name"
+  done
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["forms.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+    fail "$t" "run 2: the sandbox edit did not go in: forms.yml's declaration does not hold its schedule and its permissions alone"
+  elif [ "$rc" -eq 1 ] && [ "$lines" -eq 4 ] && [ "$whole" -eq 4 ] && [ -z "$off" ] && ! grep -qF "NOT_A_READ" <<<"$out"; then
+    pass "$t"
+  else
+    fail "$t" "run 2: exit=$rc; $lines ::error line(s), wanted 4; $whole of them hold forms.yml, job 'call', exactly one of the four names and (Req 7.10) at the end, wanted 4; names not on exactly one line:${off:- none}" "$out"
+  fi
+fi
+
+# 50 (task 32.2, Req 7.10 as amended; the track's FR-1): a read outside the
+# workflow's jobs. A workflow can name a secret in a value that belongs to no
+# job, its top-level `env:` block for one, and every job then carries it.
+# Until this case the lint walked the jobs only, so such a read was seen by
+# nothing: its declared name failed as one that no job names, and taken out
+# of the declaration it was asked for by nothing. Such a read is held to the
+# workflow's own list, `workflows.<file>.secrets`, in both directions, as a
+# read of a job without an environment is (cases 42 and 43), and its line
+# names no job, because the read belongs to none. One sandbox: a workflow
+# top.yml whose top-level `env:` holds `TOP_TOKEN: ${{ secrets.TOP_TOKEN }}`
+# and whose one job, call, names no environment and reads no secret. The
+# block is declared under `workflows.top.yml.env` as well, variable for
+# variable, because the rule of task 21.3 holds it to that map (cases 12 and
+# 13) and this case is about the secret alone. The workflow also holds two
+# mentions that are no read and must stay none, both of the name NOT_A_READ:
+# its `name:`, which holds no expression at all, and its `run-name:`, which
+# carries an expression naming no secret and the words outside it. That name
+# may stand in nothing any run prints. Three runs:
+# 1. The declaration lists TOP_TOKEN and the tree passes. The workflow and
+#    its declaration are read back first as parsed YAML. Before the lint
+#    read outside the jobs this run failed with case 43's line for TOP_TOKEN
+#    (slice 9 of task 32.2).
+# 2. The declaration's `secrets` line goes, and that is the only fault. One
+#    `::error` line, which holds the workflow, the secret, the key path
+#    `workflows.top.yml.secrets` and, at its end, the criterion, and which
+#    names no job: it holds no `job '`.
+# 3. The top-level block gains `GH: ${{ secrets.github_token }}`, GitHub's
+#    own token in lower case, and the declared `env` map gains the same
+#    variable, so the rule of task 21.3 stays quiet. The token is asked for
+#    in no spelling outside the jobs either (case 48): the run prints the one
+#    line of run 2 again, letter for letter, and nothing that holds the
+#    token's name in any spelling.
+# Each edit is read back as parsed YAML before the lint is judged. Seen in a
+# fake repository, each failing the run named: a lint that counts the read
+# for one of the jobs and names that job (run 2), one that reads a text
+# outside the jobs as a whole, every such text or only one that holds an
+# expression or only one that holds none (run 1, asking for NOT_A_READ), one
+# that takes the read for a read and asks for nothing (run 2, it passes),
+# one that asks and counts no read (run 1, case 43's line), and one that
+# asks for the token outside the jobs (run 3).
+fresh
+cat > "$SB/.github/workflows/top.yml" <<'EOF'
+name: top, the handbook says how secrets.NOT_A_READ is set
+run-name: "top by ${{ github.actor }}, see secrets.NOT_A_READ in the handbook"
+on:
+  pull_request:
+permissions:
+  contents: read
+env:
+  TOP_TOKEN: ${{ secrets.TOP_TOKEN }}
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - run: scripts/call.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  top.yml:
+    schedule: null
+    permissions:
+      contents: read
+    env:
+      TOP_TOKEN: ${{ secrets.TOP_TOKEN }}
+    secrets: [TOP_TOKEN]
+EOF
+t="a secret read outside the workflow's jobs, in its top-level env block, is held to the workflow's list in both directions and its line names no job; GitHub's own token is asked for there in no spelling, and words outside an expression are no read"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/top.yml" 'y["name"] == "top, the handbook says how secrets.NOT_A_READ is set" and y["run-name"] == "top by ${{ github.actor }}, see secrets.NOT_A_READ in the handbook" and y["env"] == {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}"} and y["jobs"] == {"call": {"runs-on": "ubuntu-latest", "steps": [{"run": "scripts/call.sh"}]}}' \
+  || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["top.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "env": {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}"}, "secrets": ["TOP_TOKEN"]}'; then
+  fail "$t" "run 1: the sandbox is not as written: top.yml or its declaration, read as parsed YAML, does not hold the read in the top-level env block, the two mentions, the job without a read, or the declared env map and list"
+elif [ "$rc" -ne 0 ] || grep -qF "NOT_A_READ" <<<"$out"; then
+  fail "$t" "run 1: the sandbox whose top-level env block reads TOP_TOKEN, declared in the workflow's list, does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    secrets: \[TOP_TOKEN\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  outside=$(grep '^::error' <<<"$out")
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["top.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "env": {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}"}}'; then
+    fail "$t" "run 2: the sandbox edit did not go in: top.yml's declaration does not hold its schedule, its permissions and its env map alone"
+  elif [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] \
+    || ! grep -F "top.yml" <<<"$outside" | grep -F "TOP_TOKEN" | grep -F "workflows.top.yml.secrets" | grep -q "(Req 7\.10)$" \
+    || grep -qF "job '" <<<"$outside" || grep -qF "NOT_A_READ" <<<"$out"; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/^  TOP_TOKEN: .*$/&\n  GH: ${{ secrets.github_token }}/' "$SB/.github/workflows/top.yml"
+    sed -i 's/^      TOP_TOKEN: .*$/&\n      GH: ${{ secrets.github_token }}/' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! reads_as "$SB/.github/workflows/top.yml" 'y["env"] == {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}", "GH": "${{ secrets.github_token }}"}' \
+      || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["top.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "env": {"TOP_TOKEN": "${{ secrets.TOP_TOKEN }}", "GH": "${{ secrets.github_token }}"}}'; then
+      fail "$t" "run 3: the sandbox edits did not go in: top.yml's top-level env block and its declared env map do not both hold TOP_TOKEN and GH, or the declaration holds a list"
+    elif [ "$rc" -eq 1 ] && [ "$(grep '^::error' <<<"$out")" = "$outside" ] \
+      && ! grep -qiF "github_token" <<<"$out" && ! grep -qF "NOT_A_READ" <<<"$out"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc; wanted the one line of run 2 and no other: $outside" "$out"
+    fi
+  fi
+fi
+
+# 51 (task 32.2, Req 7.10 as amended; the track's FR-1): a read the lint
+# cannot put a name to. Three forms hand a job secrets without naming one:
+# the whole context, `${{ toJSON(secrets) }}`; a computed index,
+# `${{ secrets[format('{0}_KEY', matrix.target)] }}`, whose name is made
+# while the job runs; and a job that calls another workflow and passes all
+# of them on, `secrets: inherit`. No declaration can list what such a read
+# takes, so each fails whatever is declared, and its line names the
+# workflow, the job and what was written, so that the reader finds the
+# place. Until this case the lint passed all three. An unnamed read is no
+# name either: no run may print a line that asks for a secret called TOJSON
+# or FORMAT, the words a lint would get by taking the function for a name.
+# One sandbox: a workflow unnamed.yml whose job call names no environment
+# and reads `secrets.NAMED_KEY`, declared in the workflow's list. Its run
+# text carries an expression naming no secret and, outside it, the words
+# `toJSON(secrets)`: words outside an expression are no read here either
+# (case 42). Four runs:
+# 1. The tree passes: a named read in the form of case 42 is not refused.
+# 2. The step's `env:` gains `ALL: ${{ toJSON(secrets) }}`. One `::error`
+#    line, which holds the workflow, `job 'call'`, the text
+#    `toJSON(secrets)` and, at its end, the criterion. Before the lint knew
+#    the whole context this run passed (slice 10 of task 32.2).
+# 3. That read is replaced by
+#    `PICK: ${{ secrets[format('{0}_KEY', matrix.target)] }}`. One `::error`
+#    line, which holds the workflow, `job 'call'`, the text
+#    `format('{0}_KEY', matrix.target)` and the criterion at its end.
+# 4. That read goes again, and the workflow gains a second job, relay, which
+#    calls another workflow with `secrets: inherit`. As in case 20 the called
+#    file is not in the sandbox and relay has no entry: a job that calls a
+#    workflow has no runner of its own and needs none. Exactly one `::error`
+#    line holds the workflow, `job 'relay'`, the word inherit and the
+#    criterion at its end. The lines of this run are not counted.
+# The workflow's jobs are read back as parsed YAML in every run before the
+# lint is judged. Seen in a fake repository, each failing the run named: a
+# lint that lacks the whole context (run 2), the computed index (run 3) or
+# the inherit (run 4), each with exit 0; one whose line names no job (run
+# 2); one that refuses every mention of the context in an expression, the
+# named form too (run 1); one that searches a whole text for the context
+# (run 1); and one that takes the function for a secret's name (run 2 for
+# TOJSON, run 3 for FORMAT).
+unnamed_jobs_are() {  # unnamed_jobs_are <run>: true when unnamed.yml's jobs, as parsed, are those of that run
+  python3 - "$SB/.github/workflows/unnamed.yml" "$1" 2>/dev/null <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+def call(more):
+    env = {"NAMED": "${{ secrets.NAMED_KEY }}", **more}
+    run = "echo \"run ${{ github.run_id }}: toJSON(secrets) is in no log\"\n"
+    return {"runs-on": "ubuntu-latest", "steps": [{"env": env, "run": run}]}
+want = {
+    "1": {"call": call({})},
+    "2": {"call": call({"ALL": "${{ toJSON(secrets) }}"})},
+    "3": {"call": call({"PICK": "${{ secrets[format('{0}_KEY', matrix.target)] }}"})},
+    "4": {"call": call({}), "relay": {"uses": "./.github/workflows/other.yml", "secrets": "inherit"}},
+}[sys.argv[2]]
+sys.exit(0 if jobs == want else 1)
+PY
+}
+unnamed_line() {  # unnamed_line <job> <what was written>: how many ::error lines of $out hold unnamed.yml, that job and that text and end with the criterion
+  grep '^::error' <<<"$out" | grep -F "unnamed.yml" | grep -F "job '$1'" | grep -F -e "$2" | grep -c "(Req 7\.10)$"
+}
+fresh
+cat > "$SB/.github/workflows/unnamed.yml" <<'EOF'
+name: unnamed
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NAMED: ${{ secrets.NAMED_KEY }}
+        run: |
+          echo "run ${{ github.run_id }}: toJSON(secrets) is in no log"
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  unnamed.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [NAMED_KEY]
+EOF
+t="a read that names no secret fails whatever is declared, naming the workflow, the job and what was written: the whole context, a computed index and a called workflow's secrets: inherit; a named read beside them passes, and no line asks for a secret called after a function"
+no_name='TOJSON|FORMAT'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! unnamed_jobs_are 1 || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["unnamed.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "secrets": ["NAMED_KEY"]}'; then
+  fail "$t" "run 1: the sandbox is not as written: unnamed.yml's jobs or its declaration, read as parsed YAML, differ"
+elif [ "$rc" -ne 0 ] || grep -qE "$no_name" <<<"$out"; then
+  fail "$t" "run 1: the sandbox whose job reads one named secret, declared, does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^          NAMED: .*$/&\n          ALL: ${{ toJSON(secrets) }}/' "$SB/.github/workflows/unnamed.yml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! unnamed_jobs_are 2; then
+    fail "$t" "run 2: the sandbox edit did not go in: job call's step does not read toJSON(secrets) beside its named secret"
+  elif [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] || [ "$(unnamed_line call 'toJSON(secrets)')" -ne 1 ] || grep -qE "$no_name" <<<"$out"; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i "s/^          ALL: .*\$/          PICK: \${{ secrets[format('{0}_KEY', matrix.target)] }}/" "$SB/.github/workflows/unnamed.yml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! unnamed_jobs_are 3; then
+      fail "$t" "run 3: the sandbox edit did not go in: job call's step does not read secrets[format('{0}_KEY', matrix.target)] in place of toJSON(secrets)"
+    elif [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] || [ "$(unnamed_line call "format('{0}_KEY', matrix.target)")" -ne 1 ] || grep -qE "$no_name" <<<"$out"; then
+      fail "$t" "run 3: exit=$rc" "$out"
+    else
+      sed -i '/^          PICK: /d' "$SB/.github/workflows/unnamed.yml"
+      cat >> "$SB/.github/workflows/unnamed.yml" <<'EOF'
+  relay:
+    uses: ./.github/workflows/other.yml
+    secrets: inherit
+EOF
+      out=$("$LINT" "$SB" 2>&1); rc=$?
+      if ! unnamed_jobs_are 4; then
+        fail "$t" "run 4: the sandbox edits did not go in: job call does not read its named secret alone, or job relay does not call ./.github/workflows/other.yml with secrets: inherit"
+      elif [ "$rc" -eq 1 ] && [ "$(unnamed_line relay 'inherit')" -eq 1 ] && ! grep -qE "$no_name" <<<"$out"; then
+        pass "$t"
+      else
+        fail "$t" "run 4: exit=$rc; $(unnamed_line relay 'inherit') ::error line(s) hold unnamed.yml, job 'relay' and inherit and end with (Req 7.10), wanted 1" "$out"
+      fi
+    fi
+  fi
+fi
+
+# 52 (task 32.2, Req 7.10 as amended; the track's FR-1): where an expression
+# ends. GitHub does not end an expression at a `}}` that stands inside a
+# quoted text: a single quote opens a text and the next one closes it, and
+# `{{` and `}}` are how `format()` writes a brace. So in
+# `${{ format('{{0}} is {0}', secrets.BEHIND_BRACES) }}` the read stands
+# behind a `}}` and is a read all the same. Until this case the lint ended
+# an expression at the first `}}`, cut this one off inside its text and saw
+# no read: the declared name failed as one that nothing names, and taken out
+# of the declaration it was asked for by nothing. One sandbox: a workflow
+# braces.yml whose one job, call, names no environment and whose one step
+# holds that expression in its run text, the name declared in the
+# workflow's list. The same text holds two mentions that are no read and
+# must stay none. Behind the expression's true end, outside any expression,
+# stand the words `secrets.PAST_THE_END`: an expression ends at the first
+# `}}` outside a text and no later, so a lint that read on from the early
+# `}}` to be safe would take them for a read. And a second expression,
+# `${{ format('secrets.IN_QUOTES is {0}', github.run_id) }}`, holds a name
+# inside a text, which is words and no read: the lint has passed over a text
+# since slice 10 of task 32.2, and this case is the first to hold it to
+# that. Neither name may stand in what any run prints. Three runs:
+# 1. The declaration lists BEHIND_BRACES and the tree passes. Before the
+#    lint looked for the end outside a text this run failed with case 43's
+#    line for BEHIND_BRACES (slice 11 of task 32.2).
+# 2. The declaration's `secrets` line goes, and that is the only fault. One
+#    `::error` line, which holds the workflow, `job 'call'`, the secret and,
+#    at its end, the criterion.
+# 3. The read becomes one without a name, behind the same braces:
+#    `${{ format('{{0}} is {0}', toJSON(secrets)) }}`. One `::error` line,
+#    which holds the workflow, `job 'call'`, the text `toJSON(secrets)` and
+#    the criterion at its end (case 51).
+# The job is read back as parsed YAML in every run before the lint is
+# judged. Seen in a fake repository, each failing run 1: a lint that takes a
+# name from inside a text (it asks for IN_QUOTES), and one that, where the
+# first `}}` falls inside a text, reads the rest whole, up to the next
+# expression or to the end of the text (it asks for PAST_THE_END or for
+# IN_QUOTES).
+call_step_reads() {  # call_step_reads <read>: true when braces.yml's job call, as parsed, is one step whose run text holds that read behind the braces, the words past the end and the name in quotes
+  python3 - "$SB/.github/workflows/braces.yml" "$1" 2>/dev/null <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+run = (
+    "echo \"${{ format('{{0}} is {0}', " + sys.argv[2] + ") }}, where secrets.PAST_THE_END is only words\"\n"
+    "echo \"${{ format('secrets.IN_QUOTES is {0}', github.run_id) }}\"\n"
+)
+sys.exit(0 if jobs == {"call": {"runs-on": "ubuntu-latest", "steps": [{"run": run}]}} else 1)
+PY
+}
+fresh
+cat > "$SB/.github/workflows/braces.yml" <<'EOF'
+name: braces
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "${{ format('{{0}} is {0}', secrets.BEHIND_BRACES) }}, where secrets.PAST_THE_END is only words"
+          echo "${{ format('secrets.IN_QUOTES is {0}', github.run_id) }}"
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  braces.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [BEHIND_BRACES]
+EOF
+t="an expression ends at the first }} outside a quoted text: a secret read behind a }} that a text holds is a read, held to the declaration by name or failed as a read without a name, and words behind the expression's end or inside a text are none"
+no_read='IN_QUOTES|PAST_THE_END'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! call_step_reads 'secrets.BEHIND_BRACES' || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["braces.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "secrets": ["BEHIND_BRACES"]}'; then
+  fail "$t" "run 1: the sandbox is not as written: braces.yml's job or its declaration, read as parsed YAML, differs"
+elif [ "$rc" -ne 0 ] || grep -qE "$no_read" <<<"$out"; then
+  fail "$t" "run 1: the sandbox whose job reads BEHIND_BRACES behind a }} inside a text, the name declared, does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    secrets: \[BEHIND_BRACES\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! call_step_reads 'secrets.BEHIND_BRACES' || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["braces.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+    fail "$t" "run 2: the sandbox edit did not go in: braces.yml's declaration does not hold its schedule and its permissions alone, or its job differs"
+  elif [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] \
+    || ! grep '^::error' <<<"$out" | grep -F "braces.yml" | grep -F "job 'call'" | grep -F "BEHIND_BRACES" | grep -q "(Req 7\.10)$" \
+    || grep -qE "$no_read" <<<"$out"; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/secrets\.BEHIND_BRACES/toJSON(secrets)/' "$SB/.github/workflows/braces.yml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! call_step_reads 'toJSON(secrets)'; then
+      fail "$t" "run 3: the sandbox edit did not go in: job call's step does not read toJSON(secrets) in place of secrets.BEHIND_BRACES"
+    elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+      && grep '^::error' <<<"$out" | grep -F "braces.yml" | grep -F "job 'call'" | grep -F "toJSON(secrets)" | grep -q "(Req 7\.10)$" \
+      && ! grep -qE "$no_read" <<<"$out"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc" "$out"
+    fi
+  fi
+fi
+
+# 53 (task 32.2, Req 7.10 as amended; the track's FR-1): an environment the
+# lint cannot name. Cases 44 and 45 hold a job's environment to its entry
+# where it is a plain name. Three forms give no plain name: a name given by
+# an expression, `environment: ${{ inputs.target }}`, which says where the
+# job runs only once it runs; an `environment:` key without a value; and an
+# `environment:` map without a `name:` key. No declaration can say which
+# environment such a job runs in, so each fails whatever is declared, with
+# one line that names the workflow and the job. Until this case the first
+# passed wherever the declaration repeated the expression letter for letter,
+# because the two were compared as texts, and the other two passed in
+# silence. One sandbox: a workflow place.yml whose one job, push, reads no
+# secret, with an entry that declares its environment. Five runs:
+# 1. The job names the environment status, a plain name, and its entry
+#    declares status. The tree passes: a plain name is not refused.
+# 2. The job's line becomes `environment: ${{ inputs.target }}` and the
+#    entry declares the same text. One `::error` line, which holds the
+#    workflow, `job 'push'`, the text `inputs.target` and, at its end, the
+#    criterion. Before the lint knew an expression for no name this run
+#    passed (slice 12 of task 32.2).
+# 3. The job's key stands without a value and the entry declares status
+#    again. One `::error` line and no more, which holds the workflow,
+#    `job 'push'`, the word environment and the criterion at its end. One
+#    fault is one line: no second line saying that the declared environment
+#    is not named (case 45) stands beside it.
+# 4. The job's key holds a map without a name,
+#    `environment: {url: https://example.org}`, the entry as before. One
+#    `::error` line and no more, with the same four parts.
+# 5. The entry goes from the declaration and the map without a name stays.
+#    The same one line still stands: the fault is the job's, whatever is
+#    declared for it, and so with nothing declared too. A lint that only
+#    widened case 45's line to the forms of runs 3 and 4 passes those two
+#    runs and prints nothing here.
+# The job and its entry are read back as parsed YAML in every run before
+# the lint is judged. Seen in a fake repository, each failing the run named:
+# a lint that lacks the expression (run 2), the key without a value (run 3)
+# or the map without a name (run 4), each with exit 0; one that prints case
+# 45's line beside its own (run 3); one that prints case 45's line and none
+# of its own for the forms of runs 3 and 4 (run 5, exit 0); one whose line
+# names no job (run 2); and one that refuses every environment, the plain
+# name too (run 1).
+place_is() {  # place_is <job push's environment> <its declared environment>, each as Python: true when place.yml's jobs and its declaration, as parsed, hold them
+  reads_as "$SB/.github/workflows/place.yml" 'y["jobs"] == {"push": {"runs-on": "ubuntu-latest", "environment": '"$1"', "steps": [{"run": "scripts/push.sh"}]}}' \
+    && reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["place.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "jobs": {"push": {"environment": '"$2"'}}}'
+}
+push_line() {  # push_line <text>: true when $out holds one ::error line and no more, and it holds place.yml, job 'push' and that text and ends with the criterion
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] && grep '^::error' <<<"$out" | grep -F "place.yml" | grep -F "job 'push'" | grep -F -e "$1" | grep -q "(Req 7\.10)$"
+}
+fresh
+cat > "$SB/.github/workflows/place.yml" <<'EOF'
+name: place
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    environment: status
+    steps:
+      - run: scripts/push.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  place.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      push:
+        environment: status
+EOF
+t="an environment that is no plain name fails whatever is declared, naming the workflow and the job: a name given by an expression, though the declaration repeats it letter for letter, a key without a value and a map without a name, one line each, the last also where nothing is declared for the job; a plain name, declared, passes"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! place_is '"status"' '"status"'; then
+  fail "$t" "run 1: the sandbox is not as written: place.yml's job push or its entry, read as parsed YAML, differs"
+elif [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose job names the environment status, declared at its entry, does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^    environment: status$/    environment: ${{ inputs.target }}/' "$SB/.github/workflows/place.yml"
+  sed -i 's/^        environment: status$/        environment: "${{ inputs.target }}"/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! place_is '"${{ inputs.target }}"' '"${{ inputs.target }}"'; then
+    fail "$t" "run 2: the sandbox edits did not go in: job push's environment and its declared environment are not both the text \${{ inputs.target }}"
+  elif [ "$rc" -ne 1 ] || ! push_line 'inputs.target'; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/^    environment: .*$/    environment:/' "$SB/.github/workflows/place.yml"
+    sed -i 's/^        environment: .*$/        environment: status/' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! place_is 'None' '"status"'; then
+      fail "$t" "run 3: the sandbox edits did not go in: job push's environment key does not stand without a value, or its entry does not declare status"
+    elif [ "$rc" -ne 1 ] || ! push_line 'environment'; then
+      fail "$t" "run 3: exit=$rc" "$out"
+    else
+      sed -i 's|^    environment:$|    environment: {url: https://example.org}|' "$SB/.github/workflows/place.yml"
+      out=$("$LINT" "$SB" 2>&1); rc=$?
+      if ! place_is '{"url": "https://example.org"}' '"status"'; then
+        fail "$t" "run 4: the sandbox edit did not go in: job push's environment is not a map that holds a url and no name, or its entry does not declare status"
+      elif [ "$rc" -ne 1 ] || ! push_line 'environment'; then
+        fail "$t" "run 4: exit=$rc" "$out"
+      else
+        sed -i '/^  place\.yml:$/,$ { /^    jobs:$/d; /^      push:$/d; /^        environment: status$/d }' "$SB/catalogue-policy.yaml"
+        out=$("$LINT" "$SB" 2>&1); rc=$?
+        if ! reads_as "$SB/.github/workflows/place.yml" 'y["jobs"] == {"push": {"runs-on": "ubuntu-latest", "environment": {"url": "https://example.org"}, "steps": [{"run": "scripts/push.sh"}]}}' \
+          || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["place.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+          fail "$t" "run 5: the sandbox edit did not go in: place.yml's declaration still holds an entry for job push, or the job's environment is no longer the map without a name"
+        elif [ "$rc" -eq 1 ] && push_line 'environment'; then
+          pass "$t"
+        else
+          fail "$t" "run 5: exit=$rc" "$out"
+        fi
+      fi
+    fi
+  fi
+fi
+
+# 54 (task 32.2, Req 7.10 as amended; the track's FR-1): the closing line.
+# When nothing differs the lint prints one line that says what it held, and
+# a reader of the validate log takes that line for the list of what was
+# checked. Since task 32.2 the lint holds secrets and jobs' environments
+# too, and until this case the line named neither, so the log told less
+# than was checked. One run on the sandbox as fresh() leaves it, where
+# everything matches: exit 0, and the one line that starts
+# `lint-workflow-policy: every` names both. The wording is the lint's: the
+# line is searched without regard to case for `secret`, and for
+# `environment` in a place other than the words `environment value` or
+# `environment variable`, which stand for the top-level `env:` block (cases
+# 12 and 13) and say nothing of a job's environment. Until this case no case
+# of this suite read the closing line's words.
+fresh
+t="the closing line of a run in which nothing differs names the secrets and the jobs' environments among what was held"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+closing=$(grep '^lint-workflow-policy: every' <<<"$out")
+lacks=""
+grep -qi "secret" <<<"$closing" || lacks="$lacks, no word of a secret"
+sed -E 's/environment (value|variable)s?//Ig' <<<"$closing" | grep -qi "environment" || lacks="$lacks, no word of a job's environment (environment value is the top-level env block)"
+if [ "$rc" -eq 0 ] && [ "$(grep -c '^lint-workflow-policy: every' <<<"$out")" -eq 1 ] && [ -z "$lacks" ]; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc; $(grep -c '^lint-workflow-policy: every' <<<"$out") line(s) start with 'lint-workflow-policy: every', wanted 1${lacks:+; the line holds${lacks#,}}" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

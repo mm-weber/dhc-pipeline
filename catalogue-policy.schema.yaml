@@ -291,8 +291,8 @@ role:
 # reader names its workflow, place and word, and here it fails by its key.
 # `inputs` and `jobs` are maps keyed by an input's and a job's name; a
 # workflow without a dispatch input, or without a job that carries
-# permissions or a runner of its own, leaves the key out. In all three maps
-# a name is text, as at `verification.roles`.
+# permissions, a runner or an environment of its own, leaves the key out.
+# In all three maps a name is text, as at `verification.roles`.
 # `env` is the workflow file's top-level `env:` block, a map of a variable's
 # name to its value; a workflow without such a block leaves the key out. The
 # reader, scripts/lint-workflow-policy.sh, holds the block equal to the
@@ -300,12 +300,20 @@ role:
 # as a name is, so a bare 3 or a bare yes, a number and a boolean to the
 # parser, needs its quotes here and in the workflow file, as an option does
 # at `dispatch_input`.
+# `secrets` lists the secrets of the repository that jobs of this workflow
+# name; a workflow whose jobs name none leaves the key out. GitHub's own
+# token is never listed: GitHub makes it for each run, and a repository
+# sets nothing for it. The reader comes to hold the list to the workflow
+# file (task 32.2, Req 7.10). The schema's own rule: a name is capitals,
+# digits and underscores with no digit first and nothing behind them (`\Z`
+# is the value's end, as at `label`).
 workflow:
   schedule: regex(r'^\s*\S+(\s+\S+){4}\s*$', required=False)
   inputs: map(include('dispatch_input'), key=str(), required=False)
   permissions: map(enum('read', 'write', 'none'), key=str())
   jobs: map(include('job'), key=str(), required=False)
   env: map(str(), key=str(), required=False)
+  secrets: list(regex(r'^[A-Z_][A-Z0-9_]*\Z'), required=False)
 # `dispatch_input`: the shape of each entry of a workflow's `inputs`, one
 # workflow_dispatch input. The reader holds these four fields equal to the
 # workflow file's. It drops the file's description before it compares, so a
@@ -326,14 +334,25 @@ dispatch_input:
   options: list(str(), required=False)
 # `job`: the shape of each entry of a workflow's `jobs`, a job that carries
 # a permissions block of its own, runs elsewhere than the top-level
-# `runner`, or both. So an entry may hold a runner, permissions or both,
-# and each of the two may be left out. A block is typed as the workflow's
-# is, and `runs-on` as the top-level `runner` is. A job without an entry
-# inherits the workflow's permissions, and the runner declared for it is
-# the top-level `runner`.
+# `runner`, names an environment, or more than one of the three. So an
+# entry may hold a runner, permissions, an environment with its secrets, or
+# any of them together, and each key may be left out. A block is typed as
+# the workflow's is, and `runs-on` as the top-level `runner` is. A job
+# without an entry inherits the workflow's permissions, and the runner
+# declared for it is the top-level `runner`.
+# `environment` is the environment the job names, and `secrets` lists the
+# secrets of that environment that the job names, each name in the form of
+# a workflow's `secrets`; GitHub's own token is never listed here either.
+# The reader comes to hold both to the workflow file (task 32.2, Req 7.10).
+# The schema's own rule: an environment's name is text that is not empty.
+# What a schema cannot check: that an entry with `secrets` holds an
+# `environment` too. yamale has no rule from one key to another, so that
+# is left to the reader as well (task 32.2).
 job:
   runs-on: include('runner', required=False)
   permissions: map(enum('read', 'write', 'none'), key=str(), required=False)
+  environment: str(min=1, required=False)
+  secrets: list(regex(r'^[A-Z_][A-Z0-9_]*\Z'), required=False)
 # `runner`: the shape of the top-level `runner` and of a job's `runs-on`,
 # in the three forms GitHub takes for a workflow's `runs-on:`: one label, a
 # list of labels, or a group. The schema's own rules: a label is text that
