@@ -2228,6 +2228,140 @@ else
   fi
 fi
 
+# 47 (task 32.2, Req 7.10 as amended; the track's FR-1): the other direction
+# of case 46, and the entry that holds a list without an environment. An
+# entry's `secrets` is what whoever copies the repository is told to set in
+# the job's environment, so a name left in it after its last read asks for a
+# secret that nothing uses: a listed name that the job does not name fails,
+# naming the workflow, the job, the secret and the list's key path. And an
+# entry's list holds the secrets of the environment that entry declares, so
+# a list at an entry that declares none belongs to no environment: such an
+# entry fails, naming the workflow, the job and the key path. Three runs, the
+# first two on case 46's sandbox, data.yml, whose job push names the
+# environment status and reads `secrets.DEPLOY_KEY`:
+# 1. push's entry declares its environment and `secrets: [DEPLOY_KEY]`, and
+#    the tree passes.
+# 2. The list gains STALE_KEY, a name the job does not read, and that is the
+#    only fault: one `::error` line, which holds the workflow, `job 'push'`,
+#    the name, the key path `workflows.data.yml.jobs.push.secrets` and, at
+#    its end, the criterion. As in case 43, the workflow mentions STALE_KEY
+#    twice and reads it nowhere, in a commented-out line that carries a whole
+#    expression and as words of a run text outside any expression: a lint
+#    that took either for a read would pass. Then the list gains a second
+#    such name, UNUSED_KEY, and the lines become two, each with the workflow,
+#    the job, the key path and the criterion, each name on one of them: one
+#    line for each name, which a lint that printed one line for the whole
+#    list does not give.
+# 3. A second sandbox: a workflow ci.yml whose one job, build, names no
+#    environment and reads `secrets.BUILD_TOKEN`, and whose entry holds
+#    `secrets: [BUILD_TOKEN]` and no environment, the workflow declaring no
+#    list of its own. Among the `::error` lines exactly one holds the
+#    workflow, `job 'build'`, the key path
+#    `workflows.ci.yml.jobs.build.secrets` and the word environment, and ends
+#    with the criterion. The lines are not counted: beside it may stand case
+#    42's line for BUILD_TOKEN, which the workflow's list lacks, and case
+#    18's for an entry that declares none of a runner, permissions and an
+#    environment, and neither holds that key path.
+# Each edit is read back as parsed YAML before the lint is judged. Seen in a
+# fake repository, each failing the run named: a lint that searched the
+# file's text, one that searched every text of the job and one that searched
+# a whole text that holds an expression (run 2, the first name), one that
+# printed one line for the whole list (run 2, the second name), one whose
+# line lacks the key path (run 2), and one without the line for a list at an
+# entry that declares no environment (run 3).
+fresh
+cat > "$SB/.github/workflows/data.yml" <<'EOF'
+name: data
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    environment: status
+    steps:
+      - uses: example/checkout@v1
+        with:
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+          # token: ${{ secrets.STALE_KEY }}
+      - run: |
+          echo "run ${{ github.run_id }}: secrets.STALE_KEY is read no longer"
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  data.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      push:
+        environment: status
+        secrets: [DEPLOY_KEY]
+EOF
+push_lines() {  # push_lines: the ::error lines of the run that hold data.yml, job 'push' and the key path of its entry's list, and end with the criterion
+  grep '^::error' <<<"$out" | grep -F "data.yml" | grep -F "job 'push'" | grep -F "workflows.data.yml.jobs.push.secrets" | grep "(Req 7\.10)$"
+}
+push_entry_reads() {  # push_entry_reads <the list as a python literal>: data.yml's declaration holds push's entry with its environment and that list, beside its schedule and its permissions
+  reads_as "$SB/catalogue-policy.yaml" "y['workflows']['data.yml'] == {'schedule': None, 'permissions': {'contents': 'read'}, 'jobs': {'push': {'environment': 'status', 'secrets': $1}}}"
+}
+ci_sandbox() {  # ci_sandbox: fresh, plus ci.yml, whose job build names no environment and reads one secret, and a declaration whose entry for build holds a list and no environment
+  fresh
+  cat > "$SB/.github/workflows/ci.yml" <<'EOF'
+name: ci
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          BUILD_TOKEN: ${{ secrets.BUILD_TOKEN }}
+        run: scripts/build.sh
+EOF
+  cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  ci.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      build:
+        secrets: [BUILD_TOKEN]
+EOF
+}
+t="a secret that a job's entry lists and its job does not name fails naming the workflow, the job, the secret and the key path, one line for each name, and so does a list at an entry without an environment"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose entry declares the job's environment and the one secret it reads does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^        secrets: \[DEPLOY_KEY\]$/        secrets: [DEPLOY_KEY, STALE_KEY]/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! push_entry_reads "['DEPLOY_KEY', 'STALE_KEY']"; then
+    fail "$t" "run 2: the sandbox edit did not go in: push's entry does not list DEPLOY_KEY and STALE_KEY beside its environment"
+  elif ! { [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] && [ "$(push_lines | grep -cF "STALE_KEY")" -eq 1 ]; }; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/^        secrets: \[DEPLOY_KEY, STALE_KEY\]$/        secrets: [DEPLOY_KEY, STALE_KEY, UNUSED_KEY]/' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! push_entry_reads "['DEPLOY_KEY', 'STALE_KEY', 'UNUSED_KEY']"; then
+      fail "$t" "run 2, the second name: the sandbox edit did not go in: push's entry does not list DEPLOY_KEY, STALE_KEY and UNUSED_KEY beside its environment"
+    elif ! { [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 2 ] && [ "$(push_lines | grep -c "")" -eq 2 ] \
+      && push_lines | grep -qF "STALE_KEY" && push_lines | grep -qF "UNUSED_KEY"; }; then
+      fail "$t" "run 2, the second name: exit=$rc" "$out"
+    else
+      ci_sandbox
+      out=$("$LINT" "$SB" 2>&1); rc=$?
+      listed_without=$(grep '^::error' <<<"$out" | grep -F "ci.yml" | grep -F "job 'build'" | grep -F "workflows.ci.yml.jobs.build.secrets" | grep -F "environment" | grep -c "(Req 7\.10)$")
+      if [ "$rc" -eq 1 ] && [ "$listed_without" -eq 1 ]; then
+        pass "$t"
+      else
+        fail "$t" "run 3: exit=$rc; $listed_without line(s) hold ci.yml, job 'build', workflows.ci.yml.jobs.build.secrets and environment and end with (Req 7.10), wanted 1" "$out"
+      fi
+    fi
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

@@ -448,7 +448,9 @@ runner: ubuntu-latest
 # name the entry declares and the job does not name (task 32.2, Req 7.10).
 # The secrets such a job names are declared at its own entry, under
 # `secrets` there, as that environment's and not the repository's; the lint
-# names each one the job names and that list lacks (task 32.2, Req 7.10).
+# holds that list to the job in both directions, as it holds a workflow's,
+# and refuses one at the entry of a job that names no environment (task
+# 32.2, Req 7.10).
 workflows:
   build.yml:
     schedule: *build_cron # the literal trigger in build.yml, held equal here
