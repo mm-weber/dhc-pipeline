@@ -1808,5 +1808,77 @@ expect_no_line "$RUN: no line of its own for the made-up secret" "secret MADE_UP
 expect_line_count "$RUN: as many lines as the closing line counts, and that line"
 expect_went_on "$RUN" 1
 
+# 42: the environments read fails. Whether GitHub holds an environment is
+# known from one read, the list of the repository's environments, sent
+# without a token. When that read gives no verdict, nothing is known about
+# any of them: every declared environment's line, its rules line and the
+# line of each secret declared for it are `not read` and carry that read's
+# reason, each in its line's place; none of them is ok and none missing. No
+# environment's list of branches and no environment's secrets are asked
+# for, since whether the environment exists is not known. The read is sent
+# once, the run goes on to its closing line without a traceback, and the
+# result is 2.
+# Run 1, the read answered 500 with a message (the body made up, as in case
+# 38, with the documentation address GitHub's description names for this
+# read). The other eleven lines are judged as ever.
+# Run 2, the read answered 404, which is what GitHub answers without a token
+# when it shows no such repository: a failed read, never an absence. The
+# body has the shape of the measured 404 on file (pages.anon.json), with
+# this read's documentation address. The five lines say `GitHub answered 404
+# (Not Found)`, and no line says that GitHub holds no environment of this
+# name.
+# Run 3, no answer: the five lines say `no answer from GitHub (...)`, all
+# with one and the same text in the parentheses, which is Python's and is
+# not pinned.
+expect_environments_unread() { # run reason: what every run of case 42 asserts; the five lines carry that reason
+  local run=$1
+  local pages="not read  environment github-pages (rescan.yml job page): $2"
+  local pages_rules="not read  rules of environment github-pages (register rows M23 and M36): $2"
+  local status="not read  environment status-data (rescan.yml job status-data): $2"
+  local status_rules="not read  rules of environment status-data (register rows M23 and M36): $2"
+  local secret="not read  secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): $2"
+  expect_line "$run: the first environment is not read, with that read's reason" "$pages"
+  expect_line "$run: the first environment's rules are not read, with the same reason" "$pages_rules"
+  expect_line "$run: the second environment is not read" "$status"
+  expect_line "$run: the second environment's rules are not read" "$status_rules"
+  expect_line "$run: the secret declared for the second environment is not read" "$secret"
+  expect_after "$run: the first environment's line stands directly after the repository's last secret" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it" "$pages"
+  expect_after "$run: the first environment's rules line stands directly after its own line" "$pages" "$pages_rules"
+  expect_after "$run: the second environment's line follows directly" "$pages_rules" "$status"
+  expect_after "$run: the second environment's rules line stands directly after its own line" "$status" "$status_rules"
+  expect_after "$run: the secret's line stands directly after the last rules line" "$status_rules" "$secret"
+  expect_after "$run: the deploy keys follow it directly, ok" "$secret" "$KEYS_LINE"
+  expect_neither "$run" "environment github-pages" "rules of environment github-pages" "environment status-data" "rules of environment status-data" "secret STATUS_DATA_DEPLOY_KEY of environment status-data"
+  expect_no_read "$run: no request to the first environment's list of branches" "$PAGES_BRANCHES"
+  expect_no_read "$run: no request to the second environment's list of branches" "$STATUS_BRANCHES"
+  expect_no_read "$run: no request to an environment's secrets" "$STATUS_SECRETS"
+  expect_read "$run: the environments read sent once, without a token" "repos/acme/cat/environments?per_page=100" none
+  expect_went_on "$run" 2
+}
+begin "42 the environments read fails"
+RUN="a 500 with a message"
+answer repos/acme/cat/environments anon 500 '{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/deployments/environments#list-environments", "status": "500"}' 'content-type: application/json; charset=utf-8'
+run
+expect_environments_unread "$RUN" "GitHub answered 500 (Server Error)"
+for STILL in "ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it" \
+  "$KEYS_LINE" "$REPORTING_LINE" "$MAIN_SEC_LINE" "$WRITER_LINE" "$PUBLIC_LINE" "$ISSUES_LINE" "$PAGE_LINE" "$ALERTS_LINE"; do
+  THING=${STILL#ok        }
+  expect_line "$RUN: still ok: ${THING%% (*}" "$STILL"
+done
+base
+RUN="a 404"
+answer repos/acme/cat/environments anon 404 '{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/deployments/environments#list-environments", "status": "404"}' 'content-type: application/json; charset=utf-8'
+run
+expect_environments_unread "$RUN" "GitHub answered 404 (Not Found)"
+expect_no_text "$RUN: no line says that GitHub holds no environment of this name" out 'GitHub holds no environment of this name'
+base
+RUN="no answer"
+NO_ANSWER='^not read  environment github-pages \(rescan\.yml job page\): (no answer from GitHub \(.+\))$'
+no_answer repos/acme/cat/environments anon
+run
+expect_line_like "$RUN: the first environment is not read, with the error's text in parentheses" "$NO_ANSWER"
+UNANSWERED=$(sed -nE "s/$NO_ANSWER/\1/p" <<<"$OUT" | head -1) # that reason as the run printed it; the other four lines must carry the same
+expect_environments_unread "$RUN" "${UNANSWERED:-(the run printed no such reason)}"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

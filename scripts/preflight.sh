@@ -46,6 +46,18 @@
 # its jobs declare. Nothing is read for it, neither its list of branches nor
 # the names of its secrets.
 #
+# Which environments GitHub holds is known from one read, the list of the
+# repository's environments. When that read gives no verdict (see `not read`
+# below), nothing is known about any of them: every declared environment's
+# line, its rules line and the line of each secret its jobs declare are
+# `not read` with that read's reason, and no list of branches and no
+# environment's secrets are read. A 404 there is such a failed read, never
+# an absence: GitHub answers it without a token when it shows no such
+# repository (one line, wrapped here):
+#
+#   not read  rules of environment github-pages (register rows M23 and M36):
+#             GitHub answered 404 (Not Found)
+#
 # The rules of each environment, directly after that environment's line; of
 # one GitHub holds they are judged. Asked (register rows M23 and M36): it
 # serves the repository's default branch alone, has no reviewer and no wait
@@ -221,8 +233,9 @@
 # `not read`: a line is `ok` or `missing` only on an answer that says so.
 # Otherwise every line a read serves is `not read`, in its own place, with
 # the reason and no place after it, and the run goes on. This holds for the
-# reads with the token and for an environment's list of branches, which
-# serves its rules line. The reasons:
+# reads with the token, for an environment's list of branches, which serves
+# its rules line, and for the read of the environments, which serves the
+# lines of every environment. The reasons:
 #
 # - No token is given, GH_TOKEN absent or empty: none of the reads with the
 #   token is sent, and no request carries an `Authorization` header.
@@ -256,10 +269,9 @@
 #   preflight: 16 ok, 0 missing, 0 not read
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
-# when none is `missing` and at least one is `not read`. Two reads have no
-# `not read` line yet, the repository and the environments, on which other
-# lines hang: an error status or no answer there ends the run with a Python
-# error.
+# when none is `missing` and at least one is `not read`. One read has no
+# `not read` line yet, the repository, on which other lines hang: an error
+# status or no answer there ends the run with a Python error.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
@@ -333,8 +345,7 @@ def read(path, token=None):
 
 def get(path):
     """The body of one read without the token on which other lines hang, the
-    repository or the environments. An error status has no line and ends the
-    run."""
+    repository. An error status has no line and ends the run."""
     status, _, body = read(path)
     if not 200 <= status < 300:
         raise RuntimeError(f"{path}: GitHub answered with the status {status}, which has no line")
@@ -435,14 +446,24 @@ for file, workflow in policy["workflows"].items():
                     f"{file} job {job}")
 repository = get(f"repos/{repo}")
 default = repository["default_branch"]
-there = {e["name"]: e for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
+# Which environments GitHub holds is known from one read. When it gives no
+# verdict nothing is known about any of them: its reason is every
+# environment's, on its own line, its rules line and the lines of its
+# secrets, and nothing more is read for any of them. A 404 here is such a
+# failed read, never an absence.
+_, answer, unknown = ask(f"repos/{repo}/environments?per_page=100", (200,))
+if not unknown:
+    there = {e["name"]: e for e in answer["environments"]}
 # What an environment GitHub does not hold gives: its own line, its rules
 # line and the lines of its secrets all say this, and nothing is read for it.
 absent = ("GitHub holds no environment of this name", f"create it at {web}/settings/environments")
 for name, jobs in environments.items():
     thing, needs = f"environment {name}", ", ".join(jobs)
     rules, rows = f"rules of environment {name}", "register rows M23 and M36"
-    if name in there:
+    if unknown:
+        line("not read", thing, needs, unknown)
+        line("not read", rules, rows, unknown)
+    elif name in there:
         line("ok", thing, needs, "GitHub holds it")
         # Its rules: what it serves, compared with the default branch alone,
         # its reviewers and its wait timer. Its entry says every branch,
@@ -491,18 +512,18 @@ for name, jobs in environments.items():
 # Each declared secret of an environment, after all environments: one read
 # of the names per environment GitHub holds that has one declared.
 for environment, secrets in environment_secrets.items():
-    exists = environment in there
-    unread = None
+    exists = not unknown and environment in there
+    unread = unknown
     if exists:
         body, unread = get_with_token(f"repos/{repo}/environments/{environment}/secrets?per_page=100")
         if not unread:
             names = {s["name"] for s in body["secrets"]}
     for secret, jobs in secrets.items():
         thing, needs = f"secret {secret} of environment {environment}", ", ".join(jobs)
-        if not exists:
-            line("missing", thing, needs, *absent)
-        elif unread:
+        if unread:
             line("not read", thing, needs, unread)
+        elif not exists:
+            line("missing", thing, needs, *absent)
         elif secret in names:
             line("ok", thing, needs, "GitHub holds it")
         else:

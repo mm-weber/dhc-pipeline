@@ -103,6 +103,13 @@ only header is the content type the description names.
   example. Case 38 of the suite writes these answers itself, in the shape of
   the measured errors on file, and says there which of their texts are made
   up.
+- A failure of the read of the repository's environments (a 500, a 404, no
+  answer): none was measured, and the description names the 200 alone for
+  that read. Case 42 of the suite writes these answers itself: the 500's
+  text is made up, as in case 38; the 404 has the body's shape of the
+  measured 404 on file (`pages.anon.json`: `message`, `documentation_url`,
+  `status`) with the documentation address the description names for this
+  read.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
