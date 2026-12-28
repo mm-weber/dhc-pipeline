@@ -10,8 +10,8 @@
 # <root>/.github/rulesets/*.json, and prints one line per thing on standard
 # output: the secrets of the repository first, then the environments, each
 # with its rules, then the secrets of the environments, then the deploy
-# keys, then private vulnerability reporting. The state is padded to 8
-# characters and followed by two spaces.
+# keys, then private vulnerability reporting, then the committed rulesets.
+# The state is padded to 8 characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -121,6 +121,16 @@
 #             it is on
 #   missing   private vulnerability reporting (Req 9.2, register row M15):
 #             it is off; switch it on at <web>/settings/security_analysis
+#
+# The committed rulesets, one line each in the order of the file names, from
+# the same record: its `rulesets` entry of the `name` the file holds. The
+# line names the ruleset by that name and the file by its path under the
+# root. `ok` when the entry is `ok`, has a `live_id` and no difference; any
+# other entry, and a file without an entry, has no line yet (one line,
+# wrapped here):
+#
+#   ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
+#             register row M15): GitHub holds it as committed
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -271,14 +281,17 @@ for environment, secrets in environment_secrets.items():
             line("missing", thing, needs, "GitHub holds no secret of this name in that environment",
                  f"set it at {web}/settings/environments")
 
-# The deploy keys, only when a committed ruleset lets a deploy key through:
-# asked is exactly one key with write access.
-through = []  # the names of those rulesets, in the order of their file names
+# The committed rulesets, in the order of their file names: they say whether
+# a deploy key is let through, and each has a line of its own further down.
+committed = []  # (the file's path under the root, the ruleset)
 for path in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json"))):
     with open(path) as f:
-        ruleset = json.load(f)
-    if any(actor["actor_type"] == "DeployKey" for actor in ruleset.get("bypass_actors", [])):
-        through.append(ruleset["name"])
+        committed.append((os.path.relpath(path, root), json.load(f)))
+
+# The deploy keys, only when a committed ruleset lets a deploy key through:
+# asked is exactly one key with write access.
+through = [ruleset["name"] for _, ruleset in committed
+           if any(actor["actor_type"] == "DeployKey" for actor in ruleset.get("bypass_actors", []))]
 if through:
     writing = [key for key in get(f"repos/{repo}/keys?per_page=100", token=True) if not key["read_only"]]
     thing, needs = "deploy keys", f"ruleset {', '.join(through)}; Req 6.71, register row M36"
@@ -305,6 +318,14 @@ if record["reporting"]["enabled"] is True:
     line("ok", thing, needs, "it is on")
 elif record["reporting"]["enabled"] is False:
     line("missing", thing, needs, "it is off", f"switch it on at {web}/settings/security_analysis")
+
+# Each committed ruleset, from the same record: its entry there, by name.
+entries = {entry["name"]: entry for entry in record["rulesets"]}
+for path, ruleset in committed:
+    entry = entries.get(ruleset["name"])
+    if entry and entry["ok"] is True and entry["live_id"] is not None and not entry["differences"]:
+        line("ok", f"ruleset {ruleset['name']}", f"{path}; Req 9.8, register row M15",
+             "GitHub holds it as committed")
 
 sys.exit(1 if "missing" in states else 0)
 PY

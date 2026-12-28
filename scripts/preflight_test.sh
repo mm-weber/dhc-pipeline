@@ -424,6 +424,9 @@ STATUS_SECRET_LINE="ok        secret STATUS_DATA_DEPLOY_KEY of environment statu
 KEYS_LINE="ok        deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds one with write access"
 REPORTING="repos/acme/cat/private-vulnerability-reporting"
 REPORTING_LINE="ok        private vulnerability reporting (Req 9.2, register row M15): it is on"
+RULESETS="repos/acme/cat/rulesets"
+MAIN_SEC_LINE="ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed"
+WRITER_LINE="ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed"
 # An environment's rules beyond its branches, in the shape of GitHub's
 # published description 1.1.4, example `environments`: the wait timer (rule
 # 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
@@ -900,6 +903,38 @@ expect_no_line "no ok line for it" "private vulnerability reporting" ok
 expect_no_text "none of the governance script's own lines on standard output, its error line neither" out '^(governance:|::)'
 expect_no_text "neither its summary nor its error line on standard error" err '^(governance:|::error::)'
 expect_rc "result 1" 1
+
+# 19: every committed ruleset that GitHub holds as committed. One line each,
+# naming the ruleset and its committed file, in the order of the file names,
+# directly after the reporting line. The lines come from the record the
+# governance script writes, so nothing more is read and the script still
+# runs once: the reporting read and the read of GitHub's list of rulesets
+# each go out once in the whole run.
+# In the base state a ruleset's name is its file's name and both sort alike.
+# A second run tells them apart: status-data-writer is called a-writer, in
+# its committed file, whose file name stays, and in the two answers GitHub
+# gives for it. Its line carries the new name and the old file's path, and
+# still stands after the line of main_sec, whose file name sorts first,
+# although its name does not.
+begin "19 the committed rulesets as GitHub holds them"
+run
+expect_line "main_sec: ok, with its file" "$MAIN_SEC_LINE"
+expect_line "status-data-writer: ok, with its file" "$WRITER_LINE"
+expect_after "the first ruleset's line stands directly after the reporting line" "$REPORTING_LINE" "$MAIN_SEC_LINE"
+expect_after "the second ruleset's line stands directly after the first" "$MAIN_SEC_LINE" "$WRITER_LINE"
+expect_read "reporting still read once in the whole run" "$REPORTING" none
+expect_read "GitHub's list of rulesets read once in the whole run" "$RULESETS" none
+expect_rc "result 0" 0
+base
+jq --indent 1 '.name = "a-writer"' "$SB/base/root/.github/rulesets/status-data-writer.json" > "$ROOT/.github/rulesets/status-data-writer.json" || die "case 19: the committed ruleset could not be renamed"
+edit_answer "$RULESETS" anon 'map(if .name == "status-data-writer" then .name = "a-writer" else . end)'
+edit_answer "$(jq -r '.path' "$DATA/ruleset-status-data-writer.anon.json")" anon '.name = "a-writer"'
+A_WRITER_LINE="ok        ruleset a-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed"
+run
+expect_line "a name that is not the file's: the line carries the name and the file's own path" "$A_WRITER_LINE"
+expect_after "a name that is not the file's: main_sec still first, directly after the reporting line" "$REPORTING_LINE" "$MAIN_SEC_LINE"
+expect_after "a name that is not the file's: its line after main_sec's, in the order of the file names" "$MAIN_SEC_LINE" "$A_WRITER_LINE"
+expect_rc "a name that is not the file's: result 0" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
