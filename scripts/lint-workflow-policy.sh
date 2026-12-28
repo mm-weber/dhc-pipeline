@@ -104,13 +104,18 @@
 # no secret. `GITHUB_TOKEN` is GitHub's own token, made for each run, and is
 # never asked for. Each other secret that a job names and the list lacks
 # fails, naming the workflow, the job and the secret. A job that names an
-# environment is passed over: its secrets are declared with that
-# environment, at the job's own entry, and not in this list. The other
-# direction holds too: a name the list holds that no job without an
-# environment names fails, naming the workflow and the secret, one line for
-# each name. The list tells whoever copies the repository which secrets to
-# set, and a name left in it after its last read asks for a secret that
-# nothing uses.
+# environment has the secrets it names declared with that environment, at
+# the job's own entry, `workflows.<file>.jobs.<job>.secrets`, and not in
+# this list: each one that entry lacks fails, naming the workflow, the job
+# and the secret. Where the workflow's list holds such a name, that one line
+# says so and names both keys, and the list's own line for a name nobody
+# reads is not printed beside it: the name stands in the wrong place, it is
+# not left behind. What a job with an environment names never counts as a
+# read of the workflow's list. The other direction holds for that list too:
+# a name it holds that no job without an environment names fails, naming
+# the workflow and the secret, one line for each name. The list tells
+# whoever copies the repository which secrets to set, and a name left in it
+# after its last read asks for a secret that nothing uses.
 # An environment is GitHub's named place for a job's secrets and rules.
 # GitHub keeps it as it keeps a secret, so the environment a job names is a
 # declared value too, `workflows.<file>.jobs.<job>.environment`. A job names
@@ -614,30 +619,51 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # must therefore be listed under `workflows.<file>.secrets`, and one the
     # list lacks fails once per job, naming the job and the secret.
     # GITHUB_TOKEN is GitHub's own token, made for each run: nobody sets it,
-    # so it is never asked for. A job with an `environment:` key is passed
-    # over here: its secrets are declared with that environment, at its own
-    # entry under `jobs`, and not in this list. An absent list and a null or
-    # empty one all read as no secrets declared.
-    # The D3 direction again: a name the list holds that none of the jobs
-    # read here names fails too, one line for each name. The list is what a
+    # so it is never asked for. An absent list and a null or empty one all
+    # read as no secrets declared.
+    # A job with an `environment:` key has the secrets it names declared with
+    # that environment, at its own entry and not in the workflow's list,
+    # under `workflows.<file>.jobs.<job>.secrets`: a copy of the repository
+    # reads there that the secret is to be set in the environment. So each
+    # one that entry lacks fails, naming the job and the secret, and what
+    # such a job names never counts as a read of the workflow's list. Where
+    # the workflow's list holds the name, the line says that and names both
+    # keys, and the name is kept out of the walk over the list below: one
+    # line moved is one fault, and a second line calling the name unread
+    # would send the reader to two.
+    # The D3 direction again: a name the list holds that no job without an
+    # environment names fails too, one line for each name. The list is what a
     # copy of the repository is told to set, so a name left in it after its
     # last read asks for a secret that nothing uses. GITHUB_TOKEN written
     # into the list is such a name: it is dropped from what a job names, so
     # no job is ever counted as naming it.
     decl_secrets = decl.get("secrets") or []
     job_secrets = set()
+    misplaced = set()
     for job, spec in (doc.get("jobs") or {}).items():
-        if not isinstance(spec, dict) or "environment" in spec:
+        if not isinstance(spec, dict):
             continue
+        entry = decl_jobs.get(job)
+        entry_secrets = (entry.get("secrets") or []) if isinstance(entry, dict) else []
         for name in secrets_named(spec):
             if name == "GITHUB_TOKEN":
+                continue
+            if "environment" in spec:
+                if name in entry_secrets:
+                    continue
+                if name in decl_secrets:
+                    misplaced.add(name)
+                    err(wf, f"job '{job}' names secret '{name}', which is declared at the workflow, under workflows.{wf}.secrets, and belongs at the job's entry, under workflows.{wf}.jobs.{job}.secrets, where a job that names an environment has its secrets declared")
+                else:
+                    listed = ", ".join(f"'{k}'" for k in entry_secrets) or "none"
+                    err(wf, f"job '{job}' names secret '{name}', which is not declared under workflows.{wf}.jobs.{job}.secrets, where a job that names an environment has its secrets declared (declared secrets: {listed})")
                 continue
             job_secrets.add(name)
             if name not in decl_secrets:
                 listed = ", ".join(f"'{k}'" for k in decl_secrets) or "none"
                 err(wf, f"job '{job}' names secret '{name}', which is not declared under workflows.{wf}.secrets (declared secrets: {listed})")
     for name in dict.fromkeys(decl_secrets):
-        if name not in job_secrets:
+        if name not in job_secrets and name not in misplaced:
             err(wf, f"declares secret '{name}' under workflows.{wf}.secrets in catalogue-policy.yaml, but no job of the workflow without an environment names it")
 
 if failures:

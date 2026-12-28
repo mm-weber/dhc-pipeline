@@ -446,6 +446,9 @@ runner: ubuntu-latest
 # under `jobs`, which a job may have for that alone; the lint holds the two
 # equal in both directions, a name the job names and the entry lacks and a
 # name the entry declares and the job does not name (task 32.2, Req 7.10).
+# The secrets such a job names are declared at its own entry, under
+# `secrets` there, as that environment's and not the repository's; the lint
+# names each one the job names and that list lacks (task 32.2, Req 7.10).
 workflows:
   build.yml:
     schedule: *build_cron # the literal trigger in build.yml, held equal here
@@ -502,6 +505,7 @@ workflows:
         permissions:
           contents: read # its checkout; it pushes the status data with a deploy key (task 26.5, Req 6.71)
         environment: status-data
+        secrets: [STATUS_DATA_DEPLOY_KEY]
       lifecycle-apply:
         permissions:
           contents: read # its checkout
