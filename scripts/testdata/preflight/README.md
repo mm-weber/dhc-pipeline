@@ -10,8 +10,9 @@ its copy and never a file here.
 - Together the files are the suite's base state, "GitHub holds everything",
   for the repository `acme/cat`.
 - A file with a third word in its name, `<read>.<anon|token>.<variant>.json`,
-  is not loaded into the base state. None exists yet; it is the name for an
-  answer a later case puts on file.
+  is not loaded into the base state. A case puts it in the place of the base
+  answer to that read with the suite's `variant`. The four files named
+  `<read>.token.refused.json` are such answers.
 
 The answers have two sources, and no third.
 
@@ -46,6 +47,16 @@ devcontainer; a ruleset's detail without a token alone. In every file:
 | `env-status-secrets.anon.json` | `environments/status-data/secrets` | 401 | nothing: the refusal without a token |
 | `keys.anon.json` | `keys` | 401 | nothing: the refusal without a token |
 | `alerts.anon.json` | `vulnerability-alerts` | 401 | nothing: the refusal without a token |
+| `secrets.token.refused.json` | `actions/secrets` | 403 | nothing but the rename: the refusal of the token `gh` uses, with `x-accepted-github-permissions: secrets=read` |
+| `env-status-secrets.token.refused.json` | `environments/status-data/secrets` | 403 | nothing but the rename: the same refusal, with `environments=read` |
+| `keys.token.refused.json` | `keys` | 403 | nothing but the rename: the same refusal, with `administration=read` |
+| `alerts.token.refused.json` | `vulnerability-alerts` | 403 | nothing but the rename: the same refusal, with `administration=read` |
+
+The four refusals carry one body, `message` "Resource not accessible by
+personal access token" with the documentation address of their read and
+`status` "403", and `x-ratelimit-remaining` far above 0: they are refusals
+of a permission, not a spent rate limit. They are the state measured against
+the real repository, all four at once, and no part of the base state.
 
 A ruleset's detail carries no `bypass_actors`, as measured: GitHub withholds
 it from a read without a token. The two rulesets the suite commits in its
@@ -56,7 +67,8 @@ base state says: GitHub holds them as committed.
 ## Source 2: GitHub's published description of its API, version 1.1.4
 
 The answers of 200 and 204 that the token above cannot get (GitHub refused it
-each of these four reads with 403). Each is the description's own example
+each of these four reads with 403; those refusals are the four files
+`<read>.token.refused.json` of source 1). Each is the description's own example
 for that operation, with the names the sandbox's policy file declares. The
 only header is the content type the description names.
 
@@ -79,8 +91,12 @@ only header is the content type the description names.
   commits two rulesets.
 - `repos/acme/cat/environments/github-pages/secrets`: the sandbox declares no
   secret for that environment, so no line needs the read.
-- The other measured answers (the four refusals of 403 with
-  `x-accepted-github-permissions`, the absent environment) and the
-  description's other shapes (an environment's reviewers and wait timer, a
-  page built from a branch) belong to no part of the base state. The case
-  that needs one puts it on file.
+- A refusal of the page read: none was measured, the token `gh` uses may read
+  the page. Case 35 of the suite puts one together from measured parts: the
+  status, the message and the headers of the four refusals on file, the
+  permission the page's 200 names (`pages=read`) and the documentation
+  address of the page's 404 without a token.
+- The other measured answer (the absent environment) and the description's
+  other shapes (an environment's reviewers and wait timer, a page built from
+  a branch) belong to no part of the base state. The case that needs one
+  writes it in the suite or puts it on file here.

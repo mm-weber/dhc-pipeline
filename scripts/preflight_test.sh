@@ -42,9 +42,9 @@
 # the answers of scripts/testdata/preflight/ (its README.md says where each
 # comes from) and a root with a small catalogue-policy.yaml and two committed
 # rulesets. Every case starts from it (`begin`), changes one thing (`answer`,
-# `edit_answer`, `queue`, or a file under $ROOT), runs the command once
-# (`run`) and asserts its own line and result, never the whole output. Case
-# 34 alone holds the whole output and the totals of the closing line.
+# `edit_answer`, `queue`, `variant`, or a file under $ROOT), runs the command
+# once (`run`) and asserts its own line and result, never the whole output.
+# Case 34 alone holds the whole output and the totals of the closing line.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PREFLIGHT="$HERE/preflight.sh"
@@ -258,6 +258,12 @@ queue() { # path anon|token status [body as JSON] ["Header: value" ...]: one ans
   mkdir -p "$dir"
   last=$(ls "$dir" | sed 's/\.json$//' | sort -n | tail -1)
   write_answer "$dir/$(( ${last:-0} + 1 )).json" "$path" "$@"
+}
+variant() { # name: the answer testdata holds as <read>.<anon|token>.<variant>.json, named without its .json, becomes the standing answer to its read for that credential
+  local file="$DATA/$1.json" named=${1%.*} path
+  [ -f "$file" ] || die "variant: testdata holds no $1.json"
+  path=$(jq -er '.path' "$file") || die "$file names no path"
+  cp "$file" "$SB/github/$(key "$path").${named##*.}.json"
 }
 run() { # [VAR=value ...]: one run of $CMD with $ARGS, the token given unless a VAR takes it away; sets OUT, ERR and RC
   # It fails the case by itself on a run cut off, on the token's text in the
@@ -1414,6 +1420,88 @@ expect_line "three things missing: the closing line counts 14 ok and 3 missing" 
 expect_last "three things missing: the closing line is the last line" "$CLOSING"
 expect_tally "three things missing: its numbers are the counts of the lines above it, state by state"
 expect_rc "three things missing: result 1" 1
+
+# 35: reads GitHub refuses, naming the permission. An answer that is not the
+# awaited one and carries `X-Accepted-GitHub-Permissions` says what the token
+# may not do. Every line such a read serves is `not read`, with the status
+# and the header's value as answered; none of them is ok and none missing.
+# The other lines are judged as ever, the run goes on to its closing line,
+# and the result is 2: nothing is missing, and not everything was read.
+# Run 1, the four refusals measured on 2026-12-28 with the token `gh` uses,
+# all at once (testdata's <read>.token.refused.json, each a 403): the names
+# of the repository's secrets (`secrets=read`, which serves three lines), the
+# names of the environment's secrets (`environments=read`), the deploy keys
+# and the alerts (both `administration=read`). Each of the six lines stands
+# in its line's place, and each refused read is sent once and not again. The
+# other ten lines are ok, among them the page's source: the page's answer on
+# file is a 200 that carries the same header (`pages=read`, as measured), so
+# the status decides and never the header. No total is written out here,
+# which is case 34's alone: the tally holds that the closing line's numbers
+# are the counts of the lines above it, and six of those are not read.
+# Run 2, the page read refused. No such refusal was measured (that token may
+# read the page), so the answer is put together from measured parts: the
+# status, the message and the headers of the four refusals, the permission
+# the page's 200 names, and the documentation address of the page's 404
+# without a token. The line stands in the page line's place, and the alerts
+# line follows it, ok.
+begin "35 reads GitHub refuses, naming the permission"
+DHI_USERNAME_REFUSED="not read  secret DHI_USERNAME (renovate.yml, build.yml): GitHub answered 403 and asks for the permission secrets=read"
+DHI_TOKEN_REFUSED="not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 403 and asks for the permission secrets=read"
+RENOVATE_TOKEN_REFUSED="not read  secret RENOVATE_TOKEN (renovate.yml): GitHub answered 403 and asks for the permission secrets=read"
+STATUS_SECRET_REFUSED="not read  secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): GitHub answered 403 and asks for the permission environments=read"
+KEYS_REFUSED="not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub answered 403 and asks for the permission administration=read"
+ALERTS_REFUSED="not read  Dependabot alerts (Req 3.14): GitHub answered 403 and asks for the permission administration=read"
+PAGE_REFUSED="not read  the page's source (release.page: true; Req 6.61, register row M23): GitHub answered 403 and asks for the permission pages=read"
+jq -e '.status == 200 and .headers["x-accepted-github-permissions"] == "pages=read"' "$SB/github/$(key "$PAGES").token.json" >/dev/null \
+  || die "case 35: the page's answer on file is no longer a 200 that carries x-accepted-github-permissions: pages=read"
+variant secrets.token.refused
+variant env-status-secrets.token.refused
+variant keys.token.refused
+variant alerts.token.refused
+run
+expect_line "the first secret of the repository: not read, with the status and the permission secrets=read" "$DHI_USERNAME_REFUSED"
+expect_line "the second secret, served by the same read: not read" "$DHI_TOKEN_REFUSED"
+expect_line "the third secret: not read" "$RENOVATE_TOKEN_REFUSED"
+expect_line "the environment's secret: not read, with the permission environments=read" "$STATUS_SECRET_REFUSED"
+expect_line "the deploy keys: not read, with the permission administration=read" "$KEYS_REFUSED"
+expect_line "the alerts: not read, with the permission administration=read" "$ALERTS_REFUSED"
+expect_after "the second secret stands directly after the first" "$DHI_USERNAME_REFUSED" "$DHI_TOKEN_REFUSED"
+expect_after "the third secret stands directly after the second" "$DHI_TOKEN_REFUSED" "$RENOVATE_TOKEN_REFUSED"
+expect_after "the environments follow the three secrets directly" "$RENOVATE_TOKEN_REFUSED" "$PAGES_LINE"
+expect_after "the environment's secret stands directly after the last rules line" "$STATUS_RULES_LINE" "$STATUS_SECRET_REFUSED"
+expect_after "the deploy keys stand directly after the environment's secret" "$STATUS_SECRET_REFUSED" "$KEYS_REFUSED"
+expect_after "reporting follows the deploy keys directly" "$KEYS_REFUSED" "$REPORTING_LINE"
+expect_after "the alerts stand directly after the page line" "$PAGE_LINE" "$ALERTS_REFUSED"
+for THING in "secret DHI_USERNAME" "secret DHI_TOKEN" "secret RENOVATE_TOKEN" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "deploy keys" "Dependabot alerts"; do
+  expect_no_line "no ok line for: $THING" "$THING" ok
+  expect_no_line "no missing line for: $THING" "$THING" missing
+done
+for STILL in "$PAGES_LINE" "$PAGES_RULES_LINE" "$STATUS_LINE" "$STATUS_RULES_LINE" "$REPORTING_LINE" "$MAIN_SEC_LINE" "$WRITER_LINE" "$PUBLIC_LINE" "$ISSUES_LINE"; do
+  THING=${STILL#ok        }
+  expect_line "still ok: ${THING%% (*}" "$STILL"
+done
+expect_line "still ok: the page's source, whose 200 carries the header too (pages=read): the status decides" "$PAGE_LINE"
+expect_read "the refused read of the repository's secrets sent once, with the token" "repos/acme/cat/actions/secrets?per_page=100" present
+expect_read "the refused read of the environment's secrets sent once, with the token" "$STATUS_SECRETS?per_page=100" present
+expect_read "the refused keys read sent once, with the token" "repos/acme/cat/keys?per_page=100" present
+expect_read "the refused alerts read sent once, with the token" "$ALERTS" present
+SAID=$(grep '^preflight: ' "$SB/stdout") # the closing line as this run printed it; what it must say is the tally's matter
+expect_tally "the closing line's numbers are the counts of the lines above it, the six not read among them"
+expect_last "the closing line is the last line" "${SAID:-(the run printed no closing line)}"
+expect_no_text "no traceback on standard error" err 'Traceback'
+expect_rc "result 2" 2
+base
+answer "$PAGES" token 403 '{"message": "Resource not accessible by personal access token", "documentation_url": "https://docs.github.com/rest/pages/pages#get-a-apiname-pages-site", "status": "403"}' \
+  'x-accepted-github-permissions: pages=read' 'x-ratelimit-remaining: 4898' 'x-ratelimit-limit: 5000' 'content-type: application/json; charset=utf-8'
+run
+expect_line "the page read refused: not read, with the status and the permission pages=read" "$PAGE_REFUSED"
+expect_after "the page read refused: the line stands directly after the issues line" "$ISSUES_LINE" "$PAGE_REFUSED"
+expect_after "the page read refused: the alerts line follows it directly, ok" "$PAGE_REFUSED" "$ALERTS_LINE"
+expect_no_line "the page read refused: no ok line for the page's source" "the page's source" ok
+expect_no_line "the page read refused: no missing line for the page's source" "the page's source" missing
+expect_read "the page read refused: sent once, with the token" "$PAGES" present
+expect_no_text "the page read refused: no traceback on standard error" err 'Traceback'
+expect_rc "the page read refused: result 2" 2
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

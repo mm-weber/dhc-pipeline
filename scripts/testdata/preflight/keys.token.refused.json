@@ -1,0 +1,15 @@
+{
+ "path": "repos/acme/cat/keys",
+ "status": 403,
+ "headers": {
+  "x-accepted-github-permissions": "administration=read",
+  "x-ratelimit-remaining": "4895",
+  "x-ratelimit-limit": "5000",
+  "content-type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "message": "Resource not accessible by personal access token",
+  "documentation_url": "https://docs.github.com/rest/deploy-keys/deploy-keys#list-deploy-keys",
+  "status": "403"
+ }
+}

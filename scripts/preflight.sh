@@ -208,23 +208,36 @@
 # Dependabot alerts, always, whatever the switches say: GitHub answers the
 # read `vulnerability-alerts` with a status. `ok` is the status 204, which
 # says they are on; `missing` is the status 404, which says they are off,
-# and then the line ends with the place where a person switches them on.
-# Another success status has no line yet (each is one line, wrapped here):
+# whatever its headers say, and then the line ends with the place where a
+# person switches them on (each is one line, wrapped here):
 #
 #   ok        Dependabot alerts (Req 3.14): they are on
 #   missing   Dependabot alerts (Req 3.14): they are off; switch them on at
 #             <web>/settings/security_analysis
 #
-# The closing line, last: the lines above it counted by their state. No
-# line says `not read` yet, so that count is 0 today. A run that a Python
-# error ends (see the results below) has no closing line:
+# `not read`: a line is `ok` or `missing` only on an answer that says so. The
+# status decides, never a header: the awaited answer of a read with the
+# token is 200, and for the alerts 204 or 404. When GitHub answers such a
+# read otherwise and the answer carries `X-Accepted-GitHub-Permissions`,
+# every line the read serves is `not read`, in its own place, with the
+# status and the header's value as answered and no place after it, and the
+# run goes on. GitHub sends that header on answers that are fine too, so
+# alone it says nothing (one line, wrapped here):
+#
+#   not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 403
+#             and asks for the permission secrets=read
+#
+# The closing line, last: the lines above it counted by their state. A run
+# that a Python error ends (see the results below) has no closing line:
 #
 #   preflight: 16 ok, 0 missing, 0 not read
 #
-# Results: 0 when every line is `ok`, 1 when at least one is `missing`. A
-# read that GitHub answers with an error status has no line yet: the run
-# ends there with a Python error. The one exception is the 404 of the alerts
-# read, which is an answer.
+# Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
+# when none is `missing` and at least one is `not read`. Three states have
+# no line yet, and the run ends there with a Python error: an answer to a
+# read with the token that is not the awaited one and carries no such
+# header, an error status on a read without the token, and a run without
+# GH_TOKEN.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
@@ -273,10 +286,10 @@ states = []  # the state of every line printed, in order
 scripts_env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
 
 def read(path, token=False):
-    """One read: the answer's status and its body parsed, None for a 204, which
-    has no body. An answer with an error status is handed back too, as its
-    status and None: its body is not read. The token goes along only where
-    asked."""
+    """One read: the answer's status, its headers and its body parsed, None for
+    a 204, which has no body. An answer with an error status is handed back
+    too, with None for its body, which is not read. The token goes along only
+    where asked."""
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -287,16 +300,35 @@ def read(path, token=False):
     req = urllib.request.Request(f"{api}/{path}", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
-            return r.status, None if r.status == 204 else json.load(r)
+            return r.status, r.headers, None if r.status == 204 else json.load(r)
     except urllib.error.HTTPError as e:
-        return e.code, None
+        return e.code, e.headers, None
 
-def get(path, token=False):
-    """The body of one read. An error status has no line and ends the run."""
-    status, body = read(path, token)
+def get(path):
+    """The body of one read without the token. An error status has no line and
+    ends the run."""
+    status, _, body = read(path)
     if not 200 <= status < 300:
         raise RuntimeError(f"{path}: GitHub answered with the status {status}, which has no line")
     return body
+
+def refusal(path, status, headers):
+    """Why the lines of a read with the token are not read, for an answer that
+    is not the awaited one and names the permission GitHub asks for. The
+    status has decided before: the header alone says nothing, answers that are
+    fine carry it too. Any other such answer has no line and ends the run."""
+    permission = headers.get("X-Accepted-GitHub-Permissions")
+    if not permission:
+        raise RuntimeError(f"{path}: GitHub answered with the status {status}, which has no line")
+    return f"GitHub answered {status} and asks for the permission {permission}"
+
+def get_with_token(path):
+    """One read with the token: the body of the awaited answer, a 200, and
+    None; or None and why the lines this read serves are not read."""
+    status, headers, body = read(path, token=True)
+    if status == 200:
+        return body, None
+    return None, refusal(path, status, headers)
 
 def line(state, thing, needs, holds, place=None):
     """One line; a missing thing's ends with the place where a person sets it."""
@@ -327,10 +359,14 @@ declared = {}
 for file, workflow in policy["workflows"].items():
     for name in workflow.get("secrets", []):
         declared.setdefault(name, []).append(file)
-held = {s["name"] for s in get(f"repos/{repo}/actions/secrets?per_page=100", token=True)["secrets"]}
+body, unread = get_with_token(f"repos/{repo}/actions/secrets?per_page=100")
+if not unread:
+    held = {s["name"] for s in body["secrets"]}
 for name, files in declared.items():
     thing, needs = f"secret {name}", ", ".join(files)
-    if name in held:
+    if unread:
+        line("not read", thing, needs, unread)
+    elif name in held:
         line("ok", thing, needs, "GitHub holds it")
     else:
         line("missing", thing, needs, "GitHub holds no secret of this name",
@@ -400,13 +436,17 @@ for name, jobs in environments.items():
 # of the names per environment GitHub holds that has one declared.
 for environment, secrets in environment_secrets.items():
     exists = environment in there
+    unread = None
     if exists:
-        names = {s["name"] for s in get(f"repos/{repo}/environments/{environment}/secrets?per_page=100",
-                                        token=True)["secrets"]}
+        body, unread = get_with_token(f"repos/{repo}/environments/{environment}/secrets?per_page=100")
+        if not unread:
+            names = {s["name"] for s in body["secrets"]}
     for secret, jobs in secrets.items():
         thing, needs = f"secret {secret} of environment {environment}", ", ".join(jobs)
         if not exists:
             line("missing", thing, needs, *absent)
+        elif unread:
+            line("not read", thing, needs, unread)
         elif secret in names:
             line("ok", thing, needs, "GitHub holds it")
         else:
@@ -425,9 +465,13 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json")
 through = [ruleset["name"] for _, ruleset in committed
            if any(actor["actor_type"] == "DeployKey" for actor in ruleset.get("bypass_actors", []))]
 if through:
-    writing = [key for key in get(f"repos/{repo}/keys?per_page=100", token=True) if not key["read_only"]]
+    body, unread = get_with_token(f"repos/{repo}/keys?per_page=100")
+    if not unread:
+        writing = [key for key in body if not key["read_only"]]
     thing, needs = "deploy keys", f"ruleset {', '.join(through)}; Req 6.71, register row M36"
-    if len(writing) == 1:
+    if unread:
+        line("not read", thing, needs, unread)
+    elif len(writing) == 1:
         line("ok", thing, needs, "GitHub holds one with write access")
     elif not writing:
         line("missing", thing, needs, "GitHub holds none with write access, asked is one",
@@ -495,8 +539,10 @@ if switch("page") == "true":
         line("missing", thing, needs, 'GitHub holds no page, asked is "GitHub Actions"',
              f"set it at {web}/settings/pages")
     elif repository["has_pages"] is True:
-        page = get(f"repos/{repo}/pages", token=True)
-        if page["build_type"] == "workflow":
+        page, unread = get_with_token(f"repos/{repo}/pages")
+        if unread:
+            line("not read", thing, needs, unread)
+        elif page["build_type"] == "workflow":
             line("ok", thing, needs, "GitHub Actions")
         elif page["build_type"] == "legacy":
             # Built from a branch: the line names the branch of the answer.
@@ -505,19 +551,20 @@ if switch("page") == "true":
                  f"set it at {web}/settings/pages")
 
 # Dependabot alerts, always: GitHub answers this read with a status, 204
-# while they are on and 404 while they are off. Any other error status has
-# no line and ends the run, as it does for the other reads.
+# while they are on and 404 while they are off, whatever the headers say.
+# Any other answer is not the awaited one.
 thing, needs = "Dependabot alerts", "Req 3.14"
-status, _ = read(f"repos/{repo}/vulnerability-alerts", token=True)
+path = f"repos/{repo}/vulnerability-alerts"
+status, headers, _ = read(path, token=True)
 if status == 204:
     line("ok", thing, needs, "they are on")
 elif status == 404:
     line("missing", thing, needs, "they are off", f"switch them on at {web}/settings/security_analysis")
-elif not 200 <= status < 300:
-    raise RuntimeError(f"vulnerability-alerts: GitHub answered with the status {status}, which has no line")
+else:
+    line("not read", thing, needs, refusal(path, status, headers))
 
 # The closing line, last: the lines above it counted by their state.
 print("preflight: " + ", ".join(f"{states.count(state)} {state}" for state in ("ok", "missing", "not read")))
 
-sys.exit(1 if "missing" in states else 0)
+sys.exit(1 if "missing" in states else 2 if "not read" in states else 0)
 PY

@@ -1,0 +1,15 @@
+{
+ "path": "repos/acme/cat/vulnerability-alerts",
+ "status": 403,
+ "headers": {
+  "x-accepted-github-permissions": "administration=read",
+  "x-ratelimit-remaining": "4894",
+  "x-ratelimit-limit": "5000",
+  "content-type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "message": "Resource not accessible by personal access token",
+  "documentation_url": "https://docs.github.com/rest/repos/repos#check-if-vulnerability-alerts-are-enabled-for-a-repository",
+  "status": "403"
+ }
+}
