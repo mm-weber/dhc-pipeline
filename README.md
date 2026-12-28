@@ -1,82 +1,58 @@
-# dhc-pipeline
+# Successor name (to be decided)
+<!-- TODO(cut): the successor's name is undecided; replace the title. -->
 
-> [!WARNING]
-> **Work in progress; this repository will be archived soon.** It is the
-> proving ground for a hardened-image operating model that restarts as a
-> fresh successor repository once the remaining implementation tasks land
-> (see `.specs/dhc-catalogue-mvp/tasks.md`, task 12). When that happens this
-> repository is archived intact, history and all, and the catalogue it
-> publishes under `ghcr.io/mm-weber/dhc` is archived with it: existing
-> digests stay pullable, and verifiable where they were signed (the legacy
-> stratum SECURITY.md describes is signed at the index only), but no new digests, tags, scans or
-> statements will follow here. Do not build anything on this catalogue that
-> expects continuity; wait for the successor.
+Run your own catalogue of hardened container images, and be able to say which ones you trust, which you do not, and why. For every image you currently publish, it records day by day which HIGH and CRITICAL vulnerabilities were known, what was decided, and the reason.
 
-A miniature hardened-image catalogue built with
-[Docker Hardened Images](https://docs.docker.com/dhi/) tooling and packages,
-made as a skill-building project and then **operated**: image
-definitions in native `dhi.io/build` syntax, upstream Helm charts adapted to
-hardened non-root images, Renovate tracking upstream releases, Go integration
-tests on real Kubernetes, and CVE triage recorded as portable OpenVEX. It grew
-out of a one-image supply-chain lab (a hardened Go service plus Kyverno
-admission policies — both carried over) into the full maintainer loop, and the
-automation has been running unattended since 2026-07: real bump PRs, real scan
-findings, real triage decisions, all in this repo's history.
+<!-- TODO(cut): state the epoch here (the date of the first release) and name the archived predecessor. Add its address after running the rename command, which rewrites this file. -->
 
-The hardening substrate is Docker Hardened Images': the build frontend, the
-builder images, the apk repositories and their signing key. This catalogue
-contributes the operating model: the definitions, the triage lanes, the chart
-adaptations, the tests, the published promise and its invariants. It is not
-affiliated with, sponsored by or endorsed by Docker, Inc.; the names are used
-to describe where the substrate comes from.
+## The problem
 
-The catalogue's picture of itself is a small site, rendered by the daily rescan
-from its own outputs and published as a workflow artifact:
-https://mm-weber.github.io/dhc-pipeline/. An index lists every definition with
-its counts, and each definition has a page (tags, digests, platforms, whether
-each digest was scanned, attested and admitted by the verification policy that
-day, findings by severity, lapsing exceptions, the clocks beneath), the status
-data itself beside them.
+"Can we run this image?" A scanner answers with a list of findings. It does not say whether the vulnerable code runs in your image, who accepted the risk, or until when. A vendor may have decided that for you, with reasons that are theirs.
 
-**How it works, at a glance:** [the lanes](docs/lanes.md), one graph per lane
-of the pipeline, each step naming the requirement and the design decision it
-rests on.
+This repository builds the images and puts a decision and its reason behind every HIGH or CRITICAL finding, or says openly that none has been made yet.
 
-## Layout
+## One real case
 
-| Path | What |
-|---|---|
-| `image/` | Definitions: hardened-app, cert-manager ×3, valkey (+`valkey-compat` variant); drill-app, the live-drill fixture of task group 16, retired 2026-11-07 (LOG 2026-11-07; measured 2026-12-01, the registry answers DENIED to an anonymous token request for its repository; the rescan asks daily); grafana, inactive from 2026-10-19 and active again since 2026-11-10 (the owner's call, LOG 2026-11-10), frozen at 13.1.7 until a bump lands |
-| `chart/` | Upstream charts pinned + hardened via overrides only; one owned chart |
-| `test/` | Ginkgo/kind e2e: readiness, live securityContext, functional probes, upgrades |
-| `triage/` | OpenVEX source, accepted-risk exceptions, decision log, upstream investigations |
-| `policies/` | Kyverno: the chart gate (digest pins, allowed registry, non-root) and the admission policy the daily proof applies (signature, SBOM and OpenVEX from the declared identities); two of the four are rendered from the policy file |
-| `scripts/` | Tested glue: pin lints, VEX compiler, scanner installs |
-| `.specs/` | EARS requirements, design, task ledger (the honest one — open gaps included) |
-| `docs/` | [User manual](docs/user-manual.md), conventions, ADRs, [RFC 0001 (modularity, proposed)](docs/decisions/rfc-0001-modularity.md), [RFC 0002 (the substrate as a choice, proposed)](docs/decisions/rfc-0002-substrate-choice.md), [RFC 0003 (configuration, proposed)](docs/decisions/rfc-0003-configuration.md), [the archive](docs/archive/README.md) (the operating-loop evidence among it) |
+On 2026-12-11, in this repository's predecessor, one HIGH finding blocked the Grafana 13.1.11 update: CVE-2026-137181 in the bundled openfga library. The release binary held every function the fix changes, and they run once an operator enables a toggle that is off by default. "Not affected" would have been false for that operator, so the image shipped with the finding marked `affected`, the upstream issue it waits on, and an exception ending 2027-02-08 ([log entry](triage/LOG.md#2026-12-11-cve-2026-137181-openfga-in-grafanas-server-transferred-to-grafana-460)).
+<!-- TODO(cut): "predecessor" is false until the cut; the link needs triage/LOG.md in the seed. -->
+
+## What you get by running it
+
+- **A recorded answer for every HIGH and CRITICAL finding.** An undecided one fails the pull request. You fix it or commit a decision: an OpenVEX statement (machine-readable: does this vulnerability apply here) or an exception that expires.
+- **Images kept current and watched.** Renovate proposes upstream releases as tested pull requests. A daily job rescans every tagged digest, files an issue per new finding and closes it only on signed evidence.
+- **An answer for a past day.** Each rescan commits the [status](docs/user-manual.md#status-data) of every current digest to a branch whose rules refuse rewriting. `git show <commit>:definitions/grafana.json` prints what was known about Grafana on that run: each finding, when it was first seen, decided and fixed, and why.
+- **Images others can verify.** Releases are keyless-signed with an SBOM (the package list), the OpenVEX document and build provenance (SLSA Build L2 from the first release). A Kyverno admission policy demanding all four is tested daily. <!-- TODO(cut): false until the seed sets release.provenance to required: today it is report, the policy demands no provenance and SECURITY.md claims Build L1. -->
+
+## Compared with the alternatives
+
+| | Pull a vendor's catalogue | Own Dockerfiles plus a scanner in CI | This repository |
+|---|---|---|---|
+| Who decides if a finding applies | The vendor, for its build | You, with no record by default | You, with evidence, attached to the image |
+| After release | Current tags rebuilt; pinned digests accrue findings | Nothing unless scheduled | Rebuilt daily; every tagged digest rescanned |
+| Better at | Many more images, a team, paid fix deadlines, higher SLSA level in some | Far less to run, any base image, no Docker account | Reasons that are yours and on record |
+
+## What it asks, and what it does not do
+
+It needs a public GitHub repository, a Docker account with Docker Hardened Images access (free tier), and someone to decide findings. Included: cert-manager, Grafana, Valkey and a Go service, with Helm charts.
+
+- By default an undecided HIGH or CRITICAL does not stop a release (it ships marked `under_investigation`), and MEDIUM and LOW findings need no decision. <!-- TODO(cut): check against triage.aperture; the unmerged branch wider-aperture adds MEDIUM and LOW. -->
+- No fix deadline is promised. The history starts with your first rescan, and the registry keeps only the latest OpenVEX document per image.
+- Builds are not reproducible and depend on Docker's tooling and packages and on GitHub. Docker's redistribution terms have [an open question](SECURITY.md#substrate-redistribution-terms).
+
+## Run your own copy
+
+In a new repository made from this tree, run once:
+
+```sh
+scripts/rename-catalogue.sh <owner>/<repository> ghcr.io/<owner>/<namespace>
+```
+
+It rewrites the repository and registry names. The rest is manual ([Operator setup](docs/user-manual.md#operator-setup), with known gaps): secrets, a deploy key, branch rules, your own decisions in place of this catalogue's. No copy has yet gone from an empty repository to a first release, and nothing checks secrets and settings beforehand.
+<!-- TODO(cut): setup gaps confirmed in code: main_sec.json requires CodeQL results that no workflow or setup step provides, and a renamed copy must mint its own unsigned control digest (verification.control). Revisit this paragraph after the cut. -->
 
 ## Verify an image
 
-> [!IMPORTANT]
-> **What a signature means here.** A signed, admitted digest is one this
-> repository built, scanned and attested, with every known HIGH or CRITICAL
-> carrying a published status; it is not a digest free of known findings.
-> The pull request gate blocks an uncovered finding before the merge. The
-> release on `main` does not, by its declared default
-> (`release.fail_closed: false`, Req 2.12): an advisory landing between a
-> pull request's scan and its release ships as `under_investigation` in the
-> attested OpenVEX, with an issue and a clock behind it. The admission policy
-> checks that the signature and the attestations exist and come from the
-> pinned identities, not what the OpenVEX says. Read it before trusting a
-> tag; the recipe below prints it.
-
-Every digest a catalogue tag references carries a cosign keyless signature
-(GitHub OIDC), an SPDX SBOM and an OpenVEX document, and the daily admission
-proof holds it to that (Req 2.24); digests released since 2026-09-01 carry
-them on every platform manifest too, with BuildKit provenance. One digest
-under a catalogue repository is deliberately unsigned, the must-reject
-control the proof tests itself against, and the legacy stratum SECURITY.md
-describes is signed at the index only:
+A signature means the release workflow on `main` built, scanned and attested this digest; it does not mean the image has no known vulnerabilities, so read the OpenVEX document the recipe saves. A daily job runs this block unchanged.
 
 <!-- render-verification:begin -->
 ```sh
@@ -110,43 +86,14 @@ cosign verify-attestation $ISSUER $BUILD --type slsaprovenance1 "$REF" \
 ```
 <!-- render-verification:end -->
 
-## Triage, recorded
+## Read more
 
-The PR scan gate (Trivy, the authoritative VEX consumer; Grype as a declared
-second consumer, its results in the VEX portability block) fails on any
-HIGH/CRITICAL not covered by a VEX statement (the release on `main` does not
-block; see "What a signature means here" above) (`fixed`, or `not_affected`
-with its evidence in the log, such as the govulncheck step's report that the
-binary holds none of the functions the advisory lists) or a time-boxed
-accepted-risk exception
-that decays back to un-triaged on expiry. Every decision is a commit:
-[`triage/README.md`](triage/README.md) has the model,
-[`triage/LOG.md`](triage/LOG.md) the history — including the retractions.
+- [User manual](docs/user-manual.md)
+- [Security policy](SECURITY.md)
+- [Decision log](triage/LOG.md), corrections included
+- [The pipeline, drawn](docs/lanes.md)
+- [Every setting](catalogue-policy.yaml)
 
-## Operating loop
+## Licence
 
-Self-hosted Renovate (at most every six hours by Req 3.1, configured every four
-hours in `catalogue-policy.yaml`) opens pinned, checksum-recomputed bump PRs;
-CI rebuilds, re-scans, and e2e-tests them; a daily rescan of published images
-opens issues with severity/EPSS/KEV. See the manual's
-[Handling Renovate PRs](docs/user-manual.md#handling-renovate-prs), and
-[`docs/archive/operating-loop-2026-07-21.md`](docs/archive/operating-loop-2026-07-21.md)
-for a live trace of its first run.
-
-## Security and trust
-
-[`SECURITY.md`](SECURITY.md) states the promise, what a signature attests and
-does not, the governance (one maintainer, the bypass kept in force), the
-reporting and advisory channels, the revocation record, each definition's
-upstream authenticity class, the transparency-log disclosure and the
-substrate terms. The trust-boundary table in
-[`docs/user-manual.md`](docs/user-manual.md#trust-boundary-who-owns-what-and-where-the-seams-are)
-lists every component with its owner class and declared seam alternative.
-
-## License
-
-[MIT](LICENSE) for this repository. The images are built with Docker Hardened
-Images tooling and packages, Copyright 2025 Docker Inc., Apache-2.0
-([`NOTICE`](NOTICE), [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt)),
-and repackage upstream software under upstream licenses (noted per
-definition, enumerated per package in the attested SBOMs).
+[MIT](LICENSE). The images are built with Docker Hardened Images tooling and packages (Apache-2.0, see [NOTICE](NOTICE)). This project is not affiliated with, sponsored by or endorsed by Docker, Inc.
