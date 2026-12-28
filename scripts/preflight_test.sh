@@ -564,5 +564,35 @@ expect_line "missing, it serves no branch" "missing   rules of environment statu
 expect_no_line "no ok line for its rules" "rules of environment status-data" ok
 expect_rc "result 1" 1
 
+# 8: a reviewer on an environment. Reviewers are a rule of type
+# `required_reviewers` among the `protection_rules` of the environment's
+# entry. The rule's shape is that of GitHub's published description 1.1.4,
+# example `environments`: rule 3755 with its two reviewers, the user octocat
+# and the team justice-league, each cut to a few fields and without
+# `node_id`, as in the measured answers. It stands in front of the measured
+# `branch_policy` rule, as in that example. The environment still serves
+# main alone, so the line says that in the words of the ok line and then
+# names the count. Two runs: the first of the two reviewers alone, then both.
+begin "8 a reviewer on an environment"
+USER_REVIEWER='{"type": "User", "reviewer": {"login": "octocat", "id": 1}}'
+TEAM_REVIEWER='{"type": "Team", "reviewer": {"id": 1, "name": "Justice League", "slug": "justice-league"}}'
+reviewers() { # reviewer...: the edit that puts a required_reviewers rule with these reviewers on status-data
+  local joined; joined=$(IFS=,; echo "$*")
+  printf '(.environments[] | select(.name == "status-data")).protection_rules |= [{"id": 3755, "prevent_self_review": false, "type": "required_reviewers", "reviewers": [%s]}] + .' "$joined"
+}
+edit_answer repos/acme/cat/environments anon "$(reviewers "$USER_REVIEWER")"
+run
+expect_line "one reviewer: missing, what it serves in the ok line's words, then the count" "missing   rules of environment status-data (register rows M23 and M36): it serves main alone, has 1 reviewer, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "one reviewer: no ok line for its rules" "rules of environment status-data" ok
+expect_line "one reviewer: the other environment's rules are still ok" "$PAGES_RULES_LINE"
+expect_rc "one reviewer: result 1" 1
+base
+edit_answer repos/acme/cat/environments anon "$(reviewers "$USER_REVIEWER" "$TEAM_REVIEWER")"
+run
+expect_line "two reviewers: missing, the count in the plural" "missing   rules of environment status-data (register rows M23 and M36): it serves main alone, has 2 reviewers, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "two reviewers: no ok line for its rules" "rules of environment status-data" ok
+expect_line "two reviewers: the other environment's rules are still ok" "$PAGES_RULES_LINE"
+expect_rc "two reviewers: result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

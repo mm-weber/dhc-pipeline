@@ -35,17 +35,11 @@
 # The rules of each environment GitHub holds, directly after that
 # environment's line. Asked (register rows M23 and M36): it serves the
 # repository's default branch alone, has no reviewer and no wait timer.
-# Judged today is which branches it serves. Its entry in the environments
-# answer says so: every branch (`deployment_branch_policy` null), protected
-# branches (`protected_branches` true), or a list of its own, and that list
-# is read then and only then. `ok` when the list is the default branch
-# alone, as GitHub answers it; otherwise `missing`, naming what it serves
-# (`every branch`, `protected branches`, the listed names joined with
-# ` and `, or `no branch` for a list of its own that is empty), what is
-# asked and the place where a person changes it. The list holds branches and
-# tags alike: an entry of `type` tag is printed as `tag <name>` and is no
-# branch, whatever its name; an entry without a `type` is a branch. Not
-# judged yet: reviewers and a wait timer (each is one line, wrapped here):
+# Judged today are the branches it serves and its reviewers; a wait timer is
+# not judged yet. `ok` when it serves the default branch alone, as GitHub
+# answers it, and has no reviewer; otherwise `missing`, naming what it
+# holds, its parts joined with `, `, then what is asked and the place where
+# a person changes it (each is one line, wrapped here):
 #
 #   ok        rules of environment github-pages (register rows M23 and M36):
 #             it serves main alone, without reviewers or a wait timer
@@ -53,6 +47,20 @@
 #             it serves main and release/*, asked is main alone without
 #             reviewers or a wait timer; change it at
 #             <web>/settings/environments
+#   missing   rules of environment github-pages (register rows M23 and M36):
+#             it serves main alone, has 2 reviewers, asked is main alone
+#             without reviewers or a wait timer; change it at
+#             <web>/settings/environments
+#
+# What it serves stands in its entry of the environments answer: `every
+# branch` (`deployment_branch_policy` null), `protected branches`
+# (`protected_branches` true), or a list of its own, and that list is read
+# then and only then. The list holds branches and tags alike: its names are
+# joined with ` and `, an entry of `type` tag is printed as `tag <name>` and
+# is no branch, whatever its name, an entry without a `type` is a branch, and
+# an empty list is `no branch`. Its reviewers are the `reviewers` entries of
+# the rule of type `required_reviewers` among the entry's `protection_rules`:
+# `has 1 reviewer`, `has 2 reviewers`.
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -132,11 +140,13 @@ for name, jobs in environments.items():
     thing, needs = f"environment {name}", ", ".join(jobs)
     if name in there:
         line("ok", thing, needs, "GitHub holds it")
-        # Its rules: what it serves, compared with the default branch alone.
-        # Its entry says every branch, protected branches or a list of its
-        # own; that list is read only where the entry names one.
+        # Its rules: what it serves, compared with the default branch alone,
+        # and its reviewers. Its entry says every branch, protected branches
+        # or a list of its own; that list is read only where the entry names
+        # one.
         rules, rows = f"rules of environment {name}", "register rows M23 and M36"
-        policy = there[name]["deployment_branch_policy"]
+        entry = there[name]
+        policy = entry["deployment_branch_policy"]
         listed = None
         if policy is None:
             serves = "every branch"
@@ -149,11 +159,17 @@ for name, jobs in environments.items():
             listed = [f"tag {p['name']}" if p.get("type") == "tag" else p["name"]
                       for p in answer["branch_policies"]]
             serves = " and ".join(listed) or "no branch"
-        if listed == [default]:
+        alone = listed == [default]
+        holds = [f"it serves {default} alone" if alone else f"it serves {serves}"]
+        reviewers = sum(len(rule["reviewers"]) for rule in entry["protection_rules"]
+                        if rule["type"] == "required_reviewers")
+        if reviewers:
+            holds.append(f"has {reviewers} reviewer{'s' if reviewers > 1 else ''}")
+        if alone and not reviewers:
             line("ok", rules, rows, f"it serves {default} alone, without reviewers or a wait timer")
         else:
             line("missing", rules, rows,
-                 f"it serves {serves}, asked is {default} alone without reviewers or a wait timer",
+                 f"{', '.join(holds)}, asked is {default} alone without reviewers or a wait timer",
                  f"change it at {web}/settings/environments")
     else:
         line("missing", thing, needs, "GitHub holds no environment of this name",
