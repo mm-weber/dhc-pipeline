@@ -92,14 +92,18 @@
 # joined with `, `. Asked is exactly one key with write access; a key with
 # `read_only` true does not count. `ok` when GitHub holds exactly one;
 # `missing` when it holds none, and then the line ends with the place where
-# a person adds it; two or more have no line yet (each is one line, wrapped
-# here):
+# a person adds it; `missing` too when it holds two or more, naming the
+# count, and then the line tells a person to delete all but one (each is one
+# line, wrapped here):
 #
 #   ok        deploy keys (ruleset status-data-writer; Req 6.71, register
 #             row M36): GitHub holds one with write access
 #   missing   deploy keys (ruleset status-data-writer; Req 6.71, register
 #             row M36): GitHub holds none with write access, asked is one;
 #             add it at <web>/settings/keys
+#   missing   deploy keys (ruleset status-data-writer; Req 6.71, register
+#             row M36): GitHub holds 2 with write access, asked is one;
+#             delete all but one at <web>/settings/keys
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -263,6 +267,9 @@ if through:
     elif not writing:
         line("missing", thing, needs, "GitHub holds none with write access, asked is one",
              f"add it at {web}/settings/keys")
+    else:
+        line("missing", thing, needs, f"GitHub holds {len(writing)} with write access, asked is one",
+             f"delete all but one at {web}/settings/keys")
 
 sys.exit(1 if "missing" in states else 0)
 PY

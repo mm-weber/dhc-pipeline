@@ -778,5 +778,48 @@ expect_line "the read-only key alone: missing, none with write access, and the p
 expect_no_line "the read-only key alone: no ok line for the deploy keys" "deploy keys" ok
 expect_rc "the read-only key alone: result 1" 1
 
+# 15: more than one deploy key with write access. Asked is exactly one, so
+# two are as wrong as none: the line says missing, names how many may write,
+# and tells a person to delete all but one. Two runs: a second key with write
+# access beside the two of the base state, then a third; each new key is the
+# writing key on file under another id, address and title. The read-only key
+# stays in the list and is not counted. No line calls the deploy keys ok,
+# and the result is 1.
+begin "15 more than one deploy key with write access"
+edit_answer repos/acme/cat/keys token '. + [.[1] | .id = 3 | .url |= sub("2$"; "3") | .title = "a second writer"]'
+run
+expect_line "two: missing, naming the count, and the place to delete all but one" "missing   deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds 2 with write access, asked is one; delete all but one at https://github.com/acme/cat/settings/keys"
+expect_no_line "two: no ok line for the deploy keys" "deploy keys" ok
+expect_rc "two: result 1" 1
+base
+edit_answer repos/acme/cat/keys token '. + [(.[1] | .id = 3 | .url |= sub("2$"; "3") | .title = "a second writer"), (.[1] | .id = 4 | .url |= sub("2$"; "4") | .title = "a third writer")]'
+run
+expect_line "three: missing, naming the count, and the place to delete all but one" "missing   deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds 3 with write access, asked is one; delete all but one at https://github.com/acme/cat/settings/keys"
+expect_no_line "three: no ok line for the deploy keys" "deploy keys" ok
+expect_rc "three: result 1" 1
+
+# 16: no committed ruleset lets a deploy key through. The deploy keys are
+# asked for only by a committed ruleset with a bypass actor of `actor_type`
+# DeployKey. Without one there is no line for them in any state and the keys
+# are not read; their answer stays on file as in the base state, so a command
+# that reads it anyway has a key to call ok. Two runs: the DeployKey actor
+# taken out of status-data-writer.json, the file otherwise as it is, beside
+# main_sec.json whose bypass actor is a repository role; then no file under
+# .github/rulesets/ at all, and GitHub holding no ruleset either. Both are
+# states check-governance.sh accepts: it does not compare bypass actors.
+begin "16 no committed ruleset lets a deploy key through"
+jq --indent 1 '.bypass_actors |= map(select(.actor_type != "DeployKey"))' "$SB/base/root/.github/rulesets/status-data-writer.json" > "$ROOT/.github/rulesets/status-data-writer.json" || die "case 16: the DeployKey actor could not be taken out of the committed ruleset"
+run
+expect_no_line "the DeployKey actor taken out: no line for the deploy keys" "deploy keys"
+expect_no_read "the DeployKey actor taken out: the keys are not read" "repos/acme/cat/keys"
+expect_rc "the DeployKey actor taken out: result 0" 0
+base
+rm "$ROOT/.github/rulesets"/*.json || die "case 16: the committed rulesets could not be removed"
+edit_answer repos/acme/cat/rulesets anon '[]'
+run
+expect_no_line "no committed ruleset at all: no line for the deploy keys" "deploy keys"
+expect_no_read "no committed ruleset at all: the keys are not read" "repos/acme/cat/keys"
+expect_rc "no committed ruleset at all: result 0" 0
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
