@@ -265,11 +265,20 @@ func (f ControlFinding) verdict() string {
 // grading is the grade of a close on absence with what it rests on, and what it
 // still waits for.
 type grading struct {
-	grade    string
-	lines    []string
-	packages []PackageEvidence // nil: graded without the scanner
-	checks   []ControlCheck    // the documents it wants asked
-	waiting  []string          // manifests, shortened, whose document has no answer: the grade does not count
+	grade      string
+	lines      []string
+	packages   []PackageEvidence // nil: graded without the scanner
+	checks     []ControlCheck    // the documents it wants asked
+	waiting    []string          // manifests, shortened, whose document has no answer: the grade does not count
+	reportedOn []SeenVersion     // the versions found that the answers report the finding on (Req 6.79)
+	unrecorded bool              // a package would read fixed, and the record that could speak against it was not read
+}
+
+// seenView is what the record of the run before holds on the issue graded
+// (Req 6.79).
+type seenView struct {
+	read  bool // a record was read, or the status branch holds none
+	entry SeenEntry
 }
 
 // controlGrade is the grade the scanner's answers give (Req 6.78, 6.56), with
@@ -279,8 +288,9 @@ type grading struct {
 // finding is still reported on every control and on no version found, so no
 // version is compared here. Without a control's report the silence on the
 // versions found shows nothing, and neither does a version found that is not
-// read.
-func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer) (g grading) {
+// read, or one on record as reported and silent now. Nor does any silence where
+// the record was not read or does not reach back.
+func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMComponent, answers map[string]ControlAnswer, seen seenView) (g grading) {
 	type manifestAsked struct {
 		manifest string
 		packages map[string]packageCheck
@@ -301,6 +311,7 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 		// no checksum, so it is waited for like one given on another document.
 		if answer.DocumentSHA256 != fmt.Sprintf("%x", sha256.Sum256(doc)) {
 			g.waiting = append(g.waiting, short(m))
+			answer = ControlAnswer{} // what another document was told is neither graded nor recorded
 		}
 		asked = append(asked, manifestAsked{m, byPackage, answer})
 	}
@@ -313,7 +324,7 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 			g.lines = append(g.lines, fmt.Sprintf("- `%s`: the issue recorded no installed version, so no bump can be shown", p.Name))
 			continue
 		}
-		var found, reported, unread []string
+		var found, reported, unread, dropped []string
 		var onControl ControlFinding // the first control's, for the line
 		silent := 0
 		for _, a := range asked {
@@ -344,9 +355,15 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 				case ok:
 					occurrence.Answer, occurrence.Severity, occurrence.FixedNow = answerReported, f.Severity, f.Fixed
 					reported = append(reported, fmt.Sprintf("%s (%s; %s)", c.Version, short(a.manifest), f.verdict()))
+					g.reportedOn = append(g.reportedOn, SeenVersion{PURL: c.PURL, First: a.answer.AskedAt, Last: a.answer.AskedAt})
 				case !readableVersion(c.PURL):
 					occurrence.Answer = answerNotRead
 					unread = append(unread, at)
+				default:
+					if v, held := seen.entry.holds(c.PURL); held {
+						occurrence.ReportedUntil = v.Last
+						dropped = append(dropped, fmt.Sprintf("%s (%s; reported until %s)", c.Version, short(a.manifest), day(v.Last)))
+					}
 				}
 				e.Found = append(e.Found, occurrence)
 			}
@@ -369,6 +386,18 @@ func controlGrade(is CVEIssue, manifests []string, sboms map[string][]SBOMCompon
 		case len(e.Controls) == 0 || silent > 0:
 			e.Shown = "not shown"
 			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the scanner no longer reports %s on that version itself, so its silence shows nothing on %s", is.ID, strings.Join(found, ", ")))
+		case len(dropped) > 0:
+			e.Shown = "not shown"
+			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the scanner reported %s on a version found now and no longer lists it: %s", is.ID, strings.Join(dropped, ", ")))
+		case !seen.read:
+			e.Shown, g.unrecorded = "not shown", true
+			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the record of the versions %s was reported on was not read, so a version no longer listed cannot be told from a fix", is.ID))
+		case !seen.entry.Complete && seen.entry.Asked == "":
+			e.Shown = "not shown"
+			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the versions %s was reported on are on record since %s only and this issue was filed %s, so a version reported before and no longer listed would not be seen", is.ID, day(seen.entry.Since), day(is.Filed)))
+		case !seen.entry.Complete:
+			e.Shown = "not shown"
+			g.lines = append(g.lines, head+fmt.Sprintf("no fix shown: the record of the versions %s was reported on is complete until %s only, after that the scanner was not asked about every image of this issue for more than two days, so a version reported then and no longer listed would not be seen", is.ID, day(seen.entry.Asked)))
 		default:
 			e.Shown = "fixed"
 			g.lines = append(g.lines, head+fmt.Sprintf("the scanner still reports %s on it (%s) and on no version found now: %s", is.ID, onControl.verdict(), strings.Join(found, ", ")))

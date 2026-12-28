@@ -88,10 +88,20 @@ type CoveringArtifact struct {
 
 // SBOMEvidence is what the attested SBOMs show of the issue's packages.
 type SBOMEvidence struct {
-	Read     []string          `json:"read"`    // the manifests whose attested SBOM graded the close
-	Missing  []string          `json:"missing"` // the manifests examined for it without a verified SBOM with components
+	Read     []string          `json:"read"`             // the manifests whose attested SBOM graded the close
+	Missing  []string          `json:"missing"`          // the manifests examined for it without a verified SBOM with components
+	Record   *RecordEvidence   `json:"record,omitempty"` // absent where the scanner was not asked or the record not read
 	Packages []PackageEvidence `json:"packages"`
 	Checks   []CheckEvidence   `json:"checks"` // what the scanner was asked, empty where it was not (Req 6.78)
+}
+
+// RecordEvidence is the issue's entry on the record of the versions reported, as
+// the close was graded on it, before the day's ask (Req 6.79).
+type RecordEvidence struct {
+	Since    string `json:"since"`
+	Complete bool   `json:"complete"`
+	Asked    string `json:"asked,omitempty"`
+	Versions int    `json:"versions"` // how many the entry holds
 }
 
 // CheckEvidence is one control document put to the scanner, whole, so a reader
@@ -132,6 +142,8 @@ type PackageFound struct {
 	Answer   string `json:"answer"` // reported | not reported | not read | not asked
 	Severity string `json:"severity,omitempty"`
 	FixedNow string `json:"fixed_now,omitempty"`
+	// the latest day the record holds the version as reported, where it is silent now (Req 6.79)
+	ReportedUntil string `json:"reported_until,omitempty"`
 }
 
 // The answers on a version put, or not put, to the scanner.
@@ -147,7 +159,7 @@ const (
 // the digests whose earlier reports are listed.
 func baseEvidence(is CVEIssue, action, reason, label string, examined, earlier []digestRef, sightings []sighting, scanner Scanner, in LifecycleInputs) Evidence {
 	e := Evidence{
-		SchemaVersion:       2,
+		SchemaVersion:       3,
 		Issue:               is.Number,
 		ID:                  is.ID,
 		Action:              action,

@@ -943,10 +943,10 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      the scanner's warnings as the guard for unread versions, since apk gives none; one document per
      package, since an apk answer needs each image's operating-system entry. The slices and their
      expected values are in the track's plan.
-   - **Specified 2026-12-27, not built yet (task 26.9, track seen-versions_20261226; Req 6.79)**:
+   - **As built 2026-12-27 (task 26.9, track seen-versions_20261226; Req 6.79)**:
      the versions a finding was reported on, kept while its cve issue is open. It closes the limit
      the bullet above ends on, by option B of that track's open question, which the owner approved
-     on 2026-12-26. Until it is built a close is graded by the control check alone. The gap: an
+     on 2026-12-26. The gap: an
      issue records one version per package, its images hold several, and a version the database
      stops listing reads as silent beside a control that is still reported. Real, asked on
      2026-12-27 (Trivy 0.77.0, database of 2026-12-27T07:16:26Z): #550 (CVE-2026-97053) records
@@ -956,11 +956,13 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `seen-versions.json`, beside the status data on the status branch and not named by its index:
      `schema_version` 1, `reports_at` (the latest scan report the run read, UTC to the second) and
      `entries`, one per open cve issue, by issue number, each with `issue`, `id`, `since`,
-     `complete` and `versions`, and each version with `purl`, `first` and `last`. A package URL is
-     spelled as the control document asks it (`askedPURL`), so the record and the close compare two
-     texts written by one function; nothing is ordered or parsed. (2) The daily question. For every
-     open issue whose finding is reported that day, the planning run writes the documents its close
-     would be graded on, the same bytes under the same names, and `scripts/control-check.sh`,
+     `complete`, `asked` (the `reports_at` of the latest run that asked in full, left out where
+     there is none) and `versions`, and each version with `purl`, `first` and `last`. A package URL
+     is spelled as the control document asks it (`askedPURL`). The close finds a version on record
+     by the text before the first `?` or `#`, so a rebuild on a newer base, which changes `distro=`
+     and keeps the version, is not read as another version; nothing is ordered. (2) The daily
+     question. For every open issue, also one that waits for another image's scan, the planning run
+     writes the documents its close would be graded on, the same bytes under the same names, and `scripts/control-check.sh`,
      unchanged, asks them with the day's closes. The decision adds to the issue's entry each package
      URL of a found occurrence on which the answer reports the finding, with the answer's time. An
      answer that does not belong to its document adds nothing. (3) Why not a field of the status
@@ -973,24 +975,28 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      that sees the issue open without one and ends at the first that sees it closed. It is complete
      only where that run read the record of the run before and the issue was filed after that
      record's `reports_at`: a new issue from its second day; not an issue open before the record
-     existed, and not a reopened one, whose earlier open time is not on the new entry. (5) The
+     existed, and not a reopened one, whose earlier open time is not on the new entry. It stays
+     complete only while no more than 60 hours (`askedGap`) lie between two runs that asked in full,
+     counted from the filing: every supported digest of the issue's images examined, every SBOM at
+     hand, no document without its answer. One daily run may be missed, two in a row may not; an
+     entry that lost `complete` never gets it back. (5) The
      grade, in `controlGrade`, after its reasons of today and before `fixed`: a found occurrence
      asked, not reported and on the entry shows no fix ("no fix shown: the scanner reported CVE-…
      on a version found now and no longer lists it: go1.26.11 (sha256:…; reported until
      2026-12-20)"); then an entry that is not complete shows none ("no fix shown: the versions
      CVE-… was reported on are on record since 2026-12-27 only and this issue was filed 2026-12-16,
-     so a version reported before and no longer listed would not be seen"), the owner's question 1,
-     drafted so. `removed` and every close graded without the scanner are as today. (6) Held. The
+     so a version reported before and no longer listed would not be seen", or after a gap "the
+     record … is complete until 2026-12-28 only, after that the scanner was not asked about every
+     image of this issue for more than two days, …"), the owner's question 1. `removed` and every close graded without the scanner are as today. (6) Held. The
      record of the run before was not handed over, or the file is no record: every close of which
      a recorded package would otherwise read fixed is held with its `::error::` line, and nothing
      is written over the file, which the status step carries until it is put back from the
      branch's last good commit or removed, as a damaged status file is today. No file on a fetched
      branch is a first run: a record begins, no entry complete, nothing held. (7) The evidence
-     file, `schema_version` 3: `sbom.record` with `since`, `complete` and the number of
-     `versions`, and `reported_until` on a found occurrence that is on record and not reported.
-     (8) The workflow. The status branch is fetched in step `status_previous` today (line 1077 of
-     `rescan.yml`), after the decision (line 489). The fetch moves into a step of its own,
-     `status_store`, before step `lifecycle`; step `status_previous` takes the store's word from it
+     file, `schema_version` 3: `sbom.record` with `since`, `complete`, `asked` and the number of
+     `versions`, as the entry stood before the day's asking, and `reported_until` on a found occurrence that is on record and not reported.
+     (8) The workflow. The status branch is fetched in a step of its own, `status_store`, before
+     step `lifecycle`; step `status_previous` takes the store's word from it
      and hands it on, so its readers stay; step `lifecycle` passes `--seen-previous` when the fetch
      said `present` or `absent` and writes `--seen-out` into the status data folder; step `status`
      copies the fetched record on a day the decision wrote none, since a commit holds exactly the
@@ -1000,9 +1006,15 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      names in 718 ms, five entries with 14 versions in 2,933 bytes; a prototype of points 1 to 7
      (172 new lines, three files changed) on grafana's two real SBOMs with the real scanner gave,
      on a made-up second day, `resolved:fixed` for CVE-2026-97050 without an entry for go1.26.11
-     and `resolved:absent` with one. Not built: the command's flags, the workflow, the lint.
+     and `resolved:absent` with one. The command as built, with `scripts/control-check.sh`, gave the
+     same on three made-up days (LOG, 2026-12-27). The workflow is held by the lint and has not run.
      Limits. Nothing is asked on the day a finding first appears, the decision running before the
-     issue is filed. A day with a red control step or without a commit is missing from the record.
+     issue is filed. A single day with a red control step, a digest not examined or no commit is
+     missing from the record, and the entry does not say so. A close on coverage reads neither the
+     scanner's answers nor the record: with a `fixed` statement on one image it reads
+     `resolved:fixed` while another still holds a version listed no more. An image or a package the
+     issue does not name is not asked. A version in a form not read is not asked, and the run counts
+     as full.
      The record is kept per issue and package URL: it names a version and never says that an image
      is unchanged. A version reported once by mistake stays on record. A version replaced after
      the scanner stopped listing it still reads `resolved:fixed`, the owner's question 2. Not
@@ -3172,11 +3184,11 @@ ports:
 | The scanner no longer reports the finding on the version an issue recorded: the control is silent (from task 26.7) | its silence on the versions found shows nothing: the close is graded `resolved:absent`, the line reads "the scanner no longer reports … on that version itself", and the control's `answer` is `not reported` | 6.78, 6.56 |
 | The control check gives no answer for a document: the scanner fails on it, the answer is not a scanner's answer, or the document on disk differs from the one the decision wants (from task 26.7) | the close is held, not graded: the issue stays open, is listed in `held` and named in an `::error::` line; the check step is red; the next rescan decides again. Reopens and covered closes go on | 6.78 |
 | The scanner answers the known pairs of `triage/control-pairs.cdx.json` otherwise, or the check ran with another scanner version or database date than the run records (from task 26.7) | no answer of that day is read and every close that needs the check is held, each named in an `::error::` line. A pair answered otherwise turns the check step red, naming the pair; another scanner version or database date is named by the decision step in an `::error::` line of its own | 6.78 |
-| A version found at a close was reported for the issue's finding on an earlier day, is still held and is no longer reported: the database stopped listing it (from task 26.9, specified, not built yet) | it shows no fix: the close is graded `resolved:absent`, the package's line reads "no fix shown: the scanner reported … on a version found now and no longer lists it: go1.26.11 (sha256:…; reported until 2026-12-20)", and the evidence file's entry for that version carries `reported_until` | 6.79, 6.56 |
-| The record of an issue does not cover its whole open time: the issue was open before the record began, or it was reopened (from task 26.9, specified, not built yet) | no fix is shown: the close is graded `resolved:absent`, the line names the day the record began and the day the issue was filed, and the evidence file's `record` says `complete: false` | 6.79, 6.56 |
-| The record of the run before cannot be read: the status branch was not fetched, or `seen-versions.json` is no record (from task 26.9, specified, not built yet) | every close of which a recorded package would otherwise read fixed is held, not graded: the issue stays open, is listed in `held` and named in an `::error::` line. Nothing is written over the file; a file that is no record is named in an `::error::seen versions:` line each day until it is put back from the status branch's last good commit or removed. Reopens, covered closes and closes that read `resolved:absent` for another reason go on | 6.79 |
-| The status branch holds no `seen-versions.json`: the first run, or the file was removed (from task 26.9, specified, not built yet) | a record begins that day with one entry per open cve issue, none complete, and nothing is held; those issues later close as the row on a record that does not cover the whole open time says | 6.79 |
-| The scanner gives no answer for a document of an open issue whose finding is reported, the daily question (from task 26.9, specified, not built yet) | nothing is added to that issue's entry that day and nothing is held; the check step is red as for any document without an answer; that day is missing from the record, and the entry does not say so | 6.79 |
+| A version found at a close was reported for the issue's finding on an earlier day, is still held and is no longer reported: the database stopped listing it | it shows no fix: the close is graded `resolved:absent`, the package's line reads "no fix shown: the scanner reported … on a version found now and no longer lists it: go1.26.11 (sha256:…; reported until 2026-12-20)", and the evidence file's entry for that version carries `reported_until` | 6.79, 6.56 |
+| The record of an issue does not cover its whole open time: the issue was open before the record began, it was reopened, or more than 60 hours passed without the scanner being asked in full | no fix is shown: the close is graded `resolved:absent`, the line names the day the record began and the day the issue was filed, or the day until which it was complete, and the evidence file's `record` says `complete: false` | 6.79, 6.56 |
+| The record of the run before cannot be read: the status branch was not fetched, or `seen-versions.json` is no record | every close of which a recorded package would otherwise read fixed is held, not graded: the issue stays open, is listed in `held` and named in an `::error::` line. Nothing is written over the file; a file that is no record is named in an `::error::seen versions:` line each day until it is put back from the status branch's last good commit or removed. Reopens, covered closes and closes that read `resolved:absent` for another reason go on | 6.79 |
+| The status branch holds no `seen-versions.json`: the first run, or the file was removed | a record begins that day with one entry per open cve issue, none complete, and nothing is held; those issues later close as the row on a record that does not cover the whole open time says | 6.79 |
+| The scanner gives no answer for a document of an issue that stays open, the daily question | nothing is added to that issue's entry that day and nothing is held; the check step is red as for any document without an answer; that day is missing from the record, and a second one in a row leaves the entry not complete | 6.79 |
 | An active definition declares a proof of kind none | validate reports it by name with its reason on every run; nothing installs it | 5.8, 5.9 |
 | The policy file declares an unknown proof kind, a proof for a non-active name, a none without a reason, a reason of more than one line, or a none for a definition a chart deploys | validate.yml fails naming the entry or the chart | 5.10 |
 | A start of an image does not print its definition's smoke text within 60 seconds | the build fails at the start naming the definition and the platform, the start's first and last lines under it, each behind a mark so none opens a workflow command; on main nothing is scanned, signed or tagged and the pushed digest stays untagged | 5.11, 5.12 |

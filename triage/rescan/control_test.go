@@ -784,8 +784,8 @@ func checkEvidenceFile(t *testing.T, e Evidence, asked []ControlCheck) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.SchemaVersion != 2 {
-		t.Errorf("#%d: schema_version = %d, want 2", e.Issue, e.SchemaVersion)
+	if e.SchemaVersion != 3 {
+		t.Errorf("#%d: schema_version = %d, want 3", e.Issue, e.SchemaVersion)
 	}
 	for _, gone := range []string{"null", "bumped"} {
 		if strings.Contains(string(data), gone) {
@@ -1065,7 +1065,7 @@ func TestControlPairs_EveryFormHasItsPair(t *testing.T) {
 // a close fixed on a version still affected. A guard on the files that grade,
 // by the names the comparison went under.
 func TestControl_NoVersionIsCompared(t *testing.T) {
-	for _, name := range []string{"lifecycle.go", "control.go", "evidence.go"} {
+	for _, name := range []string{"lifecycle.go", "control.go", "evidence.go", "seen.go"} {
 		src, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

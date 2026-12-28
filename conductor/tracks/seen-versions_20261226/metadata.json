@@ -3,7 +3,7 @@
   "type": "bug",
   "status": "in_progress",
   "created_at": "2026-12-27T08:14:00Z",
-  "updated_at": "2026-12-27T08:36:00Z",
+  "updated_at": "2026-12-27T15:02:00Z",
   "description": "A close is graded resolved:fixed when the scanner still reports the finding on the version the issue recorded and on no version found (Req 6.78). An issue records one version per package and its images hold several, so a version the database stops listing reads as silent beside a control that is still reported, which is what a repair looks like. The pipeline keeps, per open cve issue, every package URL its scanner reported the finding on, in one file on the status branch, filled each day by asking the scanner the documents the close would ask; at the close a version on that record that is still held and no longer reported shows no fix, an entry that does not cover the issue's whole open time shows none either, and a record that cannot be read holds the close (a row of the status data was tested as the place and does not live until the close: a month's first run leaves 9 of 57 real rows; measured on a prototype with Trivy 0.77.0 on two real SBOMs; Req 6.79 added, one phrase each of 6.56 and 6.78 reworded; task 26.9)",
   "spec_path": "conductor/tracks/seen-versions_20261226/spec.md",
   "plan_path": "conductor/tracks/seen-versions_20261226/plan.md"

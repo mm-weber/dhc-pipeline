@@ -262,12 +262,12 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItExamined(t *testing.T) {
 		{Repository: valkeyRepo, Digest: valkeyIdx, Tags: []string{}, Manifests: []string{valkeyAmd}},
 	}
 	want := []Evidence{
-		{SchemaVersion: 2, Issue: 60, ID: "CVE-2026-00060", Action: "close", Reason: "absent", Label: "resolved:absent", Scanner: scanner,
+		{SchemaVersion: 3, Issue: 60, ID: "CVE-2026-00060", Action: "close", Reason: "absent", Label: "resolved:absent", Scanner: scanner,
 			FiledAgainst: filed, Examined: examined, Outside: []OutsideFinding{
 				{Repository: grafanaRepo, Manifest: grafanaAmd, Severity: "MEDIUM"},
 				{Repository: grafanaRepo, Manifest: grafanaArm, Severity: "MEDIUM"},
 			}},
-		{SchemaVersion: 2, Issue: 22, ID: "CVE-2026-27145", Action: "close", Reason: "absent", Label: "resolved:fixed", Scanner: scanner,
+		{SchemaVersion: 3, Issue: 22, ID: "CVE-2026-27145", Action: "close", Reason: "absent", Label: "resolved:fixed", Scanner: scanner,
 			FiledAgainst: []string{}, Examined: examined, Outside: []OutsideFinding{}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -355,10 +355,12 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
 	// The recorded version is the one grafana still holds, so it is reported there.
 	stillHeld := found(grafanaAmd, grpc, "v1.82.1", "reported")
 	stillHeld.Severity, stillHeld.FixedNow = "HIGH", "1.83.1"
+	// Where the scanner was asked, what the record of seenNothing held.
+	held := &RecordEvidence{Since: "2026-09-04T06:20:00Z", Complete: true, Asked: "2026-09-04T06:20:00Z", Versions: 0}
 	want := map[int]*SBOMEvidence{
-		70: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Checks: asked(cmAmd, grafanaAmd), Packages: []PackageEvidence{
+		70: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Record: held, Checks: asked(cmAmd, grafanaAmd), Packages: []PackageEvidence{
 			stdlibIn("fixed", []PackageControl{control(cmAmd, stdControl, "1.26.4"), control(grafanaAmd, stdControl, "1.26.4")}, inCM, inGrafana)}},
-		71: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Checks: asked(cmAmd, grafanaAmd), Packages: []PackageEvidence{
+		71: {Read: []string{cmAmd, grafanaAmd}, Missing: none, Record: held, Checks: asked(cmAmd, grafanaAmd), Packages: []PackageEvidence{
 			{Name: grpc, Recorded: "v1.82.1", Fixed: "1.83.1", Shown: "not shown",
 				Controls: []PackageControl{control(cmAmd, grpcControl, "1.83.1"), control(grafanaAmd, grpcControl, "1.83.1")},
 				Found: []PackageFound{
@@ -366,7 +368,7 @@ func TestLifecycle_AnAbsentCloseCarriesWhatItsSBOMsShow(t *testing.T) {
 					stillHeld,
 					found(grafanaAmd, grpc, "v1.83.1", "not reported"),
 				}}}},
-		72: {Read: []string{grafanaAmd}, Missing: none, Checks: asked(grafanaAmd), Packages: []PackageEvidence{
+		72: {Read: []string{grafanaAmd}, Missing: none, Record: held, Checks: asked(grafanaAmd), Packages: []PackageEvidence{
 			stdlibIn("fixed", []PackageControl{control(grafanaAmd, stdControl, "1.26.4")}, inGrafana),
 			{Name: "github.com/gone/pkg", Recorded: "v1.0.0", Shown: "removed", Controls: noControl, Found: []PackageFound{}}}},
 		73: {Read: []string{grafanaAmd}, Missing: none, Checks: asked(), Packages: []PackageEvidence{
@@ -474,7 +476,7 @@ func TestLifecycle_ACoveredCloseCarriesItsCoveringArtifacts(t *testing.T) {
 
 	none := []string{}
 	covered := func(number int, id, label string, filed []string, covering ...CoveringArtifact) Evidence {
-		return Evidence{SchemaVersion: 2, Issue: number, ID: id, Action: "close", Reason: "covered", Label: label,
+		return Evidence{SchemaVersion: 3, Issue: number, ID: id, Action: "close", Reason: "covered", Label: label,
 			Scanner:      EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
 			FiledAgainst: filed,
 			Examined: []ExaminedDigest{
@@ -607,7 +609,7 @@ func TestLifecycle_AReopenCarriesTheReportsThatNameItsFinding(t *testing.T) {
 
 	grafanaTags, cmTags := []string{"13-alpine3.23", "13.1.5-alpine3.23"}, []string{"1.21.1-alpine3.23"}
 	reopened := func(number int, id string, filed []string, outside []OutsideFinding, reported ...ReportedFinding) Evidence {
-		return Evidence{SchemaVersion: 2, Issue: number, ID: id, Action: "reopen", Reason: "reported",
+		return Evidence{SchemaVersion: 3, Issue: number, ID: id, Action: "reopen", Reason: "reported",
 			Scanner:      EvidenceScanner{Version: "0.72.0", DBUpdatedAt: "2026-09-04T13:08:55Z"},
 			FiledAgainst: filed,
 			Examined: []ExaminedDigest{

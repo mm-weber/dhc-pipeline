@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -47,9 +48,25 @@ func decideWithFindings(in LifecycleInputs, says func(c ControlCheck, ref string
 	return Lifecycle(answeredWithFindings(in, says))
 }
 
+// seenNothing is a record under which Req 6.78 alone decides: every open issue
+// has a complete entry with no version on it.
+func seenNothing(issues []CVEIssue) SeenBefore {
+	entries := []SeenEntry{}
+	for _, is := range issues {
+		if is.State == "open" {
+			entries = append(entries, SeenEntry{Issue: is.Number, ID: is.ID, Since: "2026-09-04T06:20:00Z", Complete: true, Asked: "2026-09-04T06:20:00Z", Versions: []SeenVersion{}})
+		}
+	}
+	return recordBefore(entries...)
+}
+
 // answeredWithFindings is in with those answers, for a test that changes them,
-// or the inputs, before the second run.
+// or the inputs, before the second run. A test that hands over no record gets
+// seenNothing.
 func answeredWithFindings(in LifecycleInputs, says func(c ControlCheck, ref string) []ControlFinding) LifecycleInputs {
+	if reflect.ValueOf(in.Seen).IsZero() {
+		in.Seen = seenNothing(in.Issues)
+	}
 	checks := Lifecycle(in).Checks
 	// in is a copy but its maps are not: the answers go into a map of their own.
 	in.Control = maps.Clone(in.Control)

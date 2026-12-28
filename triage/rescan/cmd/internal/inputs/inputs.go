@@ -289,6 +289,30 @@ func LoadControl(dir string, run rescan.Scanner) (map[string]rescan.ControlAnswe
 	return out, notes, nil
 }
 
+// LoadSeen reads the record of the versions each finding was reported on, as
+// the run before left it (Req 6.79). No file there is a first run. A file that
+// cannot be read or is no record gives no state, with the reason in Why and as
+// the note.
+func LoadSeen(path string) (rescan.SeenBefore, string) {
+	if path == "" {
+		return rescan.SeenBefore{Why: "no --seen-previous was given"}, ""
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return rescan.SeenBefore{State: rescan.SeenNone}, ""
+	}
+	var record rescan.SeenRecord
+	if err == nil {
+		record, err = rescan.ParseSeenRecord(data)
+	}
+	if err != nil {
+		// Why ends up in workflow commands, which end at the newline.
+		why := strings.ReplaceAll(filepath.Base(path)+": "+err.Error(), "\n", " ")
+		return rescan.SeenBefore{Why: why}, why
+	}
+	return rescan.SeenBefore{State: rescan.SeenRead, Record: record}, ""
+}
+
 // The catalogue page's inputs (Req 6.61; task 15.8).
 
 // LoadDefinitions reads the definitions list the status step derives through

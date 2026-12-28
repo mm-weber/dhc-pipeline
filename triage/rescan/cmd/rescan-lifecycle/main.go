@@ -10,7 +10,8 @@
 //	rescan-lifecycle --enumeration <tsv> --reports <dir> --sboms <dir> --issues <json> \
 //	  --aperture CRITICAL,HIGH [--scanner trivy-version.json] [--vex-dir triage/vex] \
 //	  --reattest-record reattest.jsonl [--earlier <dir>] --evidence-lines <n> \
-//	  [--control-dir <dir>] --evidence-dir <dir> --out actions.json
+//	  [--control-dir <dir>] [--seen-previous <file>] [--seen-out <file>] \
+//	  --evidence-dir <dir> --out actions.json
 //	rescan-lifecycle <the same inputs> --control-dir <dir> --control-plan
 //
 // --issues is `gh issue list --state all --label cve --json number,state,body,labels`.
@@ -41,6 +42,12 @@
 // puts the answers beside them. The second run, without --control-plan, reads
 // them and decides: a close without its answer is held, and an answer that
 // cannot count is named in an '::error::control check:' line.
+//
+// --seen-previous is seen-versions.json as the run before left it on the status
+// branch, --seen-out where the day's is written, after actions.json (Req 6.79).
+// No file at --seen-previous is a first run. Without the flag, or with a file
+// that is no record, every close that could read fixed is held and no record is
+// written; such a file is named in an '::error::seen versions:' line.
 package main
 
 import (
@@ -73,6 +80,8 @@ func main() {
 	outFile := flag.String("out", "", "where to write actions.json (required)")
 	controlDir := flag.String("control-dir", "", "where the control documents and the scanner's answers to them lie (optional; without it every close that needs an answer is held; Req 6.78)")
 	controlPlan := flag.Bool("control-plan", false, "only write the documents to be asked to --control-dir and decide nothing (Req 6.78)")
+	seenPrevious := flag.String("seen-previous", "", "the record of the versions reported, as the run before left it; no file there is a first run (optional; without the flag every close that needs the record is held; Req 6.79)")
+	seenOut := flag.String("seen-out", "", "where to write the day's record (optional; Req 6.79)")
 	flag.Parse()
 	type required struct{ name, value string }
 	needed := []required{{"--enumeration", *enumeration}, {"--reports", *reportsDir}, {"--sboms", *sbomsDir},
@@ -198,6 +207,14 @@ func main() {
 		}
 	}
 
+	// The documents asked do not depend on the record, so plan mode reads none.
+	if !*controlPlan {
+		var note string
+		if in.Seen, note = inputs.LoadSeen(*seenPrevious); note != "" {
+			fmt.Printf("::error::seen versions: %s; no close that could read fixed is graded and the file is left as it is until it is put back or removed (Req 6.79)\n", note)
+		}
+	}
+
 	actions := rescan.Lifecycle(in)
 	if *controlPlan {
 		if err := writeDocuments(*controlDir, actions.Checks); err != nil {
@@ -224,6 +241,12 @@ func main() {
 	}
 	if err := os.WriteFile(*outFile, append(out, '\n'), 0o644); err != nil {
 		fatal(err.Error())
+	}
+	// After actions.json: a record is kept only of a day that was decided.
+	if actions.Seen != nil && *seenOut != "" {
+		if err := writeSeen(*seenOut, actions.Seen); err != nil {
+			fatal("seen-out: " + err.Error())
+		}
 	}
 	fmt.Printf("rescan-lifecycle: %d issue(s) examined over %d supported digest(s), %d SBOM(s): close %d, reopen %d, keep %d, held %d\n",
 		len(issues), len(digests), len(in.SBOMs), len(actions.Close), len(actions.Reopen), len(actions.Kept), len(actions.Held))
@@ -317,6 +340,20 @@ func writeEvidence(dir string, e rescan.Evidence) (rescan.EvidenceFile, error) {
 		return rescan.EvidenceFile{}, err
 	}
 	return rescan.EvidenceFile{Path: path, SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}, nil
+}
+
+// writeSeen writes the day's record of the versions reported (Req 6.79). It
+// makes the folder itself: a day without a close or a reopen has no evidence
+// file that would have made it.
+func writeSeen(path string, record *rescan.SeenRecord) error {
+	data, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
 func warn(format string, a ...any) { fmt.Fprintf(os.Stderr, "rescan-lifecycle: "+format+"\n", a...) }

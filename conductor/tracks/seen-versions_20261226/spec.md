@@ -122,70 +122,70 @@ Reasoned, not run:
 WHILE a cve issue is open THE Scan Pipeline SHALL keep for it, in one record file beside its status data, every package URL on which its scanner reported that issue's finding, spelled as asked, with the time of its first and of its latest such answer.
 
 **Acceptance criteria:**
-- [ ] The file is `seen-versions.json`, `schema_version` 1, with `reports_at` and `entries`; an entry has `issue`, `id`, `since`, `complete` and `versions`; a version has `purl`, `first` and `last`. What lacks one of these, or holds a time that is not UTC to the second, is refused by name (slice S1)
-- [ ] One entry for each open cve issue and none for a closed one, sorted by issue number; versions sorted by package URL; no list is null; the same inputs give the same bytes (slice S2)
-- [ ] An entry of the record before is carried with every version it holds; a version reported again keeps its `first` and takes the new `last` (slice S2)
-- [ ] A run that read no scan report writes no record (slice S2)
+- [x] The file is `seen-versions.json`, `schema_version` 1, with `reports_at` and `entries`; an entry has `issue`, `id`, `since`, `complete` and `versions`; a version has `purl`, `first` and `last`. What lacks one of these, or holds a time that is not UTC to the second, is refused by name (slice S1)
+- [x] One entry for each open cve issue and none for a closed one, sorted by issue number; versions sorted by package URL; no list is null; the same inputs give the same bytes (slice S2)
+- [x] An entry of the record before is carried with every version it holds; a version reported again keeps its `first` and takes the new `last` (slice S2)
+- [x] A run that read no scan report writes no record (slice S2)
 
 ### FR-2: The daily question (Req 6.79, 6.78)
 
 WHEN a scheduled rescan finds an open cve issue's finding reported on a supported digest THE Scan Pipeline SHALL ask its scanner every document that issue's close would be graded on and SHALL add to that issue's entry every package URL those answers report that finding on.
 
 **Acceptance criteria:**
-- [ ] #90 open and reported on grafana: `Lifecycle(in).Checks` holds one document per manifest of its images, byte for byte the document its close asks, and the issue is kept as today (slice S3)
-- [ ] With answers reporting `pkg:golang/stdlib@1.26.11`, `@1.27.3` and `@1.27.4`: the entry holds the three, `first` and `last` the answer's time; the control `pkg:golang/stdlib@v1.27.4` is not in it (slice S3)
-- [ ] A document without an answer adds nothing and holds nothing (slice S3)
-- [ ] An issue whose close would not ask the scanner (a cut list, no supported digest, no recorded package) gets an entry and no document (slice S3)
+- [x] #90 open and reported on grafana: `Lifecycle(in).Checks` holds one document per manifest of its images, byte for byte the document its close asks, and the issue is kept as today (slice S3)
+- [x] With answers reporting `pkg:golang/stdlib@1.26.11`, `@1.27.3` and `@1.27.4`: the entry holds the three, `first` and `last` the answer's time; the control `pkg:golang/stdlib@v1.27.4` is not in it (slice S3)
+- [x] A document without an answer adds nothing and holds nothing (slice S3)
+- [x] An issue whose close would not ask the scanner (a cut list, no supported digest, no recorded package) gets an entry and no document (slice S3)
 
 ### FR-3: When an entry is complete (Req 6.79)
 
 WHEN THE Scan Pipeline begins an issue's entry THE Scan Pipeline SHALL mark it complete solely where it read the record of its previous rescan and that issue was filed after that record's scan reports were made.
 
 **Acceptance criteria:**
-- [ ] No record before: not complete (slice S4)
-- [ ] A record before with `reports_at` 2026-09-04T06:20:00Z, the issue filed 2026-09-04T06:45:10Z: complete, whether its finding is reported today or not (slice S4)
-- [ ] Filed 2026-08-01T07:00:00Z, at the same second as `reports_at`, or at no known time: not complete (slice S4)
-- [ ] An entry carried from the record before keeps its `since` and its `complete` (slice S2)
+- [x] No record before: not complete (slice S4)
+- [x] A record before with `reports_at` 2026-09-04T06:20:00Z, the issue filed 2026-09-04T06:45:10Z: complete, whether its finding is reported today or not (slice S4)
+- [x] Filed 2026-08-01T07:00:00Z, at the same second as `reports_at`, or at no known time: not complete (slice S4)
+- [x] An entry carried from the record before keeps its `since` and its `complete` (slice S2)
 
 ### FR-4: The grade (Req 6.79, 6.78, 6.56)
 
 WHEN THE Scan Pipeline grades a cve issue's close on its scanner's answers THE Scan Pipeline SHALL take no recorded package as fixed where a version found, asked and not reported carries a package URL that issue's entry holds, nor where that entry is not complete, and SHALL grade that close resolved:absent with a line naming that version, its manifest and its latest reported day, or the day that entry began.
 
 **Acceptance criteria:**
-- [ ] #90, the control reported, go1.26.11 found on `grafanaAmd` and not reported, `pkg:golang/stdlib@1.26.11` on record until 2026-09-04T06:31:00Z: `resolved:absent`, "no fix shown: the scanner reported CVE-2026-00090 on a version found now and no longer lists it: go1.26.11 (sha256:cc46dc5b6979…; reported until 2026-09-04)" (slice S5)
-- [ ] The same with go1.26.12 found in its place: `resolved:fixed`, the line of today (slice S5)
-- [ ] A version still reported, a version not read and a silent control each keep today's line: the record is read after them (slice S5)
-- [ ] An entry not complete, nothing else against a fix: `resolved:absent`, "no fix shown: the versions CVE-2026-00090 was reported on are on record since 2026-09-03 only and this issue was filed 2026-09-01, so a version reported before and no longer listed would not be seen" (slice S6)
-- [ ] A package in no SBOM: `resolved:removed`, whatever the entry holds (slice S5)
+- [x] #90, the control reported, go1.26.11 found on `grafanaAmd` and not reported, `pkg:golang/stdlib@1.26.11` on record until 2026-09-04T06:31:00Z: `resolved:absent`, "no fix shown: the scanner reported CVE-2026-00090 on a version found now and no longer lists it: go1.26.11 (sha256:cc46dc5b6979…; reported until 2026-09-04)" (slice S5)
+- [x] The same with go1.26.12 found in its place: `resolved:fixed`, the line of today (slice S5)
+- [x] A version still reported, a version not read and a silent control each keep today's line: the record is read after them (slice S5)
+- [x] An entry not complete, nothing else against a fix: `resolved:absent`, "no fix shown: the versions CVE-2026-00090 was reported on are on record since 2026-09-03 only and this issue was filed 2026-09-01, so a version reported before and no longer listed would not be seen" (slice S6)
+- [x] A package in no SBOM: `resolved:removed`, whatever the entry holds (slice S5)
 
 ### FR-5: A record that cannot be read holds the close (Req 6.79)
 
 IF THE Scan Pipeline cannot read the record of its previous rescan THEN THE Scan Pipeline SHALL leave open every cve issue of which a recorded package would otherwise be taken as fixed, SHALL name each as held with its reason in an error line, SHALL write no record over that file and SHALL decide again at its next rescan.
 
 **Acceptance criteria:**
-- [ ] No record handed over: #90, otherwise fixed, is in `held` and in `kept`, not in `close`, its reason ending "(Req 6.79)"; no record is written (slice S7)
-- [ ] The same day an issue closing `resolved:absent` because a version is still reported closes as today (slice S7)
-- [ ] A file that is no record: the same, and one `::error::seen versions:` line names the file and what is wrong with it (slice S9)
-- [ ] No file in a fetched status branch: nothing held, a record begins, no entry complete (slices S4, S6, S9)
+- [x] No record handed over: #90, otherwise fixed, is in `held` and in `kept`, not in `close`, its reason ending "(Req 6.79)"; no record is written (slice S7)
+- [x] The same day an issue closing `resolved:absent` because a version is still reported closes as today (slice S7)
+- [x] A file that is no record: the same, and one `::error::seen versions:` line names the file and what is wrong with it (slice S9)
+- [x] No file in a fetched status branch: nothing held, a record begins, no entry complete (slices S4, S6, S9)
 
 ### FR-6: The evidence file and the comment (Req 6.79, 6.72)
 
 WHEN THE Scan Pipeline closes a cve issue on its scanner's answers THE Scan Pipeline SHALL write to that close's evidence file since when that issue's entry was kept, whether it is complete and how many versions it holds, and for every version found that is on record and not reported its latest reported time.
 
 **Acceptance criteria:**
-- [ ] `schema_version` is 3; `sbom.record` is `{"since":"2026-09-02T06:20:00Z","complete":true,"versions":2}`; the found entry of go1.26.11 carries `"answer":"not reported","reported_until":"2026-09-04T06:31:00Z"` (slice S8)
-- [ ] A close graded without the scanner has no `record` key; no evidence file contains `null` (slice S8)
-- [ ] Each new line says its verdict before its list (slices S5, S6)
+- [x] `schema_version` is 3; `sbom.record` is `{"since":"2026-09-02T06:20:00Z","complete":true,"versions":2}`; the found entry of go1.26.11 carries `"answer":"not reported","reported_until":"2026-09-04T06:31:00Z"` (slice S8)
+- [x] A close graded without the scanner has no `record` key; no evidence file contains `null` (slice S8)
+- [x] Each new line says its verdict before its list (slices S5, S6)
 
 ### FR-7: The rescan hands the record on (Req 6.79, 6.47)
 
 WHEN a scheduled rescan decides its issue lifecycle THE Scan Pipeline SHALL have fetched its status branch before, SHALL hand that decision the record that fetch holds, and SHALL commit one record with that run's status data, the one that decision wrote or else the one fetched.
 
 **Acceptance criteria:**
-- [ ] Step `status_store` fetches the status branch before step `lifecycle`; step `status_previous` fetches nothing, hands the store's word on, and fails by name when there is none (slice S10)
-- [ ] Step `lifecycle` passes `--seen-previous` only when the fetch said `present` or `absent`, and `--seen-out` into the status data folder (slice S10)
-- [ ] Step `status` copies the fetched record when the decision wrote none (slice S10)
-- [ ] `scripts/lint-rescan-reads.sh` refuses each of these when taken away (slice S10)
+- [x] Step `status_store` fetches the status branch before step `lifecycle`; step `status_previous` fetches nothing, hands the store's word on, and fails by name when there is none (slice S10)
+- [x] Step `lifecycle` passes `--seen-previous` only when the fetch said `present` or `absent`, and `--seen-out` into the status data folder (slice S10)
+- [x] Step `status` copies the fetched record when the decision wrote none (slice S10)
+- [x] `scripts/lint-rescan-reads.sh` refuses each of these when taken away (slice S10)
 
 ### FR-8: Seen live and recorded (Req 7.11)
 
@@ -204,7 +204,18 @@ THE Repository SHALL record this change's first live readings in its ledger and 
 
 **Risks.** The record is the lifecycle's alone to write, and a run whose status step fails commits nothing: the next run reads the record of two days before. A record that cannot be read stops every close that could read fixed until somebody repairs it: loud each day, and a push by hand to the status branch, as for a damaged status file. The daily ask makes a red control step matter more: it then also leaves a day out of the record. The moved fetch changes lines that rule R6 holds exactly, so the lint and its test change in the same pull request.
 
+## Amended while building (2026-12-27)
+
+Where this section and the text above differ, this section holds; the reasons are in the plan's deviations log and in the second amendment note of Req 6.79.
+
+1. An entry is complete only while no more than 60 hours lie between two runs that asked the scanner about every image of the issue, counted from the filing. It carries that time as `asked`. One daily run may be missed, two in a row may not. Once lost, `complete` never comes back.
+2. Every open issue is asked at every run, also while it waits for another image's scan.
+3. A version on record is found by its package URL's type, name and version, without what follows `?` or `#`.
+4. Two limits more. A close on coverage reads neither the scanner's answers nor the record. Made up: a `fixed` statement covers grafana, cert-manager still holds go1.26.11, and the database stops listing it: `resolved:fixed`. And an image or a package the issue does not name is not asked.
+
 ## Open questions (the owner's calls)
+
+Answered by the merge of #617 on 2026-12-27: both as drafted.
 
 Each is drafted to its recommendation. Merging this pull request without an answer takes the drafts.
 

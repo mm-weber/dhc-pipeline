@@ -3,7 +3,7 @@
 **Track ID:** seen-versions_20261226
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-27
-**Status:** [~] phase 0 written, not yet in a pull request
+**Status:** [~] phases 0 and 1 done, phase 2 (seen live) open
 
 ## Overview
 
@@ -15,7 +15,7 @@ How the values below were got. On 2026-12-27 the agent built the change on a scr
 
 - [x] **0.1** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`
 - [x] **0.2** Req 6.79 added, one phrase each of 6.56 and 6.78 reworded, with their amendment note; the design's passage and its error-handling rows; ledger row 6.79; task 26.9 with its subtasks
-- [ ] **0.3** The pull request; the owner merges (checkpoint)
+- [x] **0.3** The pull request; the owner merges (checkpoint): #617, merged 2026-12-27
 
 ## Phase 1: built (tasks 26.9.2 to 26.9.4, one pull request)
 
@@ -41,7 +41,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
 
 ### The slices
 
-- [ ] **S1 RED and GREEN: the record is read back, and what is no record is refused by name** (FR-1)
+- [x] **S1 RED and GREEN: the record is read back, and what is no record is refused by name** (FR-1)
   - Test: `TestParseSeenRecord_ReadsARecordAndRefusesWhatIsNone` in `seen_test.go`
   - Input: `ParseSeenRecord([]byte(text))` with this text:
     ```json
@@ -70,7 +70,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
   - Red today: `ParseSeenRecord` does not exist
   - Change: `seen.go` with the three record types and `ParseSeenRecord(data []byte) (SeenRecord, error)`. A time is read with the one layout `2006-01-02T15:04:05Z`, so two times of a record compare as text. `TestControl_NoVersionIsCompared` gains `seen.go` in the list of files it reads
 
-- [ ] **S2 RED and GREEN: the decision returns the record, one entry per open issue, carried from the record before** (FR-1, FR-3)
+- [x] **S2 RED and GREEN: the decision returns the record, one entry per open issue, carried from the record before** (FR-1, FR-3)
   - Test: `TestLifecycle_TheRecordCarriesEachOpenIssuesEntry` in `seen_test.go`
   - Input: a reported day with `in.Issues = []CVEIssue{<#90 filed 2026-09-01T06:45:10Z>, {Number: 91, ID: "CVE-2026-00091", State: "closed"}, {Number: 92, ID: "CVE-2026-00092", State: "open", Filed: "2026-09-04T06:45:10Z"}}` and `in.Seen = recordBefore(e90, e91)`, where `e90` is `SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-02T06:20:00Z", Complete: true, Versions: []SeenVersion{{PURL: "pkg:golang/stdlib@1.26.11", First: "2026-09-02T06:31:00Z", Last: "2026-09-04T06:31:00Z"}, {PURL: "pkg:golang/stdlib@1.26.9", First: "2026-09-02T06:31:00Z", Last: "2026-09-03T06:31:00Z"}}}` and `e91` is `SeenEntry{Issue: 91, ID: "CVE-2026-00091", Since: "2026-09-02T06:20:00Z", Complete: true, Versions: []SeenVersion{}}`
   - Assert on `Lifecycle(in).Seen`, no answer given: not nil; `SchemaVersion` 1; `ReportsAt` "2026-09-05T06:20:00Z"; two entries, #90 then #92. #90 equals `e90`. #92 is `{Issue: 92, ID: "CVE-2026-00092", Since: "2026-09-05T06:20:00Z", Complete: true, Versions: []}`, the list empty and not nil. No entry for #91
@@ -79,7 +79,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
   - Red after S1: `LifecycleInputs` has no `Seen`, `LifecycleActions` has none
   - Change, in `seen.go`: `reportsAt(digests []SupportedDigest) string`, the latest `CreatedAt` among the reports, written in the one layout, or empty; `func (b SeenBefore) entryFor(is CVEIssue, now string) SeenEntry`, the entry of the record before with that issue number and finding id, its versions copied, else a new one with `Since: now`, no version, and `Complete` false for now (S4). In `Lifecycle`: an entry for each open issue whichever way it is decided, the entries sorted by issue number, and `out.Seen` set when `in.Seen.State` is not empty and a report was read. The two helpers of "What the slices share"
 
-- [ ] **S3 RED and GREEN: an open issue whose finding is reported is asked what its close would be asked, and the answers fill its entry** (FR-2)
+- [x] **S3 RED and GREEN: an open issue whose finding is reported is asked what its close would be asked, and the answers fill its entry** (FR-2)
   - Test: `TestLifecycle_AReportedIssueIsAskedAndRecorded` in `seen_test.go`
   - Input: a reported day, `in.Issues = []CVEIssue{<#90 filed 2026-09-04T06:45:10Z>}`, `in.Seen = recordBefore()`
   - Assert on `Lifecycle(in)`, no answer given: #90 is kept with the reason "reported on ghcr.io/mm-weber/dhc/grafana@sha256:cc46dc5b6979… (HIGH)"; `Close` and `Held` are empty; `Checks` holds two documents with the keys `90/42a9c93208a95fab3c78dbecf68b4f4a505da1ef05fc4deb2d0aaaaaaaaaaaaa` and `90/cc46dc5b6979328a9cadc135f3877d1b1ee15b5eb1d7f085557853329d898170`; the entry of #90 has no version
@@ -125,7 +125,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
     - `control.go`: `grading` gains `reportedOn []SeenVersion`, filled where a found occurrence's answer reports the finding, with the answer's `AskedAt`; an answer that does not belong to its document is emptied before it is read, so it is neither graded, as today, nor recorded
     - `seen.go`: `func (e SeenEntry) with(purl, at string) SeenEntry`, the versions kept sorted by package URL
 
-- [ ] **S4 RED and GREEN: an entry is complete only for an issue filed after the record before** (FR-3)
+- [x] **S4 RED and GREEN: an entry is complete only for an issue filed after the record before** (FR-3)
   - Test: `TestLifecycle_AnEntryIsCompleteForAnIssueFiledAfterTheRecordBefore` in `seen_test.go`, a table on the entry of #90 in `decide(in, "pkg:golang/stdlib@1.26.11").Seen`:
 
     | `in.Seen` | #90 filed | The day | `Complete` |
@@ -140,7 +140,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
   - Red after S3: every begun entry is not complete, so row 2 fails
   - Change, in `entryFor`: `Complete` is true when `b.State == SeenRead`, both times parse and the filing time is after the record's `ReportsAt`
 
-- [ ] **S5 RED and GREEN: a version on record that is still held and no longer reported shows no fix** (FR-4)
+- [x] **S5 RED and GREEN: a version on record that is still held and no longer reported shows no fix** (FR-4)
   - Test: `TestLifecycle_AVersionOnRecordAndNoLongerReportedShowsNoFix` in `seen_test.go`. Each case is a close day with #90 filed 2026-09-01T06:45:10Z and `in.Seen = onRecord`:
 
     | `in.SBOMs[grafanaAmd]` | The scanner | Label | The line after its head |
@@ -158,7 +158,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
     - `seen.go`: `func (e SeenEntry) holds(purl string) (SeenVersion, bool)`, equal text or nothing
     - `lifecycle.go`: `Lifecycle` builds `seenView{read: in.Seen.State != "", entry: in.Seen.entryFor(is, now)}` per open issue and hands it to `conclude`; `closeCovered` takes and ignores it
 
-- [ ] **S6 RED and GREEN: an entry that is not complete shows no fix** (FR-4; open question 1, answer B)
+- [x] **S6 RED and GREEN: an entry that is not complete shows no fix** (FR-4; open question 1, answer B)
   - Test: `TestLifecycle_AnEntryThatIsNotCompleteShowsNoFix` in `seen_test.go`
   - Case 1: a close day with go1.26.12 and go1.27.5 on `grafanaAmd`, #90 filed 2026-09-01T06:45:10Z, `in.Seen = recordBefore(SeenEntry{Issue: 90, ID: "CVE-2026-00090", Since: "2026-09-03T06:20:00Z", Complete: false, Versions: []SeenVersion{}})`, `decide(in)`: `resolved:absent`; the line after its head is "no fix shown: the versions CVE-2026-00090 was reported on are on record since 2026-09-03 only and this issue was filed 2026-09-01, so a version reported before and no longer listed would not be seen"
   - Case 2, a first run: the same with `in.Seen = SeenBefore{State: SeenNone}`: `resolved:absent`, the same line with "since 2026-09-05"
@@ -167,7 +167,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
   - Red after S5: cases 1 and 2 close `resolved:fixed`
   - Change, in `control.go`: one case of the switch after `dropped` and before "fixed", `!seen.entry.Complete`, the days by `day(seen.entry.Since)` and `day(is.Filed)`
 
-- [ ] **S7 RED and GREEN: a record that was not read holds the close and is not written over** (FR-5)
+- [x] **S7 RED and GREEN: a record that was not read holds the close and is not written over** (FR-5)
   - Test: `TestLifecycle_ARecordNotReadHoldsTheClose` in `seen_test.go`
   - Case 1: a close day with go1.26.12 and go1.27.5 on `grafanaAmd`, #90, `in.Seen = SeenBefore{Why: "the status branch was not fetched"}`, the answers of `answered(in)`: `Close` is empty; `Held` and `Kept` each hold #90 with the reason "the record of the versions CVE-2026-00090 was reported on was not read (the status branch was not fetched), so a version no longer listed cannot be told from a fix and the close waits for the next run (Req 6.79)"; `Seen` is nil
   - Case 2: `in.Seen = SeenBefore{Why: "seen-versions.json: schema_version is 2, not 1"}`: held, the reason naming that text in its brackets; `Seen` is nil
@@ -178,7 +178,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
   - Red after S6: case 1 closes `resolved:absent` with the line of S6, since a new entry is not complete; a close that the next run could grade right would be labelled for good
   - Change: in `control.go` one case of the switch before `!seen.entry.Complete`, `!seen.read`: the package is "not shown", its line "no fix shown: the record of the versions CVE-2026-00090 was reported on was not read, so a version no longer listed cannot be told from a fix", and `grading.unrecorded` is set. In `Lifecycle`, after the hold for a missing answer: `g.unrecorded` holds with the reason above, `in.Seen.Why` in the brackets or "none was handed over"
 
-- [ ] **S8 RED and GREEN: the evidence file says what the record held** (FR-6)
+- [x] **S8 RED and GREEN: the evidence file says what the record held** (FR-6)
   - Test: `TestLifecycle_ACloseCarriesWhatTheRecordHeld` in `seen_test.go`, on the evidence of S5's case 1, marshalled
   - Assert: `schema_version` is 3. `sbom.record` is `{"since":"2026-09-02T06:20:00Z","complete":true,"versions":2}`. `sbom.packages[0].found` is, in this order:
     ```json
@@ -189,7 +189,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
   - Red after S7: `schema_version` is 2 and there is no `record`
   - Change, in `evidence.go`: `SBOMEvidence.Record *RecordEvidence` with `json:"record,omitempty"`, `RecordEvidence{Since string; Complete bool; Versions int}`; `PackageFound.ReportedUntil` with `json:"reported_until,omitempty"`, set in `controlGrade` where the entry holds a silent occurrence; `SchemaVersion: 3`. `closeAbsent` sets the record where the scanner was asked and the record was read
 
-- [ ] **S9 RED and GREEN: the command reads the record it is handed and writes the day's** (FR-5, FR-7) **(reasoned)**
+- [x] **S9 RED and GREEN: the command reads the record it is handed and writes the day's** (FR-5, FR-7) **(reasoned)**
   - Test: `TestRescanLifecycle_ReadsAndWritesTheRecord` in `cmd/rescan-lifecycle/main_test.go`, on the fixture of `TestRescanLifecycle_WritesTheDocumentsItWantsAsked`, whose #22 (CVE-2026-27145) closes `resolved:fixed` with its answers. The record handed over, `ok.json`:
     ```json
     {"schema_version":1,"reports_at":"2026-09-04T06:20:00Z","entries":[{"issue":22,"id":"CVE-2026-27145","since":"2026-09-04T06:20:00Z","complete":true,"versions":[]}]}
@@ -203,7 +203,7 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
   - Red after S8: the command knows neither flag
   - Change: `inputs.LoadSeen(path string) (rescan.SeenBefore, string)`: the empty path gives `SeenBefore{Why: "no --seen-previous was given"}`; a file that is not there gives `SeenBefore{State: rescan.SeenNone}`; any other read error and any error of `ParseSeenRecord` give `SeenBefore{Why: "<the file's base name>: <the error>"}` and that text as a note. In `main.go`: the two flags; outside plan mode `in.Seen` is loaded and a note printed as the `::error::seen versions:` line; after `actions.json` is written, `actions.Seen`, when not nil and `--seen-out` is given, is written with `json.MarshalIndent(v, "", "  ")` and one newline
 
-- [ ] **S10 RED and GREEN: the rescan fetches the status branch before it decides, hands the record over and carries it, and the lint holds that shape** (FR-7) **(reasoned)**
+- [x] **S10 RED and GREEN: the rescan fetches the status branch before it decides, hands the record over and carries it, and the lint holds that shape** (FR-7) **(reasoned)**
   - Test: `scripts/lint-rescan-reads_test.sh`. The file as changed passes. Each of these mutations of `rescan.yml` is refused by name of its rule:
 
     | Mutation | Rule |
@@ -235,13 +235,18 @@ Dependency: phase 0 merged. Written for the drafted answers, B to question 1 and
   - Not changed: `scripts/control-check.sh`, `scripts/status-branch.sh`, the job `status-data`, whose artifact already is the whole folder `rescan-out/status/data`
   - `scripts/lint-time.sh` is not concerned: no step gains a clock read, and `MONTH=$(date -u +%Y-%m)` stays in step `status_previous`
 
+- [x] **S4b and S4c, added while building** (FR-3, FR-2)
+  - S4b: an entry stays complete only while no more than 60 hours lie between two runs that asked in full, counted from the filing (`askedGap`, the field `asked`). Test: `TestLifecycle_AnEntryStaysCompleteOnlyWhileTheScannerIsFullyAsked`, with the 60 hours to the second, `TestParseSeenRecord_HoldsAskedToARecordsTime`
+  - S4c: every open issue is asked at every run, whichever way it is kept. Test: `TestLifecycle_EveryOpenIssueIsAskedAtEveryRun`
+  - Why, and what differs from S1 to S10 as written above: the deviations log. Where it and a slice differ, the log holds
+
 ### The texts (task 26.9.4)
 
-- [ ] **T1** `docs/user-manual.md`: where the status data is, the file `seen-versions.json` and what an entry says; the paragraph on how a cve issue closes, the two new lines a reader meets and what each claims and does not claim (never that an image is unchanged); a `jq` recipe that lists an issue's entry from the status branch, run once before it is written down: `git show origin/status-data:seen-versions.json | jq '.entries[] | select(.issue == 550)'`; "When it fails": the `::error::seen versions:` line, with the recipe of the damaged status file (the last good commit's file put back with the ruleset `status-data-writer` disabled for that push) and the other way out, the file removed, with what that costs (every open issue's entry not complete)
-- [ ] **T2** `triage/README.md`, the step that names the labels: `resolved:absent` now also says "reported once on a version still held" and "the record does not reach back"
-- [ ] **T3** `.specs/dhc-catalogue-mvp/design.md`: the passage "Specified 2026-12-27, not built yet" reworded to "As built", with what differs; the error-handling rows no longer "not built yet"
-- [ ] **T4** One entry in `triage/LOG.md`: what changed, what was measured with its kind (a prototype on two real SBOMs, Trivy 0.77.0), the limits, what is not seen live
-- [ ] **T5** `.specs/dhc-catalogue-mvp/tasks.md`: 26.9.2 to 26.9.4 ticked with a done-note each; ledger row 6.79 reworded to "built", still unexercised
+- [x] **T1** `docs/user-manual.md`: where the status data is, the file `seen-versions.json` and what an entry says; the paragraph on how a cve issue closes, the two new lines a reader meets and what each claims and does not claim (never that an image is unchanged); a `jq` recipe that lists an issue's entry from the status branch, run once before it is written down: `git show origin/status-data:seen-versions.json | jq '.entries[] | select(.issue == 550)'`; "When it fails": the `::error::seen versions:` line, with the recipe of the damaged status file (the last good commit's file put back with the ruleset `status-data-writer` disabled for that push) and the other way out, the file removed, with what that costs (every open issue's entry not complete)
+- [x] **T2** `triage/README.md`, the step that names the labels: `resolved:absent` now also says "reported once on a version still held" and "the record does not reach back"
+- [x] **T3** `.specs/dhc-catalogue-mvp/design.md`: the passage "Specified 2026-12-27, not built yet" reworded to "As built", with what differs; the error-handling rows no longer "not built yet"
+- [x] **T4** One entry in `triage/LOG.md`: what changed, what was measured with its kind (a prototype on two real SBOMs, Trivy 0.77.0), the limits, what is not seen live
+- [x] **T5** `.specs/dhc-catalogue-mvp/tasks.md`: 26.9.2 to 26.9.4 ticked with a done-note each; ledger row 6.79 reworded to "built", still unexercised
 - [ ] **T6** The pull request; the owner merges (checkpoint)
 
 ### Verification (orchestrator)
@@ -270,3 +275,13 @@ Dependency: phase 1 merged. The first reading comes with the next scheduled resc
 | 2026-12-27 | 0.2 | A reopened issue's new entry is not complete, where a first draft of the rule took any entry begun on a day the finding is reported as complete | With that draft a version reported before the first close, still held and no longer listed, read `resolved:fixed` at the second close | FR-3, slice S4, open question 1 |
 | 2026-12-27 | 0.2 | A record that cannot be read is left as it is and holds, where a first draft began a new record over it | The new record would have graded the same closes `resolved:absent` a day later, for good, without anybody having looked; a damaged status file is treated the same way today | FR-5, slice S7 |
 | 2026-12-27 | 0.2 | The status branch's fetch moves into a step of its own | It runs at line 1077 of `rescan.yml` today, the decision at line 489 | FR-7, slice S10 |
+| 2026-12-27 | S1 | A time is read back only in the record's one spelling, where the layout alone also takes a fraction and a one-digit hour | Two times of the record are compared as text | `isSeenTime`, two rows of S1's test |
+| 2026-12-27 | S2, S3 | The issue whose new entry the tests of S2 and S3 expect is filed before the record before, its entry not complete | The plan expected `complete` there and left the rule to S4 | S4 keeps its red |
+| 2026-12-27 | S4b | New: an entry stays complete only while no more than 60 hours lie between two full askings | A search for a wrong `resolved:fixed` found two while building: three days with a digest not examined, and a record put back from weeks ago, each with an entry that still said complete | Req 6.79, second amendment note; the limit "a day without an answer" now holds for one missed run, not for any number |
+| 2026-12-27 | S4c | New: every open issue is asked at every run, not only where its finding is reported | An issue whose finding is gone waits while any supported digest is unscanned; with S4b two such runs, caused by another image, would have cost it `resolved:fixed` for good | Req 6.79 |
+| 2026-12-27 | S5 | `holds` compares the package URL up to its first `?` or `#`, where the plan compared the whole text | An image rebuilt on a newer Alpine keeps the version and changes `distro=`; equal text would have read the silence as a fix | Req 6.79; it errs towards "no fix shown" |
+| 2026-12-27 | S6 | A second line, for an entry that was complete until a day | The planned line would give a false reason after a gap | The manual's table |
+| 2026-12-27 | S6 to S9 | One commit | Two tests of the command are red until it hands the record over | |
+| 2026-12-27 | S9, S10 | The command makes the folder of `--seen-out` | Only an evidence file made it, and an ordinary day writes none, so the step would have failed | S9's test starts without the folder |
+| 2026-12-27 | S10 | The rules also hold `STORE` in both steps that read it, the line that hands it on, and the array in the command | Each could be broken with the lint green, and every close would then be held | Four more cases |
+| 2026-12-27 | limits | Not built, found by the same search: a close on coverage reads neither the answers nor the record; an image or a package the issue does not name is not asked | Rules older than this track (Req 6.53, 6.56); the spec says of a covered close "the entry is not read" | For the owner, as a follow-up |
