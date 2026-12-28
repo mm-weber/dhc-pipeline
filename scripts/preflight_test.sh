@@ -1193,5 +1193,18 @@ run
 expect_after "release.public false: the line is there all the same, directly after the last ruleset's line" "$WRITER_LINE" "$ISSUES_LINE"
 expect_rc "release.public false: result 0" 0
 
+# 27: issues off. The repository's answer holds `has_issues` false. The line
+# says missing, that they are off, and where a person switches them on; it
+# stands where the ok line stood, directly after the public line. No line
+# calls the issues ok, and the result is 1.
+begin "27 issues off"
+ISSUES_OFF="missing   issues (Req 6.3: the rescan files each finding as an issue): they are off; switch them on at https://github.com/acme/cat/settings"
+edit_answer repos/acme/cat anon '.has_issues = false'
+run
+expect_line "missing, they are off, and the place to switch them on" "$ISSUES_OFF"
+expect_no_line "no ok line for the issues" "issues" ok
+expect_after "the line stands directly after the public line" "$PUBLIC_LINE" "$ISSUES_OFF"
+expect_rc "result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

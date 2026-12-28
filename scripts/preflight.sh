@@ -174,11 +174,14 @@
 #   ok        public (release.public: true; Req 2.21): the repository is public
 #
 # Issues, always, whatever the switches say, from `has_issues` of the same
-# read of the repository: `ok` when it is true; anything else has no line
-# yet (one line, wrapped here):
+# read of the repository: `ok` when it is true; `missing` when it is false,
+# and then the line ends with the place where a person switches them on
+# (each is one line, wrapped here):
 #
 #   ok        issues (Req 6.3: the rescan files each finding as an issue):
 #             they are on
+#   missing   issues (Req 6.3: the rescan files each finding as an issue):
+#             they are off; switch them on at <web>/settings
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -420,8 +423,11 @@ if public == "true" and repository["private"] is False:
     line("ok", "public", "release.public: true; Req 2.21", "the repository is public")
 
 # Issues, always, from the same read of the repository.
+thing, needs = "issues", "Req 6.3: the rescan files each finding as an issue"
 if repository["has_issues"] is True:
-    line("ok", "issues", "Req 6.3: the rescan files each finding as an issue", "they are on")
+    line("ok", thing, needs, "they are on")
+elif repository["has_issues"] is False:
+    line("missing", thing, needs, "they are off", f"switch them on at {web}/settings")
 
 sys.exit(1 if "missing" in states else 0)
 PY
