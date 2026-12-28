@@ -390,6 +390,12 @@ GOVERNANCE=$(timeout 20 "$HERE/check-governance.sh" "$ROOT/.github/rulesets" acm
   || fail "footing: check-governance.sh against the base state" "result: $GOVERNANCE_RC" "$GOVERNANCE" "record:" "$(cat "$SB/governance.json" 2>&1)" "requests:" "$(cat "$LOG")"
 
 # ---- the cases --------------------------------------------------------------
+# Lines and paths that several cases name.
+PAGES_LINE="ok        environment github-pages (rescan.yml job page): GitHub holds it"
+STATUS_LINE="ok        environment status-data (rescan.yml job status-data): GitHub holds it"
+PAGES_BRANCHES="repos/acme/cat/environments/github-pages/deployment-branch-policies"
+STATUS_BRANCHES="repos/acme/cat/environments/status-data/deployment-branch-policies"
+PAGES_RULES_LINE="ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
 
 # 1: a declared secret of the repository that GitHub holds. DHI_TOKEN is
 # declared by two workflows and is one line, naming them in the order the
@@ -446,10 +452,6 @@ expect_rc "result 1" 1
 # both lists of branches, so that the name in the line is the one GitHub
 # answers with and no constant.
 begin "5 an environment's rules as asked"
-PAGES_LINE="ok        environment github-pages (rescan.yml job page): GitHub holds it"
-STATUS_LINE="ok        environment status-data (rescan.yml job status-data): GitHub holds it"
-PAGES_BRANCHES="repos/acme/cat/environments/github-pages/deployment-branch-policies"
-STATUS_BRANCHES="repos/acme/cat/environments/status-data/deployment-branch-policies"
 run
 expect_line "github-pages: ok, it serves main alone" "ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
 expect_line "status-data: ok, it serves main alone" "ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
@@ -467,6 +469,30 @@ run
 expect_line "default branch trunk, github-pages: ok, it serves trunk alone" "ok        rules of environment github-pages (register rows M23 and M36): it serves trunk alone, without reviewers or a wait timer"
 expect_line "default branch trunk, status-data: ok, it serves trunk alone" "ok        rules of environment status-data (register rows M23 and M36): it serves trunk alone, without reviewers or a wait timer"
 expect_rc "default branch trunk: result 0" 0
+
+# 6: an environment that serves another branch beside the default one, or in
+# place of it. The branches GitHub lists for status-data are compared with
+# the repository's default branch: the rules line says missing, names what
+# the environment serves and what is asked, and where a person changes it.
+# No line calls those rules ok; the environment itself is still held, the
+# other environment's rules are still ok, and the result is 1. Two runs: a
+# second branch in the list, then another branch in place of main.
+begin "6 an environment that serves another branch"
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies += [.branch_policies[0] | .name = "release/*" | .id += 1] | .total_count = (.branch_policies | length)'
+run
+expect_line "beside main: missing, naming both branches, what is asked and the place" "missing   rules of environment status-data (register rows M23 and M36): it serves main and release/*, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "beside main: no ok line for its rules" "rules of environment status-data" ok
+expect_line "beside main: the environment itself is still ok" "$STATUS_LINE"
+expect_line "beside main: the other environment's rules are still ok" "$PAGES_RULES_LINE"
+expect_rc "beside main: result 1" 1
+base
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies[0].name = "staging"'
+run
+expect_line "in place of main: missing, naming the branch, what is asked and the place" "missing   rules of environment status-data (register rows M23 and M36): it serves staging, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "in place of main: no ok line for its rules" "rules of environment status-data" ok
+expect_line "in place of main: the environment itself is still ok" "$STATUS_LINE"
+expect_line "in place of main: the other environment's rules are still ok" "$PAGES_RULES_LINE"
+expect_rc "in place of main: result 1" 1
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

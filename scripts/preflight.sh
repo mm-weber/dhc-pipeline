@@ -35,13 +35,19 @@
 # The rules of each environment GitHub holds, directly after that
 # environment's line. Asked (register rows M23 and M36): it serves the
 # repository's default branch alone, has no reviewer and no wait timer.
-# Nothing of that is judged yet: the default branch and the environment's
-# branches are read, and the line says `ok`, with the default branch's name
-# as GitHub answers it, for every environment GitHub holds (one line,
-# wrapped here):
+# Judged today are the branches GitHub lists for it, compared with the
+# default branch as GitHub answers it: `ok` when the list is that branch
+# alone; otherwise `missing`, naming the branches it serves, joined with
+# ` and `, what is asked and the place where a person changes it. Not judged
+# yet: reviewers, a wait timer, and an environment that serves every branch
+# or protected branches (each is one line, wrapped here):
 #
 #   ok        rules of environment github-pages (register rows M23 and M36):
 #             it serves main alone, without reviewers or a wait timer
+#   missing   rules of environment github-pages (register rows M23 and M36):
+#             it serves main and release/*, asked is main alone without
+#             reviewers or a wait timer; change it at
+#             <web>/settings/environments
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -114,15 +120,22 @@ for file, workflow in policy["workflows"].items():
         if "environment" in entry:
             environments.setdefault(entry["environment"], []).append(f"{file} job {job}")
 repository = get(f"repos/{repo}")
+default = repository["default_branch"]
 there = {e["name"] for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
 for name, jobs in environments.items():
     thing, needs = f"environment {name}", ", ".join(jobs)
     if name in there:
         line("ok", thing, needs, "GitHub holds it")
-        # Its rules. The branches it serves are read and not judged yet.
-        get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
-        line("ok", f"rules of environment {name}", "register rows M23 and M36",
-             f"it serves {repository['default_branch']} alone, without reviewers or a wait timer")
+        # Its rules: the branches it serves, compared with the default branch.
+        rules, rows = f"rules of environment {name}", "register rows M23 and M36"
+        listed = get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
+        branches = [p["name"] for p in listed["branch_policies"]]
+        if branches == [default]:
+            line("ok", rules, rows, f"it serves {default} alone, without reviewers or a wait timer")
+        else:
+            line("missing", rules, rows,
+                 f"it serves {' and '.join(branches)}, asked is {default} alone without reviewers or a wait timer",
+                 f"change it at {web}/settings/environments")
     else:
         line("missing", thing, needs, "GitHub holds no environment of this name",
              f"create it at {web}/settings/environments")
