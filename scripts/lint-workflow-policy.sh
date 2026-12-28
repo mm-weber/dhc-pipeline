@@ -111,6 +111,15 @@
 # each name. The list tells whoever copies the repository which secrets to
 # set, and a name left in it after its last read asks for a secret that
 # nothing uses.
+# An environment is GitHub's named place for a job's secrets and rules.
+# GitHub keeps it as it keeps a secret, so the environment a job names is a
+# declared value too, `workflows.<file>.jobs.<job>.environment`. A job names
+# one as `environment: <name>` or as a map with `name:`, and the name is
+# taken from either form. A job that names one fails, naming the workflow,
+# the job and the environment, where its entry declares no environment or
+# it has no entry. So an environment is a third thing an entry may declare,
+# and may be all it declares: the entry that fails as declaring nothing is
+# now one with none of `runs-on`, `permissions` and `environment`.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -507,9 +516,11 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # 21.5, Req 7.10 as amended). An entry for a job the workflow does not
     # carry fails once, whatever it declares: a job renamed or removed leaves
     # its runner or permissions behind, and a reader would take them for a
-    # rule in force. An entry that declares neither `runs-on` nor
-    # `permissions` fails too: the schema admits `{}` since task 21.5, and an
-    # entry that declares nothing reads as if it held the job to something.
+    # rule in force. An entry that declares none of `runs-on`, `permissions`
+    # and `environment` fails too: the schema admits `{}` since task 21.5, and
+    # an entry that declares nothing reads as if it held the job to something.
+    # The environment is the third of them since task 32.2: a job that names
+    # one needs an entry for it, and may need it for nothing else.
     # An entry that names permissions asks the job for a block. Since task
     # 21.5 an entry may hold a runner alone, for a job that runs elsewhere
     # than the top-level `runner`, and then asks for none: the job inherits
@@ -519,8 +530,8 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         if job not in jobs:
             err(wf, f"declares job '{job}' in catalogue-policy.yaml under workflows.{wf}.jobs, but the workflow carries no such job")
             continue
-        if isinstance(entry, dict) and "runs-on" not in entry and "permissions" not in entry:
-            err(wf, f"job '{job}' has an entry under workflows.{wf}.jobs that declares neither a runner nor permissions")
+        if isinstance(entry, dict) and "runs-on" not in entry and "permissions" not in entry and "environment" not in entry:
+            err(wf, f"job '{job}' has an entry under workflows.{wf}.jobs that declares none of a runner, permissions and an environment")
             continue
         if not isinstance(entry, dict) or "permissions" not in entry:
             continue
@@ -558,6 +569,25 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                 err(wf, f"job '{job}' runs-on differs from its declaration in workflows.{wf}.jobs.{job}.runs-on: workflow says {spec['runs-on']!r}, declared {entry['runs-on']!r}")
         elif default_runner is not None and spec["runs-on"] != default_runner:
             err(wf, f"job '{job}' runs-on differs from the top-level runner in catalogue-policy.yaml: workflow says {spec['runs-on']!r}, declared {default_runner!r}")
+
+    # Environments (task 32.2, Req 7.10 as amended): an environment is
+    # GitHub's named place for a job's secrets and rules. GitHub keeps it and
+    # no file holds it, as with a secret, so whoever copies this repository
+    # reads in the policy file which ones to create. A job that names one
+    # must therefore have an entry under `workflows.<file>.jobs` that
+    # declares an environment, and fails by name where the entry declares
+    # none or the job has no entry. GitHub takes the name in two forms, the
+    # text `environment: <name>` and a map with `name:` (beside a `url:`),
+    # and it is read from either.
+    for job, spec in (doc.get("jobs") or {}).items():
+        if not isinstance(spec, dict):
+            continue
+        environment = spec.get("environment")
+        if isinstance(environment, dict):
+            environment = environment.get("name")
+        entry = decl_jobs.get(job)
+        if isinstance(environment, str) and environment and not (isinstance(entry, dict) and "environment" in entry):
+            err(wf, f"job '{job}' names environment '{environment}', which is not declared under workflows.{wf}.jobs.{job}.environment")
 
     # Secrets (task 32.2, Req 7.10 as amended): GitHub keeps a secret and no
     # file holds it, so whoever copies this repository reads in the policy

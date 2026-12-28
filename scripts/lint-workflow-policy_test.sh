@@ -1975,6 +1975,81 @@ else
   fi
 fi
 
+# 44 (task 32.2, Req 7.10 as amended; the track's FR-1): an environment is
+# GitHub's named place for a job's secrets and rules. GitHub keeps it, as it
+# keeps a secret, and no file holds it, so an environment that a job names is
+# a declared value too: the job's entry under `workflows.<file>.jobs` declares
+# it as `environment: <name>`. A job that names an environment its entry does
+# not declare fails, naming the workflow, the job and the environment. And an
+# entry that holds `environment` and nothing else is an entry: until this
+# case the lint refused it as one that declares neither a runner nor
+# permissions (case 18, run 3), and an environment is a third thing an entry
+# may declare. One case, two runs on one sandbox: a workflow site.yml of two
+# jobs that read no secret. Job deploy names its environment as a text,
+# `environment: production`; job publish names its own as a map of `name` and
+# `url`, the other form GitHub takes and the one rescan.yml's job page uses.
+# 1. The declaration holds an entry for each job, `environment: production`
+#    for deploy and `environment: pages` for publish, each entry that one key
+#    alone, and the tree passes. Before the lint admitted such an entry this
+#    run failed with two lines, each saying that the entry declares neither a
+#    runner nor permissions (slice 3 of task 32.2).
+# 2. deploy's entry goes from the declaration and publish's stays, and that
+#    is the only fault. The edit is read back as parsed YAML, so an edit that
+#    matched nothing fails the case. The run must end with 1 and print
+#    exactly one `::error` line, which holds the workflow, `job 'deploy'`,
+#    the environment's name and, at its end, the criterion; and nothing the
+#    run prints may hold publish or its environment, which is still declared.
+# An environment declared and not named, and a name that differs from the
+# declared one, are the next case's.
+fresh
+cat > "$SB/.github/workflows/site.yml" <<'EOF'
+name: site
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps: [{run: "true"}]
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps: [{run: "true"}]
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  site.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      deploy:
+        environment: production
+      publish:
+        environment: pages
+EOF
+t="an environment that a job names and its entry does not declare fails naming the workflow, the job and the environment, and an entry that holds an environment alone passes"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox whose two entries each declare their job's environment and nothing else does not pass: exit=$rc" "$out"
+else
+  sed -i '/^      deploy:$/,/^        environment: production$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["site.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "jobs": {"publish": {"environment": "pages"}}}'; then
+    fail "$t" "the sandbox edit did not go in: site.yml's declaration does not hold publish's entry alone under its jobs, beside its schedule and its permissions"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "site.yml" | grep -F "job 'deploy'" \
+      | grep -F "production" | grep -q "(Req 7\.10)$" \
+    && ! grep -qF -e "publish" -e "pages" <<<"$out"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

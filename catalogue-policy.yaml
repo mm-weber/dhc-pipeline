@@ -442,6 +442,9 @@ runner: ubuntu-latest
 # `secrets`, the list lint-workflow-policy.sh holds the workflow file to;
 # GitHub's own token is never listed, and a workflow whose jobs name none
 # leaves the key out (task 32.2, Req 7.10).
+# So is the environment a job names, as `environment` in the job's entry
+# under `jobs`, which a job may have for that alone; the lint names a job
+# that names one and has no entry declaring one (task 32.2, Req 7.10).
 workflows:
   build.yml:
     schedule: *build_cron # the literal trigger in build.yml, held equal here
@@ -493,9 +496,11 @@ workflows:
         permissions:
           pages: write # the catalogue page deployment (task 15.8, Req 6.61)
           id-token: write # the deployment API's OIDC token
+        environment: github-pages
       status-data:
         permissions:
           contents: read # its checkout; it pushes the status data with a deploy key (task 26.5, Req 6.71)
+        environment: status-data
       lifecycle-apply:
         permissions:
           contents: read # its checkout
