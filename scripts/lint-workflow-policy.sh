@@ -171,6 +171,16 @@
 # declares an environment for a job that names none fails, naming the job
 # and the declared name, since it tells whoever copies the repository to
 # create an environment that nothing uses.
+# An environment the lint cannot name fails whatever is declared, with one
+# line of its own that names the workflow and the job, and none of the
+# comparisons above is printed beside it. One such is a name that holds an
+# expression, `environment: ${{ inputs.target }}` or the same under `name:`
+# in a map: which environment the job runs in is decided when it runs, so
+# no declaration can say it, not even one that repeats the expression letter
+# for letter. The others give no name at all: an `environment:` key without
+# a value, a map without a `name:` or with an empty one, a value that is no
+# text. An expression elsewhere in the map, as in its `url:`, changes
+# nothing.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -706,6 +716,21 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # D3 direction: an entry that declares an environment for a job without
     # an `environment:` key fails too, as it tells a copy to create one that
     # nothing uses.
+    # A declaration can repeat a name only where the name is written out. One
+    # that holds an expression, as a plain value or under `name:`, is settled
+    # when the job runs: an entry could repeat the expression letter for
+    # letter and still not say where the job runs. So it fails before any
+    # comparison, whatever is declared, quoting what was written. And an
+    # `environment:` key that gives no name fails with a line of its own:
+    # one that stands without a value, a map without a `name:` or with an
+    # empty one, a value that is no text. That line too stands whatever is
+    # declared, and with nothing declared: the fault is in the workflow, and
+    # the line for an entry's environment that no job names would send the
+    # reader to the policy file. Each of these forms gives its one line and
+    # no comparison beside it. Only the name is looked at: an expression in
+    # the map's `url:` is no part of where the job runs. The secrets rules
+    # below ask for the key alone, so such a job's secrets are still held to
+    # its entry.
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
             continue
@@ -715,11 +740,16 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         entry = decl_jobs.get(job)
         declares = isinstance(entry, dict) and "environment" in entry
         if isinstance(environment, str) and environment:
-            if not declares:
+            if "${{" in environment:
+                err(wf, f"job '{job}' names its environment by an expression, {environment!r}: which environment the job runs in is decided when it runs, so no declaration can say it, and the name is to be written out")
+            elif not declares:
                 err(wf, f"job '{job}' names environment '{environment}', which is not declared under workflows.{wf}.jobs.{job}.environment")
             elif entry["environment"] != environment:
                 err(wf, f"job '{job}' environment differs from its declaration in workflows.{wf}.jobs.{job}.environment: workflow says {environment!r}, declared {entry['environment']!r}")
-        elif declares and "environment" not in spec:
+        elif "environment" in spec:
+            written = "no value" if spec["environment"] is None else repr(spec["environment"])
+            err(wf, f"job '{job}' has an environment key that holds no plain name, so no declaration can say which environment the job runs in: workflow says {written}")
+        elif declares:
             err(wf, f"job '{job}' names no environment, but workflows.{wf}.jobs.{job}.environment in catalogue-policy.yaml declares {entry['environment']!r}")
 
     # Secrets (task 32.2, Req 7.10 as amended): GitHub keeps a secret and no

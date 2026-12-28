@@ -2872,6 +2872,121 @@ else
   fi
 fi
 
+# 53 (task 32.2, Req 7.10 as amended; the track's FR-1): an environment the
+# lint cannot name. Cases 44 and 45 hold a job's environment to its entry
+# where it is a plain name. Three forms give no plain name: a name given by
+# an expression, `environment: ${{ inputs.target }}`, which says where the
+# job runs only once it runs; an `environment:` key without a value; and an
+# `environment:` map without a `name:` key. No declaration can say which
+# environment such a job runs in, so each fails whatever is declared, with
+# one line that names the workflow and the job. Until this case the first
+# passed wherever the declaration repeated the expression letter for letter,
+# because the two were compared as texts, and the other two passed in
+# silence. One sandbox: a workflow place.yml whose one job, push, reads no
+# secret, with an entry that declares its environment. Five runs:
+# 1. The job names the environment status, a plain name, and its entry
+#    declares status. The tree passes: a plain name is not refused.
+# 2. The job's line becomes `environment: ${{ inputs.target }}` and the
+#    entry declares the same text. One `::error` line, which holds the
+#    workflow, `job 'push'`, the text `inputs.target` and, at its end, the
+#    criterion. Before the lint knew an expression for no name this run
+#    passed (slice 12 of task 32.2).
+# 3. The job's key stands without a value and the entry declares status
+#    again. One `::error` line and no more, which holds the workflow,
+#    `job 'push'`, the word environment and the criterion at its end. One
+#    fault is one line: no second line saying that the declared environment
+#    is not named (case 45) stands beside it.
+# 4. The job's key holds a map without a name,
+#    `environment: {url: https://example.org}`, the entry as before. One
+#    `::error` line and no more, with the same four parts.
+# 5. The entry goes from the declaration and the map without a name stays.
+#    The same one line still stands: the fault is the job's, whatever is
+#    declared for it, and so with nothing declared too. A lint that only
+#    widened case 45's line to the forms of runs 3 and 4 passes those two
+#    runs and prints nothing here.
+# The job and its entry are read back as parsed YAML in every run before
+# the lint is judged. Seen in a fake repository, each failing the run named:
+# a lint that lacks the expression (run 2), the key without a value (run 3)
+# or the map without a name (run 4), each with exit 0; one that prints case
+# 45's line beside its own (run 3); one that prints case 45's line and none
+# of its own for the forms of runs 3 and 4 (run 5, exit 0); one whose line
+# names no job (run 2); and one that refuses every environment, the plain
+# name too (run 1).
+place_is() {  # place_is <job push's environment> <its declared environment>, each as Python: true when place.yml's jobs and its declaration, as parsed, hold them
+  reads_as "$SB/.github/workflows/place.yml" 'y["jobs"] == {"push": {"runs-on": "ubuntu-latest", "environment": '"$1"', "steps": [{"run": "scripts/push.sh"}]}}' \
+    && reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["place.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "jobs": {"push": {"environment": '"$2"'}}}'
+}
+push_line() {  # push_line <text>: true when $out holds one ::error line and no more, and it holds place.yml, job 'push' and that text and ends with the criterion
+  [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] && grep '^::error' <<<"$out" | grep -F "place.yml" | grep -F "job 'push'" | grep -F -e "$1" | grep -q "(Req 7\.10)$"
+}
+fresh
+cat > "$SB/.github/workflows/place.yml" <<'EOF'
+name: place
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    environment: status
+    steps:
+      - run: scripts/push.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  place.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      push:
+        environment: status
+EOF
+t="an environment that is no plain name fails whatever is declared, naming the workflow and the job: a name given by an expression, though the declaration repeats it letter for letter, a key without a value and a map without a name, one line each, the last also where nothing is declared for the job; a plain name, declared, passes"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! place_is '"status"' '"status"'; then
+  fail "$t" "run 1: the sandbox is not as written: place.yml's job push or its entry, read as parsed YAML, differs"
+elif [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose job names the environment status, declared at its entry, does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^    environment: status$/    environment: ${{ inputs.target }}/' "$SB/.github/workflows/place.yml"
+  sed -i 's/^        environment: status$/        environment: "${{ inputs.target }}"/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! place_is '"${{ inputs.target }}"' '"${{ inputs.target }}"'; then
+    fail "$t" "run 2: the sandbox edits did not go in: job push's environment and its declared environment are not both the text \${{ inputs.target }}"
+  elif [ "$rc" -ne 1 ] || ! push_line 'inputs.target'; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i 's/^    environment: .*$/    environment:/' "$SB/.github/workflows/place.yml"
+    sed -i 's/^        environment: .*$/        environment: status/' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! place_is 'None' '"status"'; then
+      fail "$t" "run 3: the sandbox edits did not go in: job push's environment key does not stand without a value, or its entry does not declare status"
+    elif [ "$rc" -ne 1 ] || ! push_line 'environment'; then
+      fail "$t" "run 3: exit=$rc" "$out"
+    else
+      sed -i 's|^    environment:$|    environment: {url: https://example.org}|' "$SB/.github/workflows/place.yml"
+      out=$("$LINT" "$SB" 2>&1); rc=$?
+      if ! place_is '{"url": "https://example.org"}' '"status"'; then
+        fail "$t" "run 4: the sandbox edit did not go in: job push's environment is not a map that holds a url and no name, or its entry does not declare status"
+      elif [ "$rc" -ne 1 ] || ! push_line 'environment'; then
+        fail "$t" "run 4: exit=$rc" "$out"
+      else
+        sed -i '/^  place\.yml:$/,$ { /^    jobs:$/d; /^      push:$/d; /^        environment: status$/d }' "$SB/catalogue-policy.yaml"
+        out=$("$LINT" "$SB" 2>&1); rc=$?
+        if ! reads_as "$SB/.github/workflows/place.yml" 'y["jobs"] == {"push": {"runs-on": "ubuntu-latest", "environment": {"url": "https://example.org"}, "steps": [{"run": "scripts/push.sh"}]}}' \
+          || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["place.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+          fail "$t" "run 5: the sandbox edit did not go in: place.yml's declaration still holds an entry for job push, or the job's environment is no longer the map without a name"
+        elif [ "$rc" -eq 1 ] && push_line 'environment'; then
+          pass "$t"
+        else
+          fail "$t" "run 5: exit=$rc" "$out"
+        fi
+      fi
+    fi
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
