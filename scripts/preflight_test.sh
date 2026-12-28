@@ -494,5 +494,32 @@ expect_line "in place of main: the environment itself is still ok" "$STATUS_LINE
 expect_line "in place of main: the other environment's rules are still ok" "$PAGES_RULES_LINE"
 expect_rc "in place of main: result 1" 1
 
+# 7: an environment that serves every branch, the state GitHub creates one
+# in, and in a second run one that serves protected branches. What it serves
+# stands in its entry of the environments answer (`deployment_branch_policy`:
+# null, or `protected_branches` true), and its list of branches is read only
+# while `custom_branch_policies` is true. That list stays on file as in the
+# base state, main alone: a command that reads it whatever the entry says
+# would call these rules ok. The other environment's list is still read, its
+# rules are still ok, and the result is 1.
+begin "7 an environment that serves every branch"
+edit_answer repos/acme/cat/environments anon '(.environments[] | select(.name == "status-data")) |= (.deployment_branch_policy = null | .protection_rules |= map(select(.type != "branch_policy")))'
+run
+expect_line "every branch: missing, naming what it serves, what is asked and the place" "missing   rules of environment status-data (register rows M23 and M36): it serves every branch, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "every branch: no ok line for its rules" "rules of environment status-data" ok
+expect_no_read "every branch: its list of branches is not read" "$STATUS_BRANCHES"
+expect_read "every branch: the other environment's list is still read once, without the token" "$PAGES_BRANCHES?per_page=100" none
+expect_line "every branch: the other environment's rules are still ok" "$PAGES_RULES_LINE"
+expect_rc "every branch: result 1" 1
+base
+edit_answer repos/acme/cat/environments anon '(.environments[] | select(.name == "status-data")).deployment_branch_policy = {"protected_branches": true, "custom_branch_policies": false}'
+run
+expect_line "protected branches: missing, naming what it serves, what is asked and the place" "missing   rules of environment status-data (register rows M23 and M36): it serves protected branches, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "protected branches: no ok line for its rules" "rules of environment status-data" ok
+expect_no_read "protected branches: its list of branches is not read" "$STATUS_BRANCHES"
+expect_read "protected branches: the other environment's list is still read once, without the token" "$PAGES_BRANCHES?per_page=100" none
+expect_line "protected branches: the other environment's rules are still ok" "$PAGES_RULES_LINE"
+expect_rc "protected branches: result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

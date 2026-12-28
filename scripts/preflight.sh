@@ -35,12 +35,14 @@
 # The rules of each environment GitHub holds, directly after that
 # environment's line. Asked (register rows M23 and M36): it serves the
 # repository's default branch alone, has no reviewer and no wait timer.
-# Judged today are the branches GitHub lists for it, compared with the
-# default branch as GitHub answers it: `ok` when the list is that branch
-# alone; otherwise `missing`, naming the branches it serves, joined with
-# ` and `, what is asked and the place where a person changes it. Not judged
-# yet: reviewers, a wait timer, and an environment that serves every branch
-# or protected branches (each is one line, wrapped here):
+# Judged today is which branches it serves. Its entry in the environments
+# answer says so: every branch (`deployment_branch_policy` null), protected
+# branches (`protected_branches` true), or a list of its own, and that list
+# is read then and only then. `ok` when the list is the default branch
+# alone, as GitHub answers it; otherwise `missing`, naming what it serves
+# (`every branch`, `protected branches`, or the listed names joined with
+# ` and `), what is asked and the place where a person changes it. Not judged
+# yet: reviewers and a wait timer (each is one line, wrapped here):
 #
 #   ok        rules of environment github-pages (register rows M23 and M36):
 #             it serves main alone, without reviewers or a wait timer
@@ -54,8 +56,9 @@
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its
 # `default_branch`), `environments?per_page=100` and, for each environment
-# GitHub holds, `environments/<name>/deployment-branch-policies?per_page=100`.
-# Of a list the first 100 entries are read. Each read is a GET with `Accept:
+# GitHub holds with a list of branches of its own,
+# `environments/<name>/deployment-branch-policies?per_page=100`. Of a list
+# the first 100 entries are read. Each read is a GET with `Accept:
 # application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
 # `User-Agent: dhc-pipeline preflight`. GitHub shows the secrets' names to no
 # reader without a token, so that read carries the token of GH_TOKEN as
@@ -121,20 +124,30 @@ for file, workflow in policy["workflows"].items():
             environments.setdefault(entry["environment"], []).append(f"{file} job {job}")
 repository = get(f"repos/{repo}")
 default = repository["default_branch"]
-there = {e["name"] for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
+there = {e["name"]: e for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
 for name, jobs in environments.items():
     thing, needs = f"environment {name}", ", ".join(jobs)
     if name in there:
         line("ok", thing, needs, "GitHub holds it")
-        # Its rules: the branches it serves, compared with the default branch.
+        # Its rules: what it serves, compared with the default branch alone.
+        # Its entry says every branch, protected branches or a list of its
+        # own; that list is read only where the entry names one.
         rules, rows = f"rules of environment {name}", "register rows M23 and M36"
-        listed = get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
-        branches = [p["name"] for p in listed["branch_policies"]]
+        policy = there[name]["deployment_branch_policy"]
+        branches = None
+        if policy is None:
+            serves = "every branch"
+        elif policy["protected_branches"]:
+            serves = "protected branches"
+        else:
+            listed = get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
+            branches = [p["name"] for p in listed["branch_policies"]]
+            serves = " and ".join(branches)
         if branches == [default]:
             line("ok", rules, rows, f"it serves {default} alone, without reviewers or a wait timer")
         else:
             line("missing", rules, rows,
-                 f"it serves {' and '.join(branches)}, asked is {default} alone without reviewers or a wait timer",
+                 f"it serves {serves}, asked is {default} alone without reviewers or a wait timer",
                  f"change it at {web}/settings/environments")
     else:
         line("missing", thing, needs, "GitHub holds no environment of this name",
