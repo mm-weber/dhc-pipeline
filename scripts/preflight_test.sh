@@ -1310,5 +1310,26 @@ run
 expect_after "release.page false: the line is there all the same, directly after the issues line" "$ISSUES_LINE" "$ALERTS_LINE"
 expect_rc "release.page false: result 0" 0
 
+# 33: Dependabot alerts off. GitHub answers the alerts read, sent with the
+# token, with 404: its published description 1.1.4 says of that status "Not
+# Found if repository is not enabled with vulnerability alerts" and gives it
+# no body of its own, so the body here is that of the measured 404 on file
+# (pages.anon.json) with the documentation address the description names for
+# this read. A 404 is this read's answer for "off", no failure: the line says
+# missing, that they are off, and where a person switches them on, in the
+# alerts line's place directly after the page line. The read is sent once,
+# with the token; no line calls the alerts ok, standard error holds no
+# traceback, and the result is 1.
+begin "33 Dependabot alerts off"
+ALERTS_OFF="missing   Dependabot alerts (Req 3.14): they are off; switch them on at https://github.com/acme/cat/settings/security_analysis"
+answer "$ALERTS" token 404 '{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/repos/repos#check-if-vulnerability-alerts-are-enabled-for-a-repository", "status": "404"}' 'content-type: application/json; charset=utf-8'
+run
+expect_line "missing, they are off, and the place to switch them on" "$ALERTS_OFF"
+expect_after "the line stands directly after the page line" "$PAGE_LINE" "$ALERTS_OFF"
+expect_no_line "no ok line for the alerts" "Dependabot alerts" ok
+expect_read "the alerts read once, with the token" "$ALERTS" present
+expect_no_text "no traceback on standard error" err 'Traceback'
+expect_rc "result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

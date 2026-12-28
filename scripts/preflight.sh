@@ -206,14 +206,19 @@
 #             "GitHub Actions"; set it at <web>/settings/pages
 #
 # Dependabot alerts, always, whatever the switches say: GitHub answers the
-# read `vulnerability-alerts` with a status and no body, and `ok` is the
-# status 204, which says they are on. Any other status has no line yet; a
-# 404, GitHub's answer while they are off, ends the run with Python's error
-# for a failed read, as every failed read does today:
+# read `vulnerability-alerts` with a status. `ok` is the status 204, which
+# says they are on; `missing` is the status 404, which says they are off,
+# and then the line ends with the place where a person switches them on.
+# Another success status has no line yet (each is one line, wrapped here):
 #
 #   ok        Dependabot alerts (Req 3.14): they are on
+#   missing   Dependabot alerts (Req 3.14): they are off; switch them on at
+#             <web>/settings/security_analysis
 #
-# Results: 0 when every line is `ok`, 1 when at least one is `missing`.
+# Results: 0 when every line is `ok`, 1 when at least one is `missing`. A
+# read that GitHub answers with an error status has no line yet: the run
+# ends there with a Python error. The one exception is the 404 of the alerts
+# read, which is an answer.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
@@ -249,7 +254,7 @@ API="${DHC_GITHUB_API:-https://api.github.com}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 python3 - "$REPO" "$ROOT" "$API" "$HERE" <<'PY'
-import glob, json, os, subprocess, sys, tempfile, urllib.request
+import glob, json, os, subprocess, sys, tempfile, urllib.error, urllib.request
 import yaml
 
 repo, root, api, here = sys.argv[1:5]
@@ -263,7 +268,9 @@ scripts_env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GIT
 
 def read(path, token=False):
     """One read: the answer's status and its body parsed, None for a 204, which
-    has no body. The token goes along only where asked."""
+    has no body. An answer with an error status is handed back too, as its
+    status and None: its body is not read. The token goes along only where
+    asked."""
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -272,12 +279,18 @@ def read(path, token=False):
     if token:
         headers["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
     req = urllib.request.Request(f"{api}/{path}", headers=headers)
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return r.status, None if r.status == 204 else json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, None if r.status == 204 else json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, None
 
 def get(path, token=False):
-    """The body of one read."""
-    return read(path, token)[1]
+    """The body of one read. An error status has no line and ends the run."""
+    status, body = read(path, token)
+    if not 200 <= status < 300:
+        raise RuntimeError(f"{path}: GitHub answered with the status {status}, which has no line")
+    return body
 
 def line(state, thing, needs, holds, place=None):
     """One line; a missing thing's ends with the place where a person sets it."""
@@ -485,11 +498,17 @@ if switch("page") == "true":
             line("missing", thing, needs, f'GitHub builds it from the branch {branch}, asked is "GitHub Actions"',
                  f"set it at {web}/settings/pages")
 
-# Dependabot alerts, always: GitHub answers this read with a status and no
-# body, 204 while they are on.
+# Dependabot alerts, always: GitHub answers this read with a status, 204
+# while they are on and 404 while they are off. Any other error status has
+# no line and ends the run, as it does for the other reads.
+thing, needs = "Dependabot alerts", "Req 3.14"
 status, _ = read(f"repos/{repo}/vulnerability-alerts", token=True)
 if status == 204:
-    line("ok", "Dependabot alerts", "Req 3.14", "they are on")
+    line("ok", thing, needs, "they are on")
+elif status == 404:
+    line("missing", thing, needs, "they are off", f"switch them on at {web}/settings/security_analysis")
+elif not 200 <= status < 300:
+    raise RuntimeError(f"vulnerability-alerts: GitHub answered with the status {status}, which has no line")
 
 sys.exit(1 if "missing" in states else 0)
 PY
