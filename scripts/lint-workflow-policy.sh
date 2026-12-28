@@ -119,7 +119,13 @@
 # the job and the environment, where its entry declares no environment or
 # it has no entry. So an environment is a third thing an entry may declare,
 # and may be all it declares: the entry that fails as declaring nothing is
-# now one with none of `runs-on`, `permissions` and `environment`.
+# now one with none of `runs-on`, `permissions` and `environment`. The name
+# a job names is held equal to its entry's, as written, as a runner is: a
+# name that differs fails with one line that holds both, and never the map
+# the job's name stood in. The other direction holds too: an entry that
+# declares an environment for a job that names none fails, naming the job
+# and the declared name, since it tells whoever copies the repository to
+# create an environment that nothing uses.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -579,6 +585,13 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # none or the job has no entry. GitHub takes the name in two forms, the
     # text `environment: <name>` and a map with `name:` (beside a `url:`),
     # and it is read from either.
+    # The name is held equal to the entry's, as written, the rule a runner
+    # is held to: an entry that declares another name tells a copy to create
+    # the wrong environment. One line for a difference, holding both names;
+    # the job's side is the name alone, never the map it stood in. And the
+    # D3 direction: an entry that declares an environment for a job without
+    # an `environment:` key fails too, as it tells a copy to create one that
+    # nothing uses.
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
             continue
@@ -586,8 +599,14 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         if isinstance(environment, dict):
             environment = environment.get("name")
         entry = decl_jobs.get(job)
-        if isinstance(environment, str) and environment and not (isinstance(entry, dict) and "environment" in entry):
-            err(wf, f"job '{job}' names environment '{environment}', which is not declared under workflows.{wf}.jobs.{job}.environment")
+        declares = isinstance(entry, dict) and "environment" in entry
+        if isinstance(environment, str) and environment:
+            if not declares:
+                err(wf, f"job '{job}' names environment '{environment}', which is not declared under workflows.{wf}.jobs.{job}.environment")
+            elif entry["environment"] != environment:
+                err(wf, f"job '{job}' environment differs from its declaration in workflows.{wf}.jobs.{job}.environment: workflow says {environment!r}, declared {entry['environment']!r}")
+        elif declares and "environment" not in spec:
+            err(wf, f"job '{job}' names no environment, but workflows.{wf}.jobs.{job}.environment in catalogue-policy.yaml declares {entry['environment']!r}")
 
     # Secrets (task 32.2, Req 7.10 as amended): GitHub keeps a secret and no
     # file holds it, so whoever copies this repository reads in the policy

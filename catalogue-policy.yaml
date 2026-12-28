@@ -443,8 +443,9 @@ runner: ubuntu-latest
 # GitHub's own token is never listed, and a workflow whose jobs name none
 # leaves the key out (task 32.2, Req 7.10).
 # So is the environment a job names, as `environment` in the job's entry
-# under `jobs`, which a job may have for that alone; the lint names a job
-# that names one and has no entry declaring one (task 32.2, Req 7.10).
+# under `jobs`, which a job may have for that alone; the lint holds the two
+# equal in both directions, a name the job names and the entry lacks and a
+# name the entry declares and the job does not name (task 32.2, Req 7.10).
 workflows:
   build.yml:
     schedule: *build_cron # the literal trigger in build.yml, held equal here

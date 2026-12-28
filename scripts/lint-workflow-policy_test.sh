@@ -2050,6 +2050,102 @@ else
   fi
 fi
 
+# 45 (task 32.2, Req 7.10 as amended; the track's FR-1): the other direction
+# of case 44, and the difference. An entry that declares an environment its
+# job does not name tells whoever copies the repository to create one that
+# nothing uses, and an entry that declares another name than its job uses
+# tells them to create the wrong one. Each fails with one line that names the
+# workflow, the job and both sides: the declared name, and the name the job
+# uses or that it uses none. Case 44's sandbox, built by a function because
+# run 3 starts from it again: site.yml, whose job deploy names production as
+# a text and whose job publish names pages inside a map of `name` and `url`,
+# each with an entry that declares its job's environment. Three runs:
+# 1. As built, the tree passes.
+# 2. publish's entry declares staging where its job names pages, and that is
+#    the only fault. One `::error` line, which holds the workflow,
+#    `job 'publish'`, both names and, at its end, the criterion. The job's
+#    name stands inside the map, so this run shows that the lint takes it out
+#    of there: the line holds pages, and it holds nothing else of the map, no
+#    brace, no `'name'` and no page_url, as a lint that printed the map as it
+#    is would. Nothing the run prints may hold deploy or its environment,
+#    which is declared as it is named.
+# 3. From the sandbox as built again: the `environment:` line goes from the
+#    workflow's job deploy, and its entry still declares production. One
+#    `::error` line, which holds the workflow, `job 'deploy'`, the declared
+#    name and, at its end, the criterion.
+# Each edit is read back as parsed YAML before the lint is judged, and with
+# it that publish's environment is a map whose name is pages. A lint that
+# took a map for no environment named cannot pass: once it holds run 3, it
+# refuses publish's entry in run 1. Seen in a fake repository, each failing
+# the run named: that lint (run 1), one that compares the map with the
+# declared name (run 1), one that prints the map (run 2), one that holds the
+# difference and not the missing name (run 3) and the reverse (run 2), and
+# one that reports a difference as two lines, one for each direction (run 2).
+site_sandbox() {  # site_sandbox: fresh, plus site.yml and its declaration, each of the two jobs with an entry that declares the environment it names
+  fresh
+  cat > "$SB/.github/workflows/site.yml" <<'EOF'
+name: site
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps: [{run: "true"}]
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: pages
+      url: ${{ steps.upload.outputs.page_url }}
+    steps: [{run: "true"}]
+EOF
+  cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  site.yml:
+    schedule: null
+    permissions:
+      contents: read
+    jobs:
+      deploy:
+        environment: production
+      publish:
+        environment: pages
+EOF
+}
+publish_in_a_map='y["jobs"]["publish"]["environment"] == {"name": "pages", "url": "${{ steps.upload.outputs.page_url }}"}'
+t="an environment that an entry declares and its job does not name, or names by another name, fails naming the workflow, the job and both sides"
+site_sandbox
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose two entries each declare the environment their job names does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^        environment: pages$/        environment: staging/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["site.yml"]["jobs"] == {"deploy": {"environment": "production"}, "publish": {"environment": "staging"}}' \
+    || ! reads_as "$SB/.github/workflows/site.yml" "$publish_in_a_map and y['jobs']['deploy']['environment'] == 'production'"; then
+    fail "$t" "run 2: the sandbox edit did not go in: publish's entry does not declare staging beside deploy's production, or the workflow's jobs do not name pages in a map and production"
+  elif ! { [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "site.yml" | grep -F "job 'publish'" | grep -F "staging" | grep -F "pages" \
+      | grep -vF -e "page_url" -e "{" -e "'name'" | grep -q "(Req 7\.10)$" \
+    && ! grep -qF -e "deploy" -e "production" <<<"$out"; }; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    site_sandbox
+    sed -i '/^    environment: production$/d' "$SB/.github/workflows/site.yml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! reads_as "$SB/.github/workflows/site.yml" "$publish_in_a_map and y['jobs']['deploy'] == {'runs-on': 'ubuntu-latest', 'steps': [{'run': 'true'}]}" \
+      || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["site.yml"]["jobs"] == {"deploy": {"environment": "production"}, "publish": {"environment": "pages"}}'; then
+      fail "$t" "run 3: the sandbox edit did not go in: the workflow's job deploy still names an environment or publish's moved, or the two entries are not as built"
+    elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+      && grep '^::error' <<<"$out" | grep -F "site.yml" | grep -F "job 'deploy'" | grep -F "production" | grep -q "(Req 7\.10)$"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc" "$out"
+    fi
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
