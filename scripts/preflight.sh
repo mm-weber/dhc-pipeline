@@ -41,8 +41,11 @@
 # is read then and only then. `ok` when the list is the default branch
 # alone, as GitHub answers it; otherwise `missing`, naming what it serves
 # (`every branch`, `protected branches`, or the listed names joined with
-# ` and `), what is asked and the place where a person changes it. Not judged
-# yet: reviewers and a wait timer (each is one line, wrapped here):
+# ` and `), what is asked and the place where a person changes it. The list
+# holds branches and tags alike: an entry of `type` tag is printed as
+# `tag <name>` and is no branch, whatever its name; an entry without a
+# `type` is a branch. Not judged yet: reviewers and a wait timer (each is
+# one line, wrapped here):
 #
 #   ok        rules of environment github-pages (register rows M23 and M36):
 #             it serves main alone, without reviewers or a wait timer
@@ -134,16 +137,19 @@ for name, jobs in environments.items():
         # own; that list is read only where the entry names one.
         rules, rows = f"rules of environment {name}", "register rows M23 and M36"
         policy = there[name]["deployment_branch_policy"]
-        branches = None
+        listed = None
         if policy is None:
             serves = "every branch"
         elif policy["protected_branches"]:
             serves = "protected branches"
         else:
-            listed = get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
-            branches = [p["name"] for p in listed["branch_policies"]]
-            serves = " and ".join(branches)
-        if branches == [default]:
+            # The list holds branches and tags alike, told apart by `type`
+            # alone; an entry without one is a branch.
+            answer = get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
+            listed = [f"tag {p['name']}" if p.get("type") == "tag" else p["name"]
+                      for p in answer["branch_policies"]]
+            serves = " and ".join(listed)
+        if listed == [default]:
             line("ok", rules, rows, f"it serves {default} alone, without reviewers or a wait timer")
         else:
             line("missing", rules, rows,

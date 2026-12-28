@@ -521,5 +521,27 @@ expect_read "protected branches: the other environment's list is still read once
 expect_line "protected branches: the other environment's rules are still ok" "$PAGES_RULES_LINE"
 expect_rc "protected branches: result 1" 1
 
+# 51: a listed policy of type tag. GitHub's list holds branch and tag
+# policies alike and tells them apart by `type` alone, so a tag named as the
+# default branch is not the default branch, and a tag is printed as
+# `tag <name>`. Two runs: the one listed policy turned into a tag of the name
+# main, then the branch main with a tag policy beside it. The entry's shape
+# is that of GitHub's published description 1.1.4: schema
+# `deployment-branch-policy` (`type` is `branch` or `tag`) and its example
+# `deployment-branch-policy-single-tag` (id 364663, name v1, type tag), here
+# with the name v* and without `node_id`, as in the measured lists.
+begin "51 a policy of type tag"
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies[0].type = "tag"'
+run
+expect_line "a tag named main: missing, printed as a tag" "missing   rules of environment status-data (register rows M23 and M36): it serves tag main, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "a tag named main: no ok line for its rules" "rules of environment status-data" ok
+expect_rc "a tag named main: result 1" 1
+base
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies += [{"id": 364663, "name": "v*", "type": "tag"}] | .total_count = (.branch_policies | length)'
+run
+expect_line "a tag beside main: missing, the branch as its name and the tag as a tag" "missing   rules of environment status-data (register rows M23 and M36): it serves main and tag v*, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
+expect_no_line "a tag beside main: no ok line for its rules" "rules of environment status-data" ok
+expect_rc "a tag beside main: result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
