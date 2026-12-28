@@ -1910,6 +1910,71 @@ else
   fi
 fi
 
+# 43 (task 32.2, Req 7.10 as amended; the track's FR-1): the other direction
+# of case 42. A name left in `workflows.<file>.secrets` after its last read
+# is gone from the workflow tells whoever copies the repository to set a
+# secret that nothing uses, so a listed secret that no job of the workflow
+# names is refused, naming the workflow and the secret. One case, two runs
+# on one sandbox: case 42's workflow, deploy.yml, whose one job, upload,
+# names no environment and reads `secrets.DEPLOY_TOKEN` in a step's `env:`
+# block.
+# 1. The declaration lists DEPLOY_TOKEN alone, and the tree passes.
+# 2. The list gains STALE_TOKEN, a name no job reads, and that is the only
+#    fault. The edit is read back as parsed YAML, so an edit that matched
+#    nothing fails the case. The run must end with 1 and print exactly one
+#    `::error` line, which holds the workflow and the name and, at its end,
+#    the criterion. Whether DEPLOY_TOKEN stands on that line too is not
+#    asserted: a message may list what the jobs do name.
+# What makes run 2 sharp: the workflow mentions STALE_TOKEN twice and reads
+# it nowhere, as case 42's mentions are no reads. Once in a commented-out
+# line that carries a whole expression, and once as words of a run text
+# outside any expression, in a text that holds an expression of its own. A
+# lint that took either mention for a read would find the name in use and
+# pass run 2. Each was seen doing so in a fake repository: a lint that
+# searched the file's text, one that searched every text of the job, and one
+# that searched a whole text that holds an expression.
+fresh
+cat > "$SB/.github/workflows/deploy.yml" <<'EOF'
+name: deploy
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          # OLD_TOKEN: ${{ secrets.STALE_TOKEN }}
+        run: |
+          echo "run ${{ github.run_id }}: secrets.STALE_TOKEN is read no longer"
+          scripts/upload.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  deploy.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [DEPLOY_TOKEN]
+EOF
+t="a secret that workflows.<file>.secrets lists and no job of the workflow names fails naming the workflow and the secret"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox whose declaration lists the one secret its job reads does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^    secrets: \[DEPLOY_TOKEN\]$/    secrets: [DEPLOY_TOKEN, STALE_TOKEN]/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["deploy.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "secrets": ["DEPLOY_TOKEN", "STALE_TOKEN"]}'; then
+    fail "$t" "the sandbox edit did not go in: deploy.yml's declaration does not list DEPLOY_TOKEN and STALE_TOKEN beside its schedule and its permissions"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "deploy.yml" | grep -F "STALE_TOKEN" | grep -q "(Req 7\.10)$"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

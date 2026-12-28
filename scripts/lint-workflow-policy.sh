@@ -105,7 +105,12 @@
 # never asked for. Each other secret that a job names and the list lacks
 # fails, naming the workflow, the job and the secret. A job that names an
 # environment is passed over: its secrets are declared with that
-# environment, at the job's own entry, and not in this list.
+# environment, at the job's own entry, and not in this list. The other
+# direction holds too: a name the list holds that no job without an
+# environment names fails, naming the workflow and the secret, one line for
+# each name. The list tells whoever copies the repository which secrets to
+# set, and a name left in it after its last read asks for a secret that
+# nothing uses.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -564,14 +569,27 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # over here: its secrets are declared with that environment, at its own
     # entry under `jobs`, and not in this list. An absent list and a null or
     # empty one all read as no secrets declared.
+    # The D3 direction again: a name the list holds that none of the jobs
+    # read here names fails too, one line for each name. The list is what a
+    # copy of the repository is told to set, so a name left in it after its
+    # last read asks for a secret that nothing uses. GITHUB_TOKEN written
+    # into the list is such a name: it is dropped from what a job names, so
+    # no job is ever counted as naming it.
     decl_secrets = decl.get("secrets") or []
+    job_secrets = set()
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict) or "environment" in spec:
             continue
         for name in secrets_named(spec):
-            if name != "GITHUB_TOKEN" and name not in decl_secrets:
+            if name == "GITHUB_TOKEN":
+                continue
+            job_secrets.add(name)
+            if name not in decl_secrets:
                 listed = ", ".join(f"'{k}'" for k in decl_secrets) or "none"
                 err(wf, f"job '{job}' names secret '{name}', which is not declared under workflows.{wf}.secrets (declared secrets: {listed})")
+    for name in dict.fromkeys(decl_secrets):
+        if name not in job_secrets:
+            err(wf, f"declares secret '{name}' under workflows.{wf}.secrets in catalogue-policy.yaml, but no job of the workflow without an environment names it")
 
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
