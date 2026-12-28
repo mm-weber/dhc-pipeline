@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # lint-workflow-policy.sh [root]: compare every workflow's schedule cron,
-# workflow_dispatch inputs, top-level `env:` block, permissions blocks and
-# each job's runner against catalogue-policy.yaml's `workflows:` declarations
-# and its top-level `runner` (Req 7.10). GitHub reads schedule triggers and
-# permissions only as literal workflow YAML, so this lint is what binds the
-# literals to the one committed home of declared values (Req 7.7); each
-# mismatch fails by name.
+# workflow_dispatch inputs, top-level `env:` block, permissions blocks, each
+# job's runner and environment and the secrets the workflow names against
+# catalogue-policy.yaml's `workflows:` declarations and its top-level `runner`
+# (Req 7.10). GitHub reads schedule triggers and permissions only as literal
+# workflow YAML, so this lint is what binds the literals to the one committed
+# home of declared values (Req 7.7); each mismatch fails by name.
 #
 # Both directions, since review D3 (2026-09-09): a cron or permissions block
 # present in a workflow must match its declaration exactly, every workflow
@@ -112,25 +112,25 @@
 # writes. `GITHUB_TOKEN` is GitHub's own token, made for each run, and is
 # never asked for, in any spelling. Each other secret that a job names and
 # the list lacks fails, naming the workflow, the job and the secret. A job
-# that names an environment has the secrets it names declared with that
-# environment, at the job's own entry, and not in this list, under
-# `workflows.<file>.jobs.<job>.secrets`: each one that entry lacks fails,
-# naming the workflow, the job and the secret. Where the workflow's list
-# holds such a name, that one line says so and names both keys, and the
-# list's own line for a name nobody reads is not printed beside it: the name
-# stands in the wrong place, it is not left behind. What a job with an
-# environment names never counts as a read of the workflow's list. The
+# with an `environment:` key, whatever the key holds, has the secrets it
+# names declared as its environment's, at the job's own entry and not in this
+# list, under `workflows.<file>.jobs.<job>.secrets`: each one that entry
+# lacks fails, naming the workflow, the job and the secret. Where the
+# workflow's list holds such a name, that one line says so and names both
+# keys, and the list's own line for a name nobody reads is not printed beside
+# it: the name stands in the wrong place, it is not left behind. What a job
+# with that key names never counts as a read of the workflow's list. The
 # other direction holds for that list too: a name it holds that no job
-# without an environment names fails, naming the workflow and the secret,
-# one line for each name. The list tells whoever copies the repository
-# which secrets to set, and a name left in it after its last read asks for
-# a secret that nothing uses. An entry's list is held the same way: a name
-# it holds that its job does not name fails, naming the workflow, the job,
-# the secret and the list's key, one line for each name. And an entry that
-# holds `secrets` for a job without an `environment:` key fails once,
-# whatever the list holds: an entry's secrets are those of the environment
-# its job names, so that list belongs to no environment, and such a job has
-# its secrets in the workflow's list.
+# without that key names, and no text outside the jobs, fails, naming the
+# workflow and the secret, one line for each name. The list tells whoever
+# copies the repository which secrets to set, and a name left in it after its
+# last read asks for a secret that nothing uses. An entry's list is held the
+# same way: a name it holds that its job does not name fails, naming the
+# workflow, the job, the secret and the list's key, one line for each name.
+# And an entry that holds `secrets` for a job without an `environment:` key
+# fails once, whatever the list holds: an entry's secrets are those of the
+# environment its job names, so that list belongs to no environment, and such
+# a job has its secrets in the workflow's list.
 # A text of the workflow outside its `jobs` key is read as a job's texts
 # are: the top-level `env:` block, `run-name:`, `concurrency:` and whatever
 # else stands there. A secret named there belongs to no job, so it is held
@@ -168,9 +168,9 @@
 # a job names is held equal to its entry's, as written, as a runner is: a
 # name that differs fails with one line that holds both, and never the map
 # the job's name stood in. The other direction holds too: an entry that
-# declares an environment for a job that names none fails, naming the job
-# and the declared name, since it tells whoever copies the repository to
-# create an environment that nothing uses.
+# declares an environment for a job without an `environment:` key fails,
+# naming the job and the declared name, since it tells whoever copies the
+# repository to create an environment that nothing uses.
 # An environment the lint cannot name fails whatever is declared, with one
 # line of its own that names the workflow and the job, and none of the
 # comparisons above is printed beside it. One such is a name that holds an
@@ -217,18 +217,21 @@ if default_runner is None:
     print("::error file=catalogue-policy.yaml::lint-workflow-policy: catalogue-policy.yaml declares no top-level runner, so no job without a runner of its own declared is held to one (Req 7.10)")
     failures += 1
 
-# The secrets a job names (task 32.2, Req 7.10 as amended). GitHub reads a
-# secret inside a `${{ }}` expression and nowhere else, so each text of the
-# job's parsed YAML is searched expression by expression, never as a whole:
-# a text may hold an expression and, outside it, words that only look like a
-# secret's name. The parser has dropped every comment before this reads
-# anything. A name stands behind `secrets.`, and that word is not the tail of
-# a longer one or a field of another value (`steps.x.outputs.secrets.NAME`).
+# The secrets a workflow names (task 32.2, Req 7.10 as amended). GitHub reads
+# a secret inside an expression and nowhere else, so each text of the parsed
+# YAML, a job's or one outside the jobs, is searched `${{ }}` by `${{ }}` and,
+# but for the one value named below, never as a whole: a text may hold an
+# expression and, outside it, words that only look like a secret's name. The
+# parser has dropped every comment before this reads anything. A name stands
+# behind `secrets.`, and that word is not the tail of a longer one or a field
+# of another value (`steps.x.outputs.secrets.NAME`).
 # A read is written in more forms than that one, and each is a read here:
 # the index form, `secrets['NAME']` and `secrets["NAME"]`, with or without
 # blanks inside the brackets, and the word `secrets` in any spelling of
-# case, as `SECRETS.NAME`. A form the lint did not know would be a way past
-# the rule: read in that form alone, a secret would be asked for by nothing.
+# case, as `SECRETS.NAME`. Each has to be read for its name: an index form
+# the scan did not know would fail as a read without a name (below) and its
+# secret could be declared nowhere, and a spelling of the word it did not
+# know would pass unseen.
 # One value is searched whole and not expression by expression, the value of
 # an `if:` key, on the job or on a step: GitHub reads an `if:` value as an
 # expression without braces, so a name written there is held to the
@@ -863,5 +866,5 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
     sys.exit(1)
-print("lint-workflow-policy: every workflow schedule, dispatch input, environment value, permissions block and job runner matches catalogue-policy.yaml, and rescan.yml's drill options match its triage.drills")
+print("lint-workflow-policy: every workflow schedule, dispatch input, env value, permissions block, job runner, job environment and secret name matches catalogue-policy.yaml, and rescan.yml's drill options match its triage.drills")
 PY

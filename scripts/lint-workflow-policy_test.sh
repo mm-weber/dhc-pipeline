@@ -2987,6 +2987,32 @@ else
   fi
 fi
 
+# 54 (task 32.2, Req 7.10 as amended; the track's FR-1): the closing line.
+# When nothing differs the lint prints one line that says what it held, and
+# a reader of the validate log takes that line for the list of what was
+# checked. Since task 32.2 the lint holds secrets and jobs' environments
+# too, and until this case the line named neither, so the log told less
+# than was checked. One run on the sandbox as fresh() leaves it, where
+# everything matches: exit 0, and the one line that starts
+# `lint-workflow-policy: every` names both. The wording is the lint's: the
+# line is searched without regard to case for `secret`, and for
+# `environment` in a place other than the words `environment value` or
+# `environment variable`, which stand for the top-level `env:` block (cases
+# 12 and 13) and say nothing of a job's environment. Until this case no case
+# of this suite read the closing line's words.
+fresh
+t="the closing line of a run in which nothing differs names the secrets and the jobs' environments among what was held"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+closing=$(grep '^lint-workflow-policy: every' <<<"$out")
+lacks=""
+grep -qi "secret" <<<"$closing" || lacks="$lacks, no word of a secret"
+sed -E 's/environment (value|variable)s?//Ig' <<<"$closing" | grep -qi "environment" || lacks="$lacks, no word of a job's environment (environment value is the top-level env block)"
+if [ "$rc" -eq 0 ] && [ "$(grep -c '^lint-workflow-policy: every' <<<"$out")" -eq 1 ] && [ -z "$lacks" ]; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc; $(grep -c '^lint-workflow-policy: every' <<<"$out") line(s) start with 'lint-workflow-policy: every', wanted 1${lacks:+; the line holds${lacks#,}}" "$out"
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
