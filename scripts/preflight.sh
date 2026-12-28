@@ -10,7 +10,8 @@
 # <root>/.github/rulesets/*.json, and prints one line per thing on standard
 # output: the secrets of the repository first, then the environments, each
 # with its rules, then the secrets of the environments, then the deploy
-# keys. The state is padded to 8 characters and followed by two spaces.
+# keys, then private vulnerability reporting. The state is padded to 8
+# characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -105,6 +106,17 @@
 #             row M36): GitHub holds 2 with write access, asked is one;
 #             delete all but one at <web>/settings/keys
 #
+# Private vulnerability reporting. The command does not read it itself: it
+# runs `check-governance.sh`, the script beside itself, once, as
+# `check-governance.sh <root>/.github/rulesets <owner>/<repository> <file>`,
+# and takes `reporting.enabled` from the record that script writes to that
+# file. The file lies in a temporary directory, removed when the record is
+# read. That script's own lines are not printed, on neither stream. `ok` when
+# reporting is on; anything else has no line yet (one line, wrapped here):
+#
+#   ok        private vulnerability reporting (Req 9.2, register row M15):
+#             it is on
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
@@ -123,19 +135,22 @@
 # `Authorization: Bearer <token>`. The others it answers to anyone for a
 # public repository, so they carry none, whether or not the run has one. The
 # token is never printed. GitHub shows names and never values, so the command
-# cannot say whether a credential works.
+# cannot say whether a credential works. The governance script sends its own
+# reads, all without a token; its header says which.
 #
-# Seam for the tests: DHC_GITHUB_API (default https://api.github.com).
+# Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
+# governance script inherits the environment, so the same address reaches it.
 set -uo pipefail
 REPO="$1"
 ROOT="$2"
 API="${DHC_GITHUB_API:-https://api.github.com}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 
-python3 - "$REPO" "$ROOT" "$API" <<'PY'
-import glob, json, os, sys, urllib.request
+python3 - "$REPO" "$ROOT" "$API" "$HERE" <<'PY'
+import glob, json, os, subprocess, sys, tempfile, urllib.request
 import yaml
 
-repo, root, api = sys.argv[1:4]
+repo, root, api, here = sys.argv[1:5]
 web = f"https://github.com/{repo}"
 states = []  # the state of every line printed, in order
 
@@ -270,6 +285,18 @@ if through:
     else:
         line("missing", thing, needs, f"GitHub holds {len(writing)} with write access, asked is one",
              f"delete all but one at {web}/settings/keys")
+
+# Private vulnerability reporting, from the record of check-governance.sh,
+# the script beside this one: it is run once and its own lines are dropped.
+with tempfile.TemporaryDirectory() as tmp:
+    record_file = os.path.join(tmp, "governance.json")
+    subprocess.run([os.path.join(here, "check-governance.sh"), os.path.join(root, ".github", "rulesets"),
+                    repo, record_file],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(record_file) as f:
+        record = json.load(f)
+if record["reporting"]["enabled"] is True:
+    line("ok", "private vulnerability reporting", "Req 9.2, register row M15", "it is on")
 
 sys.exit(1 if "missing" in states else 0)
 PY

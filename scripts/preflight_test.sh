@@ -316,6 +316,16 @@ expect_below() { # label line other...: in standard output that line stands belo
   done
   pass "$CASE: $label"
 }
+expect_no_text() { # label out|err pattern: that stream of the run, standard output or standard error, holds no line that matches the extended regular expression
+  local lines
+  case "$2" in
+    out) lines=$(grep -E -- "$3" <<<"$OUT") ;;
+    err) lines=$(grep -E -- "$3" <<<"$ERR") ;;
+    *) die "expect_no_text: out or err, not '$2'" ;;
+  esac
+  [ -z "$lines" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted no line that matches: $3" "found:" "$lines"
+}
 expect_rc() { # label n: the run's result
   [ "$RC" -eq "$2" ] && pass "$CASE: $1" || fail "$CASE: $1" "wanted result $2, got $RC" "standard error:" "${ERR:-(nothing)}"
 }
@@ -411,6 +421,9 @@ STATUS_RULES_LINE="ok        rules of environment status-data (register rows M23
 PAGES_SECRETS="repos/acme/cat/environments/github-pages/secrets"
 STATUS_SECRETS="repos/acme/cat/environments/status-data/secrets"
 STATUS_SECRET_LINE="ok        secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): GitHub holds it"
+KEYS_LINE="ok        deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds one with write access"
+REPORTING="repos/acme/cat/private-vulnerability-reporting"
+REPORTING_LINE="ok        private vulnerability reporting (Req 9.2, register row M15): it is on"
 # An environment's rules beyond its branches, in the shape of GitHub's
 # published description 1.1.4, example `environments`: the wait timer (rule
 # 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
@@ -820,6 +833,58 @@ run
 expect_no_line "no committed ruleset at all: no line for the deploy keys" "deploy keys"
 expect_no_read "no committed ruleset at all: the keys are not read" "repos/acme/cat/keys"
 expect_rc "no committed ruleset at all: result 0" 0
+
+# 17: private vulnerability reporting on. The command does not read it
+# itself: it runs check-governance.sh, the script beside itself, once, and
+# takes `reporting.enabled` from the record that script writes. So the one
+# reporting read of the run is that script's, without a token. The line
+# stands directly after the deploy keys' line. The script's own lines, its
+# `governance:` summary and its `::error::` lines, are not printed, on
+# neither stream.
+# A second run holds that the script is really run, and the one beside the
+# command: a copy of the command stands in a directory of the sandbox beside
+# a stand-in check-governance.sh, which notes how it was called and writes
+# the record the real script wrote for the base state (the footing's). The
+# line is ok from that record, no reporting read is sent at all, and the
+# stand-in was called once with three arguments: the root's rulesets
+# directory, the repository, and a file to write the record to that lies
+# neither under the root nor beside the command. The real release-policy.sh
+# stands beside the copy too, for the day the command runs it.
+begin "17 private vulnerability reporting on"
+run
+expect_line "ok, it is on" "$REPORTING_LINE"
+expect_after "the line stands directly after the deploy keys' line" "$KEYS_LINE" "$REPORTING_LINE"
+expect_read "reporting read once in the whole run, without the token" "$REPORTING" none
+expect_no_text "none of the governance script's own lines on standard output" out '^(governance:|::)'
+expect_no_text "neither its summary nor an error line of it on standard error" err '^(governance:|::error::)'
+expect_rc "result 0" 0
+base
+mkdir -p "$SB/beside"
+cp "$PREFLIGHT" "$HERE/release-policy.sh" "$SB/beside/" && cp "$SB/governance.json" "$SB/beside/record.json" \
+  || die "case 17: the copy of the command could not be laid out"
+cat > "$SB/beside/check-governance.sh" <<SH
+#!/usr/bin/env bash
+# The stand-in: the count of its arguments and each of them, one per line,
+# then the record written where the third argument says.
+printf '%s\n' "\$#" "\$@" >> "$SB/beside/calls"
+cp "$SB/beside/record.json" "\$3" || echo "the record could not be written to \$3" >> "$SB/beside/calls"
+SH
+chmod +x "$SB/beside/check-governance.sh"
+: > "$SB/beside/calls"
+CMD="$SB/beside/preflight.sh"
+run
+expect_line "a copy beside a stand-in script: ok, from the record that script writes" "$REPORTING_LINE"
+CALL=$(cat "$SB/beside/calls")
+RECORD_FILE=$(sed -n '4p' <<<"$CALL")
+case "$RECORD_FILE" in /*) OUTSIDE=yes ;; *) OUTSIDE=no ;; esac
+case "$RECORD_FILE" in "$ROOT"/*|"$SB/beside"/*) OUTSIDE=no ;; esac
+[ "$(sed -n '1,3p' <<<"$CALL")" = "$(printf '%s\n' 3 "$ROOT/.github/rulesets" acme/cat)" ] && [ "$(wc -l <<<"$CALL")" -eq 4 ] && [ "$OUTSIDE" = yes ] \
+  && pass "$CASE: a copy beside a stand-in script: that script is run once, with the root's rulesets directory, the repository and a file outside the root and outside the command's directory" \
+  || fail "$CASE: a copy beside a stand-in script: that script is run once, with the root's rulesets directory, the repository and a file outside the root and outside the command's directory" \
+       "wanted one call with three arguments: $ROOT/.github/rulesets, acme/cat and an absolute path under neither $ROOT nor $SB/beside" \
+       "noted by the stand-in (the count of arguments, then each):" "${CALL:-(no call)}"
+expect_no_read "a copy beside a stand-in script: no reporting read of the command's own" "$REPORTING"
+expect_rc "a copy beside a stand-in script: result 0" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
