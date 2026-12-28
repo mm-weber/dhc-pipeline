@@ -432,6 +432,8 @@ PUBLIC_LINE="ok        public (release.public: true; Req 2.21): the repository i
 ISSUES_LINE="ok        issues (Req 6.3: the rescan files each finding as an issue): they are on"
 PAGES="repos/acme/cat/pages"
 PAGE_LINE="ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions"
+ALERTS="repos/acme/cat/vulnerability-alerts"
+ALERTS_LINE="ok        Dependabot alerts (Req 3.14): they are on"
 # An environment's rules beyond its branches, in the shape of GitHub's
 # published description 1.1.4, example `environments`: the wait timer (rule
 # 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
@@ -1288,6 +1290,25 @@ expect_after "the line stands directly after the issues line" "$ISSUES_LINE" "$P
 expect_no_line "no ok line for the page's source" "the page's source" ok
 expect_read "the page still read once, with the token" "$PAGES" present
 expect_rc "result 1" 1
+
+# 32: Dependabot alerts on. GitHub answers the alerts read with a status and
+# no body: 204 while they are on. It shows that to no reader without a
+# token, so the read carries the token, once, and has no query. The line
+# stands directly after the page line. It is there always: a second run
+# turns `release.page` to false, so there is no page line, and the alerts
+# line stands directly after the issues line.
+begin "32 Dependabot alerts on"
+run
+expect_line "ok, they are on" "$ALERTS_LINE"
+expect_after "the line stands directly after the page line" "$PAGE_LINE" "$ALERTS_LINE"
+expect_read "the alerts read once, with the token" "$ALERTS" present
+expect_rc "result 0" 0
+base
+sed 's/^  page: true$/  page: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qx '  page: false' "$ROOT/catalogue-policy.yaml" || die "case 32: the policy file's page switch could not be turned"
+run
+expect_after "release.page false: the line is there all the same, directly after the issues line" "$ISSUES_LINE" "$ALERTS_LINE"
+expect_rc "release.page false: result 0" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

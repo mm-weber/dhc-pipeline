@@ -12,8 +12,8 @@
 # with its rules, then the secrets of the environments, then the deploy
 # keys, then private vulnerability reporting, then the committed rulesets,
 # then the live rulesets without a committed file, then public, then issues,
-# then the page's source. The state is padded to 8 characters and followed
-# by two spaces.
+# then the page's source, then Dependabot alerts. The state is padded to 8
+# characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -205,6 +205,14 @@
 #             M23): GitHub builds it from the branch gh-pages, asked is
 #             "GitHub Actions"; set it at <web>/settings/pages
 #
+# Dependabot alerts, always, whatever the switches say: GitHub answers the
+# read `vulnerability-alerts` with a status and no body, and `ok` is the
+# status 204, which says they are on. Any other status has no line yet; a
+# 404, GitHub's answer while they are off, ends the run with Python's error
+# for a failed read, as every failed read does today:
+#
+#   ok        Dependabot alerts (Req 3.14): they are on
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
@@ -214,21 +222,22 @@
 # `environments/<name>/deployment-branch-policies?per_page=100`, for each
 # environment GitHub holds with a declared secret
 # `environments/<name>/secrets?per_page=100`, when a committed ruleset lets a
-# deploy key through `keys?per_page=100`, and while `release.page` is true
-# and the repository has a page `pages`. Of a list the first 100 entries are
-# read. Each read is a GET with `Accept: application/vnd.github+json`,
-# `X-GitHub-Api-Version: 2022-11-28` and `User-Agent: dhc-pipeline preflight`.
-# GitHub shows the names of secrets, the repository's and an environment's,
-# the deploy keys and the page to no reader without a token, so those reads
-# carry the token of GH_TOKEN as `Authorization: Bearer <token>`. The others
-# it answers to anyone for a public repository, so they carry none, whether
-# or not the run has one. The token is never printed. GitHub shows names and
-# never values, so the command cannot say whether a credential works. The
-# governance script sends its own reads, all without a token; its header
-# says which. `release-policy.sh` sends none: it reads the policy file. Both
-# scripts are run with the command's environment less GH_TOKEN and
-# GITHUB_TOKEN: they get no token, so the reads they send stay without one,
-# whatever such a script does one day with a token it finds.
+# deploy key through `keys?per_page=100`, while `release.page` is true and
+# the repository has a page `pages`, and `vulnerability-alerts`. Of a list
+# the first 100 entries are read. Each read is a GET with
+# `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`
+# and `User-Agent: dhc-pipeline preflight`. GitHub shows the names of
+# secrets, the repository's and an environment's, the deploy keys, the page
+# and whether Dependabot alerts are on to no reader without a token, so
+# those reads carry the token of GH_TOKEN as `Authorization: Bearer <token>`.
+# The others it answers to anyone for a public repository, so they carry
+# none, whether or not the run has one. The token is never printed. GitHub
+# shows names and never values, so the command cannot say whether a
+# credential works. The governance script sends its own reads, all without a
+# token; its header says which. `release-policy.sh` sends none: it reads the
+# policy file. Both scripts are run with the command's environment less
+# GH_TOKEN and GITHUB_TOKEN: they get no token, so the reads they send stay
+# without one, whatever such a script does one day with a token it finds.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
 # scripts get the rest of the environment as it is, so the same address
@@ -252,8 +261,9 @@ states = []  # the state of every line printed, in order
 # first of all, or the governance script would read from its default address.
 scripts_env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
 
-def get(path, token=False):
-    """One read, its answer's body parsed. The token goes along only where asked."""
+def read(path, token=False):
+    """One read: the answer's status and its body parsed, None for a 204, which
+    has no body. The token goes along only where asked."""
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -263,7 +273,11 @@ def get(path, token=False):
         headers["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
     req = urllib.request.Request(f"{api}/{path}", headers=headers)
     with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+        return r.status, None if r.status == 204 else json.load(r)
+
+def get(path, token=False):
+    """The body of one read."""
+    return read(path, token)[1]
 
 def line(state, thing, needs, holds, place=None):
     """One line; a missing thing's ends with the place where a person sets it."""
@@ -470,6 +484,12 @@ if switch("page") == "true":
             branch = page["source"]["branch"]
             line("missing", thing, needs, f'GitHub builds it from the branch {branch}, asked is "GitHub Actions"',
                  f"set it at {web}/settings/pages")
+
+# Dependabot alerts, always: GitHub answers this read with a status and no
+# body, 204 while they are on.
+status, _ = read(f"repos/{repo}/vulnerability-alerts", token=True)
+if status == 204:
+    line("ok", "Dependabot alerts", "Req 3.14", "they are on")
 
 sys.exit(1 if "missing" in states else 0)
 PY
