@@ -12,8 +12,8 @@
 # with its rules, then the secrets of the environments, then the deploy
 # keys, then private vulnerability reporting, then the committed rulesets,
 # then the live rulesets without a committed file, then public, then issues,
-# then the page's source, then Dependabot alerts. The state is padded to 8
-# characters and followed by two spaces.
+# then the page's source, then Dependabot alerts, and last the closing line.
+# The state is padded to 8 characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -214,6 +214,12 @@
 #   ok        Dependabot alerts (Req 3.14): they are on
 #   missing   Dependabot alerts (Req 3.14): they are off; switch them on at
 #             <web>/settings/security_analysis
+#
+# The closing line, last: the lines above it counted by their state. No
+# line says `not read` yet, so that count is 0 today. A run that a Python
+# error ends (see the results below) has no closing line:
+#
+#   preflight: 16 ok, 0 missing, 0 not read
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`. A
 # read that GitHub answers with an error status has no line yet: the run
@@ -509,6 +515,9 @@ elif status == 404:
     line("missing", thing, needs, "they are off", f"switch them on at {web}/settings/security_analysis")
 elif not 200 <= status < 300:
     raise RuntimeError(f"vulnerability-alerts: GitHub answered with the status {status}, which has no line")
+
+# The closing line, last: the lines above it counted by their state.
+print("preflight: " + ", ".join(f"{states.count(state)} {state}" for state in ("ok", "missing", "not read")))
 
 sys.exit(1 if "missing" in states else 0)
 PY

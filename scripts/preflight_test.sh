@@ -43,7 +43,8 @@
 # comes from) and a root with a small catalogue-policy.yaml and two committed
 # rulesets. Every case starts from it (`begin`), changes one thing (`answer`,
 # `edit_answer`, `queue`, or a file under $ROOT), runs the command once
-# (`run`) and asserts its own line and result, never the whole output.
+# (`run`) and asserts its own line and result, never the whole output. Case
+# 34 alone holds the whole output and the totals of the closing line.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PREFLIGHT="$HERE/preflight.sh"
@@ -1330,6 +1331,89 @@ expect_no_line "no ok line for the alerts" "Dependabot alerts" ok
 expect_read "the alerts read once, with the token" "$ALERTS" present
 expect_no_text "no traceback on standard error" err 'Traceback'
 expect_rc "result 1" 1
+
+# 34: the closing line, and the whole output. This is the only case that
+# asserts the whole output or a total; every other case asserts its own
+# lines, so a line added later breaks none of them.
+# Run 1, the base state: standard output is exactly the text below and
+# nothing else, compared byte for byte, so a line too many, a line twice, a
+# blank line, another order or a last line without its newline fails. It is
+# the base state's sixteen lines in the order of the command's list (the
+# repository's three secrets; each environment's line and its rules line;
+# the environment's secret; the deploy keys; reporting; the two committed
+# rulesets; public; issues; the page's source; the alerts) and then, last,
+# the closing line, which counts the lines above it by their state: sixteen
+# ok, none missing, none not read. Standard error is empty; the result is 0.
+# Run 2, three different things missing at once: DHI_TOKEN taken out of the
+# repository's secrets and issues off, each of which turns one line from ok
+# to missing, and a live ruleset without a committed file, which adds a
+# seventeenth line. The closing line counts 14 ok and 3 missing; it is the
+# last line; its three numbers are the counts of the lines above it, state
+# by state, so they add up to the number of those lines; the result is 1.
+# Which lines say missing, and in which words, is held by cases 2, 27 and
+# 22. No run here has a line that is not read, so that count is 0 in both.
+expect_whole() { # label out|err text: that stream of the run is exactly this text, each of its lines ended by a newline, and nothing else; an empty text wants the stream empty
+  local file
+  case "$2" in
+    out) file="$SB/stdout" ;;
+    err) file="$SB/stderr" ;;
+    *) die "expect_whole: out or err, not '$2'" ;;
+  esac
+  if [ -n "$3" ]; then printf '%s\n' "$3"; fi > "$SB/wanted"
+  cmp -s "$SB/wanted" "$file" && pass "$CASE: $1" \
+    || fail "$CASE: $1" "what differs, wanted (<) against found (>):" "$(diff "$SB/wanted" "$file")"
+}
+expect_last() { # label line: the last line of standard output is that line; nothing stands below it, no blank line either
+  local got; got=$(tail -n 1 "$SB/stdout")
+  [ "$got" = "$2" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted as the last line:" "$2" "found there:" "${got:-(nothing: a blank line, or no output at all)}" "standard output:" "${OUT:-(nothing)}"
+}
+expect_tally() { # label: standard output holds one closing line, and its three numbers are the counts of the other lines by their state; a line in none of the three states counts against it
+  local said counted
+  said=$(grep '^preflight: ' "$SB/stdout")
+  counted=$(grep -v '^preflight: ' "$SB/stdout" | awk '
+    { state = substr($0, 1, 10) }
+    state == "ok        " { ok++; next }
+    state == "missing   " { missing++; next }
+    state == "not read  " { unread++; next }
+    { other++ }
+    END { printf "preflight: %d ok, %d missing, %d not read", ok, missing, unread
+          if (other) printf ", and %d line(s) in none of the three states", other }')
+  [ -n "$said" ] && [ "$said" = "$counted" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "the closing line says:" "${said:-(nothing: there is none)}" "the other lines count to:" "$counted" "standard output:" "${OUT:-(nothing)}"
+}
+begin "34 the closing line and the whole output"
+WHOLE="ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it
+ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it
+ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it
+ok        environment github-pages (rescan.yml job page): GitHub holds it
+ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer
+ok        environment status-data (rescan.yml job status-data): GitHub holds it
+ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer
+ok        secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): GitHub holds it
+ok        deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds one with write access
+ok        private vulnerability reporting (Req 9.2, register row M15): it is on
+ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        public (release.public: true; Req 2.21): the repository is public
+ok        issues (Req 6.3: the rescan files each finding as an issue): they are on
+ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions
+ok        Dependabot alerts (Req 3.14): they are on
+preflight: 16 ok, 0 missing, 0 not read"
+run
+expect_whole "the base state: its sixteen lines in the list's order, then the closing line, and nothing else" out "$WHOLE"
+expect_whole "the base state: standard error is empty" err ""
+expect_rc "the base state: result 0" 0
+base
+CLOSING="preflight: 14 ok, 3 missing, 0 not read"
+edit_answer repos/acme/cat/actions/secrets token '.secrets |= map(select(.name != "DHI_TOKEN")) | .total_count = (.secrets | length)'
+edit_answer repos/acme/cat anon '.has_issues = false'
+edit_answer "$RULESETS" anon ". + [$(another_ruleset old 19534405)]"
+run
+expect_line "three things missing: the closing line counts 14 ok and 3 missing" "$CLOSING"
+expect_last "three things missing: the closing line is the last line" "$CLOSING"
+expect_tally "three things missing: its numbers are the counts of the lines above it, state by state"
+expect_rc "three things missing: result 1" 1
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
