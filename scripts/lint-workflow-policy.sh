@@ -101,27 +101,32 @@
 # where a text of its parsed YAML, a value at any depth, holds `secrets.NAME`
 # inside a `${{ }}` expression. A comment is no YAML and names none, and
 # neither do the words of a text outside an expression, where GitHub reads
-# no secret. `GITHUB_TOKEN` is GitHub's own token, made for each run, and is
-# never asked for. Each other secret that a job names and the list lacks
-# fails, naming the workflow, the job and the secret. A job that names an
-# environment has the secrets it names declared with that environment, at
-# the job's own entry, `workflows.<file>.jobs.<job>.secrets`, and not in
-# this list: each one that entry lacks fails, naming the workflow, the job
-# and the secret. Where the workflow's list holds such a name, that one line
-# says so and names both keys, and the list's own line for a name nobody
-# reads is not printed beside it: the name stands in the wrong place, it is
-# not left behind. What a job with an environment names never counts as a
-# read of the workflow's list. The other direction holds for that list too:
-# a name it holds that no job without an environment names fails, naming
-# the workflow and the secret, one line for each name. The list tells
-# whoever copies the repository which secrets to set, and a name left in it
-# after its last read asks for a secret that nothing uses. An entry's list
-# is held the same way: a name it holds that its job does not name fails,
-# naming the workflow, the job, the secret and the list's key, one line for
-# each name. And an entry that holds `secrets` for a job without an
-# `environment:` key fails once, whatever the list holds: an entry's secrets
-# are those of the environment its job names, so that list belongs to no
-# environment, and such a job has its secrets in the workflow's list.
+# no secret. GitHub reads a secret's name without regard to case, so a name
+# is folded to capitals where it is read and a declared name before it is
+# compared: `secrets.deploy_key` and `secrets.DEPLOY_KEY` are one secret,
+# give one line, and are printed in capitals, the form the policy file
+# writes. `GITHUB_TOKEN` is GitHub's own token, made for each run, and is
+# never asked for, in any spelling. Each other secret that a job names and
+# the list lacks fails, naming the workflow, the job and the secret. A job
+# that names an environment has the secrets it names declared with that
+# environment, at the job's own entry, and not in this list, under
+# `workflows.<file>.jobs.<job>.secrets`: each one that entry lacks fails,
+# naming the workflow, the job and the secret. Where the workflow's list
+# holds such a name, that one line says so and names both keys, and the
+# list's own line for a name nobody reads is not printed beside it: the name
+# stands in the wrong place, it is not left behind. What a job with an
+# environment names never counts as a read of the workflow's list. The
+# other direction holds for that list too: a name it holds that no job
+# without an environment names fails, naming the workflow and the secret,
+# one line for each name. The list tells whoever copies the repository
+# which secrets to set, and a name left in it after its last read asks for
+# a secret that nothing uses. An entry's list is held the same way: a name
+# it holds that its job does not name fails, naming the workflow, the job,
+# the secret and the list's key, one line for each name. And an entry that
+# holds `secrets` for a job without an `environment:` key fails once,
+# whatever the list holds: an entry's secrets are those of the environment
+# its job names, so that list belongs to no environment, and such a job has
+# its secrets in the workflow's list.
 # An environment is GitHub's named place for a job's secrets and rules.
 # GitHub keeps it as it keeps a secret, so the environment a job names is a
 # declared value too, `workflows.<file>.jobs.<job>.environment`. A job names
@@ -180,8 +185,17 @@ if default_runner is None:
 # secret's name. The parser has dropped every comment before this reads
 # anything. A name stands behind `secrets.`, and that word is not the tail of
 # a longer one or a field of another value (`steps.x.outputs.secrets.NAME`).
+# GitHub reads a secret's name without regard to case, so `secrets.deploy_key`
+# and `secrets.DEPLOY_KEY` are one secret. Each name is therefore folded to
+# capitals, the form the policy file writes, here where it is read and
+# before the spellings are counted: two spellings in one job are one name
+# and one line. A declared name goes through the same fold before it is
+# compared, so the lint run alone does not rest on the schema having refused
+# a name in lower case first.
 expression = re.compile(r"\$\{\{(.*?)\}\}", re.S)
 secret_read = re.compile(r"(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_-]*)")
+def fold(name):
+    return str(name).upper()
 def texts(node):
     if isinstance(node, str):
         yield node
@@ -189,7 +203,7 @@ def texts(node):
         for value in node.values() if isinstance(node, dict) else node:
             yield from texts(value)
 def secrets_named(node):
-    return list(dict.fromkeys(n for t in texts(node) for e in expression.findall(t) for n in secret_read.findall(e)))
+    return list(dict.fromkeys(fold(n) for t in texts(node) for e in expression.findall(t) for n in secret_read.findall(e)))
 
 for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(root, ".github", "workflows", "*.yaml"))):
     wf = os.path.basename(path)
@@ -625,7 +639,9 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # must therefore be listed under `workflows.<file>.secrets`, and one the
     # list lacks fails once per job, naming the job and the secret.
     # GITHUB_TOKEN is GitHub's own token, made for each run: nobody sets it,
-    # so it is never asked for. An absent list and a null or empty one all
+    # so it is never asked for, in any spelling: the names a job names arrive
+    # here folded to capitals, and the declared ones are folded as they are
+    # taken from the policy file. An absent list and a null or empty one all
     # read as no secrets declared.
     # A job with an `environment:` key has the secrets it names declared with
     # that environment, at its own entry and not in the workflow's list,
@@ -652,14 +668,14 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # `environment:` key fails once, and its names are not walked: an entry's
     # secrets are those of the environment its job names, so this list
     # belongs to no environment, and that is the one fault whatever it holds.
-    decl_secrets = decl.get("secrets") or []
+    decl_secrets = [fold(n) for n in decl.get("secrets") or []]
     job_secrets = set()
     misplaced = set()
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
             continue
         entry = decl_jobs.get(job)
-        entry_secrets = (entry.get("secrets") or []) if isinstance(entry, dict) else []
+        entry_secrets = [fold(n) for n in entry.get("secrets") or []] if isinstance(entry, dict) else []
         names = [n for n in secrets_named(spec) if n != "GITHUB_TOKEN"]
         for name in names:
             if "environment" in spec:

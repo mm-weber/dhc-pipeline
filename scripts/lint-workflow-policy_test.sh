@@ -2362,6 +2362,86 @@ else
   fi
 fi
 
+# 48 (task 32.2, Req 7.10 as amended; the track's FR-1): GitHub reads a
+# secret's name without regard to case, so `secrets.deploy_token` and
+# `secrets.DEPLOY_TOKEN` are one secret, and `secrets.github_token` is
+# GitHub's own token, which nobody sets and no declaration lists. Until this
+# case the lint compared names as written and knew the token in capitals
+# only. One sandbox: a workflow api.yml whose one job, call, names no
+# environment. Three runs:
+# 1. The job reads GitHub's own token in three spellings, GITHUB_TOKEN,
+#    github_token and GitHub_Token, and no other secret, and nothing is
+#    declared. The tree passes. Before the lint knew the token in every
+#    spelling this run failed with two lines, each asking for one of the
+#    other two spellings as a secret that the workflow's list lacks (slice 7
+#    of task 32.2).
+# 2. The job gains a read written in lower case, `secrets.deploy_token`, and
+#    the declaration gains `secrets: [DEPLOY_TOKEN]`: one secret in two
+#    spellings, and the tree passes. Both directions are in this run: the
+#    read finds its name in the list (case 42), and the listed name finds
+#    its read (case 43).
+# 3. The declaration's `secrets` line goes, and that is the only fault. One
+#    `::error` line, which holds the workflow, `job 'call'`, the secret and,
+#    at its end, the criterion. Which of the two spellings the line prints is
+#    the lint's choice, so the name is looked for without regard to case.
+#    Nothing the run prints may hold GitHub's own token in any spelling.
+# Each edit is read back as parsed YAML before the lint is judged. Seen in a
+# fake repository, each failing the run named: a lint that compares without
+# regard to case and knows the token in capitals only (run 1), one that
+# knows the token in every spelling and compares the other names as written
+# (run 2), and one that compares without regard to case in one of the two
+# directions only (run 2, either direction).
+fresh
+cat > "$SB/.github/workflows/api.yml" <<'EOF'
+name: api
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TOKEN_A: ${{ secrets.GITHUB_TOKEN }}
+          TOKEN_B: ${{ secrets.github_token }}
+          TOKEN_C: ${{ secrets.GitHub_Token }}
+        run: scripts/call.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  api.yml:
+    schedule: null
+    permissions:
+      contents: read
+EOF
+t="a secret's name is read without regard to case: GitHub's own token is asked for in no spelling, and a secret read in lower case and declared in capitals is one secret"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "run 1: the sandbox whose job reads GitHub's own token in three spellings and no other secret does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^          TOKEN_C: .*$/&\n          TOKEN_D: ${{ secrets.deploy_token }}/' "$SB/.github/workflows/api.yml"
+  sed -i 's/^  api\.yml:$/&\n    secrets: [DEPLOY_TOKEN]/' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/.github/workflows/api.yml" 'y["jobs"]["call"]["steps"][0]["env"] == {"TOKEN_A": "${{ secrets.GITHUB_TOKEN }}", "TOKEN_B": "${{ secrets.github_token }}", "TOKEN_C": "${{ secrets.GitHub_Token }}", "TOKEN_D": "${{ secrets.deploy_token }}"}' \
+    || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["api.yml"] == {"secrets": ["DEPLOY_TOKEN"], "schedule": None, "permissions": {"contents": "read"}}'; then
+    fail "$t" "run 2: the sandbox edits did not go in: job call does not read secrets.deploy_token beside the token's three spellings, or api.yml's declaration does not list DEPLOY_TOKEN"
+  elif [ "$rc" -ne 0 ]; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i '/^    secrets: \[DEPLOY_TOKEN\]$/d' "$SB/catalogue-policy.yaml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["api.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+      fail "$t" "run 3: the sandbox edit did not go in: api.yml's declaration does not hold its schedule and its permissions alone"
+    elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+      && grep '^::error' <<<"$out" | grep -F "api.yml" | grep -F "job 'call'" | grep -iF "deploy_token" | grep -q "(Req 7\.10)$" \
+      && ! grep -qiF "github_token" <<<"$out"; then
+      pass "$t"
+    else
+      fail "$t" "run 3: exit=$rc" "$out"
+    fi
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
