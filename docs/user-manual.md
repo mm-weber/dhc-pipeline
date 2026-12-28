@@ -1660,20 +1660,25 @@ entry carries no date). The cell is only ever written from a catalogue that
 passed the shape rule: a KEV file the reporter cannot use ends the run's
 issue set instead of filing "no".
 
-**The affected images** (task 26.6, built 2026-12-25; Req 6.75). The row
-"Affected images" names each affected repository once, sorted, without tag or
-digest, however many of its platform manifests report the finding. Example:
-for #547's five images as ten manifests it would read
-`ghcr.io/mm-weber/dhc/cert-manager-cainjector,
-ghcr.io/mm-weber/dhc/cert-manager-controller,
-ghcr.io/mm-weber/dhc/cert-manager-webhook, ghcr.io/mm-weber/dhc/grafana,
-ghcr.io/mm-weber/dhc/hardened-app`.
+**The affected images** (tasks 26.6 and 30.3; Req 6.75). The row "Affected
+images" names each affected repository once for each release the finding is on,
+sorted, without digest, however many platform manifests report it. The release
+is the full release tag, never a floating one. Example: a finding in grafana
+13.1.11 on both platforms and in valkey 9.2.2 with its compat variant reads
+`ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23,
+ghcr.io/mm-weber/dhc/valkey:9.2.2-alpine3.23,
+ghcr.io/mm-weber/dhc/valkey:9.2.2-alpine3.23-compat`. A repository without a
+tag means that the affected image carries floating tags alone. The title names
+the images without releases.
 
+- **The releases come from the day's enumeration**, the list of every published
+  tag. If it is missing or cannot be read, or a scanned image is not on it, the
+  step fails by name and files no issue that day; the next rescan files them.
 - **The whole body is held to 60,000 bytes** (GitHub documents 65,536
-  characters). Names that do not fit are left out from the end of the sorted
+  characters). Entries that do not fit are left out from the end of the sorted
   list, and a second row, written only then, counts them. Example: one finding
-  in 1,500 images, each repository reference 44 characters long, names 1,290
-  and adds `| Images left out | 210 of 1500 |`.
+  in 1,000 images, each repository name 43 characters and each tag 18, names
+  927 and adds `| Images left out | 73 of 1000 |`.
 - **The lifecycle reads both rows back**, so leave them as written. An issue
   whose list was cut closes on absence as `resolved:absent`, never as fixed or
   removed: the images left out are not named, so their SBOMs are not read. The
@@ -1683,8 +1688,8 @@ ghcr.io/mm-weber/dhc/hardened-app`.
   report lists its findings, and for an open finding the
   [status data](#status-data) lists the supported digests it is on (a finding's
   `digests` in `definitions/<name>.json` or `unowned/<name>.json`).
-- **An issue filed before** keeps its row of tags or digests and is read and
-  graded as before.
+- **An issue filed before** keeps its row of bare names, tags or digests and is
+  read and graded as before.
 
 **The filing** (Req 6.76). The step "file new-CVE issues (Req 6.3)" runs
 `scripts/file-cve-issues.sh`: it creates the labels, then opens each issue with
@@ -4530,6 +4535,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | A compile step fails with *"compile-vex: scan report '…' has no CreatedAt that reads as a time, so the day of the evidence is unknown; refusing to measure exceptions against the wall clock"* | The scan report handed to the compiler has no `CreatedAt`, or one that is not a timestamp: a cut or hand-made report. Dated by the wall clock instead, the compile would not be reproducible from its inputs | Read the scan step that wrote the report and scan again; Trivy writes `CreatedAt` into every report |
 | `validate`, step "time rule, clocks in UTC and one day reader (T1 to T4)": *"::error file=<path>,line=<n>::lint-time: T1 the clock command is called without -u; …"* (or `T2`, `T3`, `T4`), then *"lint-time: <n> violation(s)"* | A script, a suite or a workflow reads the clock in local time (T1: `date` without `-u`; T2: `datetime.now()`, `utcnow`, `today`), defines its own `as_date` or `as_day` (T3), or takes `max(` over a name ending in `stamps` (T4) | Fix the named line: add `-u`; read the clock with `datetime.timezone.utc`; import `as_day` from `scripts/days.py`; parse the timestamps before comparing them. The lint reads text: a comment after code on the line and a `date` at a command position inside a quoted string count too |
 | The gate or `rescan` fails with *"::error::check-exceptions: no usable KEV set at …: …; the tiers cannot be evaluated, refusing rather than evaluating without it (Req 6.59, 6.60)"* | The KEV file downloaded and parsed but is not the catalogue. The middle of the line says which: *"it has no 'vulnerabilities' list"*, *"its 'vulnerabilities' list is empty"*, *"it has no usable 'count' to check its … entries against"* or *"its 'count' says … but the list holds …"* (an empty object, an API message such as a rate limit, a cut download). The same line with an exception name in brackets, such as *(JSONDecodeError)*, is a file that does not parse or is missing. No tier is evaluated: the pull request fails closed, and in the rescan the reporter and the status refuse the same file (next row) | Re-run the pull request's checks or re-dispatch rescan; if it recurs, fetch the address `triage-policy.sh . kev-feed` prints and read what it serves |
+| `rescan` fails at "build issue set (tested reporter)" with `::error::build issue set: …/enumeration.tsv is missing; no issue set today (Req 6.3)`, or its log ends with *"rescan-report: enumeration: …"* or a line that names an image the enumeration does not hold | The day's list of published tags is missing, holds a line of another form (the message names the line), or lacks an image that was scanned. Without it a new issue would name no release (Req 6.75), so none is built that day | Read the step "enumerate" of the same run, which writes that file. A blip: run the rescan again; a finding not filed has no marker, so the next run files it |
 | `rescan`: the step log of the fill-in step, "build issue set (tested reporter)" or the status step ends with *"rescan-report: kev: KEV catalogue: 'vulnerabilities' is missing or empty"*, *"rescan-report: kev: KEV catalogue: 'count' is missing"* or *"rescan-report: kev: KEV catalogue: 'count' is … but 'vulnerabilities' holds … entries"* (`rescan-status:` in the status step) | The same shape rule in the Go reader: the KEV file on disk is not the catalogue. Before cluster 3.6 the reporter warned and filed issues saying "CISA KEV: no"; now no open issue is edited, no issue set is built and no status is published that day | As the row above; the invariants step of the same run carries the `check-exceptions` line |
 | `rescan` warns *"::warning::epss-lookup: the EPSS lookup failed (curl), no scores for this run"* or *"… (the answer is not a JSON object with a data list), no scores for this run"*, then *"::warning::enrich: the EPSS lookup failed; today's new issues carry 'EPSS: unavailable' and a later run fills the cell in (F18)"* | FIRST.org's EPSS API did not answer after curl's retries (every kind of failure is retried three times, redirects are followed), or answered with something that is no score list. The run is not red for it: new issues are filed with the EPSS cell `unavailable (lookup failed on <date>)`, and open issues keep their EPSS cells that day | None. The first run whose lookup answers and asks for the id fills the cell in on the open issue. If the warning stays for days, read the curl error in the enrich step's log |
 | `rescan` warns *"::warning::epss-lookup: the EPSS lookup failed (the answer is incomplete, .total is larger than the data list), no scores for this run"*, then the enrich warning of the row above | FIRST.org answered, but its `total` is larger than the number of rows in the answer: the day's CVE ids exceed the API's page size and the answer was cut. A cut answer is treated as no answer, so no CVE reads `n/a` only because its row fell off the page. The day goes on as in the row above | The warning returns every day while the id count stays above the page size: the lookup in `scripts/epss-lookup.sh` then needs to ask in batches, a code change by pull request |

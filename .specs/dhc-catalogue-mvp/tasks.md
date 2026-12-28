@@ -734,7 +734,7 @@
     - _Requirements: Req 6.56, Req 6.75, Req 6.77_
   - [x] 30.2 The notice, test-first: one script writes it for the published images and for a pull request's own build; every row of the report named with its identifier, its aliases and one of four fixed answers; at most 4,000 bytes, what does not fit counted; read back through GitHub's API on a drill pull request that is closed without a merge
     - _Requirements: Req 6.77, Req 7.11_
-  - [ ] 30.3 The release in the issue's row, test-first: the reporter takes each digest's tags from the day's enumeration and names each repository once per full release tag; the title, `Issue.Images` and the grade of a close unchanged; the figures of task 26.6 measured again with tags. Dropped if the owner answers B to open question 1
+  - [x] 30.3 The release in the issue's row, test-first: the reporter takes each digest's tags from the day's enumeration and names each repository once per full release tag; the title, `Issue.Images` and the grade of a close unchanged; the figures of task 26.6 measured again with tags. Dropped if the owner answers B to open question 1
     - _Requirements: Req 6.75, Req 6.56, Req 7.11_
   - [ ] 30.4 The evidence: the first cve issue a scheduled rescan files after 30.3, its row naming repository and release; ledger row 6.75
     - _Requirements: Req 6.75, Req 7.11_

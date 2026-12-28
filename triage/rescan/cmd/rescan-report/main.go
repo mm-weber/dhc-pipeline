@@ -6,7 +6,7 @@
 //
 // Usage:
 //
-//	rescan-report --trivy <dir> --aperture <CRITICAL,HIGH,...> [--epss f | --epss-failed-on YYYY-MM-DD] [--kev f] [--existing f]
+//	rescan-report --trivy <dir> --aperture <CRITICAL,HIGH,...> --enumeration f [--epss f | --epss-failed-on YYYY-MM-DD] [--kev f] [--existing f]
 //	rescan-report --refresh <file> --kev f [--epss f --asked f | --epss-failed-on YYYY-MM-DD]
 //
 // --trivy is a directory of Trivy image-scan JSON reports (one per image). The
@@ -16,6 +16,12 @@
 // ends the run with no issues printed, as rescan-status does: the KEV cell of
 // a filed issue is a claim about the catalogue, never a guess from an empty set.
 // A listed id reads "yes (listed <date>)" there, with the entry's dateAdded.
+//
+// --enumeration is the rescan's enumeration.tsv, from which each issue's row of
+// affected images takes its release tags (Req 6.75). It is required, and a file
+// that cannot be read or that ParseReleases refuses, or a report whose image it
+// does not hold, ends the run with no issues printed: the row would lack the
+// release without saying so.
 //
 // --epss-failed-on is the day (YYYY-MM-DD) the EPSS lookup failed on; the
 // workflow passes it instead of --epss, and the issues then say "unavailable
@@ -27,9 +33,9 @@
 // file is a JSON array of the open cve issues, [{"number", "id", "body"}] (what
 // scripts/open-cve-issues.sh bodies prints). The output is the JSON array
 // [{"number", "body"}] of exactly those issues whose body RefreshIssueBody
-// changed, in input order, and [] when none did. --trivy and --aperture are not
-// needed there. --kev is required: a missing flag or an unusable file ends the
-// run with nothing printed. --epss and --epss-failed-on work as in the filing
+// changed, in input order, and [] when none did. --trivy, --aperture and
+// --enumeration are not needed there. --kev is required: a missing flag or an
+// unusable file ends the run with nothing printed. --epss and --epss-failed-on work as in the filing
 // mode; with neither, or with an --epss file that cannot be read or parsed (a
 // warning), the EPSS cells are left alone. --asked <file> names the ids the
 // EPSS lookup asked for, one per line (the workflow's cves.txt); only lines
@@ -57,6 +63,7 @@ func main() {
 	epssFailedOn := flag.String("epss-failed-on", "", "day (YYYY-MM-DD) the EPSS lookup failed on, passed instead of --epss; optional")
 	kevFile := flag.String("kev", "", "CISA KEV catalog JSON — optional")
 	existingFile := flag.String("existing", "", "JSON array of already-open CVE IDs — optional")
+	enumerationFile := flag.String("enumeration", "", "the rescan's enumeration.tsv, for the release tags of each image — required")
 	apertureFlag := flag.String("aperture", "", "decision aperture, comma-separated severities in rank order (catalogue-policy.yaml triage.aperture) — required")
 	refreshFile := flag.String("refresh", "", "JSON array of open cve issues [{number, id, body}]: print the issues whose body needs an edit instead of filing; needs --kev")
 	askedFile := flag.String("asked", "", "with --refresh: the ids the EPSS lookup asked for, one per line (lines starting with CVE-); optional")
@@ -72,6 +79,9 @@ func main() {
 	if *apertureFlag == "" {
 		fatal("--aperture <CRITICAL,HIGH,…> is required: the decision aperture is declared, never assumed (Req 6.49)")
 	}
+	if *enumerationFile == "" {
+		fatal("--enumeration <file> is required: an issue names the release it was filed for (Req 6.75)")
+	}
 	aperture := strings.Split(*apertureFlag, ",")
 	if *epssFailedOn != "" {
 		if _, err := time.Parse("2006-01-02", *epssFailedOn); err != nil {
@@ -84,6 +94,16 @@ func main() {
 		fatal(err.Error())
 	}
 
+	releases, err := readInto(*enumerationFile, rescan.ParseReleases)
+	if err != nil {
+		fatal("enumeration: " + err.Error())
+	}
+	for _, r := range reports {
+		if _, ok := releases[r.ArtifactName]; !ok {
+			fatal("enumeration: no row of a supported digest for the scanned image " + r.ArtifactName)
+		}
+	}
+
 	in := rescan.Inputs{
 		Aperture:     aperture,
 		EPSSFailedOn: *epssFailedOn,
@@ -91,6 +111,7 @@ func main() {
 		EPSS:         map[string]rescan.EPSSScore{},
 		KEV:          map[string]bool{},
 		Existing:     map[string]bool{},
+		Releases:     releases,
 	}
 	if *epssFile != "" {
 		if m, err := readInto(*epssFile, rescan.ParseEPSS); err != nil {

@@ -7740,3 +7740,37 @@ and CVE-2026-97053, whose issues #546, #548, #549, #554 and #550 are open.
 **Not seen live.** A notice that leaves advisories out: about 60 rows fill one,
 and the longest report known has 42. A notice that cannot be written. Both are
 held by `scripts/go-function-notice_test.sh`.
+
+## 2026-12-27: a new cve issue names the release it was filed for (task 30.3)
+
+*Images: none (the rescan's own record). Req 6.75. Built and tested here, not
+yet run on main.*
+
+**Before.** Since task 26.6 the row "Affected images" named
+`ghcr.io/mm-weber/dhc/grafana`. Read weeks later, with grafana 13.1.13 out, it
+did not say that the issue was filed for 13.1.11.
+
+**Now.** `ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23`: each affected
+repository once for each full release tag, from the day's enumeration. valkey
+and its compat variant, published under one name, are two entries.
+
+**What does not change.** The title, the labels, which findings get an issue,
+and how a close is graded. Issues already filed keep their text.
+
+**When the enumeration cannot be read,** or lacks a scanned image, the step is
+red and files no issue that day (the owner's choice of 2026-12-27). An issue
+without its release would look complete. The next rescan files the finding.
+
+**Measured.** With a tag of 18 characters 928 entries fit whole for a repository
+name of 43 characters and 913 for one of 44; 1,000 give `73 of 1000`. The
+catalogue has seven definitions.
+
+**Tried on the published tags of 2026-12-27,** with a made-up finding in every
+supported image of grafana and valkey. 53 rows, six platform manifests, one
+row: `ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23,
+ghcr.io/mm-weber/dhc/valkey:9.2.2-alpine3.23,
+ghcr.io/mm-weber/dhc/valkey:9.2.2-alpine3.23-compat`. With valkey's rows taken
+out of the enumeration the command ended by name and printed no issue.
+
+**Not seen live.** The next cve issue a scheduled rescan files shows the row
+(task 30.4).

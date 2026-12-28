@@ -374,8 +374,9 @@ published images every day. `.github/workflows/rescan.yml` runs on a daily cron
    stops none of the others, Req 6.76),
    carrying a `<!-- rescan-cve: <id> -->` marker, the durable identity the
    lifecycle reads back. The issue's table holds the severity, the EPSS cell,
-   the CISA KEV cell and the affected images: each repository once, sorted,
-   without tag or digest, as many as fit a body of 60,000 bytes, the rest
+   the CISA KEV cell and the affected images: each repository once per full
+   release tag, for example `grafana:13.1.11-alpine3.23` behind its registry
+   path, sorted, without digest, as many as fit a body of 60,000 bytes, the rest
    counted in a second row, `Images left out` (Req 6.75). An issue with such a
    row closes on absence as `resolved:absent` only. The EPSS cell is the score with
    its percentile, `n/a` when FIRST.org has none for the CVE,
