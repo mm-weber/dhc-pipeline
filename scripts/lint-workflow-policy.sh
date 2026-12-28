@@ -137,6 +137,20 @@
 # to the workflow's list: one the list lacks fails, naming the workflow and
 # the secret and no job, and such a read counts as a read of that list, so
 # its name is not one left behind.
+# A read that names no secret fails whatever is declared: the whole context,
+# as `toJSON(secrets)`, an index made while the job runs, as
+# `secrets[format('{0}_KEY', matrix.target)]`, a filter, `secrets.*`, an
+# index left empty, and every other place where the word `secrets` stands
+# in an expression without one of the named forms behind it. No list can
+# hold what such a read takes, so its line names the workflow, the job, or
+# no job for a read outside the jobs, and the expression as written, and an
+# expression that stands twice in a job gives one line. No name is made out
+# of such a read and it counts for no list. A job that calls another
+# workflow and hands it every secret, `secrets: inherit` in place of a map
+# of names, fails the same way, with or without an entry. A text between
+# single quotes in an expression is a text and no read: neither the word nor
+# a name is taken from inside it, so
+# `contains(github.event.head_commit.message, 'secrets')` passes.
 # An environment is GitHub's named place for a job's secrets and rules.
 # GitHub keeps it as it keeps a secret, so the environment a job names is a
 # declared value too, `workflows.<file>.jobs.<job>.environment`. A job names
@@ -213,8 +227,23 @@ if default_runner is None:
 # and one line. A declared name goes through the same fold before it is
 # compared, so the lint run alone does not rest on the schema having refused
 # a name in lower case first.
+# Not every read has a name. `toJSON(secrets)` hands over the whole context,
+# `secrets[format('{0}_KEY', matrix.target)]` takes the one whose name is
+# made while the job runs, `secrets.*` takes each of them, and an index left
+# empty names nothing. So the word `secrets` in an expression, wherever it
+# is not followed by one of the named forms, is a read without a name. No
+# name is made out of it: a function's name or the written index taken for
+# one would ask for a secret that does not exist. What it gives is the
+# expression it stands in, as written and drawn onto one line, for the error
+# to quote, since no declaration can list what such a read takes.
+# One scan takes all of this from an expression, from left to right. A text
+# in an expression stands between single quotes, and the scan passes over it
+# whole: `contains(x, 'secrets')` holds the word and reads nothing, so
+# neither the word nor a name is taken from inside the quotes. A quote
+# inside a text is written twice, which the scan sees as two texts side by
+# side and passes over just the same.
 expression = re.compile(r"\$\{\{(.*?)\}\}", re.S)
-secret_read = re.compile(r"""(?<![\w.-])secrets(?:\.([A-Za-z_][A-Za-z0-9_-]*)|\s*\[\s*(?:'([^']*)'|"([^"]*)")\s*\])""", re.I)
+secret_read = re.compile(r"""'[^']*'|(?<![\w.-])secrets(?![\w-])(?:\.([A-Za-z_][A-Za-z0-9_-]*)|\s*\[\s*(?:'([^']+)'|"([^"]+)")\s*\])?""", re.I)
 def fold(name):
     return str(name).upper()
 def texts(node, whole=False):
@@ -228,12 +257,22 @@ def texts(node, whole=False):
     elif isinstance(node, list):
         for value in node:
             yield from texts(value)
-def secrets_named(node):
-    found = []
+def secret_reads(node):
+    # Each read of the node as a pair: its name, folded, or None for a read
+    # without a name, and the expression it stands in, drawn onto one line
+    # because an error is one line. A match that begins with a quote is a
+    # text of the expression and no read.
     for text, whole in texts(node):
         for code in [text] if whole else expression.findall(text):
-            found += [fold(m.group(1) or m.group(2) or m.group(3) or "") for m in secret_read.finditer(code)]
-    return list(dict.fromkeys(found))
+            for m in secret_read.finditer(code):
+                if not m.group(0).startswith("'"):
+                    name = fold(m.group(m.lastindex)) if m.lastindex else None
+                    yield name, " ".join(code.split())
+def secrets_named(node):
+    return list(dict.fromkeys(name for name, _ in secret_reads(node) if name is not None))
+def secrets_unnamed(node):
+    # The expressions that hold a read without a name, each one once.
+    return list(dict.fromkeys(code for name, code in secret_reads(node) if name is None))
 
 for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(root, ".github", "workflows", "*.yaml"))):
     wf = os.path.basename(path)
@@ -707,16 +746,34 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
     # counts as a read of that list: a name read there alone is in use and
     # not left behind. The keys are not read, only the values: the parser
     # hands the key `on` over as a boolean, which is no text to search.
+    # A read without a name fails whatever is declared, in a job with or
+    # without an environment and outside the jobs: the whole context, a
+    # computed index and the like take secrets that no list can hold, so no
+    # declaration answers for them. The line quotes the expression as
+    # written, one line for each expression of a job, and such a read counts
+    # for no list: a declared name that nothing else reads is still one left
+    # behind.
+    # A job that calls another workflow passes secrets on under its own
+    # `secrets` key, name by name in a map, and those are read as any other
+    # text of the job. The word `inherit` in place of the map hands the
+    # called workflow every secret the caller can read, so it fails the same
+    # way, in any spelling of case, as the context word is read. The walk
+    # below reaches every job, with or without an entry: a calling job has no
+    # runner to declare, so it often has no entry, and it is the one job that
+    # can hold this word.
     decl_secrets = [fold(n) for n in decl.get("secrets") or []]
     workflow_reads = set()
     misplaced = set()
-    for name in secrets_named({key: value for key, value in doc.items() if key != "jobs"}):
+    outside = {key: value for key, value in doc.items() if key != "jobs"}
+    for name in secrets_named(outside):
         if name == "GITHUB_TOKEN":
             continue
         workflow_reads.add(name)
         if name not in decl_secrets:
             listed = ", ".join(f"'{k}'" for k in decl_secrets) or "none"
             err(wf, f"names secret '{name}' outside its jobs, which is not declared under workflows.{wf}.secrets (declared secrets: {listed})")
+    for written in secrets_unnamed(outside):
+        err(wf, f"reads secrets without naming one outside its jobs, in {written!r}: no declaration can list what such a read takes, so each secret is to be read by its own name, as secrets.NAME")
     for job, spec in (doc.get("jobs") or {}).items():
         if not isinstance(spec, dict):
             continue
@@ -738,6 +795,11 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
             if name not in decl_secrets:
                 listed = ", ".join(f"'{k}'" for k in decl_secrets) or "none"
                 err(wf, f"job '{job}' names secret '{name}', which is not declared under workflows.{wf}.secrets (declared secrets: {listed})")
+        for written in secrets_unnamed(spec):
+            err(wf, f"job '{job}' reads secrets without naming one, in {written!r}: no declaration can list what such a read takes, so each secret is to be read by its own name, as secrets.NAME")
+        passed = spec.get("secrets")
+        if isinstance(passed, str) and passed.strip().lower() == "inherit":
+            err(wf, f"job '{job}' hands every secret to the workflow it calls, with 'secrets: {passed}': no declaration can list what such a job passes on, so each secret is to be passed by its own name, in a map under the job's secrets key")
         if "environment" in spec:
             for name in dict.fromkeys(entry_secrets):
                 if name not in names:

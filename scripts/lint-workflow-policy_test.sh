@@ -2650,6 +2650,128 @@ else
   fi
 fi
 
+# 51 (task 32.2, Req 7.10 as amended; the track's FR-1): a read the lint
+# cannot put a name to. Three forms hand a job secrets without naming one:
+# the whole context, `${{ toJSON(secrets) }}`; a computed index,
+# `${{ secrets[format('{0}_KEY', matrix.target)] }}`, whose name is made
+# while the job runs; and a job that calls another workflow and passes all
+# of them on, `secrets: inherit`. No declaration can list what such a read
+# takes, so each fails whatever is declared, and its line names the
+# workflow, the job and what was written, so that the reader finds the
+# place. Until this case the lint passed all three. An unnamed read is no
+# name either: no run may print a line that asks for a secret called TOJSON
+# or FORMAT, the words a lint would get by taking the function for a name.
+# One sandbox: a workflow unnamed.yml whose job call names no environment
+# and reads `secrets.NAMED_KEY`, declared in the workflow's list. Its run
+# text carries an expression naming no secret and, outside it, the words
+# `toJSON(secrets)`: words outside an expression are no read here either
+# (case 42). Four runs:
+# 1. The tree passes: a named read in the form of case 42 is not refused.
+# 2. The step's `env:` gains `ALL: ${{ toJSON(secrets) }}`. One `::error`
+#    line, which holds the workflow, `job 'call'`, the text
+#    `toJSON(secrets)` and, at its end, the criterion. Before the lint knew
+#    the whole context this run passed (slice 10 of task 32.2).
+# 3. That read is replaced by
+#    `PICK: ${{ secrets[format('{0}_KEY', matrix.target)] }}`. One `::error`
+#    line, which holds the workflow, `job 'call'`, the text
+#    `format('{0}_KEY', matrix.target)` and the criterion at its end.
+# 4. That read goes again, and the workflow gains a second job, relay, which
+#    calls another workflow with `secrets: inherit`. As in case 20 the called
+#    file is not in the sandbox and relay has no entry: a job that calls a
+#    workflow has no runner of its own and needs none. Exactly one `::error`
+#    line holds the workflow, `job 'relay'`, the word inherit and the
+#    criterion at its end. The lines of this run are not counted.
+# The workflow's jobs are read back as parsed YAML in every run before the
+# lint is judged. Seen in a fake repository, each failing the run named: a
+# lint that lacks the whole context (run 2), the computed index (run 3) or
+# the inherit (run 4), each with exit 0; one whose line names no job (run
+# 2); one that refuses every mention of the context in an expression, the
+# named form too (run 1); one that searches a whole text for the context
+# (run 1); and one that takes the function for a secret's name (run 2 for
+# TOJSON, run 3 for FORMAT).
+unnamed_jobs_are() {  # unnamed_jobs_are <run>: true when unnamed.yml's jobs, as parsed, are those of that run
+  python3 - "$SB/.github/workflows/unnamed.yml" "$1" 2>/dev/null <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+def call(more):
+    env = {"NAMED": "${{ secrets.NAMED_KEY }}", **more}
+    run = "echo \"run ${{ github.run_id }}: toJSON(secrets) is in no log\"\n"
+    return {"runs-on": "ubuntu-latest", "steps": [{"env": env, "run": run}]}
+want = {
+    "1": {"call": call({})},
+    "2": {"call": call({"ALL": "${{ toJSON(secrets) }}"})},
+    "3": {"call": call({"PICK": "${{ secrets[format('{0}_KEY', matrix.target)] }}"})},
+    "4": {"call": call({}), "relay": {"uses": "./.github/workflows/other.yml", "secrets": "inherit"}},
+}[sys.argv[2]]
+sys.exit(0 if jobs == want else 1)
+PY
+}
+unnamed_line() {  # unnamed_line <job> <what was written>: how many ::error lines of $out hold unnamed.yml, that job and that text and end with the criterion
+  grep '^::error' <<<"$out" | grep -F "unnamed.yml" | grep -F "job '$1'" | grep -F -e "$2" | grep -c "(Req 7\.10)$"
+}
+fresh
+cat > "$SB/.github/workflows/unnamed.yml" <<'EOF'
+name: unnamed
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NAMED: ${{ secrets.NAMED_KEY }}
+        run: |
+          echo "run ${{ github.run_id }}: toJSON(secrets) is in no log"
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  unnamed.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [NAMED_KEY]
+EOF
+t="a read that names no secret fails whatever is declared, naming the workflow, the job and what was written: the whole context, a computed index and a called workflow's secrets: inherit; a named read beside them passes, and no line asks for a secret called after a function"
+no_name='TOJSON|FORMAT'
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! unnamed_jobs_are 1 || ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["unnamed.yml"] == {"schedule": None, "permissions": {"contents": "read"}, "secrets": ["NAMED_KEY"]}'; then
+  fail "$t" "run 1: the sandbox is not as written: unnamed.yml's jobs or its declaration, read as parsed YAML, differ"
+elif [ "$rc" -ne 0 ] || grep -qE "$no_name" <<<"$out"; then
+  fail "$t" "run 1: the sandbox whose job reads one named secret, declared, does not pass: exit=$rc" "$out"
+else
+  sed -i 's/^          NAMED: .*$/&\n          ALL: ${{ toJSON(secrets) }}/' "$SB/.github/workflows/unnamed.yml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! unnamed_jobs_are 2; then
+    fail "$t" "run 2: the sandbox edit did not go in: job call's step does not read toJSON(secrets) beside its named secret"
+  elif [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] || [ "$(unnamed_line call 'toJSON(secrets)')" -ne 1 ] || grep -qE "$no_name" <<<"$out"; then
+    fail "$t" "run 2: exit=$rc" "$out"
+  else
+    sed -i "s/^          ALL: .*\$/          PICK: \${{ secrets[format('{0}_KEY', matrix.target)] }}/" "$SB/.github/workflows/unnamed.yml"
+    out=$("$LINT" "$SB" 2>&1); rc=$?
+    if ! unnamed_jobs_are 3; then
+      fail "$t" "run 3: the sandbox edit did not go in: job call's step does not read secrets[format('{0}_KEY', matrix.target)] in place of toJSON(secrets)"
+    elif [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] || [ "$(unnamed_line call "format('{0}_KEY', matrix.target)")" -ne 1 ] || grep -qE "$no_name" <<<"$out"; then
+      fail "$t" "run 3: exit=$rc" "$out"
+    else
+      sed -i '/^          PICK: /d' "$SB/.github/workflows/unnamed.yml"
+      cat >> "$SB/.github/workflows/unnamed.yml" <<'EOF'
+  relay:
+    uses: ./.github/workflows/other.yml
+    secrets: inherit
+EOF
+      out=$("$LINT" "$SB" 2>&1); rc=$?
+      if ! unnamed_jobs_are 4; then
+        fail "$t" "run 4: the sandbox edits did not go in: job call does not read its named secret alone, or job relay does not call ./.github/workflows/other.yml with secrets: inherit"
+      elif [ "$rc" -eq 1 ] && [ "$(unnamed_line relay 'inherit')" -eq 1 ] && ! grep -qE "$no_name" <<<"$out"; then
+        pass "$t"
+      else
+        fail "$t" "run 4: exit=$rc; $(unnamed_line relay 'inherit') ::error line(s) hold unnamed.yml, job 'relay' and inherit and end with (Req 7.10), wanted 1" "$out"
+      fi
+    fi
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"
