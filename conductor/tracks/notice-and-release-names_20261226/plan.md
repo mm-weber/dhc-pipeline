@@ -3,7 +3,7 @@
 **Track ID:** notice-and-release-names_20261226
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-26
-**Status:** [~] phases 0 and 1 built; phase 2 is next
+**Status:** [~] phases 0 to 2 built; phase 3 waits for a new cve issue
 
 ## Overview
 
@@ -32,8 +32,8 @@ Changed on 2026-12-26 after a review by four roles and the owner's yes to its fo
 - [x] **1.7 RED and GREEN: the callers.** `go-function-published.sh` calls the script, held by a case whose scan has a finding (its fixture had none). `build.yml` calls it, records whether the notices were written, and its evidence gate is red when they were not; the suite gets its step in `validate.yml`
 - [x] **1.8** The texts: the manual (the notice's form, the script's row, the failure rows), `docs/lanes.md`, `triage/README.md`, the design's passage as built, one LOG entry
 - [x] **1.9** The drill, on a pull request of its own cut from this branch and closed without a merge: one made-up execute-path statement naming grafana's current tag. Each notice read through `GET /check-runs/<job>/annotations` and its ids compared with the report in the same job's section; six notices, three binaries on two platforms. Red by design there: validate at the citation of reports, and grafana's own build at the scan gate. Ledger row 6.77
-- [ ] **1.10** The exact line and the fixture sent to the session of supply-chain-agent, as it asked
-- [ ] **1.11** The pull request; the owner merges (checkpoint)
+- [x] **1.10** The exact line and the fixture sent to the session of supply-chain-agent, as it asked
+- [x] **1.11** The pull request (#616), merged 2026-12-27
 
 ## Phase 2: the release in the issue's row (task 30.3, one pull request)
 
@@ -41,13 +41,13 @@ Dependency: phase 0 merged with draft A of open question 1. Dropped with B.
 
 Files: `triage/rescan/report.go`, `triage/rescan/cmd/rescan-report/main.go`, their tests, `.github/workflows/rescan.yml`.
 
-- [ ] **2.1 RED and GREEN: the full release tag** (FR-3). `BuildIssues` given the tags of each platform manifest: grafana's three tags on two manifests give one entry with `13.1.11-alpine3.23`
-- [ ] **2.2 RED and GREEN, one slice each** (FR-3): two definitions in one repository; a floating tag alone; a full tag no longer listed on a digest that is still supported
-- [ ] **2.3 Guard: the title and `Issue.Images`** (FR-3). `TestBuildIssues_TheTitleNamesEachRepositoryOnce` stays green with tags given
-- [ ] **2.4 RED and GREEN: `--enumeration`** (FR-3). The command reads `enumeration.tsv`; a missing, empty or malformed file ends it by name with no issue printed; the workflow's filing call hands it over
-- [ ] **2.5** The limits measured again (FR-4): the tests of #602 with tagged entries. Expected from the prototype, for a tag of 18 characters: 928 entries fit whole; 1,000 give `73 of 1000`
-- [ ] **2.6 Guard: read back alike** (FR-4). One issue in three spellings, digest, bare name and tag, graded the same
-- [ ] **2.7** The texts: the manual's "The affected images", `triage/README.md`, `docs/lanes.md`, the design's passage as built, one LOG entry
+- [x] **2.1 RED and GREEN: the full release tag** (FR-3). `BuildIssues` given the tags of each platform manifest: grafana's three tags on two manifests give one entry with `13.1.11-alpine3.23`
+- [x] **2.2 RED and GREEN, one slice each** (FR-3): two definitions in one repository; a floating tag alone; a full tag no longer listed on a digest that is still supported
+- [x] **2.3 Guard: the title and `Issue.Images`** (FR-3). `TestBuildIssues_TheTitleNamesEachRepositoryOnce` stays green with tags given
+- [x] **2.4 RED and GREEN: `--enumeration`** (FR-3). The command reads `enumeration.tsv`; a missing, empty or malformed file ends it by name with no issue printed; the workflow's filing call hands it over
+- [x] **2.5** The limits measured again (FR-4): the tests of #602 with tagged entries. Expected from the prototype, for a tag of 18 characters: 928 entries fit whole; 1,000 give `73 of 1000`
+- [x] **2.6 Guard: read back alike** (FR-4). One issue in three spellings, digest, bare name and tag, graded the same
+- [x] **2.7** The texts: the manual's "The affected images", `triage/README.md`, `docs/lanes.md`, the design's passage as built, one LOG entry
 - [ ] **2.8** The pull request; the owner merges (checkpoint)
 
 ## Phase 3: addition 2 seen live (task 30.4)
@@ -72,3 +72,5 @@ Files: `triage/rescan/report.go`, `triage/rescan/cmd/rescan-report/main.go`, the
 | 2026-12-26 | 1.1 | The hand-written entry of the first test has its two aliases | The plan's row had none; a script that drops them would have passed | Found by the QA role |
 | 2026-12-26 | 1.4 | Ids are ordered by number, where the plan said the report's order reversed | The report sorts ids as text, so `GO-2026-10000` counts as older than `GO-2026-9901` | A slice of its own |
 | 2026-12-27 | 1.9 | The report's rows were printed as one more notice by a second reader, on the drill's branch alone | The log of a job could not be downloaded from the workspace, whose firewall does not allow that address | Compared through the API: equal for all six notices |
+| 2026-12-27 | 2.4 | A scanned image that the enumeration does not hold ends the reporter too | Its entry would silently lack the release, the same fault as a missing file | Named in the manual and the design; the price is a day without new issues |
+| 2026-12-27 | 2.5 | 928 entries is the figure for a repository of 43 characters, not 44; with 44 it is 913 | The prototype's table named the wrong length | Measured by the test, corrected in the spec |

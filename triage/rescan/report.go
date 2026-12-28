@@ -122,6 +122,8 @@ type Inputs struct {
 	Existing  map[string]bool
 	// BodyBudget is the most bytes a body takes; zero means IssueBodyBudget.
 	BodyBudget int
+	// Releases is <repository>@<platform manifest> to its full release tags (ParseReleases, Req 6.75).
+	Releases map[string][]string
 }
 
 // Aggregate collapses all HIGH/CRITICAL vulns across reports into one Finding
@@ -264,7 +266,7 @@ func BuildIssues(in Inputs) []Issue {
 
 	issues := make([]Issue, 0, len(items))
 	for _, it := range items {
-		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, in.EPSSFailedOn, it.kev, it.kevDate, budget))
+		issues = append(issues, renderIssue(it.f, it.epss, it.hasEPSS, in.EPSSFailedOn, it.kev, it.kevDate, in.Releases, budget))
 	}
 	return issues
 }
@@ -282,11 +284,13 @@ const IssueBodyBudget = 60000
 // the failure and its day, since a failed lookup is not "no score" (F18). The
 // KEV cell of a listed id reads "yes (listed <kevListed>)", kevListed being the
 // catalogue entry's dateAdded, or plain "yes" where the entry carries none (F19).
-// The affected images row names each repository of f.Images once, sorted, with
-// no tag or digest (Req 6.75); the issue's Images keep the full references. The
-// row gets the bytes the rest of the body leaves of budget. The title names the
-// same repositories, by their last path segment (Req 6.3).
-func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string, budget int) Issue {
+// The affected images row names, for each repository of f.Images, one
+// <repository>:<tag> per full release tag that releases holds for those images,
+// and the bare repository for an image with none, each once, sorted, with no
+// digest (Req 6.75); the issue's Images keep the full references. The row gets
+// the bytes the rest of the body leaves of budget. The title names the
+// repositories alone, by their last path segment (Req 6.3).
+func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, kev bool, kevListed string, releases map[string][]string, budget int) Issue {
 	repos := make([]string, len(f.Images))
 	for i, image := range f.Images {
 		repos[i] = imageRepo(image)
@@ -294,6 +298,19 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 	slices.Sort(repos)
 	repos = slices.Compact(repos)
 	names := shortNames(repos)
+
+	var entries []string
+	for _, image := range f.Images {
+		repo, tags := imageRepo(image), releases[image]
+		if len(tags) == 0 {
+			entries = append(entries, repo)
+		}
+		for _, tag := range tags {
+			entries = append(entries, repo+":"+tag)
+		}
+	}
+	slices.Sort(entries)
+	entries = slices.Compact(entries)
 
 	epssCell := epssNoScoreCell
 	if hasEPSS {
@@ -349,27 +366,27 @@ func renderIssue(f Finding, epss EPSSScore, hasEPSS bool, epssFailedOn string, k
 		Severity: f.Severity,
 		Images:   f.Images,
 		Title:    fmt.Sprintf("%s: %s in %s", f.CVE, f.Severity, titleNames(names)),
-		Body:     head + imageRows(repos, budget-len(head)-len(tail)) + tail,
+		Body:     head + imageRows(entries, budget-len(head)-len(tail)) + tail,
 		Labels:   []string{"security", "cve", "severity:" + strings.ToLower(f.Severity)},
 	}
 }
 
-// imageRows is the table's affected images row, holding as many of repos from
-// the start as fit in room bytes. A second row, written only when a name is left
-// out, counts those and takes its bytes from the same room. With no room for any
-// name the first row is empty.
-func imageRows(repos []string, room int) string {
+// imageRows is the table's affected images row, holding as many of entries from
+// the start as fit in room bytes. A second row, written only when an entry is
+// left out, counts those and takes its bytes from the same room. With no room
+// for any entry the first row is empty.
+func imageRows(entries []string, room int) string {
 	const start, end = "| Affected images | ", rowEnd + "\n"
-	named, cell, leftOut := len(repos), len(strings.Join(repos, ", ")), ""
+	named, cell, leftOut := len(entries), len(strings.Join(entries, ", ")), ""
 	for named > 0 && len(start)+cell+len(end)+len(leftOut) > room {
 		named--
-		cell -= len(repos[named])
+		cell -= len(entries[named])
 		if named > 0 {
 			cell -= len(", ")
 		}
-		leftOut = fmt.Sprintf("| Images left out | %d of %d |\n", len(repos)-named, len(repos))
+		leftOut = fmt.Sprintf("| Images left out | %d of %d |\n", len(entries)-named, len(entries))
 	}
-	return start + strings.Join(repos[:named], ", ") + end + leftOut
+	return start + strings.Join(entries[:named], ", ") + end + leftOut
 }
 
 // The EPSS and CISA KEV rows of the issue table, and the cell wordings that

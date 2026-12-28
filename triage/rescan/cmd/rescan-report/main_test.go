@@ -30,16 +30,14 @@ func TestRescanReport_AnUnusableKEVFileIsFatal(t *testing.T) {
 	testdata := filepath.Join("..", "..", "testdata")
 	trivy := filepath.Join(dir, "trivy")
 	must(os.MkdirAll(trivy, 0o755))
-	report, err := os.ReadFile(filepath.Join(testdata, "trivy-grafana.json"))
-	must(err)
-	must(os.WriteFile(filepath.Join(trivy, "grafana.json"), report, 0o644))
+	releases := grafanaByDigest(t, dir, trivy)
 	html := filepath.Join(dir, "kev-html.json")
 	must(os.WriteFile(html, []byte("<html>"), 0o644))
 	empty := filepath.Join(dir, "kev-empty.json")
 	must(os.WriteFile(empty, []byte("{}"), 0o644))
 
 	run := func(kev string) (stdout, stderr string, err error) {
-		cmd := exec.Command(bin, "--trivy", trivy, "--aperture", "CRITICAL,HIGH", "--kev", kev)
+		cmd := exec.Command(bin, "--trivy", trivy, "--aperture", "CRITICAL,HIGH", "--kev", kev, "--enumeration", releases)
 		var so, se bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &so, &se
 		err = cmd.Run()
@@ -94,13 +92,11 @@ func TestRescanReport_EPSSFailedOnFlagNamesTheFailedLookupInTheIssues(t *testing
 	testdata := filepath.Join("..", "..", "testdata")
 	trivy := filepath.Join(dir, "trivy")
 	must(os.MkdirAll(trivy, 0o755))
-	report, err := os.ReadFile(filepath.Join(testdata, "trivy-grafana.json"))
-	must(err)
-	must(os.WriteFile(filepath.Join(trivy, "grafana.json"), report, 0o644))
+	releases := grafanaByDigest(t, dir, trivy)
 
 	run := func(failedOn string) (stdout, stderr string, err error) {
 		cmd := exec.Command(bin, "--trivy", trivy, "--aperture", "CRITICAL,HIGH",
-			"--kev", filepath.Join(testdata, "kev.json"), "--epss-failed-on", failedOn)
+			"--kev", filepath.Join(testdata, "kev.json"), "--epss-failed-on", failedOn, "--enumeration", releases)
 		var so, se bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &so, &se
 		err = cmd.Run()
@@ -360,14 +356,11 @@ func TestRescanReport_RefreshFillsOnlyTheEPSSCellsTheLookupAskedFor(t *testing.T
 		}
 	})
 	t.Run("g filing mode names the day of the KEV listing", func(t *testing.T) {
-		testdata := filepath.Join("..", "..", "testdata")
 		trivy := filepath.Join(dir, "trivy")
 		must(os.MkdirAll(trivy, 0o755))
-		report, err := os.ReadFile(filepath.Join(testdata, "trivy-grafana.json"))
-		must(err)
-		must(os.WriteFile(filepath.Join(trivy, "grafana.json"), report, 0o644))
+		releases := grafanaByDigest(t, dir, trivy)
 		const cell = "| CISA KEV | yes (listed 2026-11-27) |"
-		for _, iss := range edits(t, "--trivy", trivy, "--aperture", "CRITICAL,HIGH", "--kev", kev) {
+		for _, iss := range edits(t, "--trivy", trivy, "--aperture", "CRITICAL,HIGH", "--kev", kev, "--enumeration", releases) {
 			if strings.Contains(iss.Body, cell) {
 				return
 			}
@@ -425,4 +418,137 @@ func TestRescanReport_RefreshFillsOnlyTheEPSSCellsTheLookupAskedFor(t *testing.T
 			}
 		}
 	})
+}
+
+// grafanaImage is testdata's grafana report addressed by digest, as the
+// rescan's scans are.
+const grafanaImage = "ghcr.io/mm-weber/dhc/grafana@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+// grafanaByDigest writes that report into trivy, and into dir the enumeration
+// that holds its manifest under one release; it returns the enumeration's
+// path.
+func grafanaByDigest(t *testing.T, dir, trivy string) string {
+	t.Helper()
+	report, err := os.ReadFile(filepath.Join("..", "..", "testdata", "trivy-grafana.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tagged = "ghcr.io/mm-weber/dhc/grafana:0.1.0-alpine3.23"
+	if !bytes.Contains(report, []byte(tagged)) {
+		t.Fatalf("testdata/trivy-grafana.json no longer names %s", tagged)
+	}
+	report = bytes.ReplaceAll(report, []byte(tagged), []byte(grafanaImage))
+	if err := os.WriteFile(filepath.Join(trivy, "grafana.json"), report, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo, manifest, _ := strings.Cut(grafanaImage, "@")
+	row := strings.Join([]string{repo, "13.1.11-alpine3.23", "sha256:" + strings.Repeat("1", 64), "linux/amd64", manifest, "supported"}, "\t")
+	path := filepath.Join(dir, "tags.tsv")
+	if err := os.WriteFile(path, []byte(row+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// Req 6.75: the filing mode takes the releases from --enumeration. Without a
+// usable one, or with a report whose image it does not hold, no issue is
+// printed at all: its row would silently lack the release. No file here has
+// "enumeration" in its path, so stderr holds the word only where the command
+// writes it.
+func TestRescanReport_TheFilingModeNamesEachImagesRelease(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "rescan-report")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	kev := filepath.Join("..", "..", "testdata", "kev.json")
+	trivy := filepath.Join(dir, "trivy")
+	must(os.MkdirAll(trivy, 0o755))
+	tags := grafanaByDigest(t, dir, trivy)
+
+	run := func(trivyDir string, args ...string) (stdout, stderr string, err error) {
+		cmd := exec.Command(bin, append([]string{"--trivy", trivyDir, "--aperture", "CRITICAL,HIGH", "--kev", kev}, args...)...)
+		var so, se bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &so, &se
+		err = cmd.Run()
+		return so.String(), se.String(), err
+	}
+	// refused wants a non-zero exit, nothing on stdout and, on stderr, the
+	// command's own message holding name.
+	refused := func(t *testing.T, name, trivyDir string, args ...string) {
+		t.Helper()
+		stdout, stderr, err := run(trivyDir, args...)
+		if err == nil {
+			t.Errorf("exit 0; want a non-zero exit (stderr: %q)", stderr)
+		}
+		if !strings.Contains(stderr, "rescan-report: ") || !strings.Contains(stderr, name) {
+			t.Errorf("stderr has no message of the command naming %q: %q", name, stderr)
+		}
+		if stdout != "" {
+			t.Errorf("stdout must stay empty; got %d bytes", len(stdout))
+		}
+	}
+
+	t.Run("the row names the release", func(t *testing.T) {
+		stdout, stderr, err := run(trivy, "--enumeration", tags)
+		if err != nil {
+			t.Fatalf("%v; want exit 0 (stderr: %q)", err, stderr)
+		}
+		var issues []struct {
+			CVE  string `json:"cve"`
+			Body string `json:"body"`
+		}
+		if err := json.Unmarshal([]byte(stdout), &issues); err != nil {
+			t.Fatalf("stdout is not a JSON array of issues: %v\n%s", err, stdout)
+		}
+		if len(issues) != 3 {
+			t.Fatalf("%d issues, want 3", len(issues))
+		}
+		const row = "\n| Affected images | ghcr.io/mm-weber/dhc/grafana:13.1.11-alpine3.23 |\n"
+		for _, iss := range issues {
+			if !strings.Contains(iss.Body, row) {
+				t.Errorf("%s: body lacks %q\n---body---\n%s", iss.CVE, row, iss.Body)
+			}
+		}
+	})
+
+	t.Run("without the flag", func(t *testing.T) {
+		refused(t, "enumeration", trivy)
+	})
+
+	five := strings.Join([]string{"ghcr.io/mm-weber/dhc/grafana", "13.1.11-alpine3.23", "sha256:1", "linux/amd64", "sha256:a"}, "\t") + "\n"
+	empty := filepath.Join(dir, "empty.tsv")
+	must(os.WriteFile(empty, nil, 0o644))
+	short := filepath.Join(dir, "short.tsv")
+	must(os.WriteFile(short, []byte(five), 0o644))
+	for _, tc := range []struct{ name, path string }{
+		{"a missing file", filepath.Join(dir, "no-such.tsv")},
+		{"an empty file", empty},
+		{"a row of five columns", short},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refused(t, "enumeration", trivy, "--enumeration", tc.path)
+		})
+	}
+
+	const unknown = "ghcr.io/mm-weber/dhc/valkey@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	for _, tc := range []struct{ name, results string }{
+		{"an image it does not hold, with a finding in the aperture", `[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2024-0003","PkgName":"p","Severity":"HIGH"}]}]`},
+		{"an image it does not hold, with a finding outside the aperture", `[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2024-0003","PkgName":"p","Severity":"MEDIUM"}]}]`},
+		{"an image it does not hold, with no finding", `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			two := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "-"))
+			must(os.MkdirAll(two, 0o755))
+			grafanaByDigest(t, dir, two)
+			must(os.WriteFile(filepath.Join(two, "second.json"), []byte(`{"ArtifactName":"`+unknown+`","Results":`+tc.results+`}`), 0o644))
+			refused(t, unknown, two, "--enumeration", tags)
+		})
+	}
 }
