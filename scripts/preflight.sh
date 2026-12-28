@@ -215,15 +215,20 @@
 #   missing   Dependabot alerts (Req 3.14): they are off; switch them on at
 #             <web>/settings/security_analysis
 #
-# `not read`: a line is `ok` or `missing` only on an answer that says so. The
-# status decides, never a header: the awaited answer of a read with the
-# token is 200, and for the alerts 204 or 404. When GitHub answers such a
-# read otherwise and the answer carries `X-Accepted-GitHub-Permissions`,
-# every line the read serves is `not read`, in its own place, with the
-# status and the header's value as answered and no place after it, and the
-# run goes on. GitHub sends that header on answers that are fine too, so
-# alone it says nothing (one line, wrapped here):
+# `not read`: a line is `ok` or `missing` only on an answer that says so.
+# Every line a read with the token serves is `not read` instead, in its own
+# place, with the reason and no place after it, and the run goes on, in two
+# states. No token is given, GH_TOKEN absent or empty: none of those reads
+# is sent, and no request carries an `Authorization` header. Or GitHub
+# answers such a read otherwise than awaited and the answer carries
+# `X-Accepted-GitHub-Permissions`: the line gives the status and the
+# header's value as answered. The status decides, never a header: the
+# awaited answer is 200, and for the alerts 204 or 404; GitHub sends that
+# header on answers that are fine too, so alone it says nothing (each is
+# one line, wrapped here):
 #
+#   not read  secret DHI_TOKEN (renovate.yml, build.yml): no token given
+#             (GH_TOKEN) and GitHub asks for one here
 #   not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 403
 #             and asks for the permission secrets=read
 #
@@ -236,8 +241,8 @@
 # when none is `missing` and at least one is `not read`. Three states have
 # no line yet, and the run ends there with a Python error: an answer to a
 # read with the token that is not the awaited one and carries no such
-# header, an error status on a read without the token, and a run without
-# GH_TOKEN.
+# header, an error status on a read without the token, and a read that gets
+# no answer.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
@@ -253,15 +258,16 @@
 # and `User-Agent: dhc-pipeline preflight`. GitHub shows the names of
 # secrets, the repository's and an environment's, the deploy keys, the page
 # and whether Dependabot alerts are on to no reader without a token, so
-# those reads carry the token of GH_TOKEN as `Authorization: Bearer <token>`.
-# The others it answers to anyone for a public repository, so they carry
-# none, whether or not the run has one. The token is never printed. GitHub
-# shows names and never values, so the command cannot say whether a
-# credential works. The governance script sends its own reads, all without a
-# token; its header says which. `release-policy.sh` sends none: it reads the
-# policy file. Both scripts are run with the command's environment less
-# GH_TOKEN and GITHUB_TOKEN: they get no token, so the reads they send stay
-# without one, whatever such a script does one day with a token it finds.
+# those reads carry the token of GH_TOKEN as `Authorization: Bearer <token>`
+# and are not sent without one. The others it answers to anyone for a public
+# repository, so they carry none, whether or not the run has one. The token
+# is never printed. GitHub shows names and never values, so the command
+# cannot say whether a credential works. The governance script sends its own
+# reads, all without a token; its header says which. `release-policy.sh`
+# sends none: it reads the policy file. Both scripts are run with the
+# command's environment less GH_TOKEN and GITHUB_TOKEN: they get no token,
+# so the reads they send stay without one, whatever such a script does one
+# day with a token it finds.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
 # scripts get the rest of the environment as it is, so the same address
@@ -285,18 +291,18 @@ states = []  # the state of every line printed, in order
 # first of all, or the governance script would read from its default address.
 scripts_env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
 
-def read(path, token=False):
+def read(path, token=None):
     """One read: the answer's status, its headers and its body parsed, None for
     a 204, which has no body. An answer with an error status is handed back
-    too, with None for its body, which is not read. The token goes along only
-    where asked."""
+    too, with None for its body, which is not read. A token goes along only
+    where one is handed in."""
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "dhc-pipeline preflight",
     }
     if token:
-        headers["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
+        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(f"{api}/{path}", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
@@ -322,13 +328,24 @@ def refusal(path, status, headers):
         raise RuntimeError(f"{path}: GitHub answered with the status {status}, which has no line")
     return f"GitHub answered {status} and asks for the permission {permission}"
 
+def read_with_token(path, awaited):
+    """One read with the token, in the one place that sends such a read: the
+    status and the body of an awaited answer, and None; or None, None and why
+    the lines this read serves are not read. The token is that of GH_TOKEN;
+    absent or empty is none, and then no request is sent."""
+    token = os.environ.get("GH_TOKEN")
+    if not token:
+        return None, None, "no token given (GH_TOKEN) and GitHub asks for one here"
+    status, headers, body = read(path, token)
+    if status in awaited:
+        return status, body, None
+    return None, None, refusal(path, status, headers)
+
 def get_with_token(path):
-    """One read with the token: the body of the awaited answer, a 200, and
+    """One read with the token whose awaited answer is a 200: its body and
     None; or None and why the lines this read serves are not read."""
-    status, headers, body = read(path, token=True)
-    if status == 200:
-        return body, None
-    return None, refusal(path, status, headers)
+    _, body, unread = read_with_token(path, (200,))
+    return body, unread
 
 def line(state, thing, needs, holds, place=None):
     """One line; a missing thing's ends with the place where a person sets it."""
@@ -554,14 +571,13 @@ if switch("page") == "true":
 # while they are on and 404 while they are off, whatever the headers say.
 # Any other answer is not the awaited one.
 thing, needs = "Dependabot alerts", "Req 3.14"
-path = f"repos/{repo}/vulnerability-alerts"
-status, headers, _ = read(path, token=True)
-if status == 204:
+status, _, unread = read_with_token(f"repos/{repo}/vulnerability-alerts", (204, 404))
+if unread:
+    line("not read", thing, needs, unread)
+elif status == 204:
     line("ok", thing, needs, "they are on")
 elif status == 404:
     line("missing", thing, needs, "they are off", f"switch them on at {web}/settings/security_analysis")
-else:
-    line("not read", thing, needs, refusal(path, status, headers))
 
 # The closing line, last: the lines above it counted by their state.
 print("preflight: " + ", ".join(f"{states.count(state)} {state}" for state in ("ok", "missing", "not read")))

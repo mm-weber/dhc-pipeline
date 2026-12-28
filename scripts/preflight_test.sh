@@ -265,7 +265,7 @@ variant() { # name: the answer testdata holds as <read>.<anon|token>.<variant>.j
   path=$(jq -er '.path' "$file") || die "$file names no path"
   cp "$file" "$SB/github/$(key "$path").${named##*.}.json"
 }
-run() { # [VAR=value ...]: one run of $CMD with $ARGS, the token given unless a VAR takes it away; sets OUT, ERR and RC
+run() { # [VAR=value ...] [env -u VAR ...]: one run of $CMD with $ARGS, the token given as GH_TOKEN unless a VAR=value changes it or `env -u GH_TOKEN` takes the name out again; sets OUT, ERR and RC
   # It fails the case by itself on a run cut off, on the token's text in the
   # output, on an Authorization header that is not the token's, and on a
   # request without the three headers every request owes.
@@ -345,6 +345,11 @@ expect_read() { # label path[?query] present|none [times]: that read sent as wri
 expect_no_read() { # label path: no request went to that path
   [ "$(reads "$2")" -eq 0 ] && pass "$CASE: $1" \
     || fail "$CASE: $1" "wanted no request to /$2; all requests of the run:" "$(logged)"
+}
+expect_no_auth() { # label: no request of the run carried an Authorization header, neither the token's nor any other
+  local lines; lines=$(grep -E ' auth=(present|other)( |$)' "$LOG")
+  [ -z "$lines" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted every request without an Authorization header; these carried one:" "$lines"
 }
 
 # ---- the footing ------------------------------------------------------------
@@ -1502,6 +1507,73 @@ expect_no_line "the page read refused: no missing line for the page's source" "t
 expect_read "the page read refused: sent once, with the token" "$PAGES" present
 expect_no_text "the page read refused: no traceback on standard error" err 'Traceback'
 expect_rc "the page read refused: result 2" 2
+
+# 36: no token at all. GitHub shows the names of secrets, the deploy keys,
+# the page and the alerts to no reader without a token, so without one the
+# five reads that need it are not sent: the stand-in would answer four of
+# them with the 401 on file and the page read with its 404, and the command
+# must not ask. The seven lines those reads serve are `not read` and say
+# why, `no token given (GH_TOKEN) and GitHub asks for one here`; none of
+# them is ok and none missing. What GitHub answers to anyone is read and
+# judged as ever: the other nine lines are ok. The run goes on to its
+# closing line, and the result is 2.
+# Run 1, neither GH_TOKEN nor GITHUB_TOKEN in the command's environment.
+# `run` gives the token as GH_TOKEN, so this run goes through
+# `env -u GH_TOKEN -u GITHUB_TOKEN`, which takes both names out again before
+# the command starts. Each of the seven lines stands in its line's place. No
+# request goes to any of the five paths, and none in the whole log carries
+# an Authorization header. As in case 35 no total is written out: the tally
+# holds the closing line's numbers.
+# Run 2, GH_TOKEN set and empty (`run GH_TOKEN=`): the same as no token.
+# GITHUB_TOKEN as the token's second name is case 46's matter and stays
+# unset here.
+begin "36 no token at all"
+NO_TOKEN="no token given (GH_TOKEN) and GitHub asks for one here"
+DHI_USERNAME_UNREAD="not read  secret DHI_USERNAME (renovate.yml, build.yml): $NO_TOKEN"
+DHI_TOKEN_UNREAD="not read  secret DHI_TOKEN (renovate.yml, build.yml): $NO_TOKEN"
+RENOVATE_TOKEN_UNREAD="not read  secret RENOVATE_TOKEN (renovate.yml): $NO_TOKEN"
+STATUS_SECRET_UNREAD="not read  secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): $NO_TOKEN"
+KEYS_UNREAD="not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): $NO_TOKEN"
+PAGE_UNREAD="not read  the page's source (release.page: true; Req 6.61, register row M23): $NO_TOKEN"
+ALERTS_UNREAD="not read  Dependabot alerts (Req 3.14): $NO_TOKEN"
+run env -u GH_TOKEN -u GITHUB_TOKEN
+expect_line "the first secret of the repository: not read, no token given" "$DHI_USERNAME_UNREAD"
+expect_line "the second secret: not read, no token given" "$DHI_TOKEN_UNREAD"
+expect_line "the third secret: not read, no token given" "$RENOVATE_TOKEN_UNREAD"
+expect_line "the environment's secret: not read, no token given" "$STATUS_SECRET_UNREAD"
+expect_line "the deploy keys: not read, no token given" "$KEYS_UNREAD"
+expect_line "the page's source: not read, no token given" "$PAGE_UNREAD"
+expect_line "the alerts: not read, no token given" "$ALERTS_UNREAD"
+expect_after "the second secret stands directly after the first" "$DHI_USERNAME_UNREAD" "$DHI_TOKEN_UNREAD"
+expect_after "the third secret stands directly after the second" "$DHI_TOKEN_UNREAD" "$RENOVATE_TOKEN_UNREAD"
+expect_after "the environments follow the three secrets directly" "$RENOVATE_TOKEN_UNREAD" "$PAGES_LINE"
+expect_after "the environment's secret stands directly after the last rules line" "$STATUS_RULES_LINE" "$STATUS_SECRET_UNREAD"
+expect_after "the deploy keys stand directly after the environment's secret" "$STATUS_SECRET_UNREAD" "$KEYS_UNREAD"
+expect_after "reporting follows the deploy keys directly" "$KEYS_UNREAD" "$REPORTING_LINE"
+expect_after "the page's source stands directly after the issues line" "$ISSUES_LINE" "$PAGE_UNREAD"
+expect_after "the alerts stand directly after the page's source" "$PAGE_UNREAD" "$ALERTS_UNREAD"
+for THING in "secret DHI_USERNAME" "secret DHI_TOKEN" "secret RENOVATE_TOKEN" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "deploy keys" "the page's source" "Dependabot alerts"; do
+  expect_no_line "no ok line for: $THING" "$THING" ok
+  expect_no_line "no missing line for: $THING" "$THING" missing
+done
+for NOT_ASKED in repos/acme/cat/actions/secrets "$STATUS_SECRETS" repos/acme/cat/keys "$PAGES" "$ALERTS"; do
+  expect_no_read "no request to ${NOT_ASKED#repos/acme/cat/}" "$NOT_ASKED"
+done
+expect_no_auth "no request of the run carries an Authorization header"
+for STILL in "$PAGES_LINE" "$PAGES_RULES_LINE" "$STATUS_LINE" "$STATUS_RULES_LINE" "$REPORTING_LINE" "$MAIN_SEC_LINE" "$WRITER_LINE" "$PUBLIC_LINE" "$ISSUES_LINE"; do
+  THING=${STILL#ok        }
+  expect_line "still ok: ${THING%% (*}" "$STILL"
+done
+SAID=$(grep '^preflight: ' "$SB/stdout") # the closing line as this run printed it; what it must say is the tally's matter
+expect_tally "the closing line's numbers are the counts of the lines above it, the seven not read among them"
+expect_last "the closing line is the last line" "${SAID:-(the run printed no closing line)}"
+expect_no_text "no traceback on standard error" err 'Traceback'
+expect_rc "result 2" 2
+base
+run GH_TOKEN=
+expect_line "GH_TOKEN empty: the first secret is not read, no token given" "$DHI_USERNAME_UNREAD"
+expect_no_auth "GH_TOKEN empty: no request of the run carries an Authorization header"
+expect_rc "GH_TOKEN empty: result 2" 2
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
