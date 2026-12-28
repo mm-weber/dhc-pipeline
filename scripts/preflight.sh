@@ -186,39 +186,44 @@
 #
 # The page's source, only while `release.page` is true; the switch is asked
 # of `release-policy.sh` as `public` is, as `release-policy.sh <root> page`.
-# While it says `true` the page is read, with the token: `ok` when its
-# `build_type` is `workflow`, which GitHub's settings call "GitHub Actions".
-# Any other page has no line yet, and the read is sent whatever the
-# repository read's `has_pages` says. While the switch is not `true` there
-# is no line and no read (one line, wrapped here):
+# While it says `true`: when `has_pages` of the repository read is false
+# there is no page, so the line is `missing`, ends with the place where a
+# person sets it, and the page is not read. When it is true the page is
+# read, with the token: `ok` when its `build_type` is `workflow`, which
+# GitHub's settings call "GitHub Actions"; a page built otherwise has no
+# line yet. While the switch is not `true` there is no line and no read
+# (each is one line, wrapped here):
 #
 #   ok        the page's source (release.page: true; Req 6.61, register row
 #             M23): GitHub Actions
+#   missing   the page's source (release.page: true; Req 6.61, register row
+#             M23): GitHub holds no page, asked is "GitHub Actions"; set it
+#             at <web>/settings/pages
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
-# `private` and `has_issues`), `environments?per_page=100`, for each
-# environment GitHub holds with a list of branches of its own
+# `private`, `has_issues` and `has_pages`), `environments?per_page=100`, for
+# each environment GitHub holds with a list of branches of its own
 # `environments/<name>/deployment-branch-policies?per_page=100`, for each
 # environment GitHub holds with a declared secret
 # `environments/<name>/secrets?per_page=100`, when a committed ruleset lets a
 # deploy key through `keys?per_page=100`, and while `release.page` is true
-# `pages`. Of a list the first 100 entries are read. Each read is a GET with
-# `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`
-# and `User-Agent: dhc-pipeline preflight`. GitHub shows the names of
-# secrets, the repository's and an environment's, the deploy keys and the
-# page to no reader without a token, so those reads carry the token of
-# GH_TOKEN as `Authorization: Bearer <token>`. The others it answers to
-# anyone for a public repository, so they carry none, whether or not the run
-# has one. The token is never printed. GitHub shows names and never values,
-# so the command cannot say whether a credential works. The governance
-# script sends its own reads, all without a token; its header says which.
-# `release-policy.sh` sends none: it reads the policy file. Both scripts are
-# run with the command's environment less GH_TOKEN and GITHUB_TOKEN: they
-# get no token, so the reads they send stay without one, whatever such a
-# script does one day with a token it finds.
+# and the repository has a page `pages`. Of a list the first 100 entries are
+# read. Each read is a GET with `Accept: application/vnd.github+json`,
+# `X-GitHub-Api-Version: 2022-11-28` and `User-Agent: dhc-pipeline preflight`.
+# GitHub shows the names of secrets, the repository's and an environment's,
+# the deploy keys and the page to no reader without a token, so those reads
+# carry the token of GH_TOKEN as `Authorization: Bearer <token>`. The others
+# it answers to anyone for a public repository, so they carry none, whether
+# or not the run has one. The token is never printed. GitHub shows names and
+# never values, so the command cannot say whether a credential works. The
+# governance script sends its own reads, all without a token; its header
+# says which. `release-policy.sh` sends none: it reads the policy file. Both
+# scripts are run with the command's environment less GH_TOKEN and
+# GITHUB_TOKEN: they get no token, so the reads they send stay without one,
+# whatever such a script does one day with a token it finds.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
 # scripts get the rest of the environment as it is, so the same address
@@ -446,9 +451,15 @@ elif repository["has_issues"] is False:
 # The page's source, only while release.page is true: asked is that GitHub
 # builds the page from a workflow.
 if switch("page") == "true":
-    page = get(f"repos/{repo}/pages", token=True)
-    if page["build_type"] == "workflow":
-        line("ok", "the page's source", "release.page: true; Req 6.61, register row M23", "GitHub Actions")
+    thing, needs = "the page's source", "release.page: true; Req 6.61, register row M23"
+    if repository["has_pages"] is False:
+        # No page whose source could be asked: the page read is not sent.
+        line("missing", thing, needs, 'GitHub holds no page, asked is "GitHub Actions"',
+             f"set it at {web}/settings/pages")
+    elif repository["has_pages"] is True:
+        page = get(f"repos/{repo}/pages", token=True)
+        if page["build_type"] == "workflow":
+            line("ok", thing, needs, "GitHub Actions")
 
 sys.exit(1 if "missing" in states else 0)
 PY

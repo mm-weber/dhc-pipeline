@@ -1240,5 +1240,33 @@ CALLS=$(cat "$SB/switch/calls")
        "wanted one call with the two arguments: $ROOT page" "noted by the stand-in (the count of arguments, then the arguments, a line for each call):" "${CALLS:-(no call)}"
 expect_rc "a copy beside a stand-in script: result 0" 0
 
+# 29: no page. The repository's answer holds `has_pages` false, so there is
+# no page whose source could be asked: the line says missing, that GitHub
+# holds no page and what is asked, and where a person sets it. It stands in
+# the page line's place, directly after the issues line. The page read is
+# not sent; its answer stays on file as in the base state, so a command that
+# reads it anyway would call the source ok. No line does, and the result is 1.
+begin "29 no page"
+NO_PAGE="missing   the page's source (release.page: true; Req 6.61, register row M23): GitHub holds no page, asked is \"GitHub Actions\"; set it at https://github.com/acme/cat/settings/pages"
+edit_answer repos/acme/cat anon '.has_pages = false'
+run
+expect_line "missing, no page, what is asked, and the place to set it" "$NO_PAGE"
+expect_after "the line stands directly after the issues line" "$ISSUES_LINE" "$NO_PAGE"
+expect_no_line "no ok line for the page's source" "the page's source" ok
+expect_no_read "the page is not read" "$PAGES"
+expect_rc "result 1" 1
+
+# 31: `release.page: false`. The catalogue page is not published, so there
+# is no line for the page's source in any state and the page is not read,
+# although the repository's answer says it has a page and the page's answer
+# on file is the right one: the switch alone is the reason. The result is 0.
+begin "31 release.page false"
+sed 's/^  page: true$/  page: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qx '  page: false' "$ROOT/catalogue-policy.yaml" || die "case 31: the policy file's page switch could not be turned"
+run
+expect_no_line "no line for the page's source, in any state" "the page's source"
+expect_no_read "the page is not read" "$PAGES"
+expect_rc "result 0" 0
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
