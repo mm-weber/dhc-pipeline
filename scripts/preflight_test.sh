@@ -758,5 +758,25 @@ run
 expect_line "the ruleset renamed: the line carries the name its committed file holds" "ok        deploy keys (ruleset data-writer; Req 6.71, register row M36): GitHub holds one with write access"
 expect_rc "the ruleset renamed: result 0" 0
 
+# 14: no deploy key with write access. The committed ruleset
+# status-data-writer still lets a deploy key through, and GitHub holds no key
+# that may write. Two runs: the list of keys is empty, then it holds the
+# read-only key alone, which does not count. The line says missing, that
+# there is none and one is asked, and where a person adds it; no line calls
+# the deploy keys ok, and the result is 1.
+begin "14 no deploy key with write access"
+NO_WRITING_KEY="missing   deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds none with write access, asked is one; add it at https://github.com/acme/cat/settings/keys"
+edit_answer repos/acme/cat/keys token '[]'
+run
+expect_line "no key at all: missing, none with write access, and the place to add one" "$NO_WRITING_KEY"
+expect_no_line "no key at all: no ok line for the deploy keys" "deploy keys" ok
+expect_rc "no key at all: result 1" 1
+base
+edit_answer repos/acme/cat/keys token 'map(select(.read_only))'
+run
+expect_line "the read-only key alone: missing, none with write access, and the place to add one" "$NO_WRITING_KEY"
+expect_no_line "the read-only key alone: no ok line for the deploy keys" "deploy keys" ok
+expect_rc "the read-only key alone: result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -90,11 +90,16 @@
 # it has a bypass actor of `actor_type` `DeployKey`. The line names those
 # rulesets by the `name` their files hold, in the order of the file names,
 # joined with `, `. Asked is exactly one key with write access; a key with
-# `read_only` true does not count. `ok` when GitHub holds exactly one; any
-# other count has no line yet (one line, wrapped here):
+# `read_only` true does not count. `ok` when GitHub holds exactly one;
+# `missing` when it holds none, and then the line ends with the place where
+# a person adds it; two or more have no line yet (each is one line, wrapped
+# here):
 #
 #   ok        deploy keys (ruleset status-data-writer; Req 6.71, register
 #             row M36): GitHub holds one with write access
+#   missing   deploy keys (ruleset status-data-writer; Req 6.71, register
+#             row M36): GitHub holds none with write access, asked is one;
+#             add it at <web>/settings/keys
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -252,9 +257,12 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json")
         through.append(ruleset["name"])
 if through:
     writing = [key for key in get(f"repos/{repo}/keys?per_page=100", token=True) if not key["read_only"]]
+    thing, needs = "deploy keys", f"ruleset {', '.join(through)}; Req 6.71, register row M36"
     if len(writing) == 1:
-        line("ok", "deploy keys", f"ruleset {', '.join(through)}; Req 6.71, register row M36",
-             "GitHub holds one with write access")
+        line("ok", thing, needs, "GitHub holds one with write access")
+    elif not writing:
+        line("missing", thing, needs, "GitHub holds none with write access, asked is one",
+             f"add it at {web}/settings/keys")
 
 sys.exit(1 if "missing" in states else 0)
 PY
