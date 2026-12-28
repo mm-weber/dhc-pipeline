@@ -441,7 +441,9 @@ runner: ubuntu-latest
 # So is each secret of the repository that a job of a workflow names, under
 # `secrets`, the list lint-workflow-policy.sh holds the workflow file to;
 # GitHub's own token is never listed, and a workflow whose jobs name none
-# leaves the key out (task 32.2, Req 7.10).
+# leaves the key out (task 32.2, Req 7.10). A secret named outside the
+# jobs, as in a top-level `env:` block, is listed there too. A name is
+# written in capitals, the form GitHub shows it in.
 # So is the environment a job names, as `environment` in the job's entry
 # under `jobs`, which a job may have for that alone; the lint holds the two
 # equal in both directions, a name the job names and the entry lacks and a
@@ -451,6 +453,11 @@ runner: ubuntu-latest
 # holds that list to the job in both directions, as it holds a workflow's,
 # and refuses one at the entry of a job that names no environment (task
 # 32.2, Req 7.10).
+# What cannot be written here fails in the workflow, whatever this map
+# says: a read that names no secret (`toJSON(secrets)`, a computed index,
+# `secrets: inherit`) and an environment given by an expression or left
+# without a name. Each secret is read by its own name and each
+# environment's name is written out (task 32.2, Req 7.10).
 workflows:
   build.yml:
     schedule: *build_cron # the literal trigger in build.yml, held equal here

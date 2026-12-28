@@ -69,10 +69,10 @@ THE Repository SHALL declare in that catalogue policy file each secret, other th
 
 **Acceptance criteria:**
 
-- [ ] Declared on this tree: `build.yml` two secrets, `renovate.yml` three, `rescan.yml` none of the repository (one as first counted; corrected 2026-12-28, the plan's deviations log); `rescan.yml`'s job `status-data` its environment and one secret; its job `page` its environment
-- [ ] The schema admits the three keys and nothing else new (Req 7.12)
-- [ ] Seen failing first, each: a secret named and not declared; declared and not named; an environment named and not declared; declared and not named; a job's secret declared at the workflow instead of the job
-- [ ] `GITHUB_TOKEN` is never asked for
+- [x] Declared on this tree: `build.yml` two secrets, `renovate.yml` three, `rescan.yml` none of the repository (one as first counted; corrected 2026-12-28, the plan's deviations log); `rescan.yml`'s job `status-data` its environment and one secret; its job `page` its environment
+- [x] The schema admits the three keys and nothing else new (Req 7.12)
+- [x] Seen failing first, each: a secret named and not declared; declared and not named; an environment named and not declared; declared and not named; a job's secret declared at the workflow instead of the job
+- [x] `GITHUB_TOKEN` is never asked for
 
 ### FR-2: One run that says what is there (Req 7.21, new)
 
