@@ -94,4 +94,5 @@ jobs:
         if: always()
         env:
           RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          DRILL_NEW: ${{ secrets.DRILL_NEW }}
         run: scripts/check-alert-read.sh "${GITHUB_REPOSITORY}"
