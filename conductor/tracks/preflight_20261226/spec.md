@@ -119,7 +119,7 @@ THE Repository SHALL record one pull request that validation refused for an unde
 
 **Acceptance criteria:**
 
-- [ ] A draft pull request that names a secret no file declares: validate red naming the workflow and the secret, green after the restore; closed without a merge, its branch kept
+- [x] A draft pull request that names a secret no file declares: validate red naming the workflow and the secret, green after the restore; closed without a merge, its branch kept (#620, runs 52308919680 and 52311688134)
 - [ ] Against `mm-weber/dhc-pipeline` with the token as it is (open question 4)
 - [ ] From a scratch copy whose policy file declares an environment `drill-absent` that GitHub does not hold: result 1, the line names it. Nothing is pushed, so GitHub creates nothing
 - [ ] Ledger rows 7.21 to 7.23 and one LOG entry

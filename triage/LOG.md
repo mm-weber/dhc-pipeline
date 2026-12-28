@@ -7774,3 +7774,75 @@ out of the enumeration the command ended by name and printed no issue.
 
 **Not seen live.** The next cve issue a scheduled rescan files shows the row
 (task 30.4).
+
+## 2026-12-28: the secrets and environments a copy has to set are declared and held to the workflows (task 32.2)
+
+*Images: none (the catalogue's own configuration). Req 7.7, 7.10, 7.12. Step 7
+of RFC 0003's proposal, its first build part. Seen live on drill #620.*
+
+**Before.** The secrets and environments GitHub keeps for this repository stood
+in the manual's table alone. A workflow could read a new secret and nothing
+said that the table was behind: on a scratch copy `renovate.yml` read
+`DRILL_NEW` and `scripts/lint-workflow-policy.sh` ended with 0.
+
+**Now.** `catalogue-policy.yaml` lists them, five lines:
+
+| Workflow | Line |
+| --- | --- |
+| `build.yml` | `secrets: [DHI_USERNAME, DHI_TOKEN]` |
+| `renovate.yml` | `secrets: [DHI_USERNAME, DHI_TOKEN, RENOVATE_TOKEN]` |
+| `rescan.yml`, job `page` | `environment: github-pages` |
+| `rescan.yml`, job `status-data` | `environment: status-data` |
+| `rescan.yml`, job `status-data` | `secrets: [STATUS_DATA_DEPLOY_KEY]` |
+
+The lint holds the workflows to the lists in both directions and names each
+difference by workflow, job and name. `GITHUB_TOKEN` is never asked for.
+
+**Five lines, not six.** The spec gave `rescan.yml` a secret of the repository.
+Its `secrets.RENOVATE_TOKEN` stands in a comment, a fallback that was never
+wired; no job of that file reads one. Found by reading each job's parsed YAML
+and not the file's text.
+
+**A job in an environment lists its secrets at its own entry.** That is
+stricter than GitHub, where such a job can read the repository's secrets too.
+The file then says for each secret where a copy sets it. The price: a copy
+whose environment job needs a secret of the repository stores it in the
+environment as well. No job here does.
+
+**Ways past the rule, found while building and closed.** Each passed the lint
+as first built, and each was seen failing first as a case of its own:
+
+- `secrets['NAME']`, `SECRETS.NAME` and a name in an `if:` line were not seen
+  (case 49).
+- A read in a top-level `env:` block was not seen (case 50).
+- `toJSON(secrets)`, a computed index and `secrets: inherit` take secrets that
+  no list can hold. They fail whatever is declared (case 51).
+- `${{ format('{{0}} is {0}', secrets.NAME) }}` hid its read: the lint ended
+  the expression at the `}}` inside the text. GitHub's runner ends one at the
+  first `}}` outside a quoted text (`actions/runner`, `TemplateReader.cs`), and
+  so does the lint now (case 52).
+- An environment given by an expression passed where the declaration repeated
+  the expression letter for letter; a key without a value and a map without a
+  name were silent. All three fail whatever is declared (case 53).
+
+**Seen live** on #620, a drill pull request closed without a merge. Commit
+1de63d9a added `DRILL_NEW: ${{ secrets.DRILL_NEW }}` to `renovate.yml`.
+Validate run 52308919680 was red at the one step "workflow settings vs policy
+file (Req 7.10)", 137 of 138 steps green, with the line `renovate.yml: job
+'renovate' names secret 'DRILL_NEW', which is not declared under
+workflows.renovate.yml.secrets (declared secrets: 'DHI_USERNAME', 'DHI_TOKEN',
+'RENOVATE_TOKEN')`. Commit 877a7e91 took the line out; run 52311688134 was
+green, 138 of 138.
+
+**Not seen live.** A refusal for an environment: a job with a made-up
+environment that runs would create it on GitHub, so that stays in the suite
+(`scripts/lint-workflow-policy_test.sh` cases 44, 45 and 53). The other
+refusals are held by cases 42 to 54, 100 cases in all, 0 failures.
+
+**Not checked by this.** Whether GitHub holds a listed secret or environment:
+the lint compares the workflows with the file. Asking GitHub is the preflight
+command (task 32.3).
+
+**Limits.** An environment's name is compared as written, though GitHub
+compares it without regard to case. A text between single quotes inside an
+expression is not read, as GitHub reads it as a text.

@@ -3,7 +3,7 @@
 **Track ID:** preflight_20261226
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-26
-**Status:** [~] in progress (phase 0 merged as #615, 3d80ae2e, on 2026-12-27 without a comment, so the five drafted answers stand; phase 1 is being built)
+**Status:** [~] in progress (phase 0 merged as #615, 3d80ae2e, on 2026-12-27 without a comment, so the five drafted answers stand; phase 1 built on 2026-12-28 and open as #621, its drill #620 closed without a merge; phase 2 follows its merge)
 
 ## Overview
 
@@ -29,11 +29,13 @@ Dependency: phase 0 merged.
   - `catalogue-policy.schema.yaml`: `workflow.secrets`, `job.environment`, `job.secrets`, all optional; a secret's name in capitals, digits and underscores
   - `catalogue-policy.yaml`: `build.yml` `secrets: [DHI_USERNAME, DHI_TOKEN]`; `renovate.yml` `secrets: [DHI_USERNAME, DHI_TOKEN, RENOVATE_TOKEN]`; `rescan.yml` job `page` `environment: github-pages`; job `status-data` `environment: status-data` and `secrets: [STATUS_DATA_DEPLOY_KEY]`
   - `scripts/lint-workflow-policy.sh .` ends with 0 on this tree after each slice
-- [~] **1.3** The drill: a draft pull request that names a secret no file declares, red naming the workflow and the secret, green after the restore; closed without a merge with a comment, its branch kept (FR-6)
+- [x] **1.3** The drill: a draft pull request that names a secret no file declares, red naming the workflow and the secret, green after the restore; closed without a merge with a comment, its branch kept (FR-6)
+  - #620, branch `preflight-declared-drill`, 2026-12-28. Commit 1de63d9a added `DRILL_NEW: ${{ secrets.DRILL_NEW }}` to `renovate.yml`: validate run 52308919680 red at the one step "workflow settings vs policy file (Req 7.10)", 137 of 138 steps green, the line naming `renovate.yml`, job `renovate` and `DRILL_NEW`. Commit 877a7e91 took the line out: run 52311688134 green, 138 of 138
+  - No environment was named, so GitHub created nothing; `renovate.yml` runs from the default branch only, so no run read the made-up secret
 - [x] **1.4** The manual's row for the lint and its failure lines; the design's as-built line; one LOG entry
   - `docs/user-manual.md`: the script table's row, two troubleshooting rows (secrets, environments) with one example each run on a scratch copy, the corrected quote in the runner row, a pointer above the secrets table of "Operator setup"
   - `design.md`: the as-built sentences in the policy-file paragraph and one error-handling row; `catalogue-policy.yaml`: the comment above `workflows:`
-- [ ] **1.5** The pull request; the owner merges (checkpoint)
+- [~] **1.5** The pull request; the owner merges (checkpoint): #621, open since 2026-12-28, four choices put to the owner in its text
 
 ## Phase 2: the command (task 32.3, one pull request)
 
