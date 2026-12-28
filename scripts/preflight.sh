@@ -130,8 +130,11 @@
 # each as the record holds it, `<path>: committed <value>, live <value>`,
 # joined with `; ` in the record's order, and ends with the place where a
 # person edits the ruleset. A value that is null prints `absent`, a text as
-# it is, anything else as compact JSON. An entry in any other state, and a
-# file without an entry, has no line yet (each is one line, wrapped here):
+# it is, a list of required checks (not empty, each entry with a `context`)
+# as those contexts joined with `, `, which is how `check-governance.sh`
+# words it in its own lines, and anything else as compact JSON, an empty
+# list as `[]`. An entry in any other state, and a file without an entry,
+# has no line yet (each is one line, wrapped here):
 #
 #   ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
 #             register row M15): GitHub holds it as committed
@@ -198,11 +201,14 @@ def line(state, thing, needs, holds, place=None):
     print(f"{state:<8}  {thing} ({needs}): {holds}" + (f"; {place}" if place else ""))
 
 def worded(value):
-    """One side of a ruleset's difference: nothing there as absent, a text as it is, the rest as compact JSON."""
+    """One side of a ruleset's difference: nothing there as absent, a text as it is, a list of
+    required checks as their contexts (as check-governance.sh words it), the rest as compact JSON."""
     if value is None:
         return "absent"
     if isinstance(value, str):
         return value
+    if isinstance(value, list) and value and all(isinstance(x, dict) and "context" in x for x in value):
+        return ", ".join(x["context"] for x in value)
     return json.dumps(value, separators=(",", ":"))
 
 with open(os.path.join(root, "catalogue-policy.yaml")) as f:

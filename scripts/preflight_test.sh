@@ -970,5 +970,28 @@ expect_line "three differences: missing, each named, a text as it is, a list as 
 expect_no_line "three differences: no ok line for that ruleset" "ruleset main_sec" ok
 expect_rc "three differences: result 1" 1
 
+# 56: a difference in the required status checks. The record holds each side
+# as the whole list of checks, an object with `context` and `integration_id`
+# for each, which as JSON runs to hundreds of characters. The line words it
+# as check-governance.sh does in its own lines: the checks' contexts, joined
+# with ", ", so the same difference reads the same in both. Run 1: GitHub's
+# ruleset lacks one of the seven required checks, "e2e gate". Run 2: it holds
+# none at all, and an empty list is no list of contexts: that script words
+# it `[]`, as any other value. The paths, the values and their order are
+# what the real script's record holds for these answers; it sorts the checks.
+begin "56 a difference in the required status checks"
+ALL_CHECKS="PR body, build gate, e2e gate, go module (e2e), go module (rescan tool), render + policy gate, yamllint, pin lint, policy tests"
+edit_answer "$MAIN_SEC_DETAIL" anon '(.rules[] | select(.type == "required_status_checks")).parameters.required_status_checks |= map(select(.context != "e2e gate"))'
+run
+expect_line "one check lacking: missing, each side as its checks' contexts" "missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it with 1 difference: rules.required_status_checks.required_status_checks: committed $ALL_CHECKS, live PR body, build gate, go module (e2e), go module (rescan tool), render + policy gate, yamllint, pin lint, policy tests; edit it at https://github.com/acme/cat/settings/rules"
+expect_no_text "one check lacking: the line holds no integration_id and no {" out '^missing +ruleset main_sec \(.*(integration_id|\{)'
+expect_no_line "one check lacking: no ok line for that ruleset" "ruleset main_sec" ok
+expect_rc "one check lacking: result 1" 1
+base
+edit_answer "$MAIN_SEC_DETAIL" anon '(.rules[] | select(.type == "required_status_checks")).parameters.required_status_checks = []'
+run
+expect_line "no check at all: missing, the empty side as []" "missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it with 1 difference: rules.required_status_checks.required_status_checks: committed $ALL_CHECKS, live []; edit it at https://github.com/acme/cat/settings/rules"
+expect_rc "no check at all: result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
