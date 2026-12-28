@@ -430,6 +430,8 @@ WRITER_LINE="ok        ruleset status-data-writer (.github/rulesets/status-data-
 MAIN_SEC_DETAIL=$(jq -r '.path' "$DATA/ruleset-main_sec.anon.json") # GitHub's own answer for the one ruleset, by its id
 PUBLIC_LINE="ok        public (release.public: true; Req 2.21): the repository is public"
 ISSUES_LINE="ok        issues (Req 6.3: the rescan files each finding as an issue): they are on"
+PAGES="repos/acme/cat/pages"
+PAGE_LINE="ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions"
 # An environment's rules beyond its branches, in the shape of GitHub's
 # published description 1.1.4, example `environments`: the wait timer (rule
 # 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
@@ -1205,6 +1207,38 @@ expect_line "missing, they are off, and the place to switch them on" "$ISSUES_OF
 expect_no_line "no ok line for the issues" "issues" ok
 expect_after "the line stands directly after the public line" "$PUBLIC_LINE" "$ISSUES_OFF"
 expect_rc "result 1" 1
+
+# 28: the page's source "GitHub Actions". While `release.page` is true the
+# catalogue page is published, and GitHub must build it from a workflow:
+# `build_type` workflow in the answer of the page read. GitHub shows a page's
+# settings to no reader without a token, so that read carries the token,
+# once. The line stands directly after the issues line.
+# The switch is asked of release-policy.sh, the script beside the command, as
+# `<root> page`. A second run holds that, in the manner of case 23's and with
+# the copy that case laid out: the command beside a stand-in
+# release-policy.sh that notes each call and prints true whatever it is
+# asked, while the root's policy file says `page: false`. The line is there,
+# from the stand-in's answer, and the stand-in was asked once for `page`.
+begin "28 the page's source GitHub Actions"
+run
+expect_line "ok, GitHub Actions" "$PAGE_LINE"
+expect_after "the line stands directly after the issues line" "$ISSUES_LINE" "$PAGE_LINE"
+expect_read "the page read once, with the token" "$PAGES" present
+expect_rc "result 0" 0
+base
+[ -x "$SB/switch/preflight.sh" ] && [ -x "$SB/switch/release-policy.sh" ] || die "case 28: the copy of the command that case 23 lays out is not there"
+: > "$SB/switch/calls"
+sed 's/^  page: true$/  page: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qx '  page: false' "$ROOT/catalogue-policy.yaml" || die "case 28: the policy file's page switch could not be turned"
+CMD="$SB/switch/preflight.sh"
+run
+expect_line "a copy beside a stand-in script that says true, the policy file saying false: ok, from that script's answer" "$PAGE_LINE"
+CALLS=$(cat "$SB/switch/calls")
+[ "$(grep -cxF -- "2 $ROOT page" <<<"$CALLS")" -eq 1 ] \
+  && pass "$CASE: a copy beside a stand-in script: that script is asked once, with the root and the word page" \
+  || fail "$CASE: a copy beside a stand-in script: that script is asked once, with the root and the word page" \
+       "wanted one call with the two arguments: $ROOT page" "noted by the stand-in (the count of arguments, then the arguments, a line for each call):" "${CALLS:-(no call)}"
+expect_rc "a copy beside a stand-in script: result 0" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

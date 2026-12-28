@@ -11,8 +11,9 @@
 # output: the secrets of the repository first, then the environments, each
 # with its rules, then the secrets of the environments, then the deploy
 # keys, then private vulnerability reporting, then the committed rulesets,
-# then the live rulesets without a committed file, then public, then issues.
-# The state is padded to 8 characters and followed by two spaces.
+# then the live rulesets without a committed file, then public, then issues,
+# then the page's source. The state is padded to 8 characters and followed
+# by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -183,6 +184,17 @@
 #   missing   issues (Req 6.3: the rescan files each finding as an issue):
 #             they are off; switch them on at <web>/settings
 #
+# The page's source, only while `release.page` is true; the switch is asked
+# of `release-policy.sh` as `public` is, as `release-policy.sh <root> page`.
+# While it says `true` the page is read, with the token: `ok` when its
+# `build_type` is `workflow`, which GitHub's settings call "GitHub Actions".
+# Any other page has no line yet, and the read is sent whatever the
+# repository read's `has_pages` says. While the switch is not `true` there
+# is no line and no read (one line, wrapped here):
+#
+#   ok        the page's source (release.page: true; Req 6.61, register row
+#             M23): GitHub Actions
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
@@ -191,22 +203,22 @@
 # environment GitHub holds with a list of branches of its own
 # `environments/<name>/deployment-branch-policies?per_page=100`, for each
 # environment GitHub holds with a declared secret
-# `environments/<name>/secrets?per_page=100`, and, when a committed ruleset
-# lets a deploy key through, `keys?per_page=100`. Of a list the first 100
-# entries are read. Each read is a GET with `Accept:
-# application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
-# `User-Agent: dhc-pipeline preflight`. GitHub shows the names of secrets,
-# the repository's and an environment's, and the deploy keys to no reader
-# without a token, so those reads carry the token of GH_TOKEN as
-# `Authorization: Bearer <token>`. The others it answers to anyone for a
-# public repository, so they carry none, whether or not the run has one. The
-# token is never printed. GitHub shows names and never values, so the command
-# cannot say whether a credential works. The governance script sends its own
-# reads, all without a token; its header says which. `release-policy.sh`
-# sends none: it reads the policy file. Both scripts are run with the
-# command's environment less GH_TOKEN and GITHUB_TOKEN: they get no token, so
-# the reads they send stay without one, whatever such a script does one day
-# with a token it finds.
+# `environments/<name>/secrets?per_page=100`, when a committed ruleset lets a
+# deploy key through `keys?per_page=100`, and while `release.page` is true
+# `pages`. Of a list the first 100 entries are read. Each read is a GET with
+# `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`
+# and `User-Agent: dhc-pipeline preflight`. GitHub shows the names of
+# secrets, the repository's and an environment's, the deploy keys and the
+# page to no reader without a token, so those reads carry the token of
+# GH_TOKEN as `Authorization: Bearer <token>`. The others it answers to
+# anyone for a public repository, so they carry none, whether or not the run
+# has one. The token is never printed. GitHub shows names and never values,
+# so the command cannot say whether a credential works. The governance
+# script sends its own reads, all without a token; its header says which.
+# `release-policy.sh` sends none: it reads the policy file. Both scripts are
+# run with the command's environment less GH_TOKEN and GITHUB_TOKEN: they
+# get no token, so the reads they send stay without one, whatever such a
+# script does one day with a token it finds.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
 # scripts get the rest of the environment as it is, so the same address
@@ -258,6 +270,11 @@ def worded(value):
     if isinstance(value, list) and value and all(isinstance(x, dict) and "context" in x for x in value):
         return ", ".join(x["context"] for x in value)
     return json.dumps(value, separators=(",", ":"))
+
+def switch(name):
+    """A release switch, true or false, as release-policy.sh beside this script prints it; never read here."""
+    return subprocess.run([os.path.join(here, "release-policy.sh"), root, name], env=scripts_env,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 with open(os.path.join(root, "catalogue-policy.yaml")) as f:
     policy = yaml.safe_load(f)
@@ -414,12 +431,9 @@ for live in record["live_only"]:
     line("missing", f"ruleset {live['name']}", f"live, id {live['id']}; Req 9.8, register row M15",
          ".github/rulesets/ holds no file for it", f"commit its export or delete it at {web}/settings/rules")
 
-# Public, only while release.public is true. The switch is asked of
-# release-policy.sh, the script beside this one, never read here; the
-# repository is the read sent above without a token.
-public = subprocess.run([os.path.join(here, "release-policy.sh"), root, "public"], env=scripts_env,
-                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout.strip()
-if public == "true" and repository["private"] is False:
+# Public, only while release.public is true; the repository is the read
+# sent above without a token.
+if switch("public") == "true" and repository["private"] is False:
     line("ok", "public", "release.public: true; Req 2.21", "the repository is public")
 
 # Issues, always, from the same read of the repository.
@@ -428,6 +442,13 @@ if repository["has_issues"] is True:
     line("ok", thing, needs, "they are on")
 elif repository["has_issues"] is False:
     line("missing", thing, needs, "they are off", f"switch them on at {web}/settings")
+
+# The page's source, only while release.page is true: asked is that GitHub
+# builds the page from a workflow.
+if switch("page") == "true":
+    page = get(f"repos/{repo}/pages", token=True)
+    if page["build_type"] == "workflow":
+        line("ok", "the page's source", "release.page: true; Req 6.61, register row M23", "GitHub Actions")
 
 sys.exit(1 if "missing" in states else 0)
 PY
