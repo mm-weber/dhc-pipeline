@@ -1,7 +1,7 @@
 # Successor name (to be decided)
 <!-- TODO(cut): the successor's name is undecided; replace the title. -->
 
-Run your own catalogue of hardened container images, and be able to say which ones you trust, which you do not, and why. For every image you currently publish, it records day by day which HIGH and CRITICAL vulnerabilities were known, what was decided, and the reason.
+Build hardened container images of the software you choose, and be able to say which ones you trust, which you do not, and why. You bring the images and set the rules. The workflows here build, sign and rescan them, and record day by day what was known about each current image, what was decided, and the reason.
 
 <!-- TODO(cut): state the epoch here (the date of the first release) and name the archived predecessor. Add its address after running the rename command, which rewrites this file. -->
 
@@ -9,18 +9,32 @@ Run your own catalogue of hardened container images, and be able to say which on
 
 "Can we run this image?" A scanner answers with a list of findings. It does not say whether the vulnerable code runs in your image, who accepted the risk, or until when. A vendor may have decided that for you, with reasons that are theirs.
 
-This repository builds the images and puts a decision and its reason behind every HIGH or CRITICAL finding, or says openly that none has been made yet.
+This repository gives you the pipeline that builds your images and puts a decision and its reason behind every finding your rules cover, or says openly that none has been made yet.
 
 ## One real case
 
 On 2026-12-11, in this repository's predecessor, one HIGH finding blocked the Grafana 13.1.11 update: CVE-2026-137181 in the bundled openfga library. The release binary held every function the fix changes, and they run once an operator enables a toggle that is off by default. "Not affected" would have been false for that operator, so the image shipped with the finding marked `affected`, the upstream issue it waits on, and an exception ending 2027-02-08 ([log entry](triage/LOG.md#2026-12-11-cve-2026-137181-openfga-in-grafanas-server-transferred-to-grafana-460)).
 <!-- TODO(cut): "predecessor" is false until the cut; the link needs triage/LOG.md in the seed. -->
 
+## You bring the images and the rules
+
+An image is one folder under `image/`, switched on in [`catalogue-policy.yaml`](catalogue-policy.yaml). A new catalogue starts with one small Go service switched on. cert-manager, Grafana and Valkey come along as templates, switched off: copy the closest one, add yours, remove what you do not need. The same file holds your rules:
+
+| You decide | Setting | Starts as |
+|---|---|---|
+| Which images are built, tracked and published | `active_set` | The small Go service |
+| Which severities need a decision (the aperture) | `triage.aperture` | CRITICAL, HIGH, MEDIUM and LOW |
+| How long a risk may stay accepted | `triage.ceilings`, `triage.kev_ceiling` | 30 days CRITICAL, 90 days HIGH, 180 days MEDIUM and LOW, 14 days if known to be exploited |
+| Whether an undecided finding stops a release | `release.fail_closed` | No: it ships marked `under_investigation` |
+
+A finding outside the aperture gets no issue and no deadline; at the start that is only one nobody has rated yet. Narrow it and the pull request gate, the daily rescan and the record all follow.
+<!-- TODO(cut): the owner's decisions of 2026-12-28, not yet true on main. (1) active_set names hardened-app alone; the other six definitions stay as templates. Switching them off needs hand edits: validate.yml names the four example charts, two test suites and the e2e component lists expect the examples. (2) The aperture and the 180 days wait in the unmerged branch wider-aperture; once merged, render the verification block below again. -->
+
 ## What you get by running it
 
-- **A recorded answer for every HIGH and CRITICAL finding.** An undecided one fails the pull request. You fix it or commit a decision: an OpenVEX statement (machine-readable: does this vulnerability apply here) or an exception that expires.
+- **A recorded answer for every finding in your aperture.** An undecided one fails the pull request. You fix it or commit a decision: an OpenVEX statement (machine-readable: does this vulnerability apply here) or an exception that expires.
 - **Images kept current and watched.** Renovate proposes upstream releases as tested pull requests. A daily job rescans every tagged digest, files an issue per new finding and closes it only on signed evidence.
-- **An answer for a past day.** Each rescan commits the [status](docs/user-manual.md#status-data) of every current digest to a branch whose rules refuse rewriting. `git show <commit>:definitions/grafana.json` prints what was known about Grafana on that run: each finding, when it was first seen, decided and fixed, and why.
+- **An answer for a past day.** Each rescan commits the [status](docs/user-manual.md#status-data) of every current digest to a branch whose rules refuse rewriting. `git show <commit>:definitions/grafana.json` prints what was known about that image on that run: each finding, when it was first seen, decided and fixed, and why.
 - **Images others can verify.** Releases are keyless-signed with an SBOM (the package list), the OpenVEX document and build provenance (SLSA Build L2 from the first release). A Kyverno admission policy demanding all four is tested daily. <!-- TODO(cut): false until the seed sets release.provenance to required: today it is report, the policy demands no provenance and SECURITY.md claims Build L1. -->
 
 ## Compared with the alternatives
@@ -33,11 +47,12 @@ On 2026-12-11, in this repository's predecessor, one HIGH finding blocked the Gr
 
 ## What it asks, and what it does not do
 
-It needs a public GitHub repository, a Docker account with Docker Hardened Images access (free tier), and someone to decide findings. Included: cert-manager, Grafana, Valkey and a Go service, with Helm charts.
+It needs a public GitHub repository, a Docker account with Docker Hardened Images access (free tier), and someone to decide findings.
 
-- By default an undecided HIGH or CRITICAL does not stop a release (it ships marked `under_investigation`), and MEDIUM and LOW findings need no decision. <!-- TODO(cut): check against triage.aperture; the unmerged branch wider-aperture adds MEDIUM and LOW. -->
+- Images are written as Docker Hardened Images definitions; an existing Dockerfile does not work as it is. Software compiled from a repository on github.com works out of the box; the checks refuse any other source until you add a rule for it, as the Grafana example has.
+- An image joins in two pull requests: first the image, then its Helm chart with a test on a real cluster ([walkthrough](docs/user-manual.md#add-an-image-definition)). An image no chart deploys says so, with a reason.
 - No fix deadline is promised. The history starts with your first rescan, and the registry keeps only the latest OpenVEX document per image.
-- Builds are not reproducible and depend on Docker's tooling and packages and on GitHub. Docker's redistribution terms have [an open question](SECURITY.md#substrate-redistribution-terms).
+- Builds are not reproducible and depend on Docker's tooling and packages and on GitHub. Wolfi as a second base to build on is planned; it is not built yet. Docker's redistribution terms have [an open question](SECURITY.md#substrate-redistribution-terms).
 
 ## Run your own copy
 
@@ -47,7 +62,7 @@ In a new repository made from this tree, run once:
 scripts/rename-catalogue.sh <owner>/<repository> ghcr.io/<owner>/<namespace>
 ```
 
-It rewrites the repository and registry names. The rest is manual ([Operator setup](docs/user-manual.md#operator-setup), with known gaps): secrets, a deploy key, branch rules, your own decisions in place of this catalogue's. No copy has yet gone from an empty repository to a first release, and nothing checks secrets and settings beforehand.
+It rewrites the repository and registry names. The rest is manual ([Operator setup](docs/user-manual.md#operator-setup), with known gaps): secrets, a deploy key, branch rules, your own images and decisions in place of the examples. No copy has yet gone from an empty repository to a first release, and nothing checks secrets and settings beforehand.
 <!-- TODO(cut): setup gaps confirmed in code: main_sec.json requires CodeQL results that no workflow or setup step provides, and a renamed copy must mint its own unsigned control digest (verification.control). Revisit this paragraph after the cut. -->
 
 ## Verify an image
