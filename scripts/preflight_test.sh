@@ -284,12 +284,20 @@ expect_line() { # label line: standard output holds that whole line, once
   [ "$n" -eq 1 ] && pass "$CASE: $1" \
     || fail "$CASE: $1" "wanted this line once, found it $n time(s):" "$2" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
 }
-expect_no_line() { # label text [state]: no line of standard output holds that text; with a state (ok, missing, not read), no line in that state does
+expect_no_line() { # label thing [state]: standard output holds no line for that thing; with a state (ok, missing, not read), none in that state
+  # A line is `<state>  <thing> (<what needs it>): ...`, so the thing is what
+  # stands between the state and " (", however the state is padded. The line
+  # of `environment status-data` is therefore not the line of `rules of
+  # environment status-data` nor that of a secret of that environment.
   local lines
-  lines=$(TEXT="$2" STATE="${3:-}" awk 'BEGIN { text = ENVIRON["TEXT"]; state = ENVIRON["STATE"] }
-    index($0, text) && (state == "" || substr($0, 1, length(state) + 1) == state " ")' <<<"$OUT")
+  lines=$(THING="$2" STATE="${3:-}" awk 'BEGIN { thing = ENVIRON["THING"]; state = ENVIRON["STATE"]; n = split("not read|missing|ok", known, "|") }
+    { found = ""
+      for (i = 1; i <= n; i++) if (substr($0, 1, length(known[i]) + 1) == known[i] " ") { found = known[i]; break }
+      if (found == "" || (state != "" && state != found)) next
+      rest = substr($0, length(found) + 1); sub(/^ +/, "", rest)
+      if (substr(rest, 1, length(thing) + 2) == thing " (") print }' <<<"$OUT")
   [ -z "$lines" ] && pass "$CASE: $1" \
-    || fail "$CASE: $1" "wanted no ${3:+$3 }line that holds: $2" "found:" "$lines"
+    || fail "$CASE: $1" "wanted no ${3:+$3 }line for: $2" "found:" "$lines"
 }
 expect_rc() { # label n: the run's result
   [ "$RC" -eq "$2" ] && pass "$CASE: $1" || fail "$CASE: $1" "wanted result $2, got $RC" "standard error:" "${ERR:-(nothing)}"
@@ -395,7 +403,7 @@ begin "2 a secret GitHub lacks"
 edit_answer repos/acme/cat/actions/secrets token '.secrets |= map(select(.name != "DHI_TOKEN")) | .total_count = (.secrets | length)'
 run
 expect_line "missing, with its workflows and the place to set it" "missing   secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds no secret of this name; set it at https://github.com/acme/cat/settings/secrets/actions"
-expect_no_line "no ok line names it" "secret DHI_TOKEN (" ok
+expect_no_line "no ok line names it" "secret DHI_TOKEN" ok
 expect_line "the secret declared before it is still ok" "ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it"
 expect_line "the secret declared after it is still ok" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it"
 expect_rc "result 1" 1
@@ -410,6 +418,18 @@ expect_line "github-pages ok, with its workflow and job" "ok        environment 
 expect_line "status-data ok, with its workflow and job" "ok        environment status-data (rescan.yml job status-data): GitHub holds it"
 expect_read "the environments read once, without the token" "repos/acme/cat/environments?per_page=100" none
 expect_rc "result 0" 0
+
+# 4: a declared environment GitHub does not hold. status-data is taken out
+# of the environments GitHub answers with. Its line says missing and where a
+# person creates it, no line calls it ok, the other declared environment is
+# still ok in the same run, and the result is 1.
+begin "4 an environment GitHub lacks"
+edit_answer repos/acme/cat/environments anon '.environments |= map(select(.name != "status-data")) | .total_count = (.environments | length)'
+run
+expect_line "missing, with its workflow and job and the place to create it" "missing   environment status-data (rescan.yml job status-data): GitHub holds no environment of this name; create it at https://github.com/acme/cat/settings/environments"
+expect_no_line "no ok line names it" "environment status-data" ok
+expect_line "the other declared environment is still ok" "ok        environment github-pages (rescan.yml job page): GitHub holds it"
+expect_rc "result 1" 1
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

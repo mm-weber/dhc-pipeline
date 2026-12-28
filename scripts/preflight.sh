@@ -23,11 +23,14 @@
 #             secret of this name; set it at <web>/settings/secrets/actions
 #
 # The environments, declared under `workflows.<file>.jobs.<job>.environment`:
-# one line per distinct name that GitHub holds, with the workflow and job
-# that name it, several joined with `, `. An environment GitHub does not
-# hold has no line yet.
+# one line per distinct name, with the workflow and job that name it, several
+# joined with `, `. `ok` when GitHub holds an environment of that name,
+# `missing` when it holds none, and then the line ends with the place where
+# a person creates it (the second is again one line, wrapped here):
 #
 #   ok        environment github-pages (rescan.yml job page): GitHub holds it
+#   missing   environment github-pages (rescan.yml job page): GitHub holds no
+#             environment of this name; create it at <web>/settings/environments
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -99,8 +102,12 @@ for file, workflow in policy["workflows"].items():
             environments.setdefault(entry["environment"], []).append(f"{file} job {job}")
 there = {e["name"] for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
 for name, jobs in environments.items():
+    thing, needs = f"environment {name}", ", ".join(jobs)
     if name in there:
-        line("ok", f"environment {name}", ", ".join(jobs), "GitHub holds it")
+        line("ok", thing, needs, "GitHub holds it")
+    else:
+        line("missing", thing, needs, "GitHub holds no environment of this name",
+             f"create it at {web}/settings/environments")
 
 sys.exit(1 if "missing" in states else 0)
 PY
