@@ -438,6 +438,10 @@ runner: ubuntu-latest
 # lint-workflow-policy.sh (task 16.8, Req 7.10).
 # So is each variable of a workflow's top-level `env:` block, under `env`; a
 # workflow without the block leaves the key out (task 21.3, Req 7.10).
+# So is each secret of the repository that a job of a workflow names, under
+# `secrets`, the list lint-workflow-policy.sh holds the workflow file to;
+# GitHub's own token is never listed, and a workflow whose jobs name none
+# leaves the key out (task 32.2, Req 7.10).
 workflows:
   build.yml:
     schedule: *build_cron # the literal trigger in build.yml, held equal here
@@ -452,6 +456,7 @@ workflows:
       GRYPE_DB_UPDATE_URL: *grype_db
     permissions:
       contents: read
+    secrets: [DHI_USERNAME, DHI_TOKEN]
     jobs:
       release:
         permissions:
@@ -507,6 +512,7 @@ workflows:
         type: boolean
     permissions:
       contents: read
+    secrets: [DHI_USERNAME, DHI_TOKEN, RENOVATE_TOKEN]
   validate.yml:
     schedule: null
     permissions:

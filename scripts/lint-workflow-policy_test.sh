@@ -1836,6 +1836,80 @@ else
   fi
 fi
 
+# 42 (task 32.2, Req 7.10 as amended; the track's FR-1): a secret is kept by
+# GitHub and stands in no file, so the policy file lists the secrets of the
+# repository that a workflow's jobs name, under `workflows.<file>.secrets`,
+# and the lint holds the workflow to that list. A job that names no
+# environment and names a secret the list lacks fails, naming the workflow,
+# the job and the secret: whoever adds a secret to a workflow is told to
+# declare it. One case, two runs on one sandbox: a workflow deploy.yml whose
+# one job, upload, names no environment and reads `secrets.DEPLOY_TOKEN` in a
+# step's `env:` block.
+# 1. The declaration lists DEPLOY_TOKEN, and the tree passes. A guard: it
+#    passes before the rule and must pass with it, because the workflow holds
+#    two mentions that are no reads and that no declaration lists. One is a
+#    commented-out line that carries a whole `${{ secrets.COMMENTED_ONLY }}`:
+#    a comment is no YAML, and a lint that searched the file's text and not
+#    the parsed job would ask for it (rescan.yml names a secret in a comment
+#    and reads none of the repository's). The other is `secrets.PLAIN_TEXT`
+#    in a run text, outside any `${{ }}`: GitHub reads a secret inside an
+#    expression only, so these are words the step prints. The same text
+#    holds an expression that names no secret, `${{ github.run_id }}`, so
+#    that a lint which searched a whole text once it holds an expression
+#    would ask for the name too. Each mention was seen failing this run in a
+#    fake repository: against a lint that searched the file's text, against
+#    one that searched every text of the job, and against one that searched
+#    a whole text that holds an expression.
+# 2. The `secrets` line goes from the declaration, and that is the only
+#    fault. The edit is read back as parsed YAML, so an edit that matched
+#    nothing fails the case. The run must end with 1 and print exactly one
+#    `::error` line, which holds the workflow, the job, the secret and, at
+#    its end, the criterion; and nothing the run prints may hold either of
+#    the two names that are no reads.
+fresh
+cat > "$SB/.github/workflows/deploy.yml" <<'EOF'
+name: deploy
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          # FALLBACK_TOKEN: ${{ secrets.COMMENTED_ONLY }}
+        run: |
+          echo "run ${{ github.run_id }}: the token is secrets.PLAIN_TEXT in the repository's settings"
+          scripts/upload.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  deploy.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [DEPLOY_TOKEN]
+EOF
+t="a secret that a job without an environment names and workflows.<file>.secrets does not list fails naming the workflow, the job and the secret"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "$t" "the sandbox whose declaration lists the secret does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    secrets: \[DEPLOY_TOKEN\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["deploy.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+    fail "$t" "the sandbox edit did not go in: deploy.yml's declaration does not hold its schedule and its permissions alone"
+  elif [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] \
+    && grep '^::error' <<<"$out" | grep -F "deploy.yml" | grep -F "job 'upload'" \
+      | grep -F "DEPLOY_TOKEN" | grep -q "(Req 7\.10)$" \
+    && ! grep -qF -e "COMMENTED_ONLY" -e "PLAIN_TEXT" <<<"$out"; then
+    pass "$t"
+  else
+    fail "$t" "exit=$rc" "$out"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

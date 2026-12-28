@@ -95,6 +95,18 @@
 # read-all or write-all, in a workflow or in its declaration, is no map of
 # scopes to compare, so it fails naming the workflow, the place and the word.
 #
+# Since task 32.2 (Req 7.10 as amended): a secret is kept by GitHub and
+# stands in no file, so the secrets of the repository that a workflow's jobs
+# name are a declared list, `workflows.<file>.secrets`. A job names a secret
+# where a text of its parsed YAML, a value at any depth, holds `secrets.NAME`
+# inside a `${{ }}` expression. A comment is no YAML and names none, and
+# neither do the words of a text outside an expression, where GitHub reads
+# no secret. `GITHUB_TOKEN` is GitHub's own token, made for each run, and is
+# never asked for. Each other secret that a job names and the list lacks
+# fails, naming the workflow, the job and the secret. A job that names an
+# environment is passed over: its secrets are declared with that
+# environment, at the job's own entry, and not in this list.
+#
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
 set -euo pipefail
@@ -129,6 +141,24 @@ def err(wf, msg, req="Req 7.10"):
 if default_runner is None:
     print("::error file=catalogue-policy.yaml::lint-workflow-policy: catalogue-policy.yaml declares no top-level runner, so no job without a runner of its own declared is held to one (Req 7.10)")
     failures += 1
+
+# The secrets a job names (task 32.2, Req 7.10 as amended). GitHub reads a
+# secret inside a `${{ }}` expression and nowhere else, so each text of the
+# job's parsed YAML is searched expression by expression, never as a whole:
+# a text may hold an expression and, outside it, words that only look like a
+# secret's name. The parser has dropped every comment before this reads
+# anything. A name stands behind `secrets.`, and that word is not the tail of
+# a longer one or a field of another value (`steps.x.outputs.secrets.NAME`).
+expression = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+secret_read = re.compile(r"(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_-]*)")
+def texts(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, (dict, list)):
+        for value in node.values() if isinstance(node, dict) else node:
+            yield from texts(value)
+def secrets_named(node):
+    return list(dict.fromkeys(n for t in texts(node) for e in expression.findall(t) for n in secret_read.findall(e)))
 
 for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(root, ".github", "workflows", "*.yaml"))):
     wf = os.path.basename(path)
@@ -523,6 +553,25 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                 err(wf, f"job '{job}' runs-on differs from its declaration in workflows.{wf}.jobs.{job}.runs-on: workflow says {spec['runs-on']!r}, declared {entry['runs-on']!r}")
         elif default_runner is not None and spec["runs-on"] != default_runner:
             err(wf, f"job '{job}' runs-on differs from the top-level runner in catalogue-policy.yaml: workflow says {spec['runs-on']!r}, declared {default_runner!r}")
+
+    # Secrets (task 32.2, Req 7.10 as amended): GitHub keeps a secret and no
+    # file holds it, so whoever copies this repository reads in the policy
+    # file which ones to set. Each secret of the repository that a job names
+    # must therefore be listed under `workflows.<file>.secrets`, and one the
+    # list lacks fails once per job, naming the job and the secret.
+    # GITHUB_TOKEN is GitHub's own token, made for each run: nobody sets it,
+    # so it is never asked for. A job with an `environment:` key is passed
+    # over here: its secrets are declared with that environment, at its own
+    # entry under `jobs`, and not in this list. An absent list and a null or
+    # empty one all read as no secrets declared.
+    decl_secrets = decl.get("secrets") or []
+    for job, spec in (doc.get("jobs") or {}).items():
+        if not isinstance(spec, dict) or "environment" in spec:
+            continue
+        for name in secrets_named(spec):
+            if name != "GITHUB_TOKEN" and name not in decl_secrets:
+                listed = ", ".join(f"'{k}'" for k in decl_secrets) or "none"
+                err(wf, f"job '{job}' names secret '{name}', which is not declared under workflows.{wf}.secrets (declared secrets: {listed})")
 
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
