@@ -11,8 +11,8 @@
 # output: the secrets of the repository first, then the environments, each
 # with its rules, then the secrets of the environments, then the deploy
 # keys, then private vulnerability reporting, then the committed rulesets,
-# then the live rulesets without a committed file, then public. The state is
-# padded to 8 characters and followed by two spaces.
+# then the live rulesets without a committed file, then public, then issues.
+# The state is padded to 8 characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -173,12 +173,19 @@
 #
 #   ok        public (release.public: true; Req 2.21): the repository is public
 #
+# Issues, always, whatever the switches say, from `has_issues` of the same
+# read of the repository: `ok` when it is true; anything else has no line
+# yet (one line, wrapped here):
+#
+#   ok        issues (Req 6.3: the rescan files each finding as an issue):
+#             they are on
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
-# `actions/secrets?per_page=100`, the repository itself (its `default_branch`
-# and `private`), `environments?per_page=100`, for each environment GitHub
-# holds with a list of branches of its own
+# `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
+# `private` and `has_issues`), `environments?per_page=100`, for each
+# environment GitHub holds with a list of branches of its own
 # `environments/<name>/deployment-branch-policies?per_page=100`, for each
 # environment GitHub holds with a declared secret
 # `environments/<name>/secrets?per_page=100`, and, when a committed ruleset
@@ -411,6 +418,10 @@ public = subprocess.run([os.path.join(here, "release-policy.sh"), root, "public"
                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout.strip()
 if public == "true" and repository["private"] is False:
     line("ok", "public", "release.public: true; Req 2.21", "the repository is public")
+
+# Issues, always, from the same read of the repository.
+if repository["has_issues"] is True:
+    line("ok", "issues", "Req 6.3: the rescan files each finding as an issue", "they are on")
 
 sys.exit(1 if "missing" in states else 0)
 PY

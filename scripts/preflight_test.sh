@@ -429,6 +429,7 @@ MAIN_SEC_LINE="ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9
 WRITER_LINE="ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed"
 MAIN_SEC_DETAIL=$(jq -r '.path' "$DATA/ruleset-main_sec.anon.json") # GitHub's own answer for the one ruleset, by its id
 PUBLIC_LINE="ok        public (release.public: true; Req 2.21): the repository is public"
+ISSUES_LINE="ok        issues (Req 6.3: the rescan files each finding as an issue): they are on"
 # An environment's rules beyond its branches, in the shape of GitHub's
 # published description 1.1.4, example `environments`: the wait timer (rule
 # 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
@@ -1171,6 +1172,26 @@ run
 expect_no_line "no line for public, in any state" "public"
 expect_read "the repository still read once in the whole run, without the token" "repos/acme/cat" none
 expect_rc "result 0" 0
+
+# 26: issues on. The rescan files each finding as an issue, so the
+# repository must have them switched on; that stands in `has_issues` of the
+# repository read the command sends anyway, which still goes out once in the
+# whole run, without the token. The line stands directly after the public
+# line. It is there always: a second run turns `release.public` to false, so
+# there is no public line, and the issues line stands directly after the last
+# ruleset's line.
+begin "26 issues on"
+run
+expect_line "ok, they are on" "$ISSUES_LINE"
+expect_after "the line stands directly after the public line" "$PUBLIC_LINE" "$ISSUES_LINE"
+expect_read "the repository still read once in the whole run, without the token" "repos/acme/cat" none
+expect_rc "result 0" 0
+base
+sed 's/^  public: true$/  public: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qx '  public: false' "$ROOT/catalogue-policy.yaml" || die "case 26: the policy file's public switch could not be turned"
+run
+expect_after "release.public false: the line is there all the same, directly after the last ruleset's line" "$WRITER_LINE" "$ISSUES_LINE"
+expect_rc "release.public false: result 0" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
