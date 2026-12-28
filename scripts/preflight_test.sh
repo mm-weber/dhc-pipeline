@@ -685,5 +685,30 @@ run
 expect_below "its environment declared first: the line stands below the lines of every environment" "$STATUS_SECRET_LINE" "$STATUS_LINE" "$STATUS_RULES_LINE" "$PAGES_LINE" "$PAGES_RULES_LINE"
 expect_rc "its environment declared first: result 0" 0
 
+# 11: a secret of an environment that GitHub does not hold. The environment
+# status-data is there and its list of secrets is empty (the list's shape
+# with no entry, `total_count` 0). The secret's line says missing and where a
+# person sets it, no line calls it ok, the environment's own line and its
+# rules line are still ok, and the result is 1. A second run puts the name
+# among the repository's secrets, in the shape of the entries there, while
+# the environment's list stays empty: a secret of the repository is not one
+# of the environment, so the line is still missing.
+begin "11 a secret of an environment GitHub lacks"
+STATUS_SECRET_LACKING="missing   secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): GitHub holds no secret of this name in that environment; set it at https://github.com/acme/cat/settings/environments"
+edit_answer "$STATUS_SECRETS" token '.secrets = [] | .total_count = 0'
+run
+expect_line "missing, with its environment, workflow and job and the place to set it" "$STATUS_SECRET_LACKING"
+expect_no_line "no ok line names it" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" ok
+expect_line "the environment's own line is still ok" "$STATUS_LINE"
+expect_line "the environment's rules are still ok" "$STATUS_RULES_LINE"
+expect_rc "result 1" 1
+base
+edit_answer "$STATUS_SECRETS" token '.secrets = [] | .total_count = 0'
+edit_answer repos/acme/cat/actions/secrets token '.secrets += [.secrets[0] | .name = "STATUS_DATA_DEPLOY_KEY"] | .total_count = (.secrets | length)'
+run
+expect_line "the name among the repository's secrets: still missing" "$STATUS_SECRET_LACKING"
+expect_no_line "the name among the repository's secrets: no ok line names it" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" ok
+expect_rc "the name among the repository's secrets: result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -67,13 +67,17 @@
 #
 # The secrets of the environments, after all environments and their rules.
 # A secret that a job declares under `workflows.<file>.jobs.<job>.secrets`
-# is a secret of the environment that job names: one line per name that
-# GitHub holds in that environment, with the workflow and job that declare
-# it. A secret GitHub does not hold there has no line yet (one line, wrapped
-# here):
+# is a secret of the environment that job names: one line per name, with the
+# workflow and job that declare it. `ok` when GitHub holds a secret of that
+# name in that environment; `missing` when that environment holds none, also
+# when the repository's own secrets hold the name, and then the line ends
+# with the place where a person sets it (each is one line, wrapped here):
 #
 #   ok        secret STATUS_DATA_DEPLOY_KEY of environment status-data
 #             (rescan.yml job status-data): GitHub holds it
+#   missing   secret STATUS_DATA_DEPLOY_KEY of environment status-data
+#             (rescan.yml job status-data): GitHub holds no secret of this
+#             name in that environment; set it at <web>/settings/environments
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -205,8 +209,12 @@ for environment, secrets in environment_secrets.items():
     names = {s["name"] for s in get(f"repos/{repo}/environments/{environment}/secrets?per_page=100",
                                     token=True)["secrets"]}
     for secret, jobs in secrets.items():
+        thing, needs = f"secret {secret} of environment {environment}", ", ".join(jobs)
         if secret in names:
-            line("ok", f"secret {secret} of environment {environment}", ", ".join(jobs), "GitHub holds it")
+            line("ok", thing, needs, "GitHub holds it")
+        else:
+            line("missing", thing, needs, "GitHub holds no secret of this name in that environment",
+                 f"set it at {web}/settings/environments")
 
 sys.exit(1 if "missing" in states else 0)
 PY
