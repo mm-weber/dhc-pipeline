@@ -427,6 +427,7 @@ REPORTING_LINE="ok        private vulnerability reporting (Req 9.2, register row
 RULESETS="repos/acme/cat/rulesets"
 MAIN_SEC_LINE="ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed"
 WRITER_LINE="ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed"
+MAIN_SEC_DETAIL=$(jq -r '.path' "$DATA/ruleset-main_sec.anon.json") # GitHub's own answer for the one ruleset, by its id
 # An environment's rules beyond its branches, in the shape of GitHub's
 # published description 1.1.4, example `environments`: the wait timer (rule
 # 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
@@ -935,6 +936,39 @@ expect_line "a name that is not the file's: the line carries the name and the fi
 expect_after "a name that is not the file's: main_sec still first, directly after the reporting line" "$REPORTING_LINE" "$MAIN_SEC_LINE"
 expect_after "a name that is not the file's: its line after main_sec's, in the order of the file names" "$MAIN_SEC_LINE" "$A_WRITER_LINE"
 expect_rc "a name that is not the file's: result 0" 0
+
+# 20: a committed ruleset that GitHub holds otherwise. The governance script
+# compares the committed file with GitHub's answer for that ruleset and
+# writes each difference into its record: a path and both values. The line
+# says missing, counts the differences and names each as the record holds
+# it, `<path>: committed <value>, live <value>`, and where a person edits
+# the ruleset. It stands where the ok line stood, in front of the other
+# ruleset's line, which is still ok; no line calls this ruleset ok, and the
+# result is 1.
+# Run 1: GitHub asks for no approving review where the committed file asks
+# for one. Run 2 holds the wording of several differences and of the values,
+# three in the record's order, joined with "; ": the ruleset is disabled at
+# GitHub (a text is printed as it is), it allows a second merge method (what
+# is neither a text nor absent is printed as compact JSON; the script sorts
+# the list), and it lacks the rule required_signatures (a side that holds
+# nothing is `absent`; the script writes `present` for a rule without
+# parameters). The wanted lines are what the real script's record holds for
+# these answers.
+begin "20 a committed ruleset GitHub holds otherwise"
+edit_answer "$MAIN_SEC_DETAIL" anon '(.rules[] | select(.type == "pull_request")).parameters.required_approving_review_count = 0'
+MAIN_SEC_DIFFERS="missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it with 1 difference: rules.pull_request.required_approving_review_count: committed 1, live 0; edit it at https://github.com/acme/cat/settings/rules"
+run
+expect_line "one difference: missing, with the path and both values, and the place to edit it" "$MAIN_SEC_DIFFERS"
+expect_no_line "one difference: no ok line for that ruleset" "ruleset main_sec" ok
+expect_after "one difference: the other ruleset's line, still ok, stands directly after it" "$MAIN_SEC_DIFFERS" "$WRITER_LINE"
+expect_rc "one difference: result 1" 1
+base
+edit_answer "$RULESETS" anon 'map(if .name == "main_sec" then .enforcement = "disabled" else . end)'
+edit_answer "$MAIN_SEC_DETAIL" anon '.enforcement = "disabled" | (.rules[] | select(.type == "pull_request")).parameters.allowed_merge_methods = ["squash", "merge"] | .rules |= map(select(.type != "required_signatures"))'
+run
+expect_line "three differences: missing, each named, a text as it is, a list as compact JSON, a side without the rule as absent" "missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it with 3 differences: enforcement: committed active, live disabled; rules.pull_request.allowed_merge_methods: committed [\"squash\"], live [\"merge\",\"squash\"]; rules.required_signatures: committed present, live absent; edit it at https://github.com/acme/cat/settings/rules"
+expect_no_line "three differences: no ok line for that ruleset" "ruleset main_sec" ok
+expect_rc "three differences: result 1" 1
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

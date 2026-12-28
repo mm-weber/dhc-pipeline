@@ -125,12 +125,22 @@
 # The committed rulesets, one line each in the order of the file names, from
 # the same record: its `rulesets` entry of the `name` the file holds. The
 # line names the ruleset by that name and the file by its path under the
-# root. `ok` when the entry is `ok`, has a `live_id` and no difference; any
-# other entry, and a file without an entry, has no line yet (one line,
-# wrapped here):
+# root. `ok` when the entry is `ok`, has a `live_id` and no difference.
+# `missing` when the entry holds differences: the line counts them and names
+# each as the record holds it, `<path>: committed <value>, live <value>`,
+# joined with `; ` in the record's order, and ends with the place where a
+# person edits the ruleset. A value that is null prints `absent`, a text as
+# it is, anything else as compact JSON. An entry in any other state, and a
+# file without an entry, has no line yet (each is one line, wrapped here):
 #
 #   ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
 #             register row M15): GitHub holds it as committed
+#   missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
+#             register row M15): GitHub holds it with 3 differences:
+#             enforcement: committed active, live disabled;
+#             rules.pull_request.allowed_merge_methods: committed ["squash"],
+#             live ["merge","squash"]; rules.required_signatures: committed
+#             present, live absent; edit it at <web>/settings/rules
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -186,6 +196,14 @@ def line(state, thing, needs, holds, place=None):
     """One line; a missing thing's ends with the place where a person sets it."""
     states.append(state)
     print(f"{state:<8}  {thing} ({needs}): {holds}" + (f"; {place}" if place else ""))
+
+def worded(value):
+    """One side of a ruleset's difference: nothing there as absent, a text as it is, the rest as compact JSON."""
+    if value is None:
+        return "absent"
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, separators=(",", ":"))
 
 with open(os.path.join(root, "catalogue-policy.yaml")) as f:
     policy = yaml.safe_load(f)
@@ -323,9 +341,15 @@ elif record["reporting"]["enabled"] is False:
 entries = {entry["name"]: entry for entry in record["rulesets"]}
 for path, ruleset in committed:
     entry = entries.get(ruleset["name"])
+    thing, needs = f"ruleset {ruleset['name']}", f"{path}; Req 9.8, register row M15"
     if entry and entry["ok"] is True and entry["live_id"] is not None and not entry["differences"]:
-        line("ok", f"ruleset {ruleset['name']}", f"{path}; Req 9.8, register row M15",
-             "GitHub holds it as committed")
+        line("ok", thing, needs, "GitHub holds it as committed")
+    elif entry and entry["differences"]:
+        count = len(entry["differences"])
+        named = "; ".join(f"{d['path']}: committed {worded(d['committed'])}, live {worded(d['live'])}"
+                          for d in entry["differences"])
+        line("missing", thing, needs, f"GitHub holds it with {count} difference{'s' if count > 1 else ''}: {named}",
+             f"edit it at {web}/settings/rules")
 
 sys.exit(1 if "missing" in states else 0)
 PY
