@@ -133,8 +133,12 @@
 # it is, a list of required checks (not empty, each entry with a `context`)
 # as those contexts joined with `, `, which is how `check-governance.sh`
 # words it in its own lines, and anything else as compact JSON, an empty
-# list as `[]`. An entry in any other state, and a file without an entry,
-# has no line yet (each is one line, wrapped here):
+# list as `[]`. `missing` too when the entry is not `ok`, holds no difference
+# and has no `live_id`: no live ruleset carries the name, or several do, and
+# the line ends with the place where a person imports the file. An entry in
+# any other state (not `ok`, no difference, a `live_id`: found and not
+# read), and a file without an entry, has no line yet (each is one line,
+# wrapped here):
 #
 #   ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
 #             register row M15): GitHub holds it as committed
@@ -144,6 +148,9 @@
 #             rules.pull_request.allowed_merge_methods: committed ["squash"],
 #             live ["merge","squash"]; rules.required_signatures: committed
 #             present, live absent; edit it at <web>/settings/rules
+#   missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
+#             register row M15): GitHub holds no single active ruleset of
+#             this name; import the file at <web>/settings/rules
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -356,6 +363,10 @@ for path, ruleset in committed:
                           for d in entry["differences"])
         line("missing", thing, needs, f"GitHub holds it with {count} difference{'s' if count > 1 else ''}: {named}",
              f"edit it at {web}/settings/rules")
+    elif entry and entry["ok"] is False and not entry["differences"] and entry["live_id"] is None:
+        # No live ruleset carries the name, or several do: none was compared.
+        line("missing", thing, needs, "GitHub holds no single active ruleset of this name",
+             f"import the file at {web}/settings/rules")
 
 sys.exit(1 if "missing" in states else 0)
 PY

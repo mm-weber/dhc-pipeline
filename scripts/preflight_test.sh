@@ -993,5 +993,38 @@ run
 expect_line "no check at all: missing, the empty side as []" "missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it with 1 difference: rules.required_status_checks.required_status_checks: committed $ALL_CHECKS, live []; edit it at https://github.com/acme/cat/settings/rules"
 expect_rc "no check at all: result 1" 1
 
+# 21: a committed ruleset without a live counterpart. main_sec is taken out
+# of GitHub's list of rulesets, so the governance script finds none of that
+# name and its record's entry is not ok, with no difference and no live id.
+# The line says missing, that GitHub holds no single active ruleset of this
+# name, and where a person imports the file. It stands in that ruleset's
+# place, between the reporting line and the other ruleset's line, which is
+# still ok; no line calls this ruleset ok, and the result is 1.
+# Run 2: GitHub's list holds two rulesets of that name. The script compares
+# neither and writes the same entry, hence "no single": the same line.
+# Run 3 is a guard that keeps another entry apart: GitHub answers the
+# ruleset's own read with a 500, so the entry is not ok either and holds no
+# difference, but it has a live id. That ruleset was found and not read, so
+# it gets no missing line; what it gets instead is another case's matter.
+begin "21 a committed ruleset without a live counterpart"
+MAIN_SEC_LACKING="missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds no single active ruleset of this name; import the file at https://github.com/acme/cat/settings/rules"
+edit_answer "$RULESETS" anon 'map(select(.name != "main_sec"))'
+run
+expect_line "none of that name: missing, and the place to import the file" "$MAIN_SEC_LACKING"
+expect_no_line "none of that name: no ok line for that ruleset" "ruleset main_sec" ok
+expect_after "none of that name: the line stands directly after the reporting line" "$REPORTING_LINE" "$MAIN_SEC_LACKING"
+expect_after "none of that name: the other ruleset's line, still ok, stands directly after it" "$MAIN_SEC_LACKING" "$WRITER_LINE"
+expect_rc "none of that name: result 1" 1
+base
+edit_answer "$RULESETS" anon '. + [.[] | select(.name == "main_sec") | .id += 1]'
+run
+expect_line "two of that name: the same missing line" "$MAIN_SEC_LACKING"
+expect_no_line "two of that name: no ok line for that ruleset" "ruleset main_sec" ok
+expect_rc "two of that name: result 1" 1
+base
+answer "$MAIN_SEC_DETAIL" anon 500 '{"message": "Server Error"}'
+run
+expect_no_line "found and not read: no missing line for that ruleset" "ruleset main_sec" missing
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
