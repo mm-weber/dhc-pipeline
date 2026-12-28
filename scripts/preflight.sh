@@ -11,8 +11,8 @@
 # output: the secrets of the repository first, then the environments, each
 # with its rules, then the secrets of the environments, then the deploy
 # keys, then private vulnerability reporting, then the committed rulesets,
-# then the live rulesets without a committed file. The state is padded to 8
-# characters and followed by two spaces.
+# then the live rulesets without a committed file, then public. The state is
+# padded to 8 characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -163,11 +163,21 @@
 #             .github/rulesets/ holds no file for it; commit its export or
 #             delete it at <web>/settings/rules
 #
+# Public, only while `release.public` is true. The switch is asked of
+# `release-policy.sh`, the script beside the command, once, as
+# `release-policy.sh <root> public`; it prints `true` or `false`, and the
+# command never reads the key from the policy file itself. The repository is
+# the read sent anyway, without a token: `ok` when its `private` is false.
+# While the switch is not `true` there is no line; a repository whose
+# `private` is not false has no line yet:
+#
+#   ok        public (release.public: true; Req 2.21): the repository is public
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
-# `actions/secrets?per_page=100`, the repository itself (its
-# `default_branch`), `environments?per_page=100`, for each environment GitHub
+# `actions/secrets?per_page=100`, the repository itself (its `default_branch`
+# and `private`), `environments?per_page=100`, for each environment GitHub
 # holds with a list of branches of its own
 # `environments/<name>/deployment-branch-policies?per_page=100`, for each
 # environment GitHub holds with a declared secret
@@ -182,7 +192,8 @@
 # public repository, so they carry none, whether or not the run has one. The
 # token is never printed. GitHub shows names and never values, so the command
 # cannot say whether a credential works. The governance script sends its own
-# reads, all without a token; its header says which.
+# reads, all without a token; its header says which. `release-policy.sh`
+# sends none: it reads the policy file.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
 # governance script inherits the environment, so the same address reaches it.
@@ -383,6 +394,14 @@ for path, ruleset in committed:
 for live in record["live_only"]:
     line("missing", f"ruleset {live['name']}", f"live, id {live['id']}; Req 9.8, register row M15",
          ".github/rulesets/ holds no file for it", f"commit its export or delete it at {web}/settings/rules")
+
+# Public, only while release.public is true. The switch is asked of
+# release-policy.sh, the script beside this one, never read here; the
+# repository is the read sent above without a token.
+public = subprocess.run([os.path.join(here, "release-policy.sh"), root, "public"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout.strip()
+if public == "true" and repository["private"] is False:
+    line("ok", "public", "release.public: true; Req 2.21", "the repository is public")
 
 sys.exit(1 if "missing" in states else 0)
 PY

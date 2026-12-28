@@ -428,6 +428,7 @@ RULESETS="repos/acme/cat/rulesets"
 MAIN_SEC_LINE="ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed"
 WRITER_LINE="ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed"
 MAIN_SEC_DETAIL=$(jq -r '.path' "$DATA/ruleset-main_sec.anon.json") # GitHub's own answer for the one ruleset, by its id
+PUBLIC_LINE="ok        public (release.public: true; Req 2.21): the repository is public"
 # An environment's rules beyond its branches, in the shape of GitHub's
 # published description 1.1.4, example `environments`: the wait timer (rule
 # 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
@@ -1059,6 +1060,49 @@ run
 expect_no_line "a disabled one: no line for it" "ruleset old"
 expect_no_line "one that targets tags: no line for it" "ruleset old-tags"
 expect_rc "a disabled one and one that targets tags: result 0" 0
+
+# 23: the repository is public while `release.public` is true. The switch is
+# asked of release-policy.sh, the script beside the command, as `<root>
+# public`; it prints true or false. The repository is the read the command
+# sends anyway, without a token: an answer 200 with `private` false. So that
+# read still goes out once in the whole run. The line stands directly after
+# the last ruleset's line.
+# A second run holds that the switch is that script's answer and not the
+# command's own reading of the policy file: a copy of the command stands in a
+# directory of the sandbox beside the real check-governance.sh and a stand-in
+# release-policy.sh, which notes each call and prints true whatever it is
+# asked, while the root's policy file says `public: false`. The line is
+# there, from the stand-in's answer, and the stand-in was called once with
+# the two arguments `<root>` and `public`.
+begin "23 the repository public while release.public is true"
+run
+expect_line "ok, the repository is public" "$PUBLIC_LINE"
+expect_after "the line stands directly after the last ruleset's line" "$WRITER_LINE" "$PUBLIC_LINE"
+expect_read "the repository still read once in the whole run, without the token" "repos/acme/cat" none
+expect_rc "result 0" 0
+base
+mkdir -p "$SB/switch"
+cp "$PREFLIGHT" "$HERE/check-governance.sh" "$SB/switch/" || die "case 23: the copy of the command could not be laid out"
+cat > "$SB/switch/release-policy.sh" <<SH
+#!/usr/bin/env bash
+# The stand-in: the count of its arguments and the arguments, one line for
+# each call, and the answer true to whatever it is asked.
+echo "\$# \$*" >> "$SB/switch/calls"
+echo true
+SH
+chmod +x "$SB/switch/release-policy.sh"
+: > "$SB/switch/calls"
+sed 's/^  public: true$/  public: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qx '  public: false' "$ROOT/catalogue-policy.yaml" || die "case 23: the policy file's public switch could not be turned"
+CMD="$SB/switch/preflight.sh"
+run
+expect_line "a copy beside a stand-in script that says true, the policy file saying false: ok, from that script's answer" "$PUBLIC_LINE"
+CALLS=$(cat "$SB/switch/calls")
+[ "$(grep -cxF -- "2 $ROOT public" <<<"$CALLS")" -eq 1 ] \
+  && pass "$CASE: a copy beside a stand-in script: that script is asked once, with the root and the word public" \
+  || fail "$CASE: a copy beside a stand-in script: that script is asked once, with the root and the word public" \
+       "wanted one call with the two arguments: $ROOT public" "noted by the stand-in (the count of arguments, then the arguments, a line for each call):" "${CALLS:-(no call)}"
+expect_rc "a copy beside a stand-in script: result 0" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
