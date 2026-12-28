@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "reports_at": "2026-12-28T12:32:34Z",
+  "entries": [
+    {
+      "issue": 546,
+      "id": "CVE-2026-97044",
+      "since": "2026-12-28T12:32:34Z",
+      "complete": false,
+      "versions": [
+        {
+          "purl": "pkg:golang/golang.org/x/net@v0.62.0",
+          "first": "2026-12-28T12:42:17Z",
+          "last": "2026-12-28T12:42:17Z"
+        },
+        {
+          "purl": "pkg:golang/stdlib@1.26.11",
+          "first": "2026-12-28T12:42:17Z",
+          "last": "2026-12-28T12:42:17Z"
+        },
+        {
+          "purl": "pkg:golang/stdlib@1.27.3",
+          "first": "2026-12-28T12:42:17Z",
+          "last": "2026-12-28T12:42:17Z"
+        }
+      ]
+    },
+    {
+      "issue": 548,
+      "id": "CVE-2026-97048",
+      "since": "2026-12-28T12:32:34Z",
+      "complete": false,
+      "versions": [
+        {
+          "purl": "pkg:golang/stdlib@1.26.11",
+          "first": "2026-12-28T12:42:18Z",
+          "last": "2026-12-28T12:42:18Z"
+        },
+        {
+          "purl": "pkg:golang/stdlib@1.27.3",
+          "first": "2026-12-28T12:42:18Z",
+          "last": "2026-12-28T12:42:18Z"
+        }
+      ]
+    },
+    {
+      "issue": 549,
+      "id": "CVE-2026-97049",
+      "since": "2026-12-28T12:32:34Z",
+      "complete": false,
+      "versions": [
+        {
+          "purl": "pkg:golang/stdlib@1.26.11",
+          "first": "2026-12-28T12:42:19Z",
+          "last": "2026-12-28T12:42:19Z"
+        },
+        {
+          "purl": "pkg:golang/stdlib@1.27.3",
+          "first": "2026-12-28T12:42:19Z",
+          "last": "2026-12-28T12:42:19Z"
+        }
+      ]
+    },
+    {
+      "issue": 550,
+      "id": "CVE-2026-97053",
+      "since": "2026-12-28T12:32:34Z",
+      "complete": false,
+      "versions": [
+        {
+          "purl": "pkg:golang/stdlib@1.26.11",
+          "first": "2026-12-28T12:42:19Z",
+          "last": "2026-12-28T12:42:20Z"
+        },
+        {
+          "purl": "pkg:golang/stdlib@1.27.3",
+          "first": "2026-12-28T12:42:19Z",
+          "last": "2026-12-28T12:42:20Z"
+        }
+      ]
+    },
+    {
+      "issue": 554,
+      "id": "CVE-2026-97050",
+      "since": "2026-12-28T12:32:34Z",
+      "complete": false,
+      "versions": [
+        {
+          "purl": "pkg:golang/stdlib@1.27.3",
+          "first": "2026-12-28T12:42:20Z",
+          "last": "2026-12-28T12:42:20Z"
+        }
+      ]
+    }
+  ]
+}

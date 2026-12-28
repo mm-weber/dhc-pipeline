@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-27T13:58:34Z",
+  "generated_at": "2026-12-28T12:53:53Z",
   "definition": "valkey",
   "repository": "ghcr.io/mm-weber/dhc/valkey",
   "digests": [
@@ -18,7 +18,6 @@
       "scanned": true,
       "document": true,
       "attestation": "attested",
-      "reports_kept": 2,
       "admitted": true
     }
   ],
