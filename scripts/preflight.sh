@@ -7,8 +7,9 @@
 # planned.
 #
 # It reads <root>/catalogue-policy.yaml and prints one line per thing on
-# standard output, the secrets first, then the environments. The state is
-# padded to 8 characters and followed by two spaces.
+# standard output: the secrets of the repository first, then the
+# environments, each with its rules, then the secrets of the environments.
+# The state is padded to 8 characters and followed by two spaces.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -64,21 +65,33 @@
 # rule of type `wait_timer` there, in minutes: `has a wait timer of 1
 # minute`, `of 30 minutes`; a value of 0 is no wait timer.
 #
+# The secrets of the environments, after all environments and their rules.
+# A secret that a job declares under `workflows.<file>.jobs.<job>.secrets`
+# is a secret of the environment that job names: one line per name that
+# GitHub holds in that environment, with the workflow and job that declare
+# it. A secret GitHub does not hold there has no line yet (one line, wrapped
+# here):
+#
+#   ok        secret STATUS_DATA_DEPLOY_KEY of environment status-data
+#             (rescan.yml job status-data): GitHub holds it
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its
-# `default_branch`), `environments?per_page=100` and, for each environment
-# GitHub holds with a list of branches of its own,
-# `environments/<name>/deployment-branch-policies?per_page=100`. Of a list
-# the first 100 entries are read. Each read is a GET with `Accept:
-# application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
-# `User-Agent: dhc-pipeline preflight`. GitHub shows the secrets' names to no
-# reader without a token, so that read carries the token of GH_TOKEN as
-# `Authorization: Bearer <token>`. The others it answers to anyone for a
-# public repository, so they carry none, whether or not the run has one. The
-# token is never printed. GitHub shows names and never values, so the command
-# cannot say whether a credential works.
+# `default_branch`), `environments?per_page=100`, for each environment GitHub
+# holds with a list of branches of its own
+# `environments/<name>/deployment-branch-policies?per_page=100`, and for each
+# environment with a declared secret
+# `environments/<name>/secrets?per_page=100`. Of a list the first 100 entries
+# are read. Each read is a GET with `Accept: application/vnd.github+json`,
+# `X-GitHub-Api-Version: 2022-11-28` and `User-Agent: dhc-pipeline
+# preflight`. GitHub shows the names of secrets, the repository's and an
+# environment's, to no reader without a token, so those reads carry the
+# token of GH_TOKEN as `Authorization: Bearer <token>`. The others it
+# answers to anyone for a public repository, so they carry none, whether or
+# not the run has one. The token is never printed. GitHub shows names and
+# never values, so the command cannot say whether a credential works.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com).
 set -uo pipefail
@@ -129,12 +142,17 @@ for name, files in declared.items():
         line("missing", thing, needs, "GitHub holds no secret of this name",
              f"set it at {web}/settings/secrets/actions")
 
-# Each declared environment, with the workflow and job that name it.
+# Each declared environment, with the workflow and job that name it; a
+# secret such a job declares is a secret of its environment.
 environments = {}
+environment_secrets = {}  # environment -> secret -> the jobs that declare it
 for file, workflow in policy["workflows"].items():
     for job, entry in workflow.get("jobs", {}).items():
         if "environment" in entry:
             environments.setdefault(entry["environment"], []).append(f"{file} job {job}")
+            for secret in entry.get("secrets", []):
+                environment_secrets.setdefault(entry["environment"], {}).setdefault(secret, []).append(
+                    f"{file} job {job}")
 repository = get(f"repos/{repo}")
 default = repository["default_branch"]
 there = {e["name"]: e for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
@@ -148,11 +166,11 @@ for name, jobs in environments.items():
         # where the entry names one.
         rules, rows = f"rules of environment {name}", "register rows M23 and M36"
         entry = there[name]
-        policy = entry["deployment_branch_policy"]
+        branch_policy = entry["deployment_branch_policy"]
         listed = None
-        if policy is None:
+        if branch_policy is None:
             serves = "every branch"
-        elif policy["protected_branches"]:
+        elif branch_policy["protected_branches"]:
             serves = "protected branches"
         else:
             # The list holds branches and tags alike, told apart by `type`
@@ -180,6 +198,15 @@ for name, jobs in environments.items():
     else:
         line("missing", thing, needs, "GitHub holds no environment of this name",
              f"create it at {web}/settings/environments")
+
+# Each declared secret of an environment, after all environments: one read
+# of the names per environment that has one declared.
+for environment, secrets in environment_secrets.items():
+    names = {s["name"] for s in get(f"repos/{repo}/environments/{environment}/secrets?per_page=100",
+                                    token=True)["secrets"]}
+    for secret, jobs in secrets.items():
+        if secret in names:
+            line("ok", f"secret {secret} of environment {environment}", ", ".join(jobs), "GitHub holds it")
 
 sys.exit(1 if "missing" in states else 0)
 PY

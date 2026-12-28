@@ -305,6 +305,17 @@ expect_after() { # label line next: in standard output the line directly after t
   [ -n "$got" ] && [ "$got" = "$3" ] && pass "$CASE: $1" \
     || fail "$CASE: $1" "wanted directly after the line:" "$2" "this line:" "$3" "found there:" "${got:-(nothing: that line is absent or the last one)}" "standard output:" "${OUT:-(nothing)}"
 }
+expect_below() { # label line other...: in standard output that line stands below every one of these other lines, whatever their own order
+  local label=$1 line=$2 at where other; shift 2
+  at=$(grep -nxF -- "$line" <<<"$OUT" | head -1 | cut -d: -f1)
+  for other in "$@"; do
+    where=$(grep -nxF -- "$other" <<<"$OUT" | tail -1 | cut -d: -f1)
+    [ -n "$at" ] && [ -n "$where" ] && [ "$where" -lt "$at" ] && continue
+    fail "$CASE: $label" "wanted this line:" "$line" "below this one:" "$other" "standard output:" "${OUT:-(nothing)}"
+    return
+  done
+  pass "$CASE: $label"
+}
 expect_rc() { # label n: the run's result
   [ "$RC" -eq "$2" ] && pass "$CASE: $1" || fail "$CASE: $1" "wanted result $2, got $RC" "standard error:" "${ERR:-(nothing)}"
 }
@@ -397,6 +408,9 @@ PAGES_BRANCHES="repos/acme/cat/environments/github-pages/deployment-branch-polic
 STATUS_BRANCHES="repos/acme/cat/environments/status-data/deployment-branch-policies"
 PAGES_RULES_LINE="ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
 STATUS_RULES_LINE="ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
+PAGES_SECRETS="repos/acme/cat/environments/github-pages/secrets"
+STATUS_SECRETS="repos/acme/cat/environments/status-data/secrets"
+STATUS_SECRET_LINE="ok        secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): GitHub holds it"
 # An environment's rules beyond its branches, in the shape of GitHub's
 # published description 1.1.4, example `environments`: the wait timer (rule
 # 3736, 30 minutes) and the reviewers (rule 3755, the user octocat and the
@@ -636,6 +650,40 @@ run
 expect_line "1 minute: missing, the minute in the singular" "missing   rules of environment status-data (register rows M23 and M36): it serves main alone, has a wait timer of 1 minute, asked is main alone without reviewers or a wait timer; change it at https://github.com/acme/cat/settings/environments"
 expect_no_line "1 minute: no ok line for its rules" "rules of environment status-data" ok
 expect_rc "1 minute: result 1" 1
+
+# 10: a declared secret of an environment that GitHub holds. The job
+# status-data of rescan.yml declares STATUS_DATA_DEPLOY_KEY under its own
+# `secrets`, so it is a secret of that job's environment, and its line names
+# the environment, the workflow and the job. GitHub shows the names of an
+# environment's secrets to no reader without a token, so that read carries
+# the token, once. The repository's own secrets on file do not hold this
+# name, so the line cannot come from their read. github-pages, whose job
+# declares no secret, has no such read. The line stands after all
+# environments: in the base state that is directly after the rules of
+# status-data, the last environment. A second run writes status-data's job
+# in front of page's: the line still stands below the lines of every
+# environment, not between two environments.
+begin "10 a secret of an environment GitHub holds"
+run
+expect_line "ok, with its environment, workflow and job" "$STATUS_SECRET_LINE"
+expect_after "it stands directly after the last environment's rules line" "$STATUS_RULES_LINE" "$STATUS_SECRET_LINE"
+expect_read "the names of status-data's secrets read once, with the token" "$STATUS_SECRETS?per_page=100" present
+expect_no_read "github-pages, whose job declares no secret: its secrets are not read" "$PAGES_SECRETS"
+expect_rc "result 0" 0
+base
+grep -qx '  rescan.yml:' "$ROOT/catalogue-policy.yaml" || die "case 10: the base state's policy file has no rescan.yml to write anew"
+{ sed '/^  rescan.yml:$/,$d' "$SB/base/root/catalogue-policy.yaml"; cat <<'YAML'; } > "$ROOT/catalogue-policy.yaml"
+  rescan.yml:
+    jobs:
+      status-data:
+        environment: status-data
+        secrets: [STATUS_DATA_DEPLOY_KEY]
+      page:
+        environment: github-pages
+YAML
+run
+expect_below "its environment declared first: the line stands below the lines of every environment" "$STATUS_SECRET_LINE" "$STATUS_LINE" "$STATUS_RULES_LINE" "$PAGES_LINE" "$PAGES_RULES_LINE"
+expect_rc "its environment declared first: result 0" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
