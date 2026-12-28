@@ -2442,6 +2442,116 @@ else
   fi
 fi
 
+# 49 (task 32.2, Req 7.10 as amended; the track's FR-1): the forms a read is
+# written in. Beside `${{ secrets.NAME }}` GitHub takes the index form,
+# `secrets['NAME']` and `secrets["NAME"]`, the context word in any spelling
+# of case, `SECRETS.NAME`, and an `if:` value, which it reads as an
+# expression without the braces. Until this case the lint saw none of the
+# three: a secret read in one of them alone counted as read nowhere, so its
+# declared name failed as one that no job names, and taken out of the
+# declaration it was asked for by nothing. One sandbox: a workflow forms.yml
+# whose one job, call, names no environment and reads four secrets, one in
+# each form and each under its own name, so that a form the lint misses
+# shows by name: INDEX_SINGLE, INDEX_DOUBLE, UPPER_WORD and, in a step's
+# `if:`, BARE_IF. The workflow also holds two mentions that are no read and
+# must stay none: a run text that carries an expression naming no secret
+# and, outside it, the words `secrets['NOT_A_READ']`, and a step's `name:`,
+# which holds no expression at all, with the words
+# `secrets.NOT_A_READ_EITHER`. An `if:` is the one key whose whole value is
+# an expression, so a lint that read every text that way, or every text
+# without braces, or a whole text once it holds an expression, would take
+# one of the two for a read. Neither name may stand in what either run
+# prints. Two runs:
+# 1. The declaration lists the four names and the tree passes. The workflow
+#    is read back first as parsed YAML, so each form reaches the lint as it
+#    is written here. Before the lint read the three forms this run failed
+#    with four lines, one for each declared name that no job was seen to
+#    name (slice 8 of task 32.2).
+# 2. The declaration's `secrets` line goes, and that is the only fault. Four
+#    `::error` lines and no more, each of which holds the workflow,
+#    `job 'call'`, exactly one of the four names and, at its end, the
+#    criterion, and each name stands on exactly one line.
+# Seen in a fake repository: a lint that lacks one of the forms fails run 1
+# with the line for that form's name, the single quotes, the double quotes,
+# the word in capitals and the `if:` each in turn, and each of the three
+# lints named above fails run 1 asking for NOT_A_READ, NOT_A_READ_EITHER or
+# both.
+forms_as_written() {  # true when forms.yml, as parsed, holds the four reads and the two mentions as written below
+  python3 - "$SB/.github/workflows/forms.yml" 2>/dev/null <<'PY'
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["call"]["steps"]
+ok = (
+    steps[0]["name"] == "how secrets.NOT_A_READ_EITHER is set is in the handbook"
+    and steps[0]["env"] == {
+        "TOKEN_A": "${{ secrets['INDEX_SINGLE'] }}",
+        "TOKEN_B": '${{ secrets["INDEX_DOUBLE"] }}',
+        "TOKEN_C": "${{ SECRETS.UPPER_WORD }}",
+    }
+    and steps[0]["run"] == "echo \"run ${{ github.run_id }}: the handbook writes it secrets['NOT_A_READ']\"\n"
+    and steps[1] == {"if": "secrets.BARE_IF != ''", "run": "scripts/call.sh"}
+)
+sys.exit(0 if ok else 1)
+PY
+}
+fresh
+cat > "$SB/.github/workflows/forms.yml" <<'EOF'
+name: forms
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - name: how secrets.NOT_A_READ_EITHER is set is in the handbook
+        env:
+          TOKEN_A: ${{ secrets['INDEX_SINGLE'] }}
+          TOKEN_B: ${{ secrets["INDEX_DOUBLE"] }}
+          TOKEN_C: ${{ SECRETS.UPPER_WORD }}
+        run: |
+          echo "run ${{ github.run_id }}: the handbook writes it secrets['NOT_A_READ']"
+      - if: secrets.BARE_IF != ''
+        run: scripts/call.sh
+EOF
+cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  forms.yml:
+    schedule: null
+    permissions:
+      contents: read
+    secrets: [INDEX_SINGLE, INDEX_DOUBLE, UPPER_WORD, BARE_IF]
+EOF
+t="a secret is read in each form it is written in: the index form in single and in double quotes, the context word in capitals and a step's if: value without braces are reads, each held to the declaration by name, and the same words outside an expression are none"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! forms_as_written; then
+  fail "$t" "run 1: the sandbox is not as written: forms.yml, read as parsed YAML, does not hold the four reads and the two mentions"
+elif [ "$rc" -ne 0 ] || grep -qF "NOT_A_READ" <<<"$out"; then
+  fail "$t" "run 1: the sandbox whose job reads four secrets, one in each form, all four declared, does not pass: exit=$rc" "$out"
+else
+  sed -i '/^    secrets: \[INDEX_SINGLE, INDEX_DOUBLE, UPPER_WORD, BARE_IF\]$/d' "$SB/catalogue-policy.yaml"
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  lines=$(grep -c '^::error' <<<"$out")
+  whole=0
+  while IFS= read -r line; do
+    held=0
+    for name in INDEX_SINGLE INDEX_DOUBLE UPPER_WORD BARE_IF; do
+      grep -qF "$name" <<<"$line" && held=$((held+1))
+    done
+    [ "$held" -eq 1 ] && grep -F "forms.yml" <<<"$line" | grep -F "job 'call'" | grep -q "(Req 7\.10)$" && whole=$((whole+1))
+  done < <(grep '^::error' <<<"$out")
+  off=""
+  for name in INDEX_SINGLE INDEX_DOUBLE UPPER_WORD BARE_IF; do
+    [ "$(grep '^::error' <<<"$out" | grep -cF "$name")" -eq 1 ] || off="$off $name"
+  done
+  if ! reads_as "$SB/catalogue-policy.yaml" 'y["workflows"]["forms.yml"] == {"schedule": None, "permissions": {"contents": "read"}}'; then
+    fail "$t" "run 2: the sandbox edit did not go in: forms.yml's declaration does not hold its schedule and its permissions alone"
+  elif [ "$rc" -eq 1 ] && [ "$lines" -eq 4 ] && [ "$whole" -eq 4 ] && [ -z "$off" ] && ! grep -qF "NOT_A_READ" <<<"$out"; then
+    pass "$t"
+  else
+    fail "$t" "run 2: exit=$rc; $lines ::error line(s), wanted 4; $whole of them hold forms.yml, job 'call', exactly one of the four names and (Req 7.10) at the end, wanted 4; names not on exactly one line:${off:- none}" "$out"
+  fi
+fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

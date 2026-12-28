@@ -99,7 +99,11 @@
 # stands in no file, so the secrets of the repository that a workflow's jobs
 # name are a declared list, `workflows.<file>.secrets`. A job names a secret
 # where a text of its parsed YAML, a value at any depth, holds `secrets.NAME`
-# inside a `${{ }}` expression. A comment is no YAML and names none, and
+# inside a `${{ }}` expression, or the index form, `secrets['NAME']` and
+# `secrets["NAME"]`, the word `secrets` in any spelling of case. The value
+# of an `if:` key, on the job or on a step, is searched whole: GitHub reads
+# an `if:` value as an expression without braces, so a name written there is
+# held to the declaration too. A comment is no YAML and names none, and
 # neither do the words of a text outside an expression, where GitHub reads
 # no secret. GitHub reads a secret's name without regard to case, so a name
 # is folded to capitals where it is read and a declared name before it is
@@ -185,6 +189,17 @@ if default_runner is None:
 # secret's name. The parser has dropped every comment before this reads
 # anything. A name stands behind `secrets.`, and that word is not the tail of
 # a longer one or a field of another value (`steps.x.outputs.secrets.NAME`).
+# A read is written in more forms than that one, and each is a read here:
+# the index form, `secrets['NAME']` and `secrets["NAME"]`, with or without
+# blanks inside the brackets, and the word `secrets` in any spelling of
+# case, as `SECRETS.NAME`. A form the lint did not know would be a way past
+# the rule: read in that form alone, a secret would be asked for by nothing.
+# One value is searched whole and not expression by expression, the value of
+# an `if:` key, on the job or on a step: GitHub reads an `if:` value as an
+# expression without braces, so a name written there is held to the
+# declaration like any other. Whether GitHub lets an `if:` read a secret is
+# not judged here, and holding the name is the safe side either way. The
+# value of every other key stays unread outside its braces.
 # GitHub reads a secret's name without regard to case, so `secrets.deploy_key`
 # and `secrets.DEPLOY_KEY` are one secret. Each name is therefore folded to
 # capitals, the form the policy file writes, here where it is read and
@@ -193,17 +208,26 @@ if default_runner is None:
 # compared, so the lint run alone does not rest on the schema having refused
 # a name in lower case first.
 expression = re.compile(r"\$\{\{(.*?)\}\}", re.S)
-secret_read = re.compile(r"(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_-]*)")
+secret_read = re.compile(r"""(?<![\w.-])secrets(?:\.([A-Za-z_][A-Za-z0-9_-]*)|\s*\[\s*(?:'([^']*)'|"([^"]*)")\s*\])""", re.I)
 def fold(name):
     return str(name).upper()
-def texts(node):
+def texts(node, whole=False):
+    # Each text of the node with a mark: true for the value of an `if:` key,
+    # which is an expression as a whole.
     if isinstance(node, str):
-        yield node
-    elif isinstance(node, (dict, list)):
-        for value in node.values() if isinstance(node, dict) else node:
+        yield node, whole
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from texts(value, key == "if")
+    elif isinstance(node, list):
+        for value in node:
             yield from texts(value)
 def secrets_named(node):
-    return list(dict.fromkeys(fold(n) for t in texts(node) for e in expression.findall(t) for n in secret_read.findall(e)))
+    found = []
+    for text, whole in texts(node):
+        for code in [text] if whole else expression.findall(text):
+            found += [fold(m.group(1) or m.group(2) or m.group(3) or "") for m in secret_read.finditer(code)]
+    return list(dict.fromkeys(found))
 
 for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(root, ".github", "workflows", "*.yaml"))):
     wf = os.path.basename(path)
