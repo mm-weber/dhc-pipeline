@@ -35,7 +35,7 @@ A finding outside the aperture gets no issue and no deadline; at the start that 
 - **A recorded answer for every finding in your aperture.** An undecided one fails the pull request. You fix it or commit a decision: an OpenVEX statement (machine-readable: does this vulnerability apply here) or an exception that expires.
 - **Images kept current and watched.** Renovate proposes upstream releases as tested pull requests. A daily job rescans every tagged digest, files an issue per new finding and closes it only on signed evidence.
 - **An answer for a past day.** Each rescan commits the [status](docs/user-manual.md#status-data) of every current digest to a branch whose rules refuse rewriting. `git show <commit>:definitions/grafana.json` prints what was known about that image on that run: each finding, when it was first seen, decided and fixed, and why.
-- **Images others can verify.** Releases are keyless-signed with an SBOM (the package list), the OpenVEX document and build provenance (SLSA Build L2 from the first release). A Kyverno admission policy demanding all four is tested daily. <!-- TODO(cut): false until the seed sets release.provenance to required: today it is report, the policy demands no provenance and SECURITY.md claims Build L1. -->
+- **Images others can verify.** Releases are keyless-signed with an SBOM (the package list), the OpenVEX document and build provenance (SLSA Build L2 from the first release). Build L2: GitHub, not the build job, writes and signs the record of which repository, workflow and commit built the image, and the admission policy refuses an image without it. That Kyverno policy, which demands all four, is tested daily. <!-- TODO(cut): false until the seed sets release.provenance to required: today it is report, the policy demands no provenance and SECURITY.md claims Build L1. -->
 
 ## Compared with the alternatives
 
@@ -52,6 +52,7 @@ It needs a public GitHub repository, a Docker account with Docker Hardened Image
 - Images are written as Docker Hardened Images definitions; an existing Dockerfile does not work as it is. Software compiled from a repository on github.com works out of the box; the checks refuse any other source until you add a rule for it, as the Grafana example has.
 - An image joins in two pull requests: first the image, then its Helm chart with a test on a real cluster ([walkthrough](docs/user-manual.md#add-an-image-definition)). An image no chart deploys says so, with a reason.
 - No fix deadline is promised. The history starts with your first rescan, and the registry keeps only the latest OpenVEX document per image.
+- [SLSA Build L3](SECURITY.md#slsa-build-level) is not offered; Docker's own hardened images have it.
 - Builds are not reproducible and depend on Docker's tooling and packages and on GitHub. Wolfi as a second base to build on is planned; it is not built yet. Docker's redistribution terms have [an open question](SECURITY.md#substrate-redistribution-terms).
 
 ## Run your own copy
