@@ -17,7 +17,7 @@
 
 | Kind | Which | Named where today |
 | --- | --- | --- |
-| 3 secrets of the repository | `DHI_USERNAME`, `DHI_TOKEN`, `RENOVATE_TOKEN` | `build.yml`, `renovate.yml`, `rescan.yml`; the manual's table under "Operator setup"; register row M33 |
+| 3 secrets of the repository | `DHI_USERNAME`, `DHI_TOKEN`, `RENOVATE_TOKEN` | `build.yml`, `renovate.yml` (`rescan.yml` names the third in a comment and reads none; corrected 2026-12-28); the manual's table under "Operator setup"; register row M33 |
 | 2 environments (GitHub's named place for a job's secrets and rules) | `status-data`, `github-pages` | `rescan.yml:1489` and `:1584`; register rows M36 and M23 |
 | 1 secret of an environment | `STATUS_DATA_DEPLOY_KEY` in `status-data` | `rescan.yml:1498`; the manual's table; M36 |
 | 1 deploy key (an SSH key that belongs to one repository) | its public half, with write access, and no other | M36 |
@@ -49,7 +49,7 @@
 
 - **Whoever sets up a copy:** one command says in one run, before the first push, which of the things above GitHub holds, which are missing and which it could not read.
 - **Whoever adds a secret or an environment to a workflow:** validate fails until `catalogue-policy.yaml` declares it.
-- **This repository:** six lines more in the policy file, one script with its suite, the manual's setup as one list. No workflow gains a step that reads a secret.
+- **This repository:** five lines more in the policy file (six as first counted; corrected 2026-12-28), one script with its suite, the manual's setup as one list. No workflow gains a step that reads a secret.
 
 ### The design, as drafted
 
@@ -69,7 +69,7 @@ THE Repository SHALL declare in that catalogue policy file each secret, other th
 
 **Acceptance criteria:**
 
-- [ ] Declared on this tree: `build.yml` two secrets, `renovate.yml` three, `rescan.yml` one; `rescan.yml`'s job `status-data` its environment and one secret; its job `page` its environment
+- [ ] Declared on this tree: `build.yml` two secrets, `renovate.yml` three, `rescan.yml` none of the repository (one as first counted; corrected 2026-12-28, the plan's deviations log); `rescan.yml`'s job `status-data` its environment and one secret; its job `page` its environment
 - [ ] The schema admits the three keys and nothing else new (Req 7.12)
 - [ ] Seen failing first, each: a secret named and not declared; declared and not named; an environment named and not declared; declared and not named; a job's secret declared at the workflow instead of the job
 - [ ] `GITHUB_TOKEN` is never asked for
@@ -167,7 +167,7 @@ Each choice is given on one example: today, what you get, what you give up, the 
 2. **Where the list of secrets and environments lives: in the policy file, held by the lint (drafted), or in the manual's table alone?**
    - **Today:** on a scratch copy `renovate.yml` line 97 reads a new secret, `DRILL_NEW`. `scripts/lint-workflow-policy.sh` ends with 0. The manual's table still lists four.
    - **What you get:** validate fails on that pull request and names `renovate.yml` and `DRILL_NEW` until the policy file declares it. The command reads the same map, so its list cannot fall behind the workflows.
-   - **What you give up:** six lines more in the policy file. A new secret is one edit more in its pull request. The lint (531 lines, a suite of 87 cases) grows by about five cases.
+   - **What you give up:** five lines more in the policy file (six as first counted). A new secret is one edit more in its pull request. The lint (531 lines, a suite of 87 cases) grows by about five cases.
    - **The other choice, the table alone:** the command would carry the list in its own code, a third place beside the workflows and the manual, and in that example nothing would say that the three differ. Not recommended.
 3. **A read GitHub refuses: a result of its own, "not read" (drafted), or counted as missing?**
    - **Today:** with the token `gh` uses here GitHub answers 403 for the names of the secrets and says why: `X-Accepted-GitHub-Permissions: secrets=read`.
