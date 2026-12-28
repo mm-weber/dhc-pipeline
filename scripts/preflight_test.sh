@@ -299,6 +299,12 @@ expect_no_line() { # label thing [state]: standard output holds no line for that
   [ -z "$lines" ] && pass "$CASE: $1" \
     || fail "$CASE: $1" "wanted no ${3:+$3 }line for: $2" "found:" "$lines"
 }
+expect_after() { # label line next: in standard output the line directly after that line is that next line
+  local got
+  got=$(LINE="$2" awk 'BEGIN { line = ENVIRON["LINE"] } seen { print; exit } $0 == line { seen = 1 }' <<<"$OUT")
+  [ -n "$got" ] && [ "$got" = "$3" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted directly after the line:" "$2" "this line:" "$3" "found there:" "${got:-(nothing: that line is absent or the last one)}" "standard output:" "${OUT:-(nothing)}"
+}
 expect_rc() { # label n: the run's result
   [ "$RC" -eq "$2" ] && pass "$CASE: $1" || fail "$CASE: $1" "wanted result $2, got $RC" "standard error:" "${ERR:-(nothing)}"
 }
@@ -430,6 +436,37 @@ expect_line "missing, with its workflow and job and the place to create it" "mis
 expect_no_line "no ok line names it" "environment status-data" ok
 expect_line "the other declared environment is still ok" "ok        environment github-pages (rescan.yml job page): GitHub holds it"
 expect_rc "result 1" 1
+
+# 5: an environment's rules as asked: it serves the repository's default
+# branch alone, has no reviewer and no wait timer. Each rules line stands
+# directly after its environment's line. The default branch comes from the
+# repository read and an environment's branches from its own read, each sent
+# once and without the token; the environments are still read once. A second
+# run renames the default branch to trunk, in the repository's answer and in
+# both lists of branches, so that the name in the line is the one GitHub
+# answers with and no constant.
+begin "5 an environment's rules as asked"
+PAGES_LINE="ok        environment github-pages (rescan.yml job page): GitHub holds it"
+STATUS_LINE="ok        environment status-data (rescan.yml job status-data): GitHub holds it"
+PAGES_BRANCHES="repos/acme/cat/environments/github-pages/deployment-branch-policies"
+STATUS_BRANCHES="repos/acme/cat/environments/status-data/deployment-branch-policies"
+run
+expect_line "github-pages: ok, it serves main alone" "ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
+expect_line "status-data: ok, it serves main alone" "ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
+expect_after "github-pages: the rules line stands directly after the environment's line" "$PAGES_LINE" "ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
+expect_after "status-data: the rules line stands directly after the environment's line" "$STATUS_LINE" "ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer"
+expect_read "the repository read once, without the token" "repos/acme/cat" none
+expect_read "github-pages: its branches read once, without the token" "$PAGES_BRANCHES?per_page=100" none
+expect_read "status-data: its branches read once, without the token" "$STATUS_BRANCHES?per_page=100" none
+expect_read "the environments still read once, without the token" "repos/acme/cat/environments?per_page=100" none
+expect_rc "result 0" 0
+edit_answer repos/acme/cat anon '.default_branch = "trunk"'
+edit_answer "$PAGES_BRANCHES" anon '.branch_policies[0].name = "trunk"'
+edit_answer "$STATUS_BRANCHES" anon '.branch_policies[0].name = "trunk"'
+run
+expect_line "default branch trunk, github-pages: ok, it serves trunk alone" "ok        rules of environment github-pages (register rows M23 and M36): it serves trunk alone, without reviewers or a wait timer"
+expect_line "default branch trunk, status-data: ok, it serves trunk alone" "ok        rules of environment status-data (register rows M23 and M36): it serves trunk alone, without reviewers or a wait timer"
+expect_rc "default branch trunk: result 0" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

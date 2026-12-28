@@ -32,18 +32,31 @@
 #   missing   environment github-pages (rescan.yml job page): GitHub holds no
 #             environment of this name; create it at <web>/settings/environments
 #
+# The rules of each environment GitHub holds, directly after that
+# environment's line. Asked (register rows M23 and M36): it serves the
+# repository's default branch alone, has no reviewer and no wait timer.
+# Nothing of that is judged yet: the default branch and the environment's
+# branches are read, and the line says `ok`, with the default branch's name
+# as GitHub answers it, for every environment GitHub holds (one line,
+# wrapped here):
+#
+#   ok        rules of environment github-pages (register rows M23 and M36):
+#             it serves main alone, without reviewers or a wait timer
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
-# Two reads under `repos/<owner>/<repository>`, each the first 100 entries of
-# its list: `actions/secrets?per_page=100` and `environments?per_page=100`.
-# Each is a GET with `Accept: application/vnd.github+json`,
-# `X-GitHub-Api-Version: 2022-11-28` and `User-Agent: dhc-pipeline
-# preflight`. GitHub shows the secrets' names to no reader without a token,
-# so that read carries the token of GH_TOKEN as `Authorization: Bearer
-# <token>`. It shows a public repository's environments to anyone, so that
-# read carries none, whether or not the run has one. The token is never
-# printed. GitHub shows names and never values, so the command cannot say
-# whether a credential works.
+# The reads, under `repos/<owner>/<repository>`, each sent once:
+# `actions/secrets?per_page=100`, the repository itself (its
+# `default_branch`), `environments?per_page=100` and, for each environment
+# GitHub holds, `environments/<name>/deployment-branch-policies?per_page=100`.
+# Of a list the first 100 entries are read. Each read is a GET with `Accept:
+# application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
+# `User-Agent: dhc-pipeline preflight`. GitHub shows the secrets' names to no
+# reader without a token, so that read carries the token of GH_TOKEN as
+# `Authorization: Bearer <token>`. The others it answers to anyone for a
+# public repository, so they carry none, whether or not the run has one. The
+# token is never printed. GitHub shows names and never values, so the command
+# cannot say whether a credential works.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com).
 set -uo pipefail
@@ -100,11 +113,16 @@ for file, workflow in policy["workflows"].items():
     for job, entry in workflow.get("jobs", {}).items():
         if "environment" in entry:
             environments.setdefault(entry["environment"], []).append(f"{file} job {job}")
+repository = get(f"repos/{repo}")
 there = {e["name"] for e in get(f"repos/{repo}/environments?per_page=100")["environments"]}
 for name, jobs in environments.items():
     thing, needs = f"environment {name}", ", ".join(jobs)
     if name in there:
         line("ok", thing, needs, "GitHub holds it")
+        # Its rules. The branches it serves are read and not judged yet.
+        get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
+        line("ok", f"rules of environment {name}", "register rows M23 and M36",
+             f"it serves {repository['default_branch']} alone, without reviewers or a wait timer")
     else:
         line("missing", thing, needs, "GitHub holds no environment of this name",
              f"create it at {web}/settings/environments")
