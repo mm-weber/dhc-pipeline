@@ -249,10 +249,14 @@ edit_answer() { # path anon|token filter: the standing answer's body changed by 
   jq --indent 1 ".body |= ($3)" "$file" > "$file.new" && mv "$file.new" "$file" || die "edit_answer: $1: the filter failed: $3"
 }
 queue() { # path anon|token status [body as JSON] ["Header: value" ...]: one answer given once, before the standing one; several are given in the order queued
-  local path=$1 cred=$2 dir; shift 2
+  # The stand-in deletes an answer once given, so the new one is numbered
+  # after the highest still waiting, not after their count: queued behind a
+  # run that used some up, it must not take a waiting answer's name.
+  local path=$1 cred=$2 dir last; shift 2
   dir="$SB/github/$(key "$path").$cred.queue"
   mkdir -p "$dir"
-  write_answer "$dir/$(( $(ls "$dir" | wc -l) + 1 )).json" "$path" "$@"
+  last=$(ls "$dir" | sed 's/\.json$//' | sort -n | tail -1)
+  write_answer "$dir/$(( ${last:-0} + 1 )).json" "$path" "$@"
 }
 run() { # [VAR=value ...]: one run of $CMD with $ARGS, the token given unless a VAR takes it away; sets OUT, ERR and RC
   # It fails the case by itself on a run cut off, on the token's text in the
@@ -279,6 +283,13 @@ expect_line() { # label line: standard output holds that whole line, once
   local n; n=$(grep -cxF -- "$2" <<<"$OUT")
   [ "$n" -eq 1 ] && pass "$CASE: $1" \
     || fail "$CASE: $1" "wanted this line once, found it $n time(s):" "$2" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+}
+expect_no_line() { # label text [state]: no line of standard output holds that text; with a state (ok, missing, not read), no line in that state does
+  local lines
+  lines=$(TEXT="$2" STATE="${3:-}" awk 'BEGIN { text = ENVIRON["TEXT"]; state = ENVIRON["STATE"] }
+    index($0, text) && (state == "" || substr($0, 1, length(state) + 1) == state " ")' <<<"$OUT")
+  [ -z "$lines" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted no ${3:+$3 }line that holds: $2" "found:" "$lines"
 }
 expect_rc() { # label n: the run's result
   [ "$RC" -eq "$2" ] && pass "$CASE: $1" || fail "$CASE: $1" "wanted result $2, got $RC" "standard error:" "${ERR:-(nothing)}"
@@ -323,7 +334,12 @@ GOT="$GOT $(probe -H "Authorization: token $TOKEN" "$API/repos/acme/cat")"
 GOT="$GOT $(bare "${VERSION[@]}" "${AGENT[@]}" "$API/repos/acme/cat")"
 GOT="$GOT $(bare "${ACCEPT[@]}" "${AGENT[@]}" "$API/repos/acme/cat")"
 GOT="$GOT $(bare "${ACCEPT[@]}" "${VERSION[@]}" "${BEARER[@]}" "$API/repos/acme/cat") $(jq -r '.permissions.admin' "$SB/probe")"
-WANT='401 200 4 204 0 404 404 {"message":"Not Found"} 405 429 1 200 acme/cat 401 {"message":"Bad credentials"} 401 200 200 200 true'
+# two answers queued, one given, a third queued behind the one still waiting: each is given once, in the order queued
+queue repos/acme/cat/pages anon 500; queue repos/acme/cat/pages anon 502
+GOT="$GOT $(probe "$API/repos/acme/cat/pages")"
+queue repos/acme/cat/pages anon 503
+GOT="$GOT $(probe "$API/repos/acme/cat/pages") $(probe "$API/repos/acme/cat/pages") $(probe "$API/repos/acme/cat/pages")"
+WANT='401 200 4 204 0 404 404 {"message":"Not Found"} 405 429 1 200 acme/cat 401 {"message":"Bad credentials"} 401 200 200 200 true 500 502 503 404'
 LOGGED=$(cat "$LOG")
 WANT_LOGGED="GET /$SECRETS?per_page=100 auth=none
 GET /$SECRETS?per_page=100 auth=present
@@ -337,9 +353,13 @@ GET /$SECRETS auth=other
 GET /repos/acme/cat auth=other
 GET /repos/acme/cat auth=none headers=bad
 GET /repos/acme/cat auth=none headers=bad
-GET /repos/acme/cat auth=present headers=bad"
+GET /repos/acme/cat auth=present headers=bad
+GET /repos/acme/cat/pages auth=none
+GET /repos/acme/cat/pages auth=none
+GET /repos/acme/cat/pages auth=none
+GET /repos/acme/cat/pages auth=none"
 [ "$GOT" = "$WANT" ] && [ "$LOGGED" = "$WANT_LOGGED" ] && [ "$(reads "$SECRETS")" -eq 3 ] \
-  && pass "footing: the stand-in answers per path and per credential, 404 where nothing is on file, 405 to another method, 401 to an Authorization header that is not the token's, a queued answer once, and logs every request with its token and its three headers" \
+  && pass "footing: the stand-in answers per path and per credential, 404 where nothing is on file, 405 to another method, 401 to an Authorization header that is not the token's, queued answers once each in their order, and logs every request with its token and its three headers" \
   || fail "footing: the stand-in for GitHub" "wanted: $WANT" "got:    $GOT" "wanted these requests logged:" "$WANT_LOGGED" "logged:" "$LOGGED"
 
 base
@@ -366,6 +386,19 @@ run
 expect_line "ok, with the workflows that declare it, in the policy file's order" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it"
 expect_read "the secrets' names read once, with the token" "repos/acme/cat/actions/secrets?per_page=100" present
 expect_rc "result 0" 0
+
+# 2: a declared secret GitHub does not hold. DHI_TOKEN is taken out of the
+# names GitHub answers with. Its line says missing and where a person sets
+# it, no line calls it ok, the secrets declared before and after it are
+# still ok in the same run, and the result is 1.
+begin "2 a secret GitHub lacks"
+edit_answer repos/acme/cat/actions/secrets token '.secrets |= map(select(.name != "DHI_TOKEN")) | .total_count = (.secrets | length)'
+run
+expect_line "missing, with its workflows and the place to set it" "missing   secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds no secret of this name; set it at https://github.com/acme/cat/settings/secrets/actions"
+expect_no_line "no ok line names it" "secret DHI_TOKEN (" ok
+expect_line "the secret declared before it is still ok" "ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it"
+expect_line "the secret declared after it is still ok" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it"
+expect_rc "result 1" 1
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
