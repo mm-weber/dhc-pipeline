@@ -1268,5 +1268,26 @@ expect_no_line "no line for the page's source, in any state" "the page's source"
 expect_no_read "the page is not read" "$PAGES"
 expect_rc "result 0" 0
 
+# 30: the page built from a branch. GitHub's published description 1.1.4,
+# schema `page`: `build_type` is `legacy` for a page built from a branch and
+# `workflow` for one built by a workflow, and `source` is the branch and the
+# path it is built from (`pages-source-hash`, both required). The measured
+# answer on file carries such a `source` too, so the edit turns `build_type`
+# to legacy and names another branch than the default one: the branch in the
+# line is the answer's, no constant and not the repository's default branch.
+# The line says missing, which branch GitHub builds the page from and what is
+# asked, and where a person sets it; it stands in the page line's place,
+# directly after the issues line. The page is still read once, with the
+# token; no line calls the source ok, and the result is 1.
+begin "30 the page built from a branch"
+PAGE_FROM_BRANCH="missing   the page's source (release.page: true; Req 6.61, register row M23): GitHub builds it from the branch gh-pages, asked is \"GitHub Actions\"; set it at https://github.com/acme/cat/settings/pages"
+edit_answer "$PAGES" token '.build_type = "legacy" | .source.branch = "gh-pages"'
+run
+expect_line "missing, naming the branch of the answer, what is asked, and the place to set it" "$PAGE_FROM_BRANCH"
+expect_after "the line stands directly after the issues line" "$ISSUES_LINE" "$PAGE_FROM_BRANCH"
+expect_no_line "no ok line for the page's source" "the page's source" ok
+expect_read "the page still read once, with the token" "$PAGES" present
+expect_rc "result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

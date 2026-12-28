@@ -190,15 +190,20 @@
 # there is no page, so the line is `missing`, ends with the place where a
 # person sets it, and the page is not read. When it is true the page is
 # read, with the token: `ok` when its `build_type` is `workflow`, which
-# GitHub's settings call "GitHub Actions"; a page built otherwise has no
-# line yet. While the switch is not `true` there is no line and no read
-# (each is one line, wrapped here):
+# GitHub's settings call "GitHub Actions"; `missing` when it is `legacy`,
+# a page built from a branch, and the line names the branch of the answer's
+# `source` and ends with the same place. Any other `build_type` has no line
+# yet. While the switch is not `true` there is no line and no read (each is
+# one line, wrapped here):
 #
 #   ok        the page's source (release.page: true; Req 6.61, register row
 #             M23): GitHub Actions
 #   missing   the page's source (release.page: true; Req 6.61, register row
 #             M23): GitHub holds no page, asked is "GitHub Actions"; set it
 #             at <web>/settings/pages
+#   missing   the page's source (release.page: true; Req 6.61, register row
+#             M23): GitHub builds it from the branch gh-pages, asked is
+#             "GitHub Actions"; set it at <web>/settings/pages
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -460,6 +465,11 @@ if switch("page") == "true":
         page = get(f"repos/{repo}/pages", token=True)
         if page["build_type"] == "workflow":
             line("ok", thing, needs, "GitHub Actions")
+        elif page["build_type"] == "legacy":
+            # Built from a branch: the line names the branch of the answer.
+            branch = page["source"]["branch"]
+            line("missing", thing, needs, f'GitHub builds it from the branch {branch}, asked is "GitHub Actions"',
+                 f"set it at {web}/settings/pages")
 
 sys.exit(1 if "missing" in states else 0)
 PY
