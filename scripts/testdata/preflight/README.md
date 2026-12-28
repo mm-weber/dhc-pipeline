@@ -96,6 +96,13 @@ only header is the content type the description names.
   status, the message and the headers of the four refusals on file, the
   permission the page's 200 names (`pages=read`) and the documentation
   address of the page's 404 without a token.
+- A read that fails otherwise (a 500, a 502, a 401 to the token, no answer
+  at all): none was measured, and the description names none for the reads
+  of this command; for other reads it has an `internal_error` (500), a basic
+  error of `message`, `documentation_url`, `url` and `status`, without an
+  example. Case 38 of the suite writes these answers itself, in the shape of
+  the measured errors on file, and says there which of their texts are made
+  up.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one

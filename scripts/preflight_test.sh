@@ -19,9 +19,12 @@
 #                                           one (the rate limit cases)
 #
 # An answer is {"path", "status", "headers", "body"}; a body of null is no
-# body at all. The path is matched without its query. A path with no answer
-# on file for that credential gets 404 {"message": "Not Found"}; any method
-# other than GET gets 405.
+# body at all. A "text" beside them is a body sent as it stands, no JSON
+# (`answer_text`). A status of 0 is no answer at all: the stand-in takes the
+# request, logs it and closes the connection without a word (`no_answer`).
+# The path is matched without its query. A path with no answer on file for
+# that credential gets 404 {"message": "Not Found"}; any method other than
+# GET gets 405.
 #
 # Every request is one line of $LOG, with its query:
 #
@@ -98,15 +101,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             answer = json.load(f)
         if left:
             os.remove(chosen)
-        self.reply(answer["status"], answer.get("headers") or {}, answer.get("body"))
+        if answer["status"] == 0:  # no answer: the request is taken and logged, the connection closed
+            self.close_connection = True
+            return
+        self.reply(answer["status"], answer.get("headers") or {}, answer.get("body"), answer.get("text"))
 
-    def reply(self, status, headers, body):
-        data = b"" if body is None else json.dumps(body).encode()
+    def reply(self, status, headers, body, text=None):
+        data = text.encode() if text is not None else b"" if body is None else json.dumps(body).encode()
         self.send_response(status)
         for k, v in headers.items():
             self.send_header(k, str(v))
         if data and not any(k.lower() == "content-type" for k in headers):
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", "application/json" if text is None else "text/html")
         if status != 204:
             self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -259,6 +265,15 @@ queue() { # path anon|token status [body as JSON] ["Header: value" ...]: one ans
   last=$(ls "$dir" | sed 's/\.json$//' | sort -n | tail -1)
   write_answer "$dir/$(( ${last:-0} + 1 )).json" "$path" "$@"
 }
+answer_text() { # path anon|token status text ["Header: value" ...]: the standing answer to that read, its body this text as it stands and no JSON
+  local path=$1 cred=$2 status=$3 text=$4 file; shift 4
+  file="$SB/github/$(key "$path").$cred.json"
+  write_answer "$file" "$path" "$status" null "$@"
+  jq --indent 1 --arg text "$text" '.text = $text' "$file" > "$file.new" && mv "$file.new" "$file" || die "answer_text: no text written for $path"
+}
+no_answer() { # path anon|token: from here on that read gets no answer at all; the stand-in takes the request, logs it and closes the connection
+  answer "$1" "$2" 0
+}
 variant() { # name: the answer testdata holds as <read>.<anon|token>.<variant>.json, named without its .json, becomes the standing answer to its read for that credential
   local file="$DATA/$1.json" named=${1%.*} path
   [ -f "$file" ] || die "variant: testdata holds no $1.json"
@@ -408,6 +423,27 @@ GET /repos/acme/cat/pages auth=none"
 [ "$GOT" = "$WANT" ] && [ "$LOGGED" = "$WANT_LOGGED" ] && [ "$(reads "$SECRETS")" -eq 3 ] \
   && pass "footing: the stand-in answers per path and per credential, 404 where nothing is on file, 405 to another method, 401 to an Authorization header that is not the token's, queued answers once each in their order, and logs every request with its token and its three headers" \
   || fail "footing: the stand-in for GitHub" "wanted: $WANT" "got:    $GOT" "wanted these requests logged:" "$WANT_LOGGED" "logged:" "$LOGGED"
+
+# No answer at all, and a body that is no JSON. A read scripted with
+# `no_answer` gets nothing back for as long as that stands: curl reports the
+# status 000 and ends with 52, its result for an empty reply, and the request
+# is logged all the same; the next path is answered as ever. A body scripted
+# with `answer_text` arrives as it stands, under the status and the content
+# type given.
+base
+no_answer repos/acme/cat/keys token
+answer_text repos/acme/cat/pages token 502 '<html><body><h1>502 Bad Gateway</h1></body></html>' 'content-type: text/html'
+GOT="$(probe "${BEARER[@]}" "$API/repos/acme/cat/keys?per_page=100"; echo "/$?") $(probe "${BEARER[@]}" "$API/repos/acme/cat/keys?per_page=100"; echo "/$?") $(probe "$API/repos/acme/cat")"
+GOT="$GOT $(probe -D "$SB/probe.headers" "${BEARER[@]}" "$API/repos/acme/cat/pages") $(cat "$SB/probe") $(tr -d '\r' < "$SB/probe.headers" | grep -ci '^content-type: text/html$')"
+WANT='000/52 000/52 200 502 <html><body><h1>502 Bad Gateway</h1></body></html> 1'
+LOGGED=$(cat "$LOG")
+WANT_LOGGED="GET /repos/acme/cat/keys?per_page=100 auth=present
+GET /repos/acme/cat/keys?per_page=100 auth=present
+GET /repos/acme/cat auth=none
+GET /repos/acme/cat/pages auth=present"
+[ "$GOT" = "$WANT" ] && [ "$LOGGED" = "$WANT_LOGGED" ] \
+  && pass "footing: the stand-in gives no answer where a case scripts none, closing the connection on a request it has logged, and sends a body that is no JSON as it stands" \
+  || fail "footing: the stand-in's no answer and its body that is no JSON" "wanted: $WANT" "got:    $GOT" "wanted these requests logged:" "$WANT_LOGGED" "logged:" "$LOGGED"
 
 base
 PUBLIC=$("$HERE/release-policy.sh" "$ROOT" public 2>&1); PAGE=$("$HERE/release-policy.sh" "$ROOT" page 2>&1)
@@ -1574,6 +1610,131 @@ run GH_TOKEN=
 expect_line "GH_TOKEN empty: the first secret is not read, no token given" "$DHI_USERNAME_UNREAD"
 expect_no_auth "GH_TOKEN empty: no request of the run carries an Authorization header"
 expect_rc "GH_TOKEN empty: result 2" 2
+
+# What the cases on lines that are not read assert run after run, from here on.
+expect_neither() { # prefix thing...: for each of these things standard output holds neither an ok line nor a missing line; two assertions a thing, under the prefix
+  local prefix=$1 thing; shift
+  for thing in "$@"; do
+    expect_no_line "$prefix: no ok line for: $thing" "$thing" ok
+    expect_no_line "$prefix: no missing line for: $thing" "$thing" missing
+  done
+}
+expect_went_on() { # prefix result: the run went on to its end: the closing line's numbers are the counts of the lines above it, it is the last line, standard error holds no traceback, and the result is that one; four assertions under the prefix
+  local said; said=$(grep '^preflight: ' "$SB/stdout") # the closing line as the run printed it; what it must say is the tally's matter
+  expect_tally "$1: the closing line's numbers are the counts of the lines above it"
+  expect_last "$1: the closing line is the last line" "${said:-(the run printed no closing line)}"
+  expect_no_text "$1: no traceback on standard error" err 'Traceback'
+  expect_rc "$1: result $2" "$2"
+}
+expect_line_like() { # label pattern: standard output holds exactly one line that matches the extended regular expression, which the caller anchors
+  local n; n=$(grep -cE -- "$2" <<<"$OUT")
+  [ "$n" -eq 1 ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted one line that matches, found $n:" "$2" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+}
+
+# 37: something missing and something not read in one run. What is missing
+# outweighs what is not read: the result is 1, not 2. The alerts read is
+# refused (the measured variant of case 35) and issues are off (case 27).
+# Both lines are there, each in its own words, the closing line's numbers
+# are the counts of the lines above it, and the result is 1.
+begin "37 missing and not read in one run"
+variant alerts.token.refused
+edit_answer repos/acme/cat anon '.has_issues = false'
+run
+expect_line "the line that is not read is there" "$ALERTS_REFUSED"
+expect_line "the missing line is there" "$ISSUES_OFF"
+expect_went_on "missing outweighs not read" 1
+
+# 38: a read that fails otherwise. An answer that is not the awaited one and
+# names no permission, and no answer at all, are no verdict either. Every
+# line such a read serves is `not read` with what came back: `GitHub
+# answered <status>` and, where the body is JSON with a `message`, that
+# message in parentheses; or `no answer from GitHub (<the error's text>)`.
+# None of those lines is ok and none missing, each stands in its line's
+# place, the read is sent once and not again, the run goes on to its closing
+# line without a traceback, and the result is 2.
+# Neither source holds such an answer. None was measured, and GitHub's
+# description 1.1.4 names none for these reads; for other reads it has an
+# `internal_error` (500), a basic error of `message`, `documentation_url`,
+# `url` and `status`, without an example. So the bodies here have the shape
+# of the measured errors on file, and their texts are made up: "Server
+# Error", "Internal Server Error", the gateway's page of run 2. "Bad
+# credentials" is the stand-in's own word for a token it does not know.
+# No answer here carries `x-ratelimit-remaining: 0` or `retry-after`: a
+# spent rate limit is the matter of cases 39 and 40. The reads other lines
+# hang on, the repository and the environments, are the matter of cases 24
+# and 42, a redirect that of case 44.
+# Run 1, a read with the token answered 500 with a message: the deploy keys.
+# Run 2, a read with the token answered 502 with a body that is no JSON: the
+# page. The line ends with the status.
+# Run 3, a read with the token answered 401 `Bad credentials`, on file as
+# the answer to the suite's own token: the repository's secrets, whose read
+# serves three lines.
+# Run 4, no answer: the stand-in takes the request for the environment's
+# secrets and closes the connection. The error's text is Python's and is
+# not pinned: the line must hold some text in the parentheses.
+# Run 5, a read without a token that serves one line, answered 500: the
+# list of branches of status-data. Its rules line is not read; its own line
+# and the other environment's rules are ok.
+begin "38 a read that fails otherwise"
+RUN="a 500 with a message"
+KEYS_500="not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub answered 500 (Server Error)"
+answer repos/acme/cat/keys token 500 '{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/deploy-keys/deploy-keys#list-deploy-keys", "status": "500"}' 'content-type: application/json; charset=utf-8'
+run
+expect_line "$RUN: the deploy keys are not read, with the status and the message" "$KEYS_500"
+expect_after "$RUN: the line stands directly after the environment's secret" "$STATUS_SECRET_LINE" "$KEYS_500"
+expect_after "$RUN: reporting follows it directly" "$KEYS_500" "$REPORTING_LINE"
+expect_neither "$RUN" "deploy keys"
+expect_read "$RUN: the keys read sent once, with the token" "repos/acme/cat/keys?per_page=100" present
+expect_went_on "$RUN" 2
+base
+RUN="a 502 whose body is no JSON"
+PAGE_502="not read  the page's source (release.page: true; Req 6.61, register row M23): GitHub answered 502"
+answer_text "$PAGES" token 502 '<html><body><h1>502 Bad Gateway</h1></body></html>' 'content-type: text/html'
+run
+expect_line "$RUN: the page's source is not read, with the status and nothing after it" "$PAGE_502"
+expect_after "$RUN: the line stands directly after the issues line" "$ISSUES_LINE" "$PAGE_502"
+expect_after "$RUN: the alerts line follows it directly" "$PAGE_502" "$ALERTS_LINE"
+expect_neither "$RUN" "the page's source"
+expect_read "$RUN: the page read sent once, with the token" "$PAGES" present
+expect_went_on "$RUN" 2
+base
+RUN="a 401 to the token"
+BAD_CREDENTIALS="GitHub answered 401 (Bad credentials)"
+answer repos/acme/cat/actions/secrets token 401 '{"message": "Bad credentials", "documentation_url": "https://docs.github.com/rest", "status": "401"}' 'content-type: application/json; charset=utf-8'
+run
+expect_line "$RUN: the first secret of the repository is not read, with the status and the message" "not read  secret DHI_USERNAME (renovate.yml, build.yml): $BAD_CREDENTIALS"
+expect_after "$RUN: the second secret, not read, stands directly after the first" "not read  secret DHI_USERNAME (renovate.yml, build.yml): $BAD_CREDENTIALS" "not read  secret DHI_TOKEN (renovate.yml, build.yml): $BAD_CREDENTIALS"
+expect_after "$RUN: the third secret, not read, stands directly after the second" "not read  secret DHI_TOKEN (renovate.yml, build.yml): $BAD_CREDENTIALS" "not read  secret RENOVATE_TOKEN (renovate.yml): $BAD_CREDENTIALS"
+expect_after "$RUN: the environments follow the three secrets directly" "not read  secret RENOVATE_TOKEN (renovate.yml): $BAD_CREDENTIALS" "$PAGES_LINE"
+expect_neither "$RUN" "secret DHI_USERNAME" "secret DHI_TOKEN" "secret RENOVATE_TOKEN"
+expect_read "$RUN: the secrets read sent once, with the token" "repos/acme/cat/actions/secrets?per_page=100" present
+expect_went_on "$RUN" 2
+base
+RUN="no answer"
+NO_ANSWER='^not read  secret STATUS_DATA_DEPLOY_KEY of environment status-data \(rescan\.yml job status-data\): no answer from GitHub \(.+\)$'
+no_answer "$STATUS_SECRETS" token
+run
+expect_line_like "$RUN: the environment's secret is not read, with the error's text in parentheses" "$NO_ANSWER"
+UNANSWERED=$(grep -E -- "$NO_ANSWER" <<<"$OUT" | head -1) # that line as the run printed it, for its place
+expect_after "$RUN: the line stands directly after the last rules line" "$STATUS_RULES_LINE" "${UNANSWERED:-(the run printed no such line)}"
+expect_after "$RUN: the deploy keys follow it directly, ok" "${UNANSWERED:-(the run printed no such line)}" "$KEYS_LINE"
+expect_neither "$RUN" "secret STATUS_DATA_DEPLOY_KEY of environment status-data"
+expect_read "$RUN: the read of the environment's secrets sent once, with the token, and not again" "$STATUS_SECRETS?per_page=100" present
+expect_went_on "$RUN" 2
+base
+RUN="a read without a token answered 500"
+STATUS_RULES_500="not read  rules of environment status-data (register rows M23 and M36): GitHub answered 500 (Internal Server Error)"
+answer "$STATUS_BRANCHES" anon 500 '{"message": "Internal Server Error", "documentation_url": "https://docs.github.com/rest", "status": "500"}' 'content-type: application/json; charset=utf-8'
+run
+expect_line "$RUN: the rules of that environment are not read, with the status and the message" "$STATUS_RULES_500"
+expect_after "$RUN: the line stands directly after its environment's line" "$STATUS_LINE" "$STATUS_RULES_500"
+expect_after "$RUN: the environment's secret follows it directly, ok" "$STATUS_RULES_500" "$STATUS_SECRET_LINE"
+expect_line "$RUN: the environment's own line is still ok" "$STATUS_LINE"
+expect_line "$RUN: the other environment's rules are still ok" "$PAGES_RULES_LINE"
+expect_neither "$RUN" "rules of environment status-data"
+expect_read "$RUN: the list of branches read once, without a token" "$STATUS_BRANCHES?per_page=100" none
+expect_went_on "$RUN" 2
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

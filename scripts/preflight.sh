@@ -216,21 +216,36 @@
 #             <web>/settings/security_analysis
 #
 # `not read`: a line is `ok` or `missing` only on an answer that says so.
-# Every line a read with the token serves is `not read` instead, in its own
-# place, with the reason and no place after it, and the run goes on, in two
-# states. No token is given, GH_TOKEN absent or empty: none of those reads
-# is sent, and no request carries an `Authorization` header. Or GitHub
-# answers such a read otherwise than awaited and the answer carries
-# `X-Accepted-GitHub-Permissions`: the line gives the status and the
-# header's value as answered. The status decides, never a header: the
-# awaited answer is 200, and for the alerts 204 or 404; GitHub sends that
-# header on answers that are fine too, so alone it says nothing (each is
-# one line, wrapped here):
+# Otherwise every line a read serves is `not read`, in its own place, with
+# the reason and no place after it, and the run goes on. This holds for the
+# reads with the token and for an environment's list of branches, which
+# serves its rules line. The reasons:
+#
+# - No token is given, GH_TOKEN absent or empty: none of the reads with the
+#   token is sent, and no request carries an `Authorization` header.
+# - GitHub answers otherwise than awaited and the answer carries
+#   `X-Accepted-GitHub-Permissions`: the status and the header's value as
+#   answered. The status decides, never a header: the awaited answer is 200,
+#   and for the alerts 204 or 404; GitHub sends that header on answers that
+#   are fine too, so alone it says nothing.
+# - GitHub answers otherwise than awaited without that header: the status,
+#   and in parentheses the `message` of the body where the body is a JSON
+#   object that holds one as a text; any other body gives the status alone.
+# - No answer, the connection refused, closed or timed out: Python's text
+#   of the error in parentheses. The read is not sent again.
+#
+# (each is one line, wrapped here)
 #
 #   not read  secret DHI_TOKEN (renovate.yml, build.yml): no token given
 #             (GH_TOKEN) and GitHub asks for one here
 #   not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 403
 #             and asks for the permission secrets=read
+#   not read  deploy keys (ruleset status-data-writer; Req 6.71, register row
+#             M36): GitHub answered 500 (Server Error)
+#   not read  the page's source (release.page: true; Req 6.61, register row
+#             M23): GitHub answered 502
+#   not read  secret RENOVATE_TOKEN (renovate.yml): no answer from GitHub
+#             (<urlopen error [Errno 111] Connection refused>)
 #
 # The closing line, last: the lines above it counted by their state. A run
 # that a Python error ends (see the results below) has no closing line:
@@ -238,11 +253,10 @@
 #   preflight: 16 ok, 0 missing, 0 not read
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
-# when none is `missing` and at least one is `not read`. Three states have
-# no line yet, and the run ends there with a Python error: an answer to a
-# read with the token that is not the awaited one and carries no such
-# header, an error status on a read without the token, and a read that gets
-# no answer.
+# when none is `missing` and at least one is `not read`. Two reads have no
+# `not read` line yet, the repository and the environments, on which other
+# lines hang: an error status or no answer there ends the run with a Python
+# error.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
@@ -279,7 +293,7 @@ API="${DHC_GITHUB_API:-https://api.github.com}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 python3 - "$REPO" "$ROOT" "$API" "$HERE" <<'PY'
-import glob, json, os, subprocess, sys, tempfile, urllib.error, urllib.request
+import glob, http.client, json, os, subprocess, sys, tempfile, urllib.error, urllib.request
 import yaml
 
 repo, root, api, here = sys.argv[1:5]
@@ -294,8 +308,8 @@ scripts_env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GIT
 def read(path, token=None):
     """One read: the answer's status, its headers and its body parsed, None for
     a 204, which has no body. An answer with an error status is handed back
-    too, with None for its body, which is not read. A token goes along only
-    where one is handed in."""
+    too, its body parsed where it is JSON and None where it is not. A token
+    goes along only where one is handed in."""
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -308,38 +322,51 @@ def read(path, token=None):
         with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, r.headers, None if r.status == 204 else json.load(r)
     except urllib.error.HTTPError as e:
-        return e.code, e.headers, None
+        try:
+            body = json.load(e)
+        except ValueError:
+            body = None
+        return e.code, e.headers, body
 
 def get(path):
-    """The body of one read without the token. An error status has no line and
-    ends the run."""
+    """The body of one read without the token on which other lines hang, the
+    repository or the environments. An error status has no line and ends the
+    run."""
     status, _, body = read(path)
     if not 200 <= status < 300:
         raise RuntimeError(f"{path}: GitHub answered with the status {status}, which has no line")
     return body
 
-def refusal(path, status, headers):
-    """Why the lines of a read with the token are not read, for an answer that
-    is not the awaited one and names the permission GitHub asks for. The
-    status has decided before: the header alone says nothing, answers that are
-    fine carry it too. Any other such answer has no line and ends the run."""
+def ask(path, awaited, token=None):
+    """One read and what it gave: the status and the body of an awaited answer,
+    and None; or None, None and why the lines this read serves are not read.
+    The status decides first: the permission header alone says nothing,
+    answers that are fine carry it too."""
+    try:
+        status, headers, body = read(path, token)
+    except (OSError, http.client.HTTPException) as e:
+        # No answer: the connection refused, closed or timed out.
+        return None, None, f"no answer from GitHub ({e})"
+    if status in awaited:
+        return status, body, None
     permission = headers.get("X-Accepted-GitHub-Permissions")
-    if not permission:
-        raise RuntimeError(f"{path}: GitHub answered with the status {status}, which has no line")
-    return f"GitHub answered {status} and asks for the permission {permission}"
+    if permission:
+        return None, None, f"GitHub answered {status} and asks for the permission {permission}"
+    # The message only from a body that is a JSON object and holds one as a
+    # text; any other body gives the status alone.
+    message = body.get("message") if isinstance(body, dict) else None
+    if isinstance(message, str):
+        return None, None, f"GitHub answered {status} ({message})"
+    return None, None, f"GitHub answered {status}"
 
 def read_with_token(path, awaited):
-    """One read with the token, in the one place that sends such a read: the
-    status and the body of an awaited answer, and None; or None, None and why
-    the lines this read serves are not read. The token is that of GH_TOKEN;
+    """One read with the token, in the one place that sends such a read, and
+    what it gave, as `ask` hands it back. The token is that of GH_TOKEN;
     absent or empty is none, and then no request is sent."""
     token = os.environ.get("GH_TOKEN")
     if not token:
         return None, None, "no token given (GH_TOKEN) and GitHub asks for one here"
-    status, headers, body = read(path, token)
-    if status in awaited:
-        return status, body, None
-    return None, None, refusal(path, status, headers)
+    return ask(path, awaited, token)
 
 def get_with_token(path):
     """One read with the token whose awaited answer is a 200: its body and
@@ -417,7 +444,7 @@ for name, jobs in environments.items():
         # where the entry names one.
         entry = there[name]
         branch_policy = entry["deployment_branch_policy"]
-        listed = None
+        listed = unread = None
         if branch_policy is None:
             serves = "every branch"
         elif branch_policy["protected_branches"]:
@@ -425,10 +452,16 @@ for name, jobs in environments.items():
         else:
             # The list holds branches and tags alike, told apart by `type`
             # alone; an entry without one is a branch.
-            answer = get(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100")
-            listed = [f"tag {p['name']}" if p.get("type") == "tag" else p["name"]
-                      for p in answer["branch_policies"]]
-            serves = " and ".join(listed) or "no branch"
+            _, answer, unread = ask(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100",
+                                    (200,))
+            if not unread:
+                listed = [f"tag {p['name']}" if p.get("type") == "tag" else p["name"]
+                          for p in answer["branch_policies"]]
+                serves = " and ".join(listed) or "no branch"
+        if unread:
+            # The list was not read, so the rules are not judged.
+            line("not read", rules, rows, unread)
+            continue
         alone = listed == [default]
         holds = [f"it serves {default} alone" if alone else f"it serves {serves}"]
         reviewers = sum(len(rule["reviewers"]) for rule in entry["protection_rules"]
