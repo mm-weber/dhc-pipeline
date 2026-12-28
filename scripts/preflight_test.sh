@@ -886,5 +886,20 @@ case "$RECORD_FILE" in "$ROOT"/*|"$SB/beside"/*) OUTSIDE=no ;; esac
 expect_no_read "a copy beside a stand-in script: no reporting read of the command's own" "$REPORTING"
 expect_rc "a copy beside a stand-in script: result 0" 0
 
+# 18: private vulnerability reporting off. GitHub answers the reporting read
+# with `enabled` false. The governance script then ends with a failure of its
+# own and prints an `::error::` line; neither is the command's matter: the
+# record that script writes decides, and its lines are still not printed, on
+# neither stream. The line says missing, that it is off, and where a person
+# switches it on; no line calls it ok, and the result is 1.
+begin "18 private vulnerability reporting off"
+edit_answer "$REPORTING" anon '.enabled = false'
+run
+expect_line "missing, it is off, and the place to switch it on" "missing   private vulnerability reporting (Req 9.2, register row M15): it is off; switch it on at https://github.com/acme/cat/settings/security_analysis"
+expect_no_line "no ok line for it" "private vulnerability reporting" ok
+expect_no_text "none of the governance script's own lines on standard output, its error line neither" out '^(governance:|::)'
+expect_no_text "neither its summary nor its error line on standard error" err '^(governance:|::error::)'
+expect_rc "result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -111,11 +111,16 @@
 # `check-governance.sh <root>/.github/rulesets <owner>/<repository> <file>`,
 # and takes `reporting.enabled` from the record that script writes to that
 # file. The file lies in a temporary directory, removed when the record is
-# read. That script's own lines are not printed, on neither stream. `ok` when
-# reporting is on; anything else has no line yet (one line, wrapped here):
+# read. The record decides, not that script's result (it ends with a failure
+# when reporting is off), and its own lines are not printed, on neither
+# stream. `ok` when the record says `true`; `missing` when it says `false`,
+# and then the line ends with the place where a person switches it on; a
+# record that says neither has no line yet (each is one line, wrapped here):
 #
 #   ok        private vulnerability reporting (Req 9.2, register row M15):
 #             it is on
+#   missing   private vulnerability reporting (Req 9.2, register row M15):
+#             it is off; switch it on at <web>/settings/security_analysis
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`.
 #
@@ -295,8 +300,11 @@ with tempfile.TemporaryDirectory() as tmp:
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     with open(record_file) as f:
         record = json.load(f)
+thing, needs = "private vulnerability reporting", "Req 9.2, register row M15"
 if record["reporting"]["enabled"] is True:
-    line("ok", "private vulnerability reporting", "Req 9.2, register row M15", "it is on")
+    line("ok", thing, needs, "it is on")
+elif record["reporting"]["enabled"] is False:
+    line("missing", thing, needs, "it is off", f"switch it on at {web}/settings/security_analysis")
 
 sys.exit(1 if "missing" in states else 0)
 PY
