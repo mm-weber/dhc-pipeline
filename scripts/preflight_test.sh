@@ -1104,5 +1104,73 @@ CALLS=$(cat "$SB/switch/calls")
        "wanted one call with the two arguments: $ROOT public" "noted by the stand-in (the count of arguments, then the arguments, a line for each call):" "${CALLS:-(no call)}"
 expect_rc "a copy beside a stand-in script: result 0" 0
 
+# 54: the two scripts the command runs get neither GH_TOKEN nor GITHUB_TOKEN.
+# Their reads are the public ones, and they stay without a token even if
+# such a script one day uses a token it finds. A copy of the command stands
+# in a directory of the sandbox beside two stand-in scripts:
+# check-governance.sh writes the record the real script wrote for the base
+# state (the footing's) and release-policy.sh prints true. Each notes for
+# both variables whether it sees one, as unset, empty or set and never a
+# value; the governance stand-in also notes the address in DHC_GITHUB_API.
+# The run gives the command both variables, set to the suite's token.
+# Wanted: both scripts note unset for both; the command's own read of the
+# secrets' names still carries the token, so dropping it altogether is no
+# way out; the rest of the environment still reaches the scripts, the
+# stand-in server's address among it; and the result is 0.
+begin "54 the scripts the command runs get no token"
+mkdir -p "$SB/tokens"
+cp "$PREFLIGHT" "$SB/tokens/" && cp "$SB/governance.json" "$SB/tokens/record.json" \
+  || die "case 54: the copy of the command could not be laid out"
+cat > "$SB/tokens/seen.sh" <<'SH'
+# Whether this script sees the two variables, never what they hold.
+seen() { # name: unset, empty or set
+  if [ -z "${!1+x}" ]; then echo unset; elif [ -z "${!1}" ]; then echo empty; else echo set; fi
+}
+SEEN="GH_TOKEN=$(seen GH_TOKEN) GITHUB_TOKEN=$(seen GITHUB_TOKEN)"
+SH
+cat > "$SB/tokens/check-governance.sh" <<'SH'
+#!/usr/bin/env bash
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/seen.sh"
+printf '%s\n' "$SEEN" "DHC_GITHUB_API=${DHC_GITHUB_API:-}" >> "$HERE/governance.notes"
+cp "$HERE/record.json" "$3"
+SH
+cat > "$SB/tokens/release-policy.sh" <<'SH'
+#!/usr/bin/env bash
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/seen.sh"
+echo "$SEEN" >> "$HERE/policy.notes"
+echo true
+SH
+chmod +x "$SB/tokens/check-governance.sh" "$SB/tokens/release-policy.sh"
+: > "$SB/tokens/governance.notes"; : > "$SB/tokens/policy.notes"
+CMD="$SB/tokens/preflight.sh"
+run GITHUB_TOKEN="$TOKEN"
+NOTED=$(cat "$SB/tokens/governance.notes")
+[ "$(sed -n '1p' <<<"$NOTED")" = "GH_TOKEN=unset GITHUB_TOKEN=unset" ] && [ "$(wc -l <<<"$NOTED")" -eq 2 ] \
+  && pass "$CASE: check-governance.sh sees neither variable" \
+  || fail "$CASE: check-governance.sh sees neither variable" "wanted one call that notes: GH_TOKEN=unset GITHUB_TOKEN=unset" "noted by the stand-in:" "${NOTED:-(no call)}"
+NOTED_POLICY=$(cat "$SB/tokens/policy.notes")
+[ -n "$NOTED_POLICY" ] && [ -z "$(grep -vxF -- "GH_TOKEN=unset GITHUB_TOKEN=unset" <<<"$NOTED_POLICY")" ] \
+  && pass "$CASE: release-policy.sh sees neither variable, in none of its calls" \
+  || fail "$CASE: release-policy.sh sees neither variable, in none of its calls" "wanted every call to note: GH_TOKEN=unset GITHUB_TOKEN=unset" "noted by the stand-in, a line for each call:" "${NOTED_POLICY:-(no call)}"
+expect_read "the command's own read of the secrets' names still carries the token" "repos/acme/cat/actions/secrets?per_page=100" present
+[ "$(sed -n '2p' <<<"$NOTED")" = "DHC_GITHUB_API=$API" ] \
+  && pass "$CASE: the rest of the environment reaches the scripts: check-governance.sh sees the stand-in server's address" \
+  || fail "$CASE: the rest of the environment reaches the scripts: check-governance.sh sees the stand-in server's address" "wanted it to note: DHC_GITHUB_API=$API" "noted by the stand-in:" "${NOTED:-(no call)}"
+expect_rc "result 0" 0
+
+# 25: `release.public: false`. The repository is not meant to be public yet,
+# so there is no line for public in any state, although the repository's
+# answer on file is that of a public one. The repository is still read once,
+# without the token: other lines need that read. The result is 0.
+begin "25 release.public false"
+sed 's/^  public: true$/  public: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qx '  public: false' "$ROOT/catalogue-policy.yaml" || die "case 25: the policy file's public switch could not be turned"
+run
+expect_no_line "no line for public, in any state" "public"
+expect_read "the repository still read once in the whole run, without the token" "repos/acme/cat" none
+expect_rc "result 0" 0
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

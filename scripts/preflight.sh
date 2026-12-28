@@ -193,10 +193,14 @@
 # token is never printed. GitHub shows names and never values, so the command
 # cannot say whether a credential works. The governance script sends its own
 # reads, all without a token; its header says which. `release-policy.sh`
-# sends none: it reads the policy file.
+# sends none: it reads the policy file. Both scripts are run with the
+# command's environment less GH_TOKEN and GITHUB_TOKEN: they get no token, so
+# the reads they send stay without one, whatever such a script does one day
+# with a token it finds.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
-# governance script inherits the environment, so the same address reaches it.
+# scripts get the rest of the environment as it is, so the same address
+# reaches the governance script.
 set -uo pipefail
 REPO="$1"
 ROOT="$2"
@@ -210,6 +214,11 @@ import yaml
 repo, root, api, here = sys.argv[1:5]
 web = f"https://github.com/{repo}"
 states = []  # the state of every line printed, in order
+# The environment of the scripts this command runs: its own, the token's two
+# names taken out, so the reads they send stay without one. It is a copy and
+# never one built anew: everything else must reach them, DHC_GITHUB_API
+# first of all, or the governance script would read from its default address.
+scripts_env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
 
 def get(path, token=False):
     """One read, its answer's body parsed. The token goes along only where asked."""
@@ -362,7 +371,7 @@ if through:
 with tempfile.TemporaryDirectory() as tmp:
     record_file = os.path.join(tmp, "governance.json")
     subprocess.run([os.path.join(here, "check-governance.sh"), os.path.join(root, ".github", "rulesets"),
-                    repo, record_file],
+                    repo, record_file], env=scripts_env,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     with open(record_file) as f:
         record = json.load(f)
@@ -398,7 +407,7 @@ for live in record["live_only"]:
 # Public, only while release.public is true. The switch is asked of
 # release-policy.sh, the script beside this one, never read here; the
 # repository is the read sent above without a token.
-public = subprocess.run([os.path.join(here, "release-policy.sh"), root, "public"],
+public = subprocess.run([os.path.join(here, "release-policy.sh"), root, "public"], env=scripts_env,
                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout.strip()
 if public == "true" and repository["private"] is False:
     line("ok", "public", "release.public: true; Req 2.21", "the repository is public")
