@@ -583,6 +583,32 @@ setup; write_pins
 OUT=$(env "INSTALL_TOOL_BASE_URL=file://$UP" "INSTALL_TOOL_ARCH=$ARCH" "$INSTALL" 2>&1); RC=$?
 assert_rc     "a missing tool argument is refused" 1
 
+# --- 8c: the address of a version, asked for and not fetched (Req 7.32) ------
+# scripts/check-pin.sh asks for a tool's address here, so that an address is
+# built in one place. 4.3.3 is not the pinned version: the answer has to follow
+# the argument. The base url seam is unset, so the real host is what is
+# printed. curl is a stand-in that records each call and fails, and the run
+# starts in an empty directory so that a file written there is seen as well.
+
+setup
+mkdir -p "$SB/stub" "$SB/cwd"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexit 22\n' "$SB/curl.calls" > "$SB/stub/curl"
+chmod +x "$SB/stub/curl"
+want="https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz"
+got=$(cd "$SB/cwd" && env -u INSTALL_TOOL_BASE_URL -u INSTALL_TOOL_PINS \
+  "INSTALL_TOOL_ARCH=$ARCH" "PATH=$SB/stub:$PATH" \
+  "$INSTALL" --url helm 4.3.3 2>"$SB/stderr"); RC=$?
+OUT="$got
+$(cat "$SB/stderr")"
+if [ "$got" = "$want" ]; then pass "--url helm 4.3.3 prints exactly that version's address"
+else fail "--url helm 4.3.3 prints exactly that version's address" "stdout is '$got', expected '$want'" "$OUT"; fi
+assert_rc "--url helm 4.3.3 exits 0" 0
+if [ ! -e "$SB/curl.calls" ]; then pass "--url downloads nothing"
+else fail "--url downloads nothing" "curl was called with: $(cat "$SB/curl.calls")" "$OUT"; fi
+stray=$(find "$SB/cwd" "$DEST" -mindepth 1 -printf ' %p')
+if [ -z "$stray" ]; then pass "--url installs nothing"
+else fail "--url installs nothing" "these files appeared:$stray" "$OUT"; fi
+
 # --- 9: the pin block Renovate reads (Req 7.6) ------------------------------
 
 assert_pin_block kind KIND "$KIND_DEP" "$KIND_VER" "$KIND_PIN"
