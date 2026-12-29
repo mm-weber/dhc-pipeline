@@ -14,6 +14,12 @@
 **Priority:** medium (no clock; task 12.1, the successor's cut, starts from such a tree)
 **Folder:** [./tracks/one-image_20261229/](./tracks/one-image_20261229/)
 
+### [~] own-identity_20261229: Pull requests that do not pile up: Renovate under an identity of its own, an approval by rule, one merge command, small groups, a checksum command
+
+**Description:** Twenty pull requests of Renovate are open (measured 2026-12-29), ten of them green, none with a review: all were opened with the owner's token, and GitHub lets nobody approve a pull request of their own. A green one waits because `main_sec` asks for a branch that is up to date, and each merge makes every other one stale. The one kind that never waits is merged unreviewed on the administrator's bypass (#566, 2026-12-19, 0 reviews). Four parts: Renovate acts as a GitHub App that bypasses nothing, and a job running `main`'s code approves exactly what Req 3.5 and 3.12 admit after asking each value's origin; a module's go line and its workflow versions move in one pull request, and two groups take the small updates; one command merges the pull requests a maintainer names, one after another, with no bypass; one command prints what a publisher states about a new checksum, and a person records it (Req 3.16 to 3.22 and 7.27 to 7.35 new; task group 34). Fifteen parts after the spec, eleven of them buildable before the App exists. On 2026-12-29 the owner asked for the spec and the seven parts built first (34.2, 34.3, 34.5, 34.7, 34.10, 34.11, 34.12) in one pull request, #624; the other eight (34.4, 34.6, 34.8, 34.9, 34.13 to 34.16) follow as pull requests of their own. Six open questions put to the owner, each drafted to its recommendation
+**Priority:** high (20 Renovate pull requests are open, 10 of them green and waiting; every merge Renovate makes today goes past the review rule on the owner's bypass)
+**Folder:** [./tracks/own-identity_20261229/](./tracks/own-identity_20261229/)
+
 ---
 
 ### [~] preflight_20261226: What a copy needs outside its files, declared and checked before its first run

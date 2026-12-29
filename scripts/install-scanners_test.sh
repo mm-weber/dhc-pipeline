@@ -387,6 +387,37 @@ assert_out    "the refusal names the architecture" aarch64
 assert_absent "no trivy is installed on an unsupported architecture" trivy
 assert_absent "no grype is installed on an unsupported architecture" grype
 
+# --- 8b: the address of a version, asked for and not fetched (Req 7.32) ------
+# scripts/check-pin.sh asks for a scanner's address here, so that an address is
+# built in one place. Neither version is the pinned one: the answer has to
+# follow the argument. The base url seam is unset, so the real host is what is
+# printed. curl is a stand-in that records each call and fails, and the run
+# starts in an empty directory so that a file written there is seen as well.
+
+for row in \
+  "grype 0.124.0 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz" \
+  "trivy 0.78.0 https://github.com/aquasecurity/trivy/releases/download/v0.78.0/trivy_0.78.0_Linux-64bit.tar.gz"
+do
+  read -r tool ver want <<<"$row"
+  setup
+  mkdir -p "$SB/stub" "$SB/cwd"
+  printf '#!/bin/sh\necho "$*" >> "%s"\nexit 22\n' "$SB/curl.calls" > "$SB/stub/curl"
+  chmod +x "$SB/stub/curl"
+  got=$(cd "$SB/cwd" && env -u INSTALL_SCANNERS_BASE_URL -u INSTALL_SCANNERS_PINS \
+    "INSTALL_SCANNERS_ARCH=$ARCH" "PATH=$SB/stub:$PATH" \
+    "$INSTALL" --url "$tool" "$ver" 2>"$SB/stderr"); RC=$?
+  OUT="$got
+$(cat "$SB/stderr")"
+  if [ "$got" = "$want" ]; then pass "--url $tool $ver prints exactly that version's address"
+  else fail "--url $tool $ver prints exactly that version's address" "stdout is '$got', expected '$want'" "$OUT"; fi
+  assert_rc "--url $tool $ver exits 0" 0
+  if [ ! -e "$SB/curl.calls" ]; then pass "--url $tool downloads nothing"
+  else fail "--url $tool downloads nothing" "curl was called with: $(cat "$SB/curl.calls")" "$OUT"; fi
+  stray=$(find "$SB/cwd" "$DEST" -mindepth 1 -printf ' %p')
+  if [ -z "$stray" ]; then pass "--url $tool installs nothing"
+  else fail "--url $tool installs nothing" "these files appeared:$stray" "$OUT"; fi
+done
+
 # --- 9: the pin block Renovate reads (Req 7.6) ------------------------------
 # A pinned scanner nobody bumps is a scanner that reports clean while the CVE
 # it should have found ages in its stale database. The manager that prevents

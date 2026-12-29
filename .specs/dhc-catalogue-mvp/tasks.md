@@ -765,17 +765,57 @@
   - [ ] 33.3 `scripts/one-image-copy.sh` and one job of `validate.yml` per copy, test-first; the job a required check; a drill pull request whose suite names an example, never merged
     - _Requirements: Req 7.25, Req 7.26, Req 7.11_
 
+- [ ] 34. Pull requests that do not pile up (the owner's requirements text of 2026-12-28; the owner's decision for a GitHub App as Renovate's identity, no machine account). Measured on 2026-12-29: 20 pull requests of Renovate are open, 10 of them green, none with a review, since all were opened with the owner's token and GitHub lets nobody approve a pull request of their own; the one kind that never waits is merged on the administrator's bypass (#566, merged 2026-12-19 inside Renovate run 50530800107, 0 reviews). Conductor track own-identity_20261229, fifteen parts after the spec, each one logical change; tasks 34.2 to 34.12 need no App. On 2026-12-29 the owner asked for the spec and the seven parts built first (34.2, 34.3, 34.5, 34.7, 34.10, 34.11, 34.12) in one pull request, #624; the other eight (34.4, 34.6, 34.8, 34.9, 34.13 to 34.16) follow as pull requests of their own, none stacked. The number 33 is the group of track one-image_20261229 (pull request #623), which also took Req 7.24 to 7.26
+  - [x] 34.1 The track: its spec and its plan; Req 3.16 to 3.22 and 7.27 to 7.35 added with their note (the owner's text numbers the last nine 7.24 to 7.32); design.md's paragraph under Decision 2 and eleven error-handling rows; this group; ledger rows for the sixteen, each awaiting a task below; the eight criteria whose wording differs from the owner's text listed with their reasons; the owner's eleven actions, each with what it changes and how it is undone; six open questions, each drafted to its recommendation (an approval withdrawn when the diff changes; what needs no App built first; a local rebase that keeps the bot as author; a second App for the approval; the value checked as well as the line; a moved tag admitted as 3.5 admits it) (#624)
+    - _Requirements: Req 3.16, Req 3.17, Req 3.18, Req 3.19, Req 3.20, Req 3.21, Req 3.22, Req 7.27, Req 7.28, Req 7.29, Req 7.30, Req 7.31, Req 7.32, Req 7.33, Req 7.34, Req 7.35_
+  - [x] 34.2 A module's `go` line and its workflow versions move together, test-first: the pin check lists the `go-version` lines it holds equal to a module; `scripts/sync-go-version.sh` writes them; Renovate runs it after each Go module update. Seen on #508's state: `validate.yml` line 863 and `e2e.yml` line 137 follow `test/go.mod` to 1.26.7 and the four lines of the other module stay (#624)
+    - _Requirements: Req 3.20, Req 7.5, Req 7.11_
+  - [x] 34.3 Two groups in `renovate.json5`, test-first: the minor and patch updates of the libraries `test/go.mod` requires (#508 and #519 become one pull request), and the version updates of catalogue image pins under `chart/` (#504 and #518 become one); digest updates, image content, scanners, checksum-pinned tools, the build layer and majors stay outside, each shown on a real dependency (#624)
+    - _Requirements: Req 3.21, Req 3.22, Req 3.12, Req 7.11_
+  - [ ] 34.4 A test holds that Renovate writes no checksum: no manager captures a `_SHA256=` line of the two install scripts or a `--hash` line of `.github/requirements-ci.txt`, no manager that rewrites hashes is enabled, no task runs on those branches; seen failing first against a manager that does capture one
+    - _Requirements: Req 7.35, Req 7.11_
+  - [x] 34.5 The checksum command for the 11 pinned tools, test-first: `scripts/check-pin.sh <tool> <version>` downloads the file, prints its sha256, the publisher's statement with its address and whether a signature holds, prints the line to record solely when a statement agreed and none disagreed or went unread, and changes no file; which of the eleven publishers state a checksum and which sign is measured in this task (#624)
+    - _Requirements: Req 7.32, Req 7.33, Req 7.34, Req 7.11_
+  - [ ] 34.6 The checksum command for the 4 pinned Python packages, test-first: one block and one `--hash` line for each file the pin covers (seen on pyyaml 6.0.5, #563). After 34.5
+    - _Requirements: Req 7.32, Req 7.33, Req 7.34, Req 7.11_
+  - [x] 34.7 `scripts/check-no-bypass.sh`, test-first: asks GitHub with a token whether its identity may bypass a ruleset of the default branch; "never" passes, any other value fails, an answer without the field or a refused read is not read as "no". Not called by a workflow before 34.13: the owner's token answers "always" today (#624)
+    - _Requirements: Req 3.17_
+  - [ ] 34.8 What an approval admits, the chart's digest line, test-first: `scripts/admit-renovate.sh` compares a pull request's change with Req 3.12 and asks the registry whether it states each new digest for its tag; an added, deleted or renamed file, a changed mode, a second commit, a commit of another author and a change it cannot read whole are never admitted. Seen on #566's diff (approved) and #504's (not admitted, by file and line)
+    - _Requirements: Req 3.18, Req 3.19_
+  - [ ] 34.9 What an approval admits, the from-source patch, test-first: a definition is admitted when it equals what `main`'s `scripts/refresh-definition.sh` writes from the base's file, and its value is right when `main`'s `scripts/check-authenticity.sh` records the signal as verified. Seen on #350's two files (approved) and #572's three (a minor, not admitted). After 34.8
+    - _Requirements: Req 3.18, Req 3.19, Req 3.5, Req 3.8_
+  - [x] 34.10 `scripts/review-renovate.sh`, test-first: writes an approving review on the commit a verdict names, withdraws its own earlier approval on a verdict that does not admit, leaves a person's review alone, writes nothing when the head has moved (#624)
+    - _Requirements: Req 3.18, Req 3.19_
+  - [x] 34.11 `scripts/pr-change.sh`, test-first: a pull request's own change as a record of files, modes and changed lines against the merge base, without line numbers, equal before and after a rebase that changes nothing and different after one that does (#624)
+    - _Requirements: Req 7.29_
+  - [x] 34.12 `main_sec` withdraws an approval when a pull request's diff changes (`dismiss_stale_reviews_on_push`), held by `scripts/lint-governance-policy.sh` as the strict setting is; applied to GitHub by the owner between two rescans (#624)
+    - _Requirements: Req 3.19_
+  - [ ] 34.13 Renovate runs as the App: `renovate.yml` asks for a one-hour token (`actions/create-github-app-token`, pinned by commit), runs `scripts/check-no-bypass.sh` before Renovate, commits through GitHub's API; the environment `renovate` and its two secrets declared in `catalogue-policy.yaml` in place of `RENOVATE_TOKEN`; the manual, the conventions, `SECURITY.md` and `conductor/workflow.md` say what is built. Waits for the owner's actions 1 to 6; after 34.7
+    - _Requirements: Req 3.16, Req 3.17, Req 3.14, Req 7.7, Req 7.10, Req 7.11_
+  - [ ] 34.14 The approval job: a workflow started by `pull_request_target` that runs `main`'s scripts on a pull request of Renovate's identity and writes or withdraws the review with a second App's token; the trigger admitted by `scripts/lint-workflow-policy.sh` in this one workflow; the environment `renovate-approve` and its two secrets declared. Waits for the owner's action 7; after 34.8, 34.9, 34.10 and 34.13
+    - _Requirements: Req 3.18, Req 3.19, Req 7.7, Req 7.10, Req 7.11_
+  - [ ] 34.15 The live test, recorded: nine questions read on a real pull request of the App (does an approval survive a rebase that changes nothing; is it withdrawn when the diff changes; does the second App's review count; does Renovate still take a rebased branch as its own; five more), each answer with the pull request and the command that read it; the merge command's details fixed from them. After 34.12 is applied and 34.13 and 34.14 are merged
+    - _Requirements: Req 7.27, Req 7.28, Req 7.30, Req 7.31, Req 7.11_
+  - [ ] 34.16 The merge command, test-first: `scripts/merge-prs.sh <number> ...` takes the named pull requests one at a time (a rebase that keeps the bot as author, a push with a lease, a wait for every required check and approval within a time the policy file declares, a merge request that names the commit), merges solely what GitHub reports as unblocked, stops by name on a failed check, a missing approval, a conflict, a moved branch or a changed own change, and passes over a merged number. After 34.11 and 34.15
+    - _Requirements: Req 7.27, Req 7.28, Req 7.29, Req 7.30, Req 7.31, Req 7.12, Req 7.11_
+  - [ ] 34.17 The transition: today's twenty Renovate pull requests each merged, replaced by a named successor of the App, or closed with its reason, recorded in the plan's table; the old token revoked and the secret `RENOVATE_TOKEN` deleted after one whole run under the App ended green and opened a pull request. The owner's actions 10 and 11
+    - _Requirements: Req 3.16, Req 7.11_
+  - [ ] 34.18 The definition of done, measured 14 days after the old token is revoked: 0 pull requests merged by Renovate's identity without an approving review; at most 8 open Renovate pull requests and none green for more than 7 days; 20 of 20 of today's accounted for; 16 of 16 ledger rows exercised or carrying a reason Req 7.11 admits
+    - _Requirements: Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
 |-------------|------------------|
 | Req 1: Image Definition Catalogue | 2.1, 2.2, 3.1, 3.2, 5.1, 5.2, 1.2, 8.1, 8.4, 9.7, 11.2, 14.1, 14.2, 14.4 |
 | Req 2: Image Build and Release | 3.3, 8.2, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.1, 14.1, 14.2, 18.1 to 18.5, 18.7, 20.3, 22.1, 22.2, 22.6, 25.1, 25.2, 28.3, 31.1, 31.2 |
-| Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2 |
+| Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2, 34.1, 34.2, 34.3, 34.7 to 34.10, 34.12, 34.13, 34.14, 34.17 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.9, 27.1 to 27.4, 30.1 to 30.4 |
 | Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3, 33.1, 33.2, 33.3 |
+
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3, 34.1 to 34.6, 34.11, 34.13 to 34.18 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1, 31.1, 31.2 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -810,6 +850,8 @@ Task group 31 (the positions a new catalogue starts with) adds no criterion and 
 Task group 32 (what a copy needs outside its files) adds 7.21, 7.22 and 7.23 and adds a job's secrets and a job's named environment to 7.7 and 7.10; all are specified with its first task and built by tasks 32.2 and 32.3.
 
 Task group 33 (a catalogue of one image) adds 7.24, 7.25 and 7.26 with its first task and rewords none: 1.13 to 1.19 already say what a definition outside the active set means, and the new three hold validation itself to a tree that has one.
+
+Task group 34 (pull requests that do not pile up) adds 3.16 to 3.22 and 7.27 to 7.35 with its first task and rewords none: 3.5 and 3.12 say what merges without a person and the new 3.18 and 3.19 say who approves it, 7.7 and 7.10 already ask that each secret and each environment a job names is declared, and 9.1's single-maintainer bypass stays true for the owner's own pull requests. They are built by tasks 34.2 to 34.16. The numbers 7.24 to 7.26 and the group number 33 belong to the track one-image_20261229 (pull request #623).
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
