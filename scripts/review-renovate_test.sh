@@ -5,8 +5,12 @@
 # curl is stubbed on PATH. It answers by method and address from the JSON a case
 # records: GET pulls/<number> from $SB/pull.json, GET pulls/<number>/reviews
 # from $SB/reviews.json, POST pulls/<number>/reviews with 200 and a review. Any
-# other request is answered 404. Each request is one line of $SB/sent: method,
-# address, Authorization and request body, tab-separated.
+# PUT pulls/<number>/reviews/<id>/dismissals with 200. A case that records
+# $SB/reviews2.json gets it as the second page of the reviews, and one that
+# records $SB/write_status gets that status for every write. Any other request
+# is answered 404. Each request is one line of $SB/sent: method, address,
+# Authorization and request body, tab-separated. The arguments of each call are
+# one line of $SB/args.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -25,6 +29,7 @@ fresh() {
   cat > "$SB/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 out="" hdr="" fmt="" url="" auth="" method="" body=""
+printf '%s\n' "${*//$'\n'/ }" >> "$STUB_DIR/args"
 header() {
   case "$1" in
     @-) local l; while IFS= read -r l || [ -n "$l" ]; do header "$l"; done; return ;;
@@ -61,16 +66,25 @@ status=200
 case "$method ${url%%\?*}" in
   "GET $STUB_API") answer=$(cat "$STUB_DIR/pull.json") ;;
   "GET $STUB_API/reviews")
-    case "$url" in *[?\&]page=[2-9]*) answer='[]' ;; *) answer=$(cat "$STUB_DIR/reviews.json") ;; esac ;;
+    case "$url" in
+      *[?\&]page=2*) if [ -f "$STUB_DIR/reviews2.json" ]; then answer=$(cat "$STUB_DIR/reviews2.json"); else answer='[]'; fi ;;
+      *[?\&]page=[3-9]*) answer='[]' ;;
+      *) answer=$(cat "$STUB_DIR/reviews.json") ;;
+    esac ;;
   "POST $STUB_API/reviews") answer='{"id":9001,"state":"APPROVED"}' ;;
+  "PUT $STUB_API/reviews/"*/dismissals) answer='{"state":"DISMISSED"}' ;;
   *) status=404 answer='{"message":"Not Found"}' ;;
 esac
+if [ "$method" != GET ] && [ -f "$STUB_DIR/write_status" ]; then
+  status=$(cat "$STUB_DIR/write_status") answer='{"message":"refused"}'
+fi
 [ -z "$hdr" ] || { if [ "$hdr" = - ]; then printf 'HTTP/2 %s \r\n\r\n' "$status"; else printf 'HTTP/2 %s \r\n\r\n' "$status" > "$hdr"; fi; }
 if [ -n "$out" ] && [ "$out" != - ]; then printf '%s' "$answer" > "$out"; else printf '%s' "$answer"; fi
 [ -z "$fmt" ] || { f="${fmt//'%{http_code}'/$status}"; printf '%b' "${f//'%{response_code}'/$status}"; }
 STUB
   chmod +x "$SB/bin/curl"
   : > "$SB/sent"
+  : > "$SB/args"
   printf '{"number":566,"state":"open","head":{"sha":"%s"}}' "$HEAD_SHA" > "$SB/pull.json"
   echo '[]' > "$SB/reviews.json"
   printf '{"verdict":"approve","head":"%s","reasons":[]}' "$HEAD_SHA" > "$SB/verdict.json"
@@ -117,6 +131,144 @@ expect_rc "already approved" 0
 expect_line "already approved"
 grep -qi 'already' <<<"$OUT" && pass "already approved: the line says so" \
   || fail "already approved: stdout is '$OUT', want a line saying the approval already stands"
+
+OLD_SHA="2222222222222222222222222222222222222222" # made up: an earlier commit
+NEW_SHA="3333333333333333333333333333333333333333" # made up: pushed since the verdict
+FILE1="chart/valkey/values-hardened.yaml" FILE2="scripts/install-tool.sh"
+WHY1="the tag changes; 3.12 admits a digest alone" WHY2="no admitted file"
+not_admitted() {
+  jq -cn --arg h "$HEAD_SHA" --arg f "$FILE1" --arg w "$WHY1" --arg g "$FILE2" --arg x "$WHY2" \
+    '{verdict: "not-admitted", head: $h, reasons: [{file: $f, line: 17, reason: $w}, {file: $g, line: 42, reason: $x}]}' \
+    > "$SB/verdict.json"
+}
+review() { # id, login, commit -> one standing approval as GitHub lists it
+  printf '{"id":%s,"user":{"login":"%s"},"state":"APPROVED","commit_id":"%s"}' "$1" "$2" "$3"
+}
+expect_dismissals() { # label, review ids: these dismissals and no other write
+  local label="$1" w got want="" id; shift
+  w=$(writes)
+  got=$(cut -f1,2 <<<"$w" | sort)
+  for id in "$@"; do want+="PUT"$'\t'"$API/reviews/$id/dismissals"$'\n'; done
+  want=$(printf '%s' "$want" | sort)
+  [ "$got" = "$want" ] && pass "$label: one dismissal for each of $*, no other write" \
+    || fail "$label: writes are '$got', want '$want'" "stderr: $ERR"
+  [ -n "$w" ] && cut -f4 <<<"$w" | jq -es --arg f "$FILE1" \
+    'length > 0 and all(.[]; (.message // "") | contains($f) and test("(^|[^0-9])17([^0-9]|$)"))' >/dev/null 2>&1 \
+    && pass "$label: the message names $FILE1 line 17" \
+    || fail "$label: the dismissals' bodies are '$(cut -f4 <<<"$w")', want a message naming $FILE1 line 17"
+}
+printed() { # file, line, reason: one printed line holds all three
+  printf '%s\n%s\n' "$OUT" "$ERR" | grep -F -- "$1" | grep -w -- "$2" | grep -qF -- "$3"
+}
+expect_no_done() { # label
+  ! grep -qiE 'approved|dismissed|withdrawn' <<<"$OUT" && pass "$1: nothing is reported as done" \
+    || fail "$1: stdout is '$OUT', want no line saying it was done"
+}
+
+# 3: verdict "not-admitted", its own approval stands on an earlier commit: it is
+#    dismissed, and a second one too. A head that moved since the verdict does
+#    not keep it standing (Req 3.19)
+fresh; not_admitted
+printf '[%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" > "$SB/reviews.json"
+run
+expect_rc "withdraw" 0
+expect_dismissals "withdraw" 41
+fresh; not_admitted
+printf '[%s,%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" "$(review 42 "$LOGIN" "$OLD_SHA")" > "$SB/reviews.json"
+run
+expect_rc "withdraw two" 0
+expect_dismissals "withdraw two" 41 42
+fresh; not_admitted
+printf '{"number":566,"state":"open","head":{"sha":"%s"}}' "$NEW_SHA" > "$SB/pull.json"
+printf '[%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" > "$SB/reviews.json"
+run
+expect_rc "withdraw, head moved" 0
+expect_dismissals "withdraw, head moved" 41
+
+# 4: "not-admitted" and no approval of its own: no write, every reason printed
+#    with file, line and reason (Req 3.19)
+fresh; not_admitted
+run
+expect_rc "nothing to withdraw" 0
+[ -z "$(writes)" ] && pass "nothing to withdraw: no write" || fail "nothing to withdraw: writes are '$(writes)', want none"
+printed "$FILE1" 17 "$WHY1" && printed "$FILE2" 42 "$WHY2" && pass "nothing to withdraw: both reasons printed" \
+  || fail "nothing to withdraw: output is '$OUT' / '$ERR', want $FILE1 17 '$WHY1' and $FILE2 42 '$WHY2'"
+
+# 5: a person's approval stands: it is never dismissed (Req 3.19)
+fresh; not_admitted
+printf '[%s]' "$(review 51 "a-person" "$OLD_SHA")" > "$SB/reviews.json"
+run
+expect_rc "a person's approval" 0
+[ -z "$(writes)" ] && pass "a person's approval: no write" || fail "a person's approval: writes are '$(writes)', want none"
+
+# 6: the head is no longer the verdict's commit: "approve" writes nothing and
+#    names both commits (Req 3.19)
+fresh
+printf '{"number":566,"state":"open","head":{"sha":"%s"}}' "$NEW_SHA" > "$SB/pull.json"
+run
+expect_rc "head moved" 2
+[ -z "$(writes)" ] && pass "head moved: no write" || fail "head moved: writes are '$(writes)', want none"
+grep -qF "$HEAD_SHA" <<<"$ERR" && grep -qF "$NEW_SHA" <<<"$ERR" && pass "head moved: both commits named" \
+  || fail "head moved: stderr is '$ERR', want $HEAD_SHA and $NEW_SHA"
+
+# 7: GitHub refuses a write: exit 2 with the status, nothing reported as done,
+#    the write sent once (Req 3.19)
+for status in 403 422; do
+  for kind in approval dismissal; do
+    fresh
+    if [ "$kind" = dismissal ]; then
+      not_admitted
+      printf '[%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" > "$SB/reviews.json"
+    fi
+    echo "$status" > "$SB/write_status"
+    run
+    expect_rc "$kind refused $status" 2
+    grep -qw "$status" <<<"$ERR" && pass "$kind refused $status: the status is named" \
+      || fail "$kind refused $status: stderr is '$ERR', want it to name $status"
+    expect_no_done "$kind refused $status"
+    [ "$(count "$(writes)")" -eq 1 ] && pass "$kind refused $status: the write is sent once" \
+      || fail "$kind refused $status: writes are '$(writes)', want one"
+  done
+done
+
+# 8: APPROVE_TOKEN is in no output and in no argument of curl, on passing and
+#    failing runs (Req 3.18)
+for kind in approval "refused approval" dismissal "refused dismissal"; do
+  fresh
+  case "$kind" in *dismissal)
+    not_admitted
+    printf '[%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" > "$SB/reviews.json" ;;
+  esac
+  case "$kind" in refused*) echo 403 > "$SB/write_status" ;; esac
+  run
+  [ -s "$SB/args" ] && ! grep -qF "$TOKEN" "$SB/args" && ! grep -qF "$TOKEN" <<<"$OUT$ERR" \
+    && pass "token, $kind: in no output and no argument" \
+    || fail "token, $kind: found APPROVE_TOKEN in output or arguments, or curl was not called" "stderr: $ERR"
+done
+
+# 9: a verdict file that is missing, no JSON or has another word: exit 2 and no
+#    request (Req 3.19)
+for kind in missing "no JSON" "another word"; do
+  fresh
+  case "$kind" in
+    missing) rm "$SB/verdict.json" ;;
+    "no JSON") echo 'approve' > "$SB/verdict.json" ;;
+    *) printf '{"verdict":"maybe","head":"%s","reasons":[]}' "$HEAD_SHA" > "$SB/verdict.json" ;;
+  esac
+  run
+  expect_rc "verdict file $kind" 2
+  [ ! -s "$SB/sent" ] && pass "verdict file $kind: no request" \
+    || fail "verdict file $kind: requests are '$(cat "$SB/sent")', want none"
+done
+
+# 10: the approval to withdraw stands on the second page of the reviews
+#     (Req 3.19)
+fresh; not_admitted
+jq -cn --arg c "$OLD_SHA" '[range(100) | {id: (1000 + .), user: {login: "a-person"}, state: "COMMENTED", commit_id: $c}]' > "$SB/reviews.json"
+printf '[%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" > "$SB/reviews2.json"
+run
+expect_rc "second page" 0
+expect_dismissals "second page" 41
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all review-renovate tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
