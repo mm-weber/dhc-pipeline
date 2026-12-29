@@ -119,6 +119,19 @@ only header is the content type the description names.
   names for this read; the 500's text is made up, as in case 38; the
   private repository is the measured answer on file (`repo.anon.json`) with
   `private` turned to true and `visibility` to `private`.
+- An answer that has not the awaited shape: none was measured and the
+  description names none, GitHub sends no such answer today. Every answer
+  of case 53 of the suite is made up there: an answer on file with a field
+  taken out or turned to another value (`secrets`, `environments`,
+  `branch_policies`, `default_branch`, `source`, an entry's `name` or
+  `read_only`, an environment's `deployment_branch_policy` or
+  `protection_rules`; `private` "yes", `has_issues` null, `has_pages` 1,
+  `build_type` null or "static", `read_only` null), a body of the other
+  kind (the keys as an object, an environment's secrets as a list), a body
+  that is no JSON (a JSON text cut off, a page of HTML, under 200 and under
+  202), a 500 whose message holds a lone surrogate, a 204 where a 200 is
+  awaited, and errors whose body is a JSON object without a `message` or a
+  JSON list.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one

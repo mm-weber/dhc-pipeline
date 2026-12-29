@@ -1998,5 +1998,203 @@ expect_line "$RUN: the page's source is ok" "$PAGE_LINE"
 expect_read "$RUN: the repository read sent once, without a token" "repos/acme/cat" none
 expect_went_on "$RUN" 1
 
+# 53: an answer that has not the awaited shape. A line is ok or missing only
+# on an answer that says so. Where an answer with the awaited status does
+# not hold what a line takes from it, every line that read serves is
+#   not read  <thing> (<what needs it>): GitHub's answer has not the awaited shape (<words>)
+# never ok, never missing, never no line at all, and the run prints no
+# traceback. The words in the parentheses:
+#   the body is no JSON                 the body does not parse
+#   the body is no JSON object | list   it parses and is the other kind
+#   <path> is absent                    the path as in the answer: `secrets`,
+#                                       `source.branch`, in a list
+#                                       `secrets[0].name`, in an answer that
+#                                       is itself a list `[0].read_only`
+#   <path> is <the value, compact JSON> a value of another kind or none of
+#                                       the awaited ones: `has_issues is null`
+# Every thing the command judges has exactly one line in every run. So each
+# run here is held against a run of the base state in this same case: the
+# things named are not read for the reason given, every other line is as
+# the base run printed it, each thing has its one line in the base run's
+# order, there are as many lines as in the base run, the closing line is
+# last with a tally that holds, standard error has no traceback, and the
+# result is 2, since nothing is missing. No count is written here.
+# No answer of this case is measured or taken from GitHub's description:
+# every one is the answer on file changed by the suite, or a body the suite
+# made up, to hold a shape GitHub does not send today. A run holds several
+# such answers where no one's lines are another's:
+# 1. Bodies that are no JSON. The secrets read (with the token) answers 200
+#    and a JSON text cut off in its middle: the three secrets. The
+#    repository read (without) answers 200 and a page of HTML: public, both
+#    rules lines, issues and the page's source, and neither a list of
+#    branches nor the page is asked for. The keys read answers 202, which
+#    is not the awaited status, and HTML: there the status decides, and the
+#    line says `GitHub answered 202`.
+# 2. A field absent, or a body of the other kind. The secrets read and an
+#    environment's secrets read without `secrets`; the keys read an object
+#    where a list is awaited; the first environment's entry without
+#    `deployment_branch_policy` and the second's without `protection_rules`,
+#    which hit their rules lines alone, each environment's own line stays
+#    ok; `has_issues` null in the repository, which hits issues alone.
+# 3. The environments read without `environments`: the five lines of case
+#    42, and no list of branches and no environment's secrets asked for.
+#    Beside it an entry without a field: the first secret without `name`,
+#    the first key without `read_only`; and `has_pages` 1, which is no
+#    boolean and hits the page's source alone.
+# 4. The repository without `default_branch`: both rules lines, and public
+#    and issues stay ok. The page's `build_type` null. An environment's
+#    secrets read a list where an object is awaited. The second key's
+#    `read_only` null: it is the one key with write access, and a null is
+#    neither true nor false, so the line is not ok.
+# 5. `private` the text "yes" in the repository: public alone. The second
+#    environment's list of branches without `branch_policies`: its rules
+#    line alone, the first environment's rules stay ok. The page's
+#    `build_type` a text that is neither `workflow` nor `legacy`.
+# 6. The page's `build_type` `legacy` and no `source`: the branch the line
+#    would name is absent, and the words name the whole path the line
+#    takes, `source.branch`.
+# 7. A lone surrogate in an answer's text: the alerts read answers 500 with
+#    the message `Server \ud800 Error`, sent as these very characters, which
+#    JSON reads as one half of a pair, a character no output can hold. The
+#    line is printed with one `?` in its place and the run goes on. The
+#    alerts read has no field of its own, its line takes the status alone,
+#    so this is its run.
+# 8. Three answers the command is expected to word rightly before this
+#    slice, held here beside the others: the secrets read answering 204, a
+#    status of success that is not the awaited one, says `GitHub answered
+#    204`; an error whose body is a JSON object without a `message` (the
+#    keys read, 500) and one whose body is a JSON list (an environment's
+#    secrets read, 502) say the status alone.
+SHAPE="GitHub's answer has not the awaited shape"
+things_of() { # the thing of each line on standard input that begins with a state, in order, a line each
+  awk '{ state = substr($0, 1, 10)
+         if (state != "ok        " && state != "missing   " && state != "not read  ") next
+         rest = substr($0, 11); p = index(rest, " (")
+         print (p ? substr(rest, 1, p - 1) : rest) }'
+}
+expect_these_unread() { # run [thing reason]...: the run held against the base run of case 53 ($BASE_OUT, $BASE_LINES): each thing named is not read for its reason, on a line with what needs it as the base run printed it; every other line is as the base run printed it; each thing has one line, in the base run's order; there are as many lines as in the base run; the run went on to its end, and its result is 2
+  local run=$1 hit=$'\n' thing was head line lost=""
+  shift
+  while [ $# -gt 0 ]; do
+    thing=$1
+    was=$(THING="$thing" awk 'index($0, "ok        " ENVIRON["THING"] " (") == 1' <<<"$BASE_OUT")
+    head=${was#ok        }; head=${head%%"): "*}
+    expect_line "$run: not read, with its reason: $thing" "not read  $head): $2"
+    hit+="$thing"$'\n'
+    shift 2
+  done
+  while IFS= read -r line; do
+    thing=$(things_of <<<"$line")
+    case "$hit" in *$'\n'"$thing"$'\n'*) continue ;; esac
+    [ "$(grep -cxF -- "$line" <<<"$OUT")" -eq 1 ] || lost+="$line"$'\n'
+  done < <(grep -v '^preflight: ' <<<"$BASE_OUT")
+  [ -z "$lost" ] && pass "$CASE: $run: every other line as in the base state" \
+    || fail "$CASE: $run: every other line as in the base state" "wanted each of these lines, once:" "${lost%$'\n'}" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+  [ "$(things_of <<<"$OUT")" = "$(things_of <<<"$BASE_OUT")" ] && pass "$CASE: $run: each thing has one line, in the base state's order" \
+    || fail "$CASE: $run: each thing has one line, in the base state's order" "wanted these things, a line each:" "$(things_of <<<"$BASE_OUT")" "found:" "$(things_of <<<"$OUT")"
+  [ "$(wc -l < "$SB/stdout")" -eq "$BASE_LINES" ] && pass "$CASE: $run: as many lines as the base state" \
+    || fail "$CASE: $run: as many lines as the base state" "wanted $BASE_LINES line(s), the closing line among them, found $(wc -l < "$SB/stdout"):" "${OUT:-(nothing)}"
+  expect_went_on "$run" 2
+}
+begin "53 an answer that has not the awaited shape"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_went_on "the base state, which every run here is held against" 0
+[ "$(jq -r '[.body.environments[].name] | join(" ")' "$SB/github/$(key repos/acme/cat/environments).anon.json")" = "github-pages status-data" ] \
+  || die "case 53: the environments on file are not github-pages, then status-data"
+[ "$(jq -c '[.body[].read_only]' "$SB/github/$(key repos/acme/cat/keys).token.json")" = "[true,false]" ] \
+  || die "case 53: the keys on file are not a read-only one, then one with write access"
+RUN="bodies that are no JSON"
+NO_JSON="$SHAPE (the body is no JSON)"
+answer_text "$SECRETS" token 200 '{"total_count": 4, "secrets": [{"name": "DHI_USERNAME", "created_at": "2019-08-10T14:59:22Z", "upda' 'content-type: application/json; charset=utf-8'
+answer_text repos/acme/cat anon 200 '<html><body><h1>Sign in to continue</h1></body></html>'
+answer_text repos/acme/cat/keys token 202 '<html><body><h1>202 Accepted</h1></body></html>'
+run
+expect_these_unread "$RUN" \
+  "secret DHI_USERNAME" "$NO_JSON" "secret DHI_TOKEN" "$NO_JSON" "secret RENOVATE_TOKEN" "$NO_JSON" \
+  "rules of environment github-pages" "$NO_JSON" "rules of environment status-data" "$NO_JSON" \
+  "deploy keys" "GitHub answered 202" \
+  "public" "$NO_JSON" "issues" "$NO_JSON" "the page's source" "$NO_JSON"
+expect_no_read "$RUN: no request to the first environment's list of branches" "$PAGES_BRANCHES"
+expect_no_read "$RUN: no request to the second environment's list of branches" "$STATUS_BRANCHES"
+expect_no_read "$RUN: no request to the page" "$PAGES"
+base
+RUN="a field absent, a body of the other kind"
+edit_answer "$SECRETS" token 'del(.secrets)'
+edit_answer repos/acme/cat/keys token '{keys: .}'
+edit_answer "$STATUS_SECRETS" token 'del(.secrets)'
+edit_answer repos/acme/cat/environments anon 'del(.environments[0].deployment_branch_policy) | del(.environments[1].protection_rules)'
+edit_answer repos/acme/cat anon '.has_issues = null'
+run
+expect_these_unread "$RUN" \
+  "secret DHI_USERNAME" "$SHAPE (secrets is absent)" "secret DHI_TOKEN" "$SHAPE (secrets is absent)" "secret RENOVATE_TOKEN" "$SHAPE (secrets is absent)" \
+  "rules of environment github-pages" "$SHAPE (environments[0].deployment_branch_policy is absent)" \
+  "rules of environment status-data" "$SHAPE (environments[1].protection_rules is absent)" \
+  "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "$SHAPE (secrets is absent)" \
+  "deploy keys" "$SHAPE (the body is no JSON list)" \
+  "issues" "$SHAPE (has_issues is null)"
+base
+RUN="the environments read without its list, entries without a field"
+NO_LIST="$SHAPE (environments is absent)"
+NO_NAME="$SHAPE (secrets[0].name is absent)"
+edit_answer repos/acme/cat/environments anon 'del(.environments)'
+edit_answer "$SECRETS" token 'del(.secrets[0].name)'
+edit_answer repos/acme/cat/keys token 'del(.[0].read_only)'
+edit_answer repos/acme/cat anon '.has_pages = 1'
+run
+expect_these_unread "$RUN" \
+  "secret DHI_USERNAME" "$NO_NAME" "secret DHI_TOKEN" "$NO_NAME" "secret RENOVATE_TOKEN" "$NO_NAME" \
+  "environment github-pages" "$NO_LIST" "rules of environment github-pages" "$NO_LIST" \
+  "environment status-data" "$NO_LIST" "rules of environment status-data" "$NO_LIST" \
+  "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "$NO_LIST" \
+  "deploy keys" "$SHAPE ([0].read_only is absent)" \
+  "the page's source" "$SHAPE (has_pages is 1)"
+expect_no_read "$RUN: no request to the first environment's list of branches" "$PAGES_BRANCHES"
+expect_no_read "$RUN: no request to the second environment's list of branches" "$STATUS_BRANCHES"
+expect_no_read "$RUN: no request to an environment's secrets" "$STATUS_SECRETS"
+base
+RUN="no default branch, a null where true or false is awaited"
+edit_answer repos/acme/cat anon 'del(.default_branch)'
+edit_answer "$PAGES" token '.build_type = null'
+edit_answer "$STATUS_SECRETS" token '.secrets'
+edit_answer repos/acme/cat/keys token '.[1].read_only = null'
+run
+expect_these_unread "$RUN" \
+  "rules of environment github-pages" "$SHAPE (default_branch is absent)" "rules of environment status-data" "$SHAPE (default_branch is absent)" \
+  "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "$SHAPE (the body is no JSON object)" \
+  "deploy keys" "$SHAPE ([1].read_only is null)" \
+  "the page's source" "$SHAPE (build_type is null)"
+base
+RUN="values that are none of the awaited ones"
+edit_answer repos/acme/cat anon '.private = "yes"'
+edit_answer "$STATUS_BRANCHES" anon 'del(.branch_policies)'
+edit_answer "$PAGES" token '.build_type = "static"'
+run
+expect_these_unread "$RUN" \
+  "rules of environment status-data" "$SHAPE (branch_policies is absent)" \
+  "public" "$SHAPE (private is \"yes\")" \
+  "the page's source" "$SHAPE (build_type is \"static\")"
+base
+RUN="a page built from a branch the answer does not name"
+edit_answer "$PAGES" token '.build_type = "legacy" | del(.source)'
+run
+expect_these_unread "$RUN" "the page's source" "$SHAPE (source.branch is absent)"
+base
+RUN="a lone surrogate in a message"
+answer_text "$ALERTS" token 500 '{"message": "Server \ud800 Error"}' 'content-type: application/json; charset=utf-8'
+grep -qF 'Server \\ud800 Error' "$SB/github/$(key "$ALERTS").token.json" || die "case 53: the answer on file does not hold the surrogate as its six characters"
+run
+expect_these_unread "$RUN" "Dependabot alerts" "GitHub answered 500 (Server ? Error)"
+base
+RUN="answers that only the status words"
+answer "$SECRETS" token 204
+answer repos/acme/cat/keys token 500 '{"documentation_url": "https://docs.github.com/rest", "status": "500"}' 'content-type: application/json; charset=utf-8'
+answer "$STATUS_SECRETS" token 502 '["Bad Gateway"]' 'content-type: application/json; charset=utf-8'
+run
+expect_these_unread "$RUN" \
+  "secret DHI_USERNAME" "GitHub answered 204" "secret DHI_TOKEN" "GitHub answered 204" "secret RENOVATE_TOKEN" "GitHub answered 204" \
+  "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "GitHub answered 502" \
+  "deploy keys" "GitHub answered 500"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

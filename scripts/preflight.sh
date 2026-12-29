@@ -16,7 +16,11 @@
 # The state is padded to 8 characters and followed by two spaces. Every
 # control character in a line (all below U+0020, U+007F, U+0085, U+2028 and
 # U+2029) is printed as one space each, so no text from an answer or from
-# the policy file ends a line early and starts one of its own.
+# the policy file ends a line early and starts one of its own. A lone
+# surrogate, one half of a pair, which no output can hold, is printed as
+# one `?`. Every thing the command judges from an answer of GitHub has
+# exactly one line in every run; what comes from the governance script's
+# record is the exception (see the results).
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -203,8 +207,9 @@
 # `not read` with that read's reason, each in its own place, and neither a
 # list of branches nor the page is read. Public is `not read` with them,
 # except on the 404, which is its verdict. An environment's own line and the
-# lines of its secrets do not need this read and stay as they are (one line,
-# wrapped here):
+# lines of its secrets do not need this read and stay as they are. Each line
+# takes its own field of the answer, so a field that is off (see `not read`)
+# hits the lines that take it and no other (one line, wrapped here):
 #
 #   not read  issues (Req 6.3: the rescan files each finding as an issue):
 #             GitHub answered 404 (Not Found)
@@ -227,9 +232,9 @@
 # read, with the token: `ok` when its `build_type` is `workflow`, which
 # GitHub's settings call "GitHub Actions"; `missing` when it is `legacy`,
 # a page built from a branch, and the line names the branch of the answer's
-# `source` and ends with the same place. Any other `build_type` has no line
-# yet. While the switch is not `true` there is no line and no read (each is
-# one line, wrapped here):
+# `source` and ends with the same place. Any other `build_type` is an answer
+# that has not the awaited shape (see `not read`). While the switch is not
+# `true` there is no line and no read (each is one line, wrapped here):
 #
 #   ok        the page's source (release.page: true; Req 6.61, register row
 #             M23): GitHub Actions
@@ -271,6 +276,16 @@
 #   object that holds one as a text; any other body gives the status alone.
 # - No answer, the connection refused, closed or timed out: Python's text
 #   of the error in parentheses. The read is not sent again.
+# - GitHub answers with the awaited status and the answer does not hold what
+#   a line takes from it: `GitHub's answer has not the awaited shape (...)`.
+#   In the parentheses: `the body is no JSON`; `the body is no JSON object`
+#   or `the body is no JSON list` where it parses and is the other kind;
+#   `<path> is absent`, the whole path the line takes, as in the answer:
+#   `secrets`, `source.branch`, in a list `secrets[0].name`, in an answer
+#   that is itself a list `[0].read_only`; `<path> is <value>`, the value as
+#   compact JSON, where it is of another kind than awaited or none of the
+#   awaited values: `has_issues is null`, `build_type is "static"`. Only the
+#   lines that take that part of the answer are hit.
 #
 # (each is one line, wrapped here)
 #
@@ -284,6 +299,8 @@
 #             M23): GitHub answered 502
 #   not read  secret RENOVATE_TOKEN (renovate.yml): no answer from GitHub
 #             (<urlopen error [Errno 111] Connection refused>)
+#   not read  issues (Req 6.3: the rescan files each finding as an issue):
+#             GitHub's answer has not the awaited shape (has_issues is null)
 #
 # The closing line, last: the lines above it counted by their state. A run
 # that a Python error ends (see below, after the results) has no closing
@@ -293,11 +310,16 @@
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
 # when none is `missing` and at least one is `not read`. No answer GitHub
-# gives to a read, and no read left without an answer, ends the run: each
-# gives its lines. What still ends the run with a Python error, and without
-# a closing line: an answer with the awaited status whose body has another
-# shape than awaited (no JSON, or without a field the command reads), and a
-# record of the governance script that is absent or cannot be read.
+# gives to a read, whatever its status and its shape, and no read left
+# without an answer ends the run or drops a line: every thing judged from an
+# answer has its one line. The exception is what comes from the governance
+# script's record: private vulnerability reporting and a ruleset have no
+# line where the record says none of what is described above, and a record
+# that is absent or cannot be read ends the run with a Python error and
+# without a closing line. So does a policy file or a committed ruleset file
+# that cannot be read or lacks what the command takes from it, and the name
+# of a declared environment that is not ASCII: names go into the paths of
+# the reads as they are.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
@@ -346,11 +368,87 @@ states = []  # the state of every line printed, in order
 # first of all, or the governance script would read from its default address.
 scripts_env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
 
+class Unread(Exception):
+    """Why the lines an answer serves are not read; its text is the reason on
+    those lines. It is raised in the one place that takes something out of an
+    answer, class Part: with the read's own reason where the read gave no
+    awaited answer, and with what is off where an awaited answer does not hold
+    what is taken."""
+
+NO_JSON = object()  # in place of the body of an answer that does not parse
+
+class Part:
+    """A part of an answer's body and its path in the answer, as `secrets[0]`;
+    the body itself has the empty path. Whatever a line needs comes out of an
+    answer through `field`, `entries` and `of`, which raise Unread and never
+    hand back what is not there or is of another kind than awaited. A Part
+    made with `unread` stands for a read that gave no awaited answer: taking
+    anything out of it raises that reason."""
+
+    def __init__(self, value=None, path="", unread=None):
+        self.value, self.path, self.unread = value, path, unread
+
+    def off(self, what=None):
+        """Unread, for an answer that has not the awaited shape: `what`, or
+        without it this part's path and its value as compact JSON."""
+        what = what or f"{self.path} is {json.dumps(self.value, separators=(',', ':'))}"
+        return Unread(f"GitHub's answer has not the awaited shape ({what})")
+
+    def held(self, kind, called):
+        """This part's value, which is awaited to be a JSON object (dict) or a
+        JSON list."""
+        if self.unread:
+            raise Unread(self.unread)
+        if self.value is NO_JSON:
+            raise self.off("the body is no JSON")
+        if type(self.value) is not kind:
+            raise self.off(None if self.path else f"the body is no JSON {called}")
+        return self.value
+
+    def field(self, names):
+        """The part some names below this one, as `source.branch`. Where a
+        name on the way is absent, the whole path is said to be."""
+        whole = f"{self.path}.{names}" if self.path else names
+        part = self
+        for name in names.split("."):
+            value = part.held(dict, "object")
+            if name not in value:
+                raise self.off(f"{whole} is absent")
+            part = Part(value[name], f"{part.path}.{name}" if part.path else name)
+        return part
+
+    def entries(self):
+        """The parts of this one, which is awaited to be a list."""
+        return [Part(value, f"{self.path}[{i}]") for i, value in enumerate(self.held(list, "list"))]
+
+    def of(self, *awaited):
+        """This part's value, where it is of an awaited kind (a type, exactly:
+        true is no number) or is itself one of the awaited values."""
+        for a in awaited:
+            if type(self.value) is a or (type(self.value) is type(a) and self.value == a):
+                return self.value
+        raise self.off()
+
+def taken(take):
+    """What `take` takes out of answers, and None; or None and why it is not
+    read."""
+    try:
+        return take(), None
+    except Unread as why:
+        return None, str(why)
+
+def parsed(answer):
+    """The body of an answer as JSON, or NO_JSON where it does not parse; a
+    body that is not there does not."""
+    try:
+        return json.load(answer)
+    except (ValueError, RecursionError):
+        return NO_JSON
+
 def read(path, token=None):
-    """One read: the answer's status, its headers and its body parsed, None for
-    a 204, which has no body. An answer with an error status is handed back
-    too, its body parsed where it is JSON and None where it is not. A token
-    goes along only where one is handed in."""
+    """One read: the answer's status, its headers and its body parsed, NO_JSON
+    where it does not parse. An answer with an error status is handed back the
+    same way. A token goes along only where one is handed in."""
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -361,36 +459,33 @@ def read(path, token=None):
     req = urllib.request.Request(f"{api}/{path}", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
-            return r.status, r.headers, None if r.status == 204 else json.load(r)
+            return r.status, r.headers, parsed(r)
     except urllib.error.HTTPError as e:
-        try:
-            body = json.load(e)
-        except ValueError:
-            body = None
-        return e.code, e.headers, body
+        return e.code, e.headers, parsed(e)
 
 def ask(path, awaited, token=None):
-    """One read and what it gave: the status and the body of an awaited answer,
-    and None; or the status, None and why the lines this read serves are not
-    read, the status None too where no answer came. The status decides first:
-    the permission header alone says nothing, answers that are fine carry it
-    too."""
+    """One read and what it gave: the answer's status, None where no answer
+    came, and a Part to take from. For an awaited answer that is its body;
+    where GitHub answered otherwise or not at all, the Part holds why the
+    lines this read serves are not read. The status decides first: the
+    permission header alone says nothing, answers that are fine carry it too,
+    and the shape of a body is judged only behind an awaited status."""
     try:
         status, headers, body = read(path, token)
     except (OSError, http.client.HTTPException) as e:
         # No answer: the connection refused, closed or timed out.
-        return None, None, f"no answer from GitHub ({e})"
+        return None, Part(unread=f"no answer from GitHub ({e})")
     if status in awaited:
-        return status, body, None
+        return status, Part(body)
     permission = headers.get("X-Accepted-GitHub-Permissions")
     if permission:
-        return status, None, f"GitHub answered {status} and asks for the permission {permission}"
+        return status, Part(unread=f"GitHub answered {status} and asks for the permission {permission}")
     # The message only from a body that is a JSON object and holds one as a
     # text; any other body gives the status alone.
     message = body.get("message") if isinstance(body, dict) else None
     if isinstance(message, str):
-        return status, None, f"GitHub answered {status} ({message})"
-    return status, None, f"GitHub answered {status}"
+        return status, Part(unread=f"GitHub answered {status} ({message})")
+    return status, Part(unread=f"GitHub answered {status}")
 
 def read_with_token(path, awaited):
     """One read with the token, in the one place that sends such a read, and
@@ -398,22 +493,23 @@ def read_with_token(path, awaited):
     absent or empty is none, and then no request is sent."""
     token = os.environ.get("GH_TOKEN")
     if not token:
-        return None, None, "no token given (GH_TOKEN) and GitHub asks for one here"
+        return None, Part(unread="no token given (GH_TOKEN) and GitHub asks for one here")
     return ask(path, awaited, token)
 
 def get_with_token(path):
-    """One read with the token whose awaited answer is a 200: its body and
-    None; or None and why the lines this read serves are not read."""
-    _, body, unread = read_with_token(path, (200,))
-    return body, unread
+    """One read with the token whose awaited answer is a 200: the Part to take
+    from."""
+    return read_with_token(path, (200,))[1]
 
 def line(state, thing, needs, holds, place=None):
     """One line; a missing thing's ends with the place where a person sets it.
     Every control character in it is printed as one space, so no text from an
-    answer or from the policy file ends the line early and starts its own."""
+    answer or from the policy file ends the line early and starts its own. A
+    lone surrogate, which no output can hold, is printed as one `?`."""
     states.append(state)
     text = f"{state:<8}  {thing} ({needs}): {holds}" + (f"; {place}" if place else "")
-    print("".join(" " if ord(c) < 0x20 or ord(c) in (0x7F, 0x85, 0x2028, 0x2029) else c for c in text))
+    print("".join(" " if ord(c) < 0x20 or ord(c) in (0x7F, 0x85, 0x2028, 0x2029)
+                  else "?" if 0xD800 <= ord(c) <= 0xDFFF else c for c in text))
 
 def worded(value):
     """One side of a ruleset's difference: nothing there as absent, a text as it is, a list of
@@ -439,9 +535,8 @@ declared = {}
 for file, workflow in policy["workflows"].items():
     for name in workflow.get("secrets", []):
         declared.setdefault(name, []).append(file)
-body, unread = get_with_token(f"repos/{repo}/actions/secrets?per_page=100")
-if not unread:
-    held = {s["name"] for s in body["secrets"]}
+answer = get_with_token(f"repos/{repo}/actions/secrets?per_page=100")
+held, unread = taken(lambda: {s.field("name").of(str) for s in answer.field("secrets").entries()})
 for name, files in declared.items():
     thing, needs = f"secret {name}", ", ".join(files)
     if unread:
@@ -466,18 +561,16 @@ for file, workflow in policy["workflows"].items():
 # The repository, read without a token: public, each environment's rules
 # (the default branch), issues and the page's source need something from it.
 # When it gives no repository its reason is theirs, and neither a list of
-# branches nor the page is read; public alone has a verdict on a 404.
-shown, repository, unshown = ask(f"repos/{repo}", (200,))
-if not unshown:
-    default = repository["default_branch"]
+# branches nor the page is read; public alone has a verdict on a 404. Each
+# line takes its own field, so a field that is off hits that line alone.
+shown, repository = ask(f"repos/{repo}", (200,))
 # Which environments GitHub holds is known from one read. When it gives no
 # verdict nothing is known about any of them: its reason is every
 # environment's, on its own line, its rules line and the lines of its
 # secrets, and nothing more is read for any of them. A 404 here is such a
 # failed read, never an absence.
-_, answer, unknown = ask(f"repos/{repo}/environments?per_page=100", (200,))
-if not unknown:
-    there = {e["name"]: e for e in answer["environments"]}
+_, answer = ask(f"repos/{repo}/environments?per_page=100", (200,))
+there, unknown = taken(lambda: {e.field("name").of(str): e for e in answer.field("environments").entries()})
 # What an environment GitHub does not hold gives: its own line, its rules
 # line and the lines of its secrets all say this, and nothing is read for it.
 absent = ("GitHub holds no environment of this name", f"create it at {web}/settings/environments")
@@ -489,42 +582,43 @@ for name, jobs in environments.items():
         line("not read", rules, rows, unknown)
     elif name in there:
         line("ok", thing, needs, "GitHub holds it")
-        if unshown:
-            # The default branch is not known, so the rules are not judged.
-            line("not read", rules, rows, unshown)
-            continue
         # Its rules: what it serves, compared with the default branch alone,
         # its reviewers and its wait timer. Its entry says every branch,
         # protected branches or a list of its own; that list is read only
-        # where the entry names one.
-        entry = there[name]
-        branch_policy = entry["deployment_branch_policy"]
-        listed = unread = None
-        if branch_policy is None:
-            serves = "every branch"
-        elif branch_policy["protected_branches"]:
-            serves = "protected branches"
-        else:
-            # The list holds branches and tags alike, told apart by `type`
-            # alone; an entry without one is a branch.
-            _, answer, unread = ask(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100",
-                                    (200,))
-            if not unread:
-                listed = [f"tag {p['name']}" if p.get("type") == "tag" else p["name"]
-                          for p in answer["branch_policies"]]
+        # where the entry names one, and after everything else is taken, so
+        # nothing is read for rules that cannot be judged.
+        try:
+            default = repository.field("default_branch").of(str)
+            entry = there[name]
+            branch_policy = entry.field("deployment_branch_policy")
+            rule_list = entry.field("protection_rules").entries()
+            reviewers = sum(len(rule.field("reviewers").entries()) for rule in rule_list
+                            if rule.field("type").of(str) == "required_reviewers")
+            minutes = sum(rule.field("wait_timer").of(int) for rule in rule_list
+                          if rule.field("type").of(str) == "wait_timer")
+            listed = None
+            if branch_policy.value is None:
+                serves = "every branch"
+            elif branch_policy.field("protected_branches").of(bool):
+                serves = "protected branches"
+            else:
+                # The list holds branches and tags alike, told apart by `type`
+                # alone; an entry without one is a branch.
+                _, answer = ask(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100",
+                                (200,))
+                listed = []
+                for policy_entry in answer.field("branch_policies").entries():
+                    branch = policy_entry.field("name").of(str)
+                    listed.append(f"tag {branch}" if policy_entry.value.get("type") == "tag" else branch)
                 serves = " and ".join(listed) or "no branch"
-        if unread:
-            # The list was not read, so the rules are not judged.
-            line("not read", rules, rows, unread)
+        except Unread as why:
+            # Something the rules need was not read, so they are not judged.
+            line("not read", rules, rows, str(why))
             continue
         alone = listed == [default]
         holds = [f"it serves {default} alone" if alone else f"it serves {serves}"]
-        reviewers = sum(len(rule["reviewers"]) for rule in entry["protection_rules"]
-                        if rule["type"] == "required_reviewers")
         if reviewers:
             holds.append(f"has {reviewers} reviewer{'s' if reviewers > 1 else ''}")
-        minutes = sum(rule["wait_timer"] for rule in entry["protection_rules"]
-                      if rule["type"] == "wait_timer")
         if minutes:
             holds.append(f"has a wait timer of {minutes} minute{'s' if minutes > 1 else ''}")
         if alone and not reviewers and not minutes:
@@ -543,9 +637,8 @@ for environment, secrets in environment_secrets.items():
     exists = not unknown and environment in there
     unread = unknown
     if exists:
-        body, unread = get_with_token(f"repos/{repo}/environments/{environment}/secrets?per_page=100")
-        if not unread:
-            names = {s["name"] for s in body["secrets"]}
+        answer = get_with_token(f"repos/{repo}/environments/{environment}/secrets?per_page=100")
+        names, unread = taken(lambda: {s.field("name").of(str) for s in answer.field("secrets").entries()})
     for secret, jobs in secrets.items():
         thing, needs = f"secret {secret} of environment {environment}", ", ".join(jobs)
         if unread:
@@ -570,9 +663,8 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json")
 through = [ruleset["name"] for _, ruleset in committed
            if any(actor["actor_type"] == "DeployKey" for actor in ruleset.get("bypass_actors", []))]
 if through:
-    body, unread = get_with_token(f"repos/{repo}/keys?per_page=100")
-    if not unread:
-        writing = [key for key in body if not key["read_only"]]
+    answer = get_with_token(f"repos/{repo}/keys?per_page=100")
+    writing, unread = taken(lambda: [key for key in answer.entries() if not key.field("read_only").of(bool)])
     thing, needs = "deploy keys", f"ruleset {', '.join(through)}; Req 6.71, register row M36"
     if unread:
         line("not read", thing, needs, unread)
@@ -628,45 +720,50 @@ for live in record["live_only"]:
 # repository it does not show, so it is a verdict for this line alone.
 if switch("public") == "true":
     thing, needs = "public", "release.public: true; Req 2.21"
+    private, unread = taken(lambda: repository.field("private").of(bool))
     if shown == 404:
         line("missing", thing, needs,
              f"GitHub shows no repository {repo} without a token, so it is private or the name is wrong",
              f"change it at {web}/settings")
-    elif unshown:
-        line("not read", thing, needs, unshown)
-    elif repository["private"] is False:
+    elif unread:
+        line("not read", thing, needs, unread)
+    elif private is False:
         line("ok", thing, needs, "the repository is public")
-    elif repository["private"] is True:
+    elif private is True:
         line("missing", thing, needs, "GitHub says the repository is private", f"change it at {web}/settings")
 
 # Issues, always, from the same read of the repository.
 thing, needs = "issues", "Req 6.3: the rescan files each finding as an issue"
-if unshown:
-    line("not read", thing, needs, unshown)
-elif repository["has_issues"] is True:
+has_issues, unread = taken(lambda: repository.field("has_issues").of(bool))
+if unread:
+    line("not read", thing, needs, unread)
+elif has_issues is True:
     line("ok", thing, needs, "they are on")
-elif repository["has_issues"] is False:
+elif has_issues is False:
     line("missing", thing, needs, "they are off", f"switch them on at {web}/settings")
 
 # The page's source, only while release.page is true: asked is that GitHub
 # builds the page from a workflow.
 if switch("page") == "true":
     thing, needs = "the page's source", "release.page: true; Req 6.61, register row M23"
-    if unshown:
-        line("not read", thing, needs, unshown)
-    elif repository["has_pages"] is False:
+    has_pages, unread = taken(lambda: repository.field("has_pages").of(bool))
+    if unread:
+        line("not read", thing, needs, unread)
+    elif has_pages is False:
         # No page whose source could be asked: the page read is not sent.
         line("missing", thing, needs, 'GitHub holds no page, asked is "GitHub Actions"',
              f"set it at {web}/settings/pages")
-    elif repository["has_pages"] is True:
-        page, unread = get_with_token(f"repos/{repo}/pages")
+    elif has_pages is True:
+        page = get_with_token(f"repos/{repo}/pages")
+        build, unread = taken(lambda: page.field("build_type").of("workflow", "legacy"))
+        if build == "legacy":
+            # Built from a branch: the line names the branch of the answer.
+            branch, unread = taken(lambda: page.field("source.branch").of(str))
         if unread:
             line("not read", thing, needs, unread)
-        elif page["build_type"] == "workflow":
+        elif build == "workflow":
             line("ok", thing, needs, "GitHub Actions")
-        elif page["build_type"] == "legacy":
-            # Built from a branch: the line names the branch of the answer.
-            branch = page["source"]["branch"]
+        elif build == "legacy":
             line("missing", thing, needs, f'GitHub builds it from the branch {branch}, asked is "GitHub Actions"',
                  f"set it at {web}/settings/pages")
 
@@ -674,9 +771,9 @@ if switch("page") == "true":
 # while they are on and 404 while they are off, whatever the headers say.
 # Any other answer is not the awaited one.
 thing, needs = "Dependabot alerts", "Req 3.14"
-status, _, unread = read_with_token(f"repos/{repo}/vulnerability-alerts", (204, 404))
-if unread:
-    line("not read", thing, needs, unread)
+status, answer = read_with_token(f"repos/{repo}/vulnerability-alerts", (204, 404))
+if answer.unread:
+    line("not read", thing, needs, answer.unread)
 elif status == 204:
     line("ok", thing, needs, "they are on")
 elif status == 404:
