@@ -5,7 +5,9 @@
 # the two refs and the head (Req 7.29; task 34.11). For each file one line,
 # "<status> <old mode> <new mode> <path>", then its removed and added lines in
 # order, without line numbers and context, so a rebase that changes nothing
-# leaves the record as it was.
+# leaves the record as it was. A binary file has "-binary <old blob id>" and
+# "+binary <new blob id>" instead, only the side it has. An unknown commit
+# exits 2.
 #
 # pr-change.sh --compare <record file> <record file>
 #
@@ -38,6 +40,13 @@ fi
 
 base=${1:?usage: pr-change.sh <base ref> <head ref>}
 head=${2:?usage: pr-change.sh <base ref> <head ref>}
+# Both refs are resolved before anything is printed (Req 7.29).
+commit() { # <ref> -> its commit id, or exit 2
+  git rev-parse --verify --quiet --end-of-options "$1^{commit}" ||
+    { echo "pr-change.sh: $1: unknown commit" >&2; exit 2; }
+}
+base=$(commit "$base")
+head=$(commit "$head")
 from=$(git merge-base "$base" "$head")
 
 # Every choice a user's git configuration or environment could change is set
@@ -47,8 +56,8 @@ diff_opts=(--no-color --no-ext-diff --no-textconv --no-renames --no-relative
   --src-prefix=a/ --dst-prefix=b/ --diff-algorithm=myers --indent-heuristic
   --inter-hunk-context=0 --ignore-submodules=none --submodule=short -O/dev/null)
 
-git diff "${diff_opts[@]}" --raw -z "$from" "$head" -- |
-  while IFS=' ' read -r -d '' old_mode new_mode _ _ status; do
+git diff "${diff_opts[@]}" --raw --no-abbrev -z "$from" "$head" -- |
+  while IFS=' ' read -r -d '' old_mode new_mode old_blob new_blob status; do
     IFS= read -r -d '' path
     case $status in
       A) word=added ;;
@@ -57,6 +66,13 @@ git diff "${diff_opts[@]}" --raw -z "$from" "$head" -- |
       *) echo "pr-change.sh: $path: no record for status $status" >&2; exit 2 ;;
     esac
     printf '%s %s %s %s\n' "$word" "${old_mode#:}" "$new_mode" "$path"
+    # A file git counts no lines for is binary: its blob ids stand for its
+    # content, so two changes of it never compare as equal (Req 7.29).
+    if [[ $(git diff "${diff_opts[@]}" --numstat "$from" "$head" -- ":(top,literal)$path") == $'-\t-\t'* ]]; then
+      [ "$status" = A ] || printf -- '-binary %s\n' "$old_blob"
+      [ "$status" = D ] || printf '+binary %s\n' "$new_blob"
+      continue
+    fi
     # Only lines inside a hunk are content, also one that begins with -- or ++.
     git diff "${diff_opts[@]}" -U0 "$from" "$head" -- ":(top,literal)$path" |
       awk '/^diff --git /{hunk=0} /^@@ /{hunk=1} hunk && /^[-+]/'
