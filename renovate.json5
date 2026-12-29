@@ -617,6 +617,13 @@
       groupName: "renovate bot and validator",
     },
     {
+      // Req 3.21: the e2e test libraries move as one pull request.
+      matchManagers: ["gomod"],
+      matchFileNames: ["test/go.mod"],
+      matchDepTypes: ["require"],
+      groupName: "e2e test libraries",
+    },
+    {
       // The go.mod toolchain lines and the workflows' GOTOOLCHAIN move as one
       // PR, since lint-pins.sh requires them equal (review F30).
       matchManagers: ["gomod"],
