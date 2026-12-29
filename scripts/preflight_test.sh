@@ -2954,5 +2954,166 @@ kill -0 "$ELSEWHERE" 2>/dev/null && fail "$CASE: the second listener has ended w
   || pass "$CASE: the second listener has ended with the case"
 trap 'kill "$SERVER" 2>/dev/null; rm -rf "$SB"' EXIT
 
+# 45: the command cannot start. Where it is not told a repository it can
+# ask for, or cannot take from its own files what it would ask about, it
+# gives no verdict at all: one line on standard error that begins with
+# `preflight: ` and says what is off, nothing on standard output, and the
+# result 3, which is neither "missing" (1) nor "not read" (2). All of it is
+# found before anything is sent: no request reaches the stand-in, from the
+# command or from the governance script, in any of these runs. A control
+# character in what the line repeats is printed as a space. One run for
+# each state, each from the base state with one thing changed:
+#   the arguments   none; three
+#   the name        no slash; two slashes; an empty part; a space; a line
+#                   break, with a forged ok line behind it
+#   the policy file none under the root; the root is a file; no YAML;
+#                   `workflows` absent; a job's `environment` the number 5;
+#                   a workflow's `secrets` a text, no list
+#   a switch        release-policy.sh, the real one, refuses the file for
+#                   `release.public: maybe`; a stand-in beside a copy of the
+#                   command says `perhaps` for the switch page, and the
+#                   stand-in check-governance.sh beside it is not started
+#   a ruleset file  no JSON; no `name`; `name` the number 7;
+#                   `bypass_actors` an object, no list
+#   the bound       DHC_GOVERNANCE_MAX_WAIT `soon`; `-5`
+#   the address     DHC_GITHUB_API `http://example.invalid`: plain http to
+#                   another machine, on which the token would travel
+#                   unprotected. That run names the stand-in as the proxy
+#                   for every scheme, so a command that takes the address
+#                   sends its requests to the stand-in on 127.0.0.1, where
+#                   the log shows them, and looks up no name.
+# What is taken, so that the address rule refuses no more than it says:
+# `http://127.0.0.1:<port>` is the base state of every case; the same port
+# as `http://localhost:<port>` prints the base state too; and an https
+# address is taken: `https://127.0.0.1:1`, where nothing listens, gives no
+# line about the address but a run to its end with the result 2, for none
+# of the command's own reads gets an answer. The three runs with another
+# address go through the copy beside the stand-in check-governance.sh,
+# which sends nothing, so nothing of them leaves this machine whatever a
+# script does with such an address.
+USAGE="preflight: usage: preflight.sh <owner>/<repository> [root]"
+NO_REPOSITORY="is no <owner>/<repository>"
+POLICY_SHAPE="preflight: $ROOT/catalogue-policy.yaml has not the awaited shape"
+NO_SWITCH="preflight: scripts/release-policy.sh says neither true nor false for"
+expect_no_start() { # state line: the last run could not start and said so: standard error is exactly that one line, standard output is empty and the result is 3; and no request reached the stand-in for GitHub
+  [ "$ERR" = "$2" ] && [ "$(wc -l < "$SB/stderr")" -eq 1 ] && [ -z "$OUT" ] && [ "$RC" -eq 3 ] \
+    && pass "$CASE: $1: standard error is the one line that says so, standard output is empty, result 3" \
+    || fail "$CASE: $1: standard error is the one line that says so, standard output is empty, result 3" "wanted on standard error, as its one line:" "$2" "standard error:" "${ERR:-(nothing)}" "standard output:" "${OUT:-(nothing)}" "result: $RC"
+  [ ! -s "$LOG" ] && pass "$CASE: $1: no request sent" \
+    || fail "$CASE: $1: no request sent" "the requests of the run:" "$(logged)"
+}
+expect_unstarted() { # state: the stand-in check-governance.sh beside the copy of the command was not started since its note was last emptied
+  [ ! -s "$SB/unstarted/governance-started" ] && pass "$CASE: $1: the governance script beside the copy was not started" \
+    || fail "$CASE: $1: the governance script beside the copy was not started" "the stand-in check-governance.sh noted that it was started"
+}
+policy() { # sed-script line: the policy file is the base state's changed by that script; the line must then stand in it
+  sed "$1" "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+  grep -qxF -- "$2" "$ROOT/catalogue-policy.yaml" || die "case 45: the policy file could not be changed to hold: $2"
+}
+begin "45 the command cannot start"
+run
+BASE_OUT=$OUT
+expect_went_on "the base state, which runs on http://127.0.0.1 and its port" 0
+ARGS=(); run
+expect_no_start "no argument" "$USAGE"
+ARGS=(acme/cat "$ROOT" extra); run
+expect_no_start "three arguments" "$USAGE"
+ARGS=(acmecat "$ROOT"); run
+expect_no_start "a name without a slash" "preflight: 'acmecat' $NO_REPOSITORY"
+ARGS=(acme/cat/extra "$ROOT"); run
+expect_no_start "a name with two slashes" "preflight: 'acme/cat/extra' $NO_REPOSITORY"
+ARGS=(acme/ "$ROOT"); run
+expect_no_start "a name with an empty part" "preflight: 'acme/' $NO_REPOSITORY"
+ARGS=("acme/my cat" "$ROOT"); run
+expect_no_start "a name with a space" "preflight: 'acme/my cat' $NO_REPOSITORY"
+ARGS=($'acme/cat\nok        secret MADE_UP (made up): GitHub holds it' "$ROOT"); run
+expect_no_start "a name with a line break" "preflight: 'acme/cat ok        secret MADE_UP (made up): GitHub holds it' $NO_REPOSITORY"
+ARGS=(acme/cat "$ROOT")
+rm "$ROOT/catalogue-policy.yaml" || die "case 45: the policy file could not be taken away"
+run
+expect_no_start "no policy file under the root" "preflight: no policy file at $ROOT/catalogue-policy.yaml"
+base
+: > "$SB/no-directory"
+ARGS=(acme/cat "$SB/no-directory"); run
+expect_no_start "a root that is a file" "preflight: no policy file at $SB/no-directory/catalogue-policy.yaml"
+ARGS=(acme/cat "$ROOT")
+echo 'workflows: [renovate.yml' > "$ROOT/catalogue-policy.yaml"
+run
+expect_no_start "a policy file that is no YAML" "$POLICY_SHAPE (it is no YAML)"
+base
+policy '/^workflows:$/,$d' '  schedule: "47 4 * * *"'
+grep -q '^workflows:' "$ROOT/catalogue-policy.yaml" && die "case 45: the policy file still holds its workflows"
+run
+expect_no_start "a policy file without workflows" "$POLICY_SHAPE (workflows is absent)"
+base
+policy 's/^        environment: github-pages$/        environment: 5/' '        environment: 5'
+run
+expect_no_start "a job whose environment is a number" "$POLICY_SHAPE (workflows.rescan.yml.jobs.page.environment is 5)"
+base
+policy 's/^    secrets: \[DHI_USERNAME, DHI_TOKEN\]$/    secrets: DHI_TOKEN/' '    secrets: DHI_TOKEN'
+run
+expect_no_start "a workflow whose secrets are a text, no list" "$POLICY_SHAPE (workflows.build.yml.secrets is \"DHI_TOKEN\")"
+base
+policy 's/^  public: true$/  public: maybe/' '  public: maybe'
+run
+expect_no_start "a switch release-policy.sh refuses" "$NO_SWITCH release.public; run it for the cause"
+base
+mkdir -p "$SB/unstarted"
+cp "$PREFLIGHT" "$SB/unstarted/" || die "case 45: the copy of the command could not be laid out"
+cat > "$SB/unstarted/check-governance.sh" <<SH
+#!/usr/bin/env bash
+# The stand-in: it notes that it was started and writes the record the
+# real script wrote for the base state. It sends nothing.
+echo started >> "$SB/unstarted/governance-started"
+cp "$SB/governance.json" "\$3"
+SH
+cat > "$SB/unstarted/release-policy.sh" <<'SH'
+#!/usr/bin/env bash
+# The stand-in: true for the switch public, and for any other a word that
+# is neither true nor false.
+case "$2" in public) echo true ;; *) echo perhaps ;; esac
+SH
+chmod +x "$SB/unstarted/check-governance.sh" "$SB/unstarted/release-policy.sh"
+: > "$SB/unstarted/governance-started"
+CMD="$SB/unstarted/preflight.sh"; run; CMD=$PREFLIGHT
+expect_no_start "a script that says perhaps for the switch page" "$NO_SWITCH release.page; run it for the cause"
+expect_unstarted "a script that says perhaps for the switch page"
+base
+echo '{"name": "main_sec",' > "$ROOT/.github/rulesets/main_sec.json"
+run
+expect_no_start "a committed ruleset file that is no JSON" "preflight: .github/rulesets/main_sec.json has not the awaited shape (it is no JSON)"
+base
+jq --indent 1 'del(.name)' "$SB/base/root/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/main_sec.json" || die "case 45: the ruleset file could not be changed"
+run
+expect_no_start "a committed ruleset file without a name" "preflight: .github/rulesets/main_sec.json has not the awaited shape (name is absent)"
+base
+jq --indent 1 '.name = 7' "$SB/base/root/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/main_sec.json" || die "case 45: the ruleset file could not be changed"
+run
+expect_no_start "a committed ruleset file whose name is a number" "preflight: .github/rulesets/main_sec.json has not the awaited shape (name is 7)"
+base
+jq --indent 1 '.bypass_actors = {"actor_type": "DeployKey"}' "$SB/base/root/.github/rulesets/status-data-writer.json" > "$ROOT/.github/rulesets/status-data-writer.json" || die "case 45: the ruleset file could not be changed"
+run
+expect_no_start "a committed ruleset file whose bypass actors are no list" "preflight: .github/rulesets/status-data-writer.json has not the awaited shape (bypass_actors is {\"actor_type\":\"DeployKey\"})"
+base
+run DHC_GOVERNANCE_MAX_WAIT=soon
+expect_no_start "a bound that is a word" "preflight: DHC_GOVERNANCE_MAX_WAIT is 'soon', which is no whole number of seconds"
+run DHC_GOVERNANCE_MAX_WAIT=-5
+expect_no_start "a negative bound" "preflight: DHC_GOVERNANCE_MAX_WAIT is '-5', which is no whole number of seconds"
+cp "$HERE/release-policy.sh" "$SB/unstarted/release-policy.sh" || die "case 45: the real release-policy.sh could not be laid beside the copy of the command"
+: > "$SB/unstarted/governance-started"
+CMD="$SB/unstarted/preflight.sh"
+run DHC_GITHUB_API=http://example.invalid http_proxy="$API" HTTP_PROXY="$API" https_proxy="$API" HTTPS_PROXY="$API" all_proxy="$API" ALL_PROXY="$API" no_proxy= NO_PROXY=
+expect_no_start "an address over plain http that is not this machine" "preflight: DHC_GITHUB_API is 'http://example.invalid', which is neither https nor this machine, so the token would travel unprotected"
+expect_unstarted "an address over plain http that is not this machine"
+run DHC_GITHUB_API="http://localhost:${API##*:}"
+[ "$OUT" = "$BASE_OUT" ] && [ "$RC" -eq 0 ] \
+  && pass "$CASE: an address on localhost is taken: the base state's output, result 0" \
+  || fail "$CASE: an address on localhost is taken: the base state's output, result 0" "result: $RC" "wanted on standard output:" "$BASE_OUT" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+RUN="an https address is taken"
+run DHC_GITHUB_API=https://127.0.0.1:1 no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
+expect_no_text "$RUN: standard error says nothing about the address" err 'DHC_GITHUB_API'
+expect_went_on "$RUN: where nothing listens the run goes to its end" 2
+CMD=$PREFLIGHT
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

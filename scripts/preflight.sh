@@ -245,7 +245,7 @@
 # `missing` when it is true, and `missing` when the read is answered 404,
 # which is what GitHub answers without a token for a repository it does not
 # show. Both end with the place where a person changes it. While the switch
-# is not `true` there is no line (each is one line, wrapped here):
+# is `false` there is no line (each is one line, wrapped here):
 #
 #   ok        public (release.public: true; Req 2.21): the repository is public
 #   missing   public (release.public: true; Req 2.21): GitHub says the
@@ -287,8 +287,8 @@
 # GitHub's settings call "GitHub Actions"; `missing` when it is `legacy`,
 # a page built from a branch, and the line names the branch of the answer's
 # `source` and ends with the same place. Any other `build_type` is an answer
-# that has not the awaited shape (see `not read`). While the switch is not
-# `true` there is no line and no read (each is one line, wrapped here):
+# that has not the awaited shape (see `not read`). While the switch is
+# `false` there is no line and no read (each is one line, wrapped here):
 #
 #   ok        the page's source (release.page: true; Req 6.61, register row
 #             M23): GitHub Actions
@@ -411,18 +411,70 @@
 # A later spent answer of the same read is judged as the first.
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
-# when none is `missing` and at least one is `not read`. No answer GitHub
-# gives to a read, whatever its status and its shape, no read left without an
-# answer, and nothing the governance script does or leaves as its record ends
-# the run or drops a line: every thing judged from them has its one line.
-# What still ends the run with a Python error and without a closing line: a
-# policy file or a committed ruleset file that cannot be read or lacks what
-# the command takes from it, and the name of a declared environment that is
-# not ASCII: names go into the paths of the reads as they are. And one line
-# is still left out: where `release-policy.sh` prints neither `true` nor
-# `false` (it refuses a switch that is not exactly true or false, and its
-# `::error` line reaches standard error), public or the page's source has no
-# line and the run goes on.
+# when none is `missing` and at least one is `not read`, 3 when the command
+# cannot start (see below). No answer GitHub gives to a read, whatever its
+# status and its shape, no read left without an answer, and nothing the
+# governance script does or leaves as its record ends the run or drops a
+# line: every thing judged from them has its one line. What still ends a run
+# with a Python error and without a closing line: the name of a declared
+# environment that is not ASCII, for names go into the paths of the reads as
+# they are; and an https address in DHC_GITHUB_API whose host Python cannot
+# encode, as `https://a..b`, at the first read that is sent.
+#
+# The command cannot start: where it is not told a repository it can ask for,
+# or cannot take from its own files what it would ask about, it gives no
+# verdict. It writes one line to standard error, control characters and lone
+# surrogates printed as in the lines above, nothing to standard output, and
+# ends with 3. All of it is judged before the first request is sent and
+# before `check-governance.sh` is started, in this order, and the first state
+# that holds ends the run:
+#
+# - The arguments are not two: the usage line. It names the root as optional,
+#   which it is not yet: one argument alone gets this line too.
+# - The name is no `<owner>/<repository>`: exactly one slash, both parts of
+#   the letters a to z in either case, digits, `.`, `_` and `-`, neither
+#   empty.
+# - DHC_GOVERNANCE_MAX_WAIT is no whole number of seconds: digits alone; a
+#   sign, a point or a word makes it none.
+# - DHC_GITHUB_API is neither `https://` with something behind it nor
+#   `http://127.0.0.1` or `http://localhost`, each with or without `:<port>`
+#   and with nothing behind that, capitals read as small letters. Over plain
+#   http the token would travel unprotected, and a proxy the environment
+#   names would get it.
+# - No policy file: `<root>/catalogue-policy.yaml` cannot be opened.
+# - The policy file has not the awaited shape, said as for an answer (see
+#   `not read`): `it is no YAML`, `it is no YAML object`, or the path and
+#   what is off there. Taken are `workflows`, an object by file name, each
+#   entry an object; of a workflow its `secrets`, a list of texts, and its
+#   `jobs`, an object by job name, each entry an object; of a job its
+#   `environment`, a text, and where it has one its `secrets`, a list of
+#   texts. `secrets`, `jobs` and `environment` may be absent. A value JSON
+#   has no word for is named by its kind, as `"date 2024-01-01"`.
+# - A switch: `release-policy.sh` cannot be run or prints neither `true` nor
+#   `false`; `release.public` is asked first, then `release.page`, both after
+#   the policy file is taken. The script's own line on its standard error is
+#   not passed on.
+# - A committed ruleset file has not the awaited shape, the file named by its
+#   path under the root: `it is no JSON`, `it is no JSON object`, or the path
+#   and what is off there. Taken are `name`, a text, and `bypass_actors`,
+#   which may be absent: a list of objects, each with an `actor_type` that is
+#   a text.
+#
+# (each is one line, wrapped here)
+#
+#   preflight: usage: preflight.sh <owner>/<repository> [root]
+#   preflight: 'acme/my cat' is no <owner>/<repository>
+#   preflight: DHC_GOVERNANCE_MAX_WAIT is 'soon', which is no whole number of
+#   seconds
+#   preflight: DHC_GITHUB_API is 'http://example.invalid', which is neither
+#   https nor this machine, so the token would travel unprotected
+#   preflight: no policy file at <root>/catalogue-policy.yaml
+#   preflight: <root>/catalogue-policy.yaml has not the awaited shape
+#   (workflows.rescan.yml.jobs.page.environment is 5)
+#   preflight: scripts/release-policy.sh says neither true nor false for
+#   release.public; run it for the cause
+#   preflight: .github/rulesets/main_sec.json has not the awaited shape (name
+#   is absent)
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once, and once
 # more where the rate limit was waited out:
@@ -453,35 +505,32 @@
 # again, its `Authorization` header with it, to the address in `Location`;
 # here nothing of `urllib` acts on a status, and the status is judged by the
 # command (see `not read`). A proxy the environment names (`http_proxy`,
-# `https_proxy`) is still used as `urllib` uses one: where DHC_GITHUB_API is
-# a plain http address, the requests go to that proxy, the token on them. The
-# governance script sends its own reads, all without a token; its header says
-# which. It follows a redirect on those reads: that is that script's own, and
-# no token goes along, for both scripts are run with the command's
-# environment less GH_TOKEN and GITHUB_TOKEN. They get no token, so the reads
-# they send stay without one, whatever such a script does one day with a
-# token it finds. `release-policy.sh` sends no request: it reads the policy
-# file.
+# `https_proxy`) is still used as `urllib` uses one. Plain http is taken for
+# this machine alone (see where the command cannot start), and there too the
+# requests go to a proxy named for http, the token on them. The governance
+# script sends its own reads, all without a token; its header says which. It
+# follows a redirect on those reads: that is that script's own, and no token
+# goes along, for both scripts are run with the command's environment less
+# GH_TOKEN and GITHUB_TOKEN. They get no token, so the reads they send stay
+# without one, whatever such a script does one day with a token it finds.
+# `release-policy.sh` sends no request: it reads the policy file.
 #
-# Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
-# scripts get the rest of the environment as it is, so the same address
-# reaches the governance script, and so does DHC_GOVERNANCE_MAX_WAIT. A
-# bound that is no whole number ends the command with a Python error before
-# any read.
+# Seam for the tests: DHC_GITHUB_API (default https://api.github.com); which
+# addresses are taken is said where the command cannot start. The scripts get
+# the rest of the environment as it is, so the same address reaches the
+# governance script, and so does DHC_GOVERNANCE_MAX_WAIT.
 set -uo pipefail
-REPO="$1"
-ROOT="$2"
 API="${DHC_GITHUB_API:-https://api.github.com}"
 MAX_WAIT="${DHC_GOVERNANCE_MAX_WAIT:-3900}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-python3 - "$REPO" "$ROOT" "$API" "$HERE" "$MAX_WAIT" <<'PY'
-import glob, http.client, json, os, subprocess, sys, tempfile, time, urllib.request
+python3 - "$API" "$HERE" "$MAX_WAIT" "$@" <<'PY'
+import glob, http.client, json, os, re, subprocess, sys, tempfile, time, urllib.request
 import yaml
 
-repo, root, api, here = sys.argv[1:5]
-max_wait = int(sys.argv[5])  # the bound of one wait for the rate limit, in seconds
-web = f"https://github.com/{repo}"
+# The address, the bound and the command's arguments as given; whether the
+# command can start with them is judged further down, before anything is sent.
+api, here, bound, *arguments = sys.argv[1:]
 states = []  # the state of every line printed, in order
 # The environment of the scripts this command runs: its own, the token's two
 # names taken out, so the reads they send stay without one. It is a copy and
@@ -496,7 +545,7 @@ class Unread(Exception):
     awaited answer, and with what is off where an awaited answer does not hold
     what is taken."""
 
-NO_JSON = object()  # in place of the body of an answer that does not parse
+UNPARSED = object()  # in place of what does not parse: an answer's body, a file
 
 class Part:
     """A part of an answer's body and its path in the answer, as `secrets[0]`;
@@ -506,24 +555,36 @@ class Part:
     made with `unread` stands for a read that gave no awaited answer: taking
     anything out of it raises that reason."""
 
-    def __init__(self, value=None, path="", unread=None):
-        self.value, self.path, self.unread = value, path, unread
+    def __init__(self, value=None, path="", unread=None, source="GitHub's answer", unparsed="the body is no JSON"):
+        self.value, self.path, self.unread, self.source, self.unparsed = value, path, unread, source, unparsed
+
+    def below(self, value, path):
+        """A part of this one, of the same source."""
+        return Part(value, path, source=self.source, unparsed=self.unparsed)
 
     def off(self, what=None):
-        """Unread, for an answer that has not the awaited shape: `what`, or
-        without it this part's path and its value as compact JSON."""
-        what = what or f"{self.path} is {json.dumps(self.value, separators=(',', ':'))}"
-        return Unread(f"GitHub's answer has not the awaited shape ({what})")
+        """Unread, for a source that has not the awaited shape: `what`, or
+        without it this part's path and its value as compact JSON. A YAML
+        file can hold what JSON has no word for: a date, say, is named by its
+        kind, and a value that holds itself, built with an anchor, as such."""
+        if what is None:
+            try:
+                value = json.dumps(self.value, separators=(",", ":"),
+                                   default=lambda other: f"{type(other).__name__} {other}")
+            except (ValueError, RecursionError):
+                value = "a value that holds itself"
+            what = f"{self.path} is {value}"
+        return Unread(f"{self.source} has not the awaited shape ({what})")
 
     def held(self, kind, called):
         """This part's value, which is awaited to be a JSON object (dict) or a
         JSON list."""
         if self.unread:
             raise Unread(self.unread)
-        if self.value is NO_JSON:
-            raise self.off("the body is no JSON")
+        if self.value is UNPARSED:
+            raise self.off(self.unparsed)
         if type(self.value) is not kind:
-            raise self.off(None if self.path else f"the body is no JSON {called}")
+            raise self.off(None if self.path else f"{self.unparsed} {called}")
         return self.value
 
     def field(self, names):
@@ -535,12 +596,23 @@ class Part:
             value = part.held(dict, "object")
             if name not in value:
                 raise self.off(f"{whole} is absent")
-            part = Part(value[name], f"{part.path}.{name}" if part.path else name)
+            part = part.below(value[name], f"{part.path}.{name}" if part.path else name)
         return part
 
     def entries(self):
         """The parts of this one, which is awaited to be a list."""
-        return [Part(value, f"{self.path}[{i}]") for i, value in enumerate(self.held(list, "list"))]
+        return [self.below(value, f"{self.path}[{i}]") for i, value in enumerate(self.held(list, "list"))]
+
+    def items(self):
+        """The names in this one, which is awaited to be an object, each with
+        its part. A name with a dot in it, as a workflow's file name, is one
+        name here. A name that is no text, which YAML can hold, is off."""
+        named = []
+        for name, value in self.held(dict, "object").items():
+            if type(name) is not str:
+                raise self.off(f"{self.path or 'it'} holds the name {name!r}, which is no text")
+            named.append((name, self.below(value, f"{self.path}.{name}" if self.path else name)))
+        return named
 
     def of(self, *awaited):
         """This part's value, where it is of an awaited kind (a type, exactly:
@@ -559,12 +631,12 @@ def taken(take):
         return None, str(why)
 
 def parsed(answer):
-    """The body of an answer as JSON, or NO_JSON where it does not parse; a
+    """The body of an answer as JSON, or UNPARSED where it does not parse; a
     body that is not there does not."""
     try:
         return json.load(answer)
     except (ValueError, RecursionError):
-        return NO_JSON
+        return UNPARSED
 
 class AsAnswered(urllib.request.HTTPErrorProcessor):
     """In place of urllib's own processor of answers. That one passes every
@@ -584,7 +656,7 @@ class AsAnswered(urllib.request.HTTPErrorProcessor):
 opener = urllib.request.build_opener(AsAnswered())
 
 def read(path, token=None):
-    """One read: the answer's status, its headers and its body parsed, NO_JSON
+    """One read: the answer's status, its headers and its body parsed, UNPARSED
     where it does not parse, whatever the status: the opener hands every
     answer back as it is and follows no redirect. A token goes along only
     where one is handed in."""
@@ -684,15 +756,25 @@ def get_with_token(path):
     from."""
     return read_with_token(path, (200,))[1]
 
+def printable(text):
+    """A text as the command prints it: every control character in it as one
+    space, so no text from an answer, from a file or from an argument ends a
+    line early and starts its own; a lone surrogate, which no output can hold,
+    as one `?`."""
+    return "".join(" " if ord(c) < 0x20 or ord(c) in (0x7F, 0x85, 0x2028, 0x2029)
+                   else "?" if 0xD800 <= ord(c) <= 0xDFFF else c for c in text)
+
+def cannot_start(why):
+    """Ends the run where the command cannot start, in this one place: one
+    line on standard error, nothing on standard output, the result 3. It is
+    called before anything is sent and before any line is printed."""
+    print(f"preflight: {printable(why)}", file=sys.stderr)
+    sys.exit(3)
+
 def line(state, thing, needs, holds, place=None):
-    """One line; a missing thing's ends with the place where a person sets it.
-    Every control character in it is printed as one space, so no text from an
-    answer or from the policy file ends the line early and starts its own. A
-    lone surrogate, which no output can hold, is printed as one `?`."""
+    """One line; a missing thing's ends with the place where a person sets it."""
     states.append(state)
-    text = f"{state:<8}  {thing} ({needs}): {holds}" + (f"; {place}" if place else "")
-    print("".join(" " if ord(c) < 0x20 or ord(c) in (0x7F, 0x85, 0x2028, 0x2029)
-                  else "?" if 0xD800 <= ord(c) <= 0xDFFF else c for c in text))
+    print(printable(f"{state:<8}  {thing} ({needs}): {holds}" + (f"; {place}" if place else "")))
 
 def worded(value):
     """One side of a ruleset's difference: nothing there as absent, a text as it is, a list of
@@ -706,18 +788,99 @@ def worded(value):
     return json.dumps(value, separators=(",", ":"))
 
 def switch(name):
-    """A release switch, true or false, as release-policy.sh beside this script prints it; never read here."""
-    return subprocess.run([os.path.join(here, "release-policy.sh"), root, name], env=scripts_env,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout.strip()
+    """A release switch, true or false, as release-policy.sh beside this script
+    prints it; the key is never read here. Where the script cannot be run or
+    prints neither word, the command cannot start. The script's own line on
+    its standard error is dropped: the command's line says to run it."""
+    try:
+        said = subprocess.run([os.path.join(here, "release-policy.sh"), root, name], env=scripts_env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL).stdout.strip()
+    except OSError:
+        said = None
+    if said not in (b"true", b"false"):
+        cannot_start(f"scripts/release-policy.sh says neither true nor false for release.{name}; run it for the cause")
+    return said == b"true"
 
-with open(os.path.join(root, "catalogue-policy.yaml")) as f:
-    policy = yaml.safe_load(f)
+def declared_in(policy):
+    """What the command takes from the policy file: each secret of the
+    repository with the workflows that declare it; each declared environment
+    with the workflow and job that name it; and the secrets such a job
+    declares, which are secrets of its environment (environment -> secret ->
+    the jobs that declare it). `secrets`, `jobs` and a job's `environment`
+    may be absent; what is there must be of its kind."""
+    secrets, environments, environment_secrets = {}, {}, {}
+    for file, workflow in policy.field("workflows").items():
+        workflow = dict(workflow.items())
+        if "secrets" in workflow:
+            for secret in workflow["secrets"].entries():
+                secrets.setdefault(secret.of(str), []).append(file)
+        if "jobs" in workflow:
+            for job, entry in workflow["jobs"].items():
+                entry = dict(entry.items())
+                if "environment" in entry:
+                    environment = entry["environment"].of(str)
+                    environments.setdefault(environment, []).append(f"{file} job {job}")
+                    if "secrets" in entry:
+                        for secret in entry["secrets"].entries():
+                            environment_secrets.setdefault(environment, {}).setdefault(secret.of(str), []).append(
+                                f"{file} job {job}")
+    return secrets, environments, environment_secrets
 
-# Each secret of the repository, with the workflows that declare it.
-declared = {}
-for file, workflow in policy["workflows"].items():
-    for name in workflow.get("secrets", []):
-        declared.setdefault(name, []).append(file)
+def ruleset_in(file):
+    """What the command takes from a committed ruleset file: its path under
+    the root, its `name`, and whether it lets a deploy key through, which is
+    a bypass actor of `actor_type` `DeployKey`; `bypass_actors` may be absent."""
+    path = os.path.relpath(file, root)
+    try:
+        with open(file) as f:
+            content = parsed(f)
+    except OSError:
+        content = UNPARSED
+    ruleset = Part(content, source=path, unparsed="it is no JSON")
+    name = ruleset.field("name").of(str)
+    actors = dict(ruleset.items()).get("bypass_actors")
+    return path, name, actors is not None and "DeployKey" in [actor.field("actor_type").of(str)
+                                                              for actor in actors.entries()]
+
+# Whether the command can start, judged before anything is sent and before
+# check-governance.sh is started, in this order: the arguments, the name, the
+# bound, the address, the policy file, both switches, the committed rulesets.
+if len(arguments) != 2:
+    cannot_start("usage: preflight.sh <owner>/<repository> [root]")
+repo, root = arguments
+if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+    cannot_start(f"'{repo}' is no <owner>/<repository>")
+web = f"https://github.com/{repo}"
+if not re.fullmatch(r"[0-9]+", bound):
+    cannot_start(f"DHC_GOVERNANCE_MAX_WAIT is '{bound}', which is no whole number of seconds")
+max_wait = int(bound)  # the bound of one wait for the rate limit, in seconds
+# The address: https, or plain http to this machine alone, by name or by
+# number, with or without a port. Over plain http the token would travel
+# unprotected, and a proxy the environment names would get it.
+if not re.fullmatch(r"(?i)https://.+|http://(127\.0\.0\.1|localhost)(:[0-9]+)?", api):
+    cannot_start(f"DHC_GITHUB_API is '{api}', which is neither https nor this machine, "
+                 "so the token would travel unprotected")
+policy_file = os.path.join(root, "catalogue-policy.yaml")
+try:
+    with open(policy_file) as f:
+        policy = yaml.safe_load(f)
+except OSError:
+    cannot_start(f"no policy file at {policy_file}")
+except (yaml.YAMLError, ValueError, RecursionError):
+    policy = UNPARSED
+try:
+    # declared: each secret of the repository, with the workflows that declare it.
+    declared, environments, environment_secrets = declared_in(
+        Part(policy, source=policy_file, unparsed="it is no YAML"))
+    public, page = switch("public"), switch("page")
+    # The committed rulesets, in the order of their file names: they say
+    # whether a deploy key is let through, and each has a line further down.
+    committed = [ruleset_in(file) for file in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json")))]
+except Unread as why:
+    cannot_start(str(why))
+
+# Each secret of the repository: one read of the names GitHub holds.
 answer = get_with_token(f"repos/{repo}/actions/secrets?per_page=100")
 held, unread = taken(lambda: {s.field("name").of(str) for s in answer.field("secrets").entries()})
 for name, files in declared.items():
@@ -730,17 +893,6 @@ for name, files in declared.items():
         line("missing", thing, needs, "GitHub holds no secret of this name",
              f"set it at {web}/settings/secrets/actions")
 
-# Each declared environment, with the workflow and job that name it; a
-# secret such a job declares is a secret of its environment.
-environments = {}
-environment_secrets = {}  # environment -> secret -> the jobs that declare it
-for file, workflow in policy["workflows"].items():
-    for job, entry in workflow.get("jobs", {}).items():
-        if "environment" in entry:
-            environments.setdefault(entry["environment"], []).append(f"{file} job {job}")
-            for secret in entry.get("secrets", []):
-                environment_secrets.setdefault(entry["environment"], {}).setdefault(secret, []).append(
-                    f"{file} job {job}")
 # The repository, read without a token: public, each environment's rules
 # (the default branch), issues and the page's source need something from it.
 # When it gives no repository its reason is theirs, and neither a list of
@@ -834,18 +986,9 @@ for environment, secrets in environment_secrets.items():
             line("missing", thing, needs, "GitHub holds no secret of this name in that environment",
                  f"set it at {web}/settings/environments")
 
-# The committed rulesets, in the order of their file names: they say whether
-# a deploy key is let through, and each has a line of its own further down.
-committed = []  # (the file's path under the root, the ruleset)
-for path in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json"))):
-    with open(path) as f:
-        committed.append((os.path.relpath(path, root), json.load(f)))
-
 # The deploy keys, only when a committed ruleset lets a deploy key through:
 # asked is exactly one key with write access.
-through = list(dict.fromkeys(  # each name once, however many files hold it
-    ruleset["name"] for _, ruleset in committed
-    if any(actor["actor_type"] == "DeployKey" for actor in ruleset.get("bypass_actors", []))))
+through = list(dict.fromkeys(name for _, name, key in committed if key))  # each name once
 if through:
     answer = get_with_token(f"repos/{repo}/keys?per_page=100")
     writing, unread = taken(lambda: [key for key in answer.entries() if not key.field("read_only").of(bool)])
@@ -898,11 +1041,11 @@ reporting = ("private vulnerability reporting", "Req 9.2, register row M15")
 # name too: check-governance.sh keeps its committed files by name, so it
 # compares one file for each name, and its record does not say which.
 rulesets = []
-for path, ruleset in committed:
-    others = [other for other, twin in committed if twin["name"] == ruleset["name"] and other != path]
+for path, name, _ in committed:
+    others = [other for other, twin, _ in committed if twin == name and other != path]
     shared = (f"{' and '.join(others)} hold{'' if len(others) > 1 else 's'} the same name, "
               "and the governance check compares one file for each name") if others else None
-    rulesets.append((ruleset["name"], f"ruleset {ruleset['name']}", f"{path}; Req 9.8, register row M15", shared))
+    rulesets.append((name, f"ruleset {name}", f"{path}; Req 9.8, register row M15", shared))
 
 def governed(record):
     """The lines the record gives, each as the arguments of `line`. The whole
@@ -969,7 +1112,7 @@ for args in lines:
 # Public, only while release.public is true; the repository is the read
 # sent above without a token. A 404 is what GitHub answers there for a
 # repository it does not show, so it is a verdict for this line alone.
-if switch("public") == "true":
+if public:
     thing, needs = "public", "release.public: true; Req 2.21"
     private, unread = taken(lambda: repository.field("private").of(bool))
     if shown == 404:
@@ -995,7 +1138,7 @@ elif has_issues is False:
 
 # The page's source, only while release.page is true: asked is that GitHub
 # builds the page from a workflow.
-if switch("page") == "true":
+if page:
     thing, needs = "the page's source", "release.page: true; Req 6.61, register row M23"
     has_pages, unread = taken(lambda: repository.field("has_pages").of(bool))
     if unread:
