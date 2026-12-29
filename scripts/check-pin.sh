@@ -55,4 +55,11 @@ printf '%s\n' "$url"
 printf 'sha256 %s\n' "$got"
 printf 'published %s at %s\n' "$published" "$statement_url"
 echo "the statement comes from the same origin as the file: it shows a whole download, not who published it"
+
+# The line to record stands behind the comparison, so that no path reaches it
+# without an agreeing statement (Req 7.33).
+if [ "$got" != "$published" ]; then
+  err "$asset has sha256 $got, but its publisher states $published at $statement_url; do not record it (Req 7.33)"
+  exit 1
+fi
 printf '%s="%s"\n' "$pin" "$got"
