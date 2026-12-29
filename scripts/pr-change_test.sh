@@ -112,6 +112,36 @@ label="compare, an added line resolved differently by hand: exit 1, one line nam
   || fail "$label" "want rc=1, stdout: one line naming app.yaml" \
     "got rc=$RC, stdout:" "${OUT:-(nothing)}" "stderr: $ERR"
 
+# 3: the header names what happened to a file (Req 7.29). One branch adds a
+#    file, deletes one, changes the mode alone of one and renames one. A renamed
+#    file is one deletion and one addition; the files come in path order.
+fresh
+printf 'gone 1\ngone 2\n' > "$REPO/gone.txt"
+printf 'echo hi\n' > "$REPO/mode.sh"
+printf 'same content\n' > "$REPO/old-name.txt"
+commit "the merge base"
+git -C "$REPO" checkout -q -b feature
+printf 'new 1\nnew 2\n' > "$REPO/added.txt"
+rm "$REPO/gone.txt"
+chmod +x "$REPO/mode.sh"
+git -C "$REPO" mv old-name.txt new-name.txt
+commit "added, deleted, mode changed, renamed"
+run main feature
+want='added 000000 100644 added.txt
++new 1
++new 2
+deleted 100644 000000 gone.txt
+-gone 1
+-gone 2
+modified 100644 100755 mode.sh
+added 000000 100644 new-name.txt
++same content
+deleted 100644 000000 old-name.txt
+-same content'
+label="added, deleted, mode alone and renamed files: exit 0, each header names what happened"
+[ "$RC" -eq 0 ] && [ "$OUT" = "$want" ] && pass "$label" \
+  || fail "$label" "want rc=0, stdout:" "$want" "got rc=$RC, stdout:" "${OUT:-(nothing)}" "stderr: $ERR"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all pr-change tests passed"
