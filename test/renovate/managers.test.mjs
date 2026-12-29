@@ -1732,19 +1732,31 @@ check(
 // packageRules engine, with the update as the gomod manager reports it.
 {
   const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
-  const ginkgo = await applyPackageRules({
-    packageRules: config.packageRules,
-    manager: "gomod",
-    packageFile: "test/go.mod",
-    depType: "require",
-    datasource: "go",
-    depName: "github.com/onsi/ginkgo/v2",
-    packageName: "github.com/onsi/ginkgo/v2",
-    currentValue: "v2.34.0",
-    newValue: "v2.40.3",
-    updateType: "minor",
-  });
+  const testLibrary = (depName, currentValue, newValue, updateType) =>
+    applyPackageRules({
+      packageRules: config.packageRules,
+      manager: "gomod",
+      packageFile: "test/go.mod",
+      depType: "require",
+      datasource: "go",
+      depName,
+      packageName: depName,
+      currentValue,
+      newValue,
+      updateType,
+    });
+  const ginkgo = await testLibrary("github.com/onsi/ginkgo/v2", "v2.34.0", "v2.40.3", "minor");
   check("groups: a minor of ginkgo in test/go.mod lands in \"e2e test libraries\" (Req 3.21)", ginkgo.groupName === "e2e test libraries", `expected "e2e test libraries", got ${JSON.stringify(ginkgo.groupName)}`);
+
+  // A major waits behind the dashboard (Req 3.4) and does not hold the group.
+  // The gomega minor and the patch are the controls. v3.0.0 is made up.
+  const patch = await testLibrary("github.com/onsi/ginkgo/v2", "v2.34.0", "v2.34.1", "patch");
+  check("groups: a patch of ginkgo in test/go.mod lands in \"e2e test libraries\" (Req 3.22)", patch.groupName === "e2e test libraries", `expected "e2e test libraries", got ${JSON.stringify(patch.groupName)}`);
+  const gomega = await testLibrary("github.com/onsi/gomega", "v1.44.0", "v1.47.5", "minor");
+  check("groups: a minor of gomega in test/go.mod lands in \"e2e test libraries\" (Req 3.22)", gomega.groupName === "e2e test libraries", `expected "e2e test libraries", got ${JSON.stringify(gomega.groupName)}`);
+  const major = await testLibrary("github.com/onsi/ginkgo/v2", "v2.34.0", "v3.0.0", "major");
+  check("groups: a major of ginkgo in test/go.mod waits for dashboard approval (Req 3.4)", major.dependencyDashboardApproval === true, `expected true, got ${JSON.stringify(major.dependencyDashboardApproval)}`);
+  check("groups: a major of ginkgo in test/go.mod is not in \"e2e test libraries\" (Req 3.22)", major.groupName !== "e2e test libraries", `expected any group but "e2e test libraries", got ${JSON.stringify(major.groupName)}`);
 }
 
 if (failures > 0) {
