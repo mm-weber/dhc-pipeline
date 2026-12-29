@@ -526,6 +526,20 @@
       automerge: false,
     },
     {
+      // A gomod update can raise the go line of its go.mod, and lint-pins.sh
+      // holds each workflow go-version equal to that line, so the update's
+      // branch moves those lines too (Req 3.20). "update", not "branch": in
+      // the pinned Renovate a "branch" task is filled from the group's first
+      // upgrade only, so a group touching both modules would sync one of
+      // them. Allowlisted in renovate.yml.
+      matchManagers: ["gomod"],
+      postUpgradeTasks: {
+        commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"],
+        fileFilters: [".github/workflows/*.yml"],
+        executionMode: "update",
+      },
+    },
+    {
       // Req 3.11: a chart release reaching a chart is reviewed, never
       // automerged. Explicit, though no automerge rule reaches the helm
       // datasource: the scope is a requirement, and a default that happens
