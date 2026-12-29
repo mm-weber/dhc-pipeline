@@ -1813,6 +1813,26 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
   }
 }
 
+// --- the test libraries travel as one pull request (Req 3.21) ---
+// Which group a dependency lands in is asked of the pinned renovate's own
+// packageRules engine, with the update as the gomod manager reports it.
+{
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const ginkgo = await applyPackageRules({
+    packageRules: config.packageRules,
+    manager: "gomod",
+    packageFile: "test/go.mod",
+    depType: "require",
+    datasource: "go",
+    depName: "github.com/onsi/ginkgo/v2",
+    packageName: "github.com/onsi/ginkgo/v2",
+    currentValue: "v2.34.0",
+    newValue: "v2.40.3",
+    updateType: "minor",
+  });
+  check("groups: a minor of ginkgo in test/go.mod lands in \"e2e test libraries\" (Req 3.21)", ginkgo.groupName === "e2e test libraries", `expected "e2e test libraries", got ${JSON.stringify(ginkgo.groupName)}`);
+}
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);
