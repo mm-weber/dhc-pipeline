@@ -533,6 +533,10 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/install-tool_test.sh
 
+      - name: check-pin unit tests (Req 7.32, 7.33, 7.34)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/check-pin_test.sh
+
       - name: scanner-database filler unit tests (Req 6.55)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/fill-scanner-db_test.sh

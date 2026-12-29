@@ -43,6 +43,7 @@
 # line, versions are bare (the URLs add the v), and Renovate bumps only the
 # version — the sha256 stays behind, so a bump PR fails until a human records
 # the new digest. That friction is the design, not a defect.
+# To get the digest: scripts/check-pin.sh <tool> <version>.
 #
 # Seams, all defaulted for CI (same shape as install-scanners.sh; the test
 # suite cannot mint a fixture that hashes to a real release digest):

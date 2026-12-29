@@ -1574,13 +1574,56 @@ refresh is deliberately human (Req 7.5), because a checksum that updates
 itself verifies nothing (CVE-2026-33634 re-published bytes under
 already-adopted versions). To complete it:
 
-1. Fetch the release's official checksums file from the upstream project's
-   release page and pick the artifact the script names.
-2. Cross-check it against a second statement where one exists (release notes,
-   sigstore bundle).
-3. Edit the pin block in `scripts/install-scanners.sh` /
-   `scripts/install-tool.sh` on the PR branch, push, and let the unit tests
-   re-verify the install shape.
+1. Record the new checksum as [Recording a tool's checksum](#recording-a-tools-checksum)
+   says.
+2. Push to the PR branch and let the unit tests re-verify the install shape.
+
+#### Recording a tool's checksum
+
+A person records the value, no program.
+
+1. Run the command with the tool and the new version:
+   `scripts/check-pin.sh <tool> <version>`.
+2. Read the answer. There are three:
+   - **Agrees and signed** (exit 0, a `signature holds:` line that names the
+     signer): the file is what the publisher's checksum states, and the
+     signature holds for that signer.
+   - **Agrees and not signed** (exit 0, `the publisher signs nothing`): the
+     download is whole. Nothing shows who published it.
+   - **Not checked or refused** (exit 2 or 1, no line to record): see below.
+3. Copy the last line into the install script
+   (`scripts/install-scanners.sh` or `scripts/install-tool.sh`) on Renovate's
+   branch.
+
+A real run, `scripts/check-pin.sh kind 0.33.0`:
+
+```text
+https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+sha256 aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+published aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d at https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64.sha256sum
+the statement comes from the same origin as the file, and the publisher signs nothing: it shows a whole download, not who published it
+KIND_SHA256="aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d"
+```
+
+**A refusal** (exit 1) means the file and the publisher's checksum differ, or
+the signature does not hold. Do not record anything. Look at the release.
+**Not checked** (exit 2) means something could not be read or checked. It says
+nothing about the file either way: remove the cause and run it again.
+
+**What the command needs on `PATH`**: `curl`, `cosign` for the tools signed
+with Sigstore, and `gpg` for helm.
+
+**Sigstore's service**: `cosign` gets Sigstore's keys from that service. On a
+machine that does not reach it, `--trusted-root <file>` hands `cosign` those
+keys as a file (for ct, syft, crane, vexctl, trivy and grype). `cosign` cannot
+use the file for kyverno and for cosign itself, so those two can be checked only
+on a machine that reaches the service.
+
+**The limit**: a checksum from the same release does not prove the release is
+honest. Only a signature says more.
+
+A new pinned tool also needs a row in the publishers table of
+`check-pin.sh`; its test suite fails without it.
 
 Grafana corner case (register M11): when no public index carries a new release's build id
 yet (it has happened for several 13.x releases), the refresh *refuses by
@@ -4182,8 +4225,9 @@ documentation — each states what it enforces and why it exists.
 | `refresh-definition.sh` | `<dir>` | postUpgradeTask, from-source archetype: recompute checksum/vars/tags/ldflags from the bumped ref |
 | `refresh-grafana.sh` | `<dir>` | postUpgradeTask, repackage archetype: three-source build-id resolution, per-arch sha re-pin, existence-gated (ADR 0002) |
 | `verify-arch-pins.sh` | `<dir>` | Fetch + verify every per-arch pin against upstream's actual bytes (Req 1.3); a `cross-origin-checksum` definition with no per-arch url and pin fails by name instead of "nothing to verify" (review F6) |
-| `install-scanners.sh` | `[destdir]` | trivy + grype, exact version + recorded sha256, both verified before either installs (Req 7.5) |
-| `install-tool.sh` | `<kind\|kyverno\|helm\|ct\|syft\|crane\|vexctl\|cosign\|lychee> [destdir]` | One pinned, verified tool per call (deliberate sibling, not a generalisation) |
+| `install-scanners.sh` | `[destdir]`, or `--url <grype\|trivy> <version>` | trivy + grype, exact version + recorded sha256, both verified before either installs (Req 7.5). `--url` prints the address of that version's file and stops: nothing is downloaded or installed |
+| `install-tool.sh` | `<kind\|kyverno\|helm\|ct\|syft\|crane\|vexctl\|cosign\|lychee> [destdir]`, or `--url <tool> <version>` | One pinned, verified tool per call (deliberate sibling, not a generalisation). `--url` prints the address of that version's file and stops: nothing is downloaded or installed |
+| `check-pin.sh` | `[--trusted-root <file>] <tool> <version>` | Prints the sha256 of a pinned tool's file at that version beside the checksum its publisher states, checks the publisher's signature where there is one, and ends with the line to record ([how to](#recording-a-tools-checksum); Req 7.32 to 7.34). Exit 0: the file agrees with the statement (a tool whose publisher states no checksum also exits 0, with no line to record). Exit 1: it does not, or cosign or gpg refuses the signature. Exit 2: something could not be read or checked (file, statement, signature or signers' keys; no entry for the file; `cosign` or `gpg` missing), or the arguments or the tool's row in its publishers table are wrong. No line to record on exit 1 or 2. Changes no file: downloads go to a temporary directory that is removed |
 | `smoke.sh` | `<root> <definition> <image reference> <platform>` | The start every image of an active definition is put through once before it is published (Req 5.11, 5.12), called by `build.yml` on a pull request's linux/amd64 image and on every platform of a release: the check read from `smoke:` in `catalogue-policy.yaml` through `smoke_check` of `definition-lib.sh`, `${VERSION}` in its text replaced by the definition's `vars.VERSION`; the image started detached with no network, a read-only root filesystem and every capability dropped, under its own entrypoint unless the check names one; its output read until the text appears, the container stops or `SMOKE_LIMIT` seconds pass (60 when unset); the exit code not judged; the container removed whatever happened. Exit 0 with one `::notice title=smoke::` line quoting the output line that holds the text; exit 1 with one `::error title=smoke::` line naming the definition, the platform and the text expected, the container's output under it, each line behind `\| ` so none opens a workflow command (its first 10 and last 10 lines when it has more than 20); exit 2 for a usage error, a check `smoke_check` refuses, or an `image.yaml` without `vars.VERSION` |
 | `scan-image.sh` | `<ref> <definition> <vex-dir> <out.json> [--remote] [--platform P]` | The one Trivy invocation both arms call: compiled VEX + accepted-risk file and no suppression file or policy of Trivy's own (`--config ''`, `--ignore-policy ''`, an empty `--ignorefile` for a definition without exceptions; Req 6.70), `--show-suppressed`, refuses on a failed scan or a missing report (Req 2.8, 2.26) |
 | `convert-vuln-report.sh` | `<report.json> <out.json> [root]` | The one conversion of a scan report into the image's `cosign-vuln` attestation, for the release and the daily re-attestation: `trivy convert` with `--config ''`, `--ignorefile ''`, `--ignore-policy ''` and the policy's severities read from `root`, after `trivy-env-check.sh` (Req 6.70) |
@@ -4330,7 +4374,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | The same step, or "start every platform once, before it is scanned (Req 5.11, 5.12)" on main: `docker could not start <ref>, so it never printed '<text>'` | `docker run` itself refused: the reference does not resolve, or the platform cannot run on the runner | The lines under the error are docker's own. On main the digest stays pushed and untagged; fix the cause and run the release again |
 | `validate`, step "every active definition holds its smoke check (Req 5.13)": `::error file=catalogue-policy.yaml::lint-smoke: <name>: ...` | An active definition without a check under `smoke:`, a check left for a definition outside the active set, or a field holding a line break | Add the check (the walkthrough's step 5 says how to find it), or comment the stray one out where it stands with the date and the pull request |
 | Gate summary: *"Statements exist but suppressed nothing here"* | Inert VEX — wrong product purl, or a statement scoped to a tag this build is not | Copy the product identifier printed in the same summary; check the compile report's drop reasons |
-| `validate` fails on a scanner/tool bump PR: *"no sha256 pinned for …"* | By design — the hash refresh is the human half of the pin | Complete the pin from upstream's checksums file ([Handling Renovate PRs](#handling-renovate-prs)) |
+| `validate` fails on a scanner/tool bump PR: *"no sha256 pinned for …"* | By design — the hash refresh is the human half of the pin | Run `scripts/check-pin.sh <tool> <version>` and record its last line ([Recording a tool's checksum](#recording-a-tools-checksum)) |
 | `validate`, step "pin + definition lint against docs/CONVENTIONS.md (Req 1.6, 7.2, 7.4)": `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): floating reference '<ref>', pin by @sha256 digest (64 hex); only the frontend action form name/name@vN goes without one` | A `uses:` in the definition names an image without its digest, in block or flow style, for example `uses: golang:1.25-alpine`, `uses: library/golang:1.25-alpine` or `- {name: build, uses: dhi.io/golang:1.27}`. A Docker Hub short name is an image, not an action (review F5) | Pin the reference: `uses: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>`. An action is written `<name>/<name>@v<N>`, `go/build@v1` |
 | The same step: `::error file=image/<name>/image.yaml,line=<n>::pinning convention (docs/CONVENTIONS.md): vars: <KEY> holds the floating image reference '<ref>', pin by @sha256 digest (64 hex)` | A `vars:` value, top-level or under a build, is an image reference (a registry host with a dot, a path, a tag) without its digest, for example `GOLANG_REFERENCE: dhi.io/golang:1.27`; or a var named `*_REFERENCE` or `*_IMAGE` lacks a 64-hex digest whatever its value, for example `GOLANG_REFERENCE: golang:1.25-alpine`, `GOLANG_REFERENCE: dhi.io/golang` or `BUILDER_IMAGE: golang:1.25-alpine` (review F5) | Pin it as the `uses:` that reads it is pinned: `GOLANG_REFERENCE: dhi.io/golang:1.27.4-alpine3.23-dev@sha256:<64 hex>` |
 | The same step: `::error file=image/<name>/image.yaml::pinning convention (docs/CONVENTIONS.md): definition is not readable YAML, so its uses: values cannot be checked (<parser message>)` | PyYAML cannot parse the definition, for example a flow list followed by indented block items. Its `uses:`, `vars:`, `repositories:` and tarball checks did not run | Fix the YAML (`python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' image/<name>/image.yaml` shows the line), then run `scripts/lint-pins.sh` again |

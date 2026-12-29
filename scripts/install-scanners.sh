@@ -36,7 +36,8 @@
 # for the Renovate custom manager in renovate.json5 (Req 7.6): each
 # `# renovate:` comment must stay on the line DIRECTLY above its `*_VERSION=`,
 # because Renovate binds it positionally — one blank line in between and the
-# manager matches nothing, with no error.
+# manager matches nothing, with no error. To get a new digest:
+# scripts/check-pin.sh <grype|trivy> <version>.
 #
 # Nothing is installed until both artifacts have been fetched and verified. A
 # half-done install is worse than no install: the next step finds trivy on PATH
