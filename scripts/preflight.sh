@@ -25,6 +25,21 @@
 # script's record has exactly one line in every run that reaches the closing
 # line; the results say which runs do not.
 #
+# Names. The name of a secret and the name of an environment are compared
+# without regard to case, as GitHub takes them: a secret declared `Dhi_Token`
+# that GitHub holds as `DHI_TOKEN` is held. A line prints the name as the
+# policy file declares it; what is read for an environment, its list of
+# branches and its secrets, is asked under the name as GitHub holds it. Two
+# declarations that differ in case alone are one thing: one line under the
+# spelling that comes first in the policy file's order, workflow by workflow
+# and in each its `secrets` before its jobs, naming every workflow or job
+# that declares it; an environment's rules line and the lines of its secrets
+# follow its first spelling. Only the letters A to Z are folded: what GitHub
+# does with letters outside ASCII is not known here, so a sharp s is not `SS`
+# and a dotted capital I is not `i`, and such a name is held only in its
+# exact letters. The names of rulesets are compared exactly, as
+# `check-governance.sh` compares them.
+#
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
 # workflows that declare it in the policy file's order. `ok` when GitHub
@@ -810,6 +825,20 @@ def switch(name):
         cannot_start(f"scripts/release-policy.sh says neither true nor false for release.{name}; run it for the cause")
     return said == b"true"
 
+def folded(name):
+    """The name of a secret or of an environment as it is compared: the
+    letters A to Z as a to z, every other character as it is. GitHub takes
+    these names without regard to case; what it does with letters outside
+    ASCII is not known here, so none of them is folded: a wider folding could
+    call a name held that GitHub keeps apart from the one declared."""
+    return name.translate(str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"))
+
+def first_spelling(names, name):
+    """The spelling under which `names` holds this name already, case aside,
+    else the name itself: two declarations that differ in case alone are one
+    thing, under the spelling that comes first."""
+    return next((held for held in names if folded(held) == folded(name)), name)
+
 def declared_in(policy):
     """What the command takes from the policy file: each secret of the
     repository with the workflows that declare it; each declared environment
@@ -822,17 +851,17 @@ def declared_in(policy):
         workflow = dict(workflow.items())
         if "secrets" in workflow:
             for secret in workflow["secrets"].entries():
-                secrets.setdefault(secret.of(str), []).append(file)
+                secrets.setdefault(first_spelling(secrets, secret.of(str)), []).append(file)
         if "jobs" in workflow:
             for job, entry in workflow["jobs"].items():
                 entry = dict(entry.items())
                 if "environment" in entry:
-                    environment = entry["environment"].of(str)
+                    environment = first_spelling(environments, entry["environment"].of(str))
                     environments.setdefault(environment, []).append(f"{file} job {job}")
                     if "secrets" in entry:
+                        its = environment_secrets.setdefault(environment, {})
                         for secret in entry["secrets"].entries():
-                            environment_secrets.setdefault(environment, {}).setdefault(secret.of(str), []).append(
-                                f"{file} job {job}")
+                            its.setdefault(first_spelling(its, secret.of(str)), []).append(f"{file} job {job}")
     return secrets, environments, environment_secrets
 
 def ruleset_in(file):
@@ -891,12 +920,12 @@ except Unread as why:
 
 # Each secret of the repository: one read of the names GitHub holds.
 answer = get_with_token(f"repos/{repo}/actions/secrets?per_page=100")
-held, unread = taken(lambda: {s.field("name").of(str) for s in answer.field("secrets").entries()})
+held, unread = taken(lambda: {folded(s.field("name").of(str)) for s in answer.field("secrets").entries()})
 for name, files in declared.items():
     thing, needs = f"secret {name}", ", ".join(files)
     if unread:
         line("not read", thing, needs, unread)
-    elif name in held:
+    elif folded(name) in held:
         line("ok", thing, needs, "GitHub holds it")
     else:
         line("missing", thing, needs, "GitHub holds no secret of this name",
@@ -914,7 +943,8 @@ shown, repository = ask(f"repos/{repo}", (200,))
 # secrets, and nothing more is read for any of them. A 404 here is such a
 # failed read, never an absence.
 _, answer = ask(f"repos/{repo}/environments?per_page=100", (200,))
-there, unknown = taken(lambda: {e.field("name").of(str): e for e in answer.field("environments").entries()})
+there, unknown = taken(lambda: {folded(held): (held, e) for e in answer.field("environments").entries()
+                                for held in [e.field("name").of(str)]})
 # What an environment GitHub does not hold gives: its own line, its rules
 # line and the lines of its secrets all say this, and nothing is read for it.
 absent = ("GitHub holds no environment of this name", f"create it at {web}/settings/environments")
@@ -924,7 +954,7 @@ for name, jobs in environments.items():
     if unknown:
         line("not read", thing, needs, unknown)
         line("not read", rules, rows, unknown)
-    elif name in there:
+    elif folded(name) in there:
         line("ok", thing, needs, "GitHub holds it")
         # Its rules: what it serves, compared with the default branch alone,
         # its reviewers and its wait timer. Its entry says every branch,
@@ -933,7 +963,7 @@ for name, jobs in environments.items():
         # nothing is read for rules that cannot be judged.
         try:
             default = repository.field("default_branch").of(str)
-            entry = there[name]
+            held, entry = there[folded(name)]  # what is read for it is asked under the name as GitHub holds it
             branch_policy = entry.field("deployment_branch_policy")
             rule_list = entry.field("protection_rules").entries()
             reviewers = sum(len(rule.field("reviewers").entries()) for rule in rule_list
@@ -948,7 +978,7 @@ for name, jobs in environments.items():
             else:
                 # The list holds branches and tags alike, told apart by `type`
                 # alone; an entry without one is a branch.
-                _, answer = ask(f"repos/{repo}/environments/{name}/deployment-branch-policies?per_page=100",
+                _, answer = ask(f"repos/{repo}/environments/{held}/deployment-branch-policies?per_page=100",
                                 (200,))
                 listed = []
                 for policy_entry in answer.field("branch_policies").entries():
@@ -978,18 +1008,19 @@ for name, jobs in environments.items():
 # Each declared secret of an environment, after all environments: one read
 # of the names per environment GitHub holds that has one declared.
 for environment, secrets in environment_secrets.items():
-    exists = not unknown and environment in there
+    exists = not unknown and folded(environment) in there
     unread = unknown
     if exists:
-        answer = get_with_token(f"repos/{repo}/environments/{environment}/secrets?per_page=100")
-        names, unread = taken(lambda: {s.field("name").of(str) for s in answer.field("secrets").entries()})
+        held = there[folded(environment)][0]  # asked under the name as GitHub holds it
+        answer = get_with_token(f"repos/{repo}/environments/{held}/secrets?per_page=100")
+        names, unread = taken(lambda: {folded(s.field("name").of(str)) for s in answer.field("secrets").entries()})
     for secret, jobs in secrets.items():
         thing, needs = f"secret {secret} of environment {environment}", ", ".join(jobs)
         if unread:
             line("not read", thing, needs, unread)
         elif not exists:
             line("missing", thing, needs, *absent)
-        elif secret in names:
+        elif folded(secret) in names:
             line("ok", thing, needs, "GitHub holds it")
         else:
             line("missing", thing, needs, "GitHub holds no secret of this name in that environment",

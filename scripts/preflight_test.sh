@@ -3227,5 +3227,119 @@ run_from "$SB/stood-in"
 expect_no_start "the name alone, the root the command sits in without a policy file" "preflight: no policy file at $SB/bare/catalogue-policy.yaml"
 CMD=$PREFLIGHT; ARGS=(acme/cat "$ROOT")
 
+# 48: names without regard to case. The name of a secret and the name of an
+# environment are compared without regard to case, as the brief has GitHub
+# take them. A line prints the name as the policy file declares it. What is
+# read for an environment is asked under the name as GitHub holds it. Two
+# declarations that differ in case alone are one thing: one line, under the
+# spelling that comes first, naming every workflow or job that declares it.
+# The names of rulesets stay compared exactly, as check-governance.sh
+# compares them.
+#   Run 1, each name in another case than GitHub holds it. The policy file
+#   declares the repository's secret as `Dhi_Token` (GitHub: `DHI_TOKEN`)
+#   and the environment's secret as `Status_Data_Deploy_Key` (GitHub:
+#   `STATUS_DATA_DEPLOY_KEY`). It declares the environment `status-data`,
+#   which GitHub holds in this run as `Status-Data`: its entry in the list
+#   of environments is renamed, and its branch list and its secrets answer
+#   under that name alone. Every line is ok as in the base state, the two
+#   secrets printed as declared; the two reads go to the name as GitHub
+#   holds it and none to the declared one.
+#   Run 2, two declarations that differ in case alone. `DHI_TOKEN` in
+#   renovate.yml and `Dhi_Token` in build.yml: one line, `secret DHI_TOKEN`,
+#   with both workflows. `Status-Data` named by the job status-data and
+#   `status-data` by a job mirror below it: one line, `environment
+#   Status-Data`, with both jobs, one rules line and the secret's line
+#   under that spelling, and none under the second. GitHub holds
+#   `status-data` as in the base state, so the reads go there, once each.
+#   Run 3, slice 49: two jobs that name one environment in one spelling.
+#   One line for it that names both jobs, one rules line, and each job's
+#   secrets under that environment: the secret both declare has one line
+#   with both jobs, and the secret the second job alone declares, of which
+#   GitHub holds none, has its own line directly after it. One read of the
+#   branch list and one of the secrets.
+#   Run 4, a committed ruleset named `Main_Sec` where GitHub holds
+#   `main_sec`: not ok. The governance script finds no ruleset of that
+#   name, and the command takes its word: the committed one is missing,
+#   and the one GitHub holds has its line as a ruleset without a file.
+renamed() { # path other-path: the answers on file to that read, for either credential, stand under the other path alone from here on
+  local cred from to
+  for cred in anon token; do
+    from="$SB/github/$(key "$1").$cred.json"; to="$SB/github/$(key "$2").$cred.json"
+    [ -f "$from" ] || continue
+    jq --indent 1 --arg path "$2" '.path = $path' "$from" > "$to" && rm "$from" || die "case 48: the answer to $1 could not be laid under $2"
+  done
+}
+begin "48 names without regard to case"
+run
+BASE_OUT=$OUT
+HELD_BRANCHES="repos/acme/cat/environments/Status-Data/deployment-branch-policies"
+HELD_SECRETS="repos/acme/cat/environments/Status-Data/secrets"
+RULES_OK="it serves main alone, without reviewers or a wait timer"
+sed -e 's/DHI_TOKEN/Dhi_Token/g' -e 's/STATUS_DATA_DEPLOY_KEY/Status_Data_Deploy_Key/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+[ "$(grep -c 'Dhi_Token' "$ROOT/catalogue-policy.yaml")" -eq 2 ] && grep -q '\[Status_Data_Deploy_Key\]' "$ROOT/catalogue-policy.yaml" && ! grep -q 'DHI_TOKEN\|STATUS_DATA_DEPLOY_KEY' "$ROOT/catalogue-policy.yaml" \
+  || die "case 48: the policy file could not be changed to declare the two secrets in another case"
+for CRED in anon token; do
+  edit_answer "repos/acme/cat/environments" "$CRED" '.environments |= map(if .name == "status-data" then .name = "Status-Data" else . end)'
+done
+jq -e '[.body.environments[].name] == ["github-pages", "Status-Data"]' "$SB/github/$(key "repos/acme/cat/environments").anon.json" >/dev/null \
+  || die "case 48: the list of environments could not be changed to name Status-Data"
+renamed "$STATUS_BRANCHES" "$HELD_BRANCHES"
+renamed "$STATUS_SECRETS" "$HELD_SECRETS"
+run
+RUN="each name in another case than GitHub holds it"
+expect_line "$RUN: the repository's secret is ok, printed as declared" "ok        secret Dhi_Token (renovate.yml, build.yml): GitHub holds it"
+expect_line "$RUN: the environment is ok, printed as declared" "$STATUS_LINE"
+expect_line "$RUN: the environment's rules are ok" "$STATUS_RULES_LINE"
+expect_line "$RUN: the environment's secret is ok, printed as declared" "ok        secret Status_Data_Deploy_Key of environment status-data (rescan.yml job status-data): GitHub holds it"
+expect_read "$RUN: the branch list is asked under the name as GitHub holds it" "$HELD_BRANCHES?per_page=100" none
+expect_no_read "$RUN: no branch list is asked under the declared name" "$STATUS_BRANCHES"
+expect_read "$RUN: the environment's secrets are asked under the name as GitHub holds it" "$HELD_SECRETS?per_page=100" present
+expect_no_read "$RUN: no secrets are asked under the declared name" "$STATUS_SECRETS"
+WANT=$(sed -e 's/secret DHI_TOKEN (/secret Dhi_Token (/' -e 's/secret STATUS_DATA_DEPLOY_KEY of/secret Status_Data_Deploy_Key of/' <<<"$BASE_OUT")
+expect_output_of "$RUN: every other line as in the base state, none missing, result 0" "$WANT" 0
+base
+{ sed -e 's/^    secrets: \[DHI_USERNAME, DHI_TOKEN\]$/    secrets: [DHI_USERNAME, Dhi_Token]/' -e 's/^        environment: status-data$/        environment: Status-Data/' "$SB/base/root/catalogue-policy.yaml"
+  printf '%s\n' '      mirror:' '        environment: status-data'; } > "$ROOT/catalogue-policy.yaml"
+grep -qx '    secrets: \[DHI_USERNAME, Dhi_Token\]' "$ROOT/catalogue-policy.yaml" && grep -qx '        environment: Status-Data' "$ROOT/catalogue-policy.yaml" && grep -qx '        environment: status-data' "$ROOT/catalogue-policy.yaml" \
+  || die "case 48: the policy file could not be changed to declare a secret and an environment in two spellings"
+run
+RUN="two declarations that differ in case alone"
+expect_line "$RUN: one line for the secret, under the first spelling, naming both workflows" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it"
+expect_no_line "$RUN: no line for the secret under the second spelling" "secret Dhi_Token"
+expect_line "$RUN: one line for the environment, under the first spelling, naming both jobs" "ok        environment Status-Data (rescan.yml job status-data, rescan.yml job mirror): GitHub holds it"
+expect_line "$RUN: one rules line, under the first spelling" "ok        rules of environment Status-Data (register rows M23 and M36): $RULES_OK"
+expect_no_line "$RUN: no line for the environment under the second spelling" "environment status-data"
+expect_no_line "$RUN: no rules line under the second spelling" "rules of environment status-data"
+expect_line "$RUN: the environment's secret is ok, under the first spelling" "ok        secret STATUS_DATA_DEPLOY_KEY of environment Status-Data (rescan.yml job status-data): GitHub holds it"
+expect_read "$RUN: the branch list is asked once, under the name as GitHub holds it" "$STATUS_BRANCHES?per_page=100" none
+expect_read "$RUN: the environment's secrets are asked once, under the name as GitHub holds it" "$STATUS_SECRETS?per_page=100" present
+WANT=$(sed -e 's/^ok        environment status-data (rescan.yml job status-data)/ok        environment Status-Data (rescan.yml job status-data, rescan.yml job mirror)/' -e 's/environment status-data (/environment Status-Data (/' <<<"$BASE_OUT")
+expect_output_of "$RUN: every other line as in the base state, result 0" "$WANT" 0
+base
+{ cat "$SB/base/root/catalogue-policy.yaml"
+  printf '%s\n' '      mirror:' '        environment: status-data' '        secrets: [STATUS_DATA_DEPLOY_KEY, MIRROR_KEY]'; } > "$ROOT/catalogue-policy.yaml"
+[ "$(grep -cx '        environment: status-data' "$ROOT/catalogue-policy.yaml")" -eq 2 ] || die "case 48: the policy file could not be changed to name one environment by two jobs"
+run
+RUN="two jobs that name one environment"
+BOTH_JOBS="rescan.yml job status-data, rescan.yml job mirror"
+SHARED_SECRET_LINE="ok        secret STATUS_DATA_DEPLOY_KEY of environment status-data ($BOTH_JOBS): GitHub holds it"
+MIRROR_SECRET_LINE="missing   secret MIRROR_KEY of environment status-data (rescan.yml job mirror): GitHub holds no secret of this name in that environment; set it at https://github.com/acme/cat/settings/environments"
+expect_line "$RUN: one line for it, naming both, joined with a comma and a space" "ok        environment status-data ($BOTH_JOBS): GitHub holds it"
+expect_line "$RUN: one rules line" "$STATUS_RULES_LINE"
+expect_line "$RUN: the secret both jobs declare has one line, naming both" "$SHARED_SECRET_LINE"
+expect_line "$RUN: the secret the second job alone declares has its line" "$MIRROR_SECRET_LINE"
+expect_after "$RUN: that line stands directly after the first secret's" "$SHARED_SECRET_LINE" "$MIRROR_SECRET_LINE"
+expect_read "$RUN: the branch list read once" "$STATUS_BRANCHES?per_page=100" none
+expect_read "$RUN: the environment's secrets read once" "$STATUS_SECRETS?per_page=100" present
+expect_rc "$RUN: result 1" 1
+base
+jq --indent 1 '.name = "Main_Sec"' "$SB/base/root/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/main_sec.json" || die "case 48: the committed ruleset could not be renamed"
+run
+RUN="a committed ruleset Main_Sec where GitHub holds main_sec"
+expect_no_line "$RUN: no ok line for it" "ruleset Main_Sec" ok
+expect_line "$RUN: missing, GitHub holds none of this name" "missing   ruleset Main_Sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds none or several active rulesets of this name; import the file or delete all but one at https://github.com/acme/cat/settings/rules"
+expect_line "$RUN: the ruleset GitHub holds has its line as one without a committed file" "missing   ruleset main_sec (live, id 20716271; Req 9.8, register row M15): .github/rulesets/ holds no file for it; commit its export or delete it at https://github.com/acme/cat/settings/rules"
+expect_rc "$RUN: result 1" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

@@ -165,6 +165,14 @@ only header is the content type the description names.
   `x-accepted-github-permissions`. The body, a `message`, the address as
   `url` and a `documentation_url`, is made up after the kind GitHub sends
   with a redirect; the paths under `repositories/1296269` are made up too.
+- An environment GitHub holds in another case than the policy file declares
+  it: none was measured, the two on file are held as the sandbox declares
+  them. Run 1 of case 48 of the suite makes one up from the answers on file:
+  the entry `status-data` of the list of environments renamed to
+  `Status-Data`, and that environment's branch list and its secrets,
+  unchanged, under the paths with that name alone. That GitHub takes such
+  names without regard to case is the brief's word; no answer on file shows
+  it.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
