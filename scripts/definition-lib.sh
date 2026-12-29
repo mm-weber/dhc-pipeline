@@ -545,8 +545,9 @@ header_value() { # <name> <headers file> -> the last response's value for that h
   grep -i "^${1}:" "$2" | tail -n 1 | cut -d: -f2- | tr -d ' \r\n'
 }
 
-# github_attempt <url> <dir> -> one GET of GitHub's REST API as
-# RENOVATE_TOKEN, no retry: the caller decides what is tried again. The token
+# github_attempt <url> <dir> [curl args...] -> one request to GitHub's REST API
+# as RENOVATE_TOKEN, a GET unless the curl args say otherwise, no retry: the
+# caller decides what is tried again. The token
 # reaches curl on stdin (-H @-), written by printf, a shell builtin, so it is
 # in no argument list. The body goes to <dir>/body, the headers to
 # <dir>/headers. Sets:
@@ -556,14 +557,15 @@ header_value() { # <name> <headers file> -> the last response's value for that h
 #   GH_AFTER   the Retry-After header's value, else empty
 #   GH_LIMITED 1 for a 403 or 429 with x-ratelimit-remaining: 0 or a
 #              Retry-After header, else empty
-github_attempt() { # url, directory
+github_attempt() { # url, directory, curl args
   local url="$1" dir="$2" remaining=""
+  shift 2
   GH_CODE="" GH_REASON="" GH_AFTER="" GH_LIMITED=""
   rm -f "$dir/body" "$dir/headers"
   if ! GH_CODE=$(printf 'Authorization: Bearer %s\n' "$RENOVATE_TOKEN" \
       | curl -q -sS --max-time 60 -o "$dir/body" -D "$dir/headers" -w '%{http_code}' \
           -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
-          -H @- "$url" 2>"$dir/err"); then
+          -H @- "$@" "$url" 2>"$dir/err"); then
     GH_CODE=""
     GH_REASON=$(tr -d '\r' < "$dir/err" | grep . | tail -n 1)
     GH_REASON="${GH_REASON:-curl failed without a message}"

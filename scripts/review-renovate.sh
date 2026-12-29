@@ -15,9 +15,9 @@
 # commit; a person's approval is left alone (Req 3.19). A refused write or a
 # verdict file that cannot be read ends with exit 2.
 #
-# The token goes to curl on stdin (-H @-), never as an argument. A read is tried
-# again as definition-lib.sh sets it; a write is sent once, because a second
-# POST could write a second review.
+# Each request is definition-lib.sh's github_attempt, so the token goes to curl
+# on stdin, never as an argument. A read is tried again as definition-lib.sh sets
+# it; a write is sent once, because a second POST could write a second review.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -37,24 +37,18 @@ WORK=$(mktemp -d) || die "a temporary directory could not be created"
 trap 'rm -rf "$WORK"' EXIT
 API="https://api.github.com/repos/${REPO}/pulls/${NUMBER}"
 
-github() { # <url> [curl args...] -> the status on stdout; body and headers in $WORK
-  local url="$1"; shift
-  rm -f "$WORK/body" "$WORK/headers"
-  printf 'Authorization: Bearer %s\n' "$APPROVE_TOKEN" \
-    | curl -q -sS --max-time 60 -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' \
-        -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
-        -H @- "$@" "$url"
+github() { # <url> [curl args...] -> one request as APPROVE_TOKEN, GH_* set
+  RENOVATE_TOKEN="$APPROVE_TOKEN" github_attempt "$1" "$WORK" "${@:2}"
 }
 
 read_github() { # <url> -> the answer in $WORK/body, or exit 2
-  local code after rest attempt=1
+  local rest attempt=1
   while :; do
-    code=$(github "$1") && [ "$code" = 200 ] && return 0
-    after=""
-    [ ! -f "$WORK/headers" ] || after=$(header_value retry-after "$WORK/headers")
-    rest=$(retry_rest "$attempt" "$after") || die "$1: HTTP ${code}, after ${attempt} attempts"
+    github "$1"
+    [ "$GH_CODE" != 200 ] || return 0
+    rest=$(retry_rest "$attempt" "$GH_AFTER") || die "$1: ${GH_REASON}, after ${attempt} attempts"
     attempt=$((attempt + 1))
-    echo "retrying $1 in ${rest%%|*}s${rest#*|} (attempt ${attempt} of $(retry_total)): HTTP ${code}" >&2
+    echo "retrying $1 in ${rest%%|*}s${rest#*|} (attempt ${attempt} of $(retry_total)): ${GH_REASON}" >&2
     sleep "${rest%%|*}"
   done
 }
@@ -83,8 +77,8 @@ if [ "$verdict" = approve ]; then
     echo "review-renovate: pull request ${NUMBER} is already approved on ${head}"
     exit 0
   fi
-  code=$(github "$API/reviews" -X POST -d "$(jq -cn --arg h "$head" '{event: "APPROVE", commit_id: $h}')") \
-    && [ "$code" = 200 ] || die "pull request ${NUMBER}: the review was not written: HTTP ${code}"
+  github "$API/reviews" -X POST -d "$(jq -cn --arg h "$head" '{event: "APPROVE", commit_id: $h}')"
+  [ "$GH_CODE" = 200 ] || die "pull request ${NUMBER}: the review was not written: ${GH_REASON}"
   echo "review-renovate: pull request ${NUMBER} approved on ${head}"
   exit 0
 fi
@@ -95,10 +89,11 @@ message=$(jq -c '{message: (.reasons[0] | "not admitted: \(.file) line \(.line):
 failed=0
 while read -r id _; do
   [ -n "$id" ] || continue
-  if code=$(github "$API/reviews/${id}/dismissals" -X PUT -d "$message") && [ "$code" = 200 ]; then
+  github "$API/reviews/${id}/dismissals" -X PUT -d "$message"
+  if [ "$GH_CODE" = 200 ]; then
     echo "review-renovate: pull request ${NUMBER}: approval ${id} dismissed"
   else
-    printf '::error::review-renovate: pull request %s: approval %s still stands: HTTP %s\n' "$NUMBER" "$id" "$code" >&2
+    printf '::error::review-renovate: pull request %s: approval %s still stands: %s\n' "$NUMBER" "$id" "$GH_REASON" >&2
     failed=2
   fi
 done <<<"$own"
