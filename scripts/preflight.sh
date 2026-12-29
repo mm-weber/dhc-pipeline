@@ -290,9 +290,11 @@
 # except on the 404, which is its verdict; the other lines say on a 404 what
 # public says, that GitHub shows no such repository without a token, in place
 # of the status. An environment's own line and the lines of its secrets do
-# not need this read and stay as they are. Each line takes its own field of
-# the answer, so a field that is off (see `not read`) hits the lines that
-# take it and no other (one line, wrapped here):
+# not need this read and stay as they are. The line of the Dependabot alerts
+# takes this read's status and no field: it decides what a 404 on the alerts
+# read says (see there). Each line takes its own field of the answer, so a
+# field that is off (see `not read`) hits the lines that take it and no other
+# (one line, wrapped here):
 #
 #   not read  issues (Req 6.3: the rescan files each finding as an issue):
 #             GitHub shows no repository <owner>/<repository> without a
@@ -331,24 +333,32 @@
 #
 # Dependabot alerts, always, whatever the switches say: GitHub answers the
 # read `vulnerability-alerts` with a status. `ok` is the status 204, which
-# says they are on; `missing` is the status 404, which says they are off,
-# whatever its headers say, and then the line ends with the place where a
-# person switches them on (each is one line, wrapped here):
+# says they are on; `missing` is the status 404 for a repository GitHub shows
+# to anyone (below), which says they are off, whatever its headers say, and
+# then the line ends with the place where a person switches them on (each is
+# one line, wrapped here):
 #
 #   ok        Dependabot alerts (Req 3.14): they are on
 #   missing   Dependabot alerts (Req 3.14): they are off; switch them on at
 #             <web>/settings/security_analysis
 #
 # GitHub answers that read with 404 also for a repository the token does not
-# see. So where the read of the repository, sent without a token, was
+# see. So a 404 here is `missing` only where the read of the repository, sent
+# without a token, was answered 200: that repository GitHub shows to anyone,
+# the token's holder too, so the 404 says the alerts are off. The status of
+# that read alone is taken for this, nothing of its body. Where that read was
 # answered 404, a 404 here is no verdict and the line is `not read`, with no
-# place after it; a 204 there is `ok` as ever. Where the read of the
-# repository gave the repository, or failed in any other way than a 404, a
-# 404 here stays `missing` (one line, wrapped here):
+# place after it. Where that read gave no verdict of either kind (any other
+# status, as a 500, no answer, or a rate limit that could not be waited out),
+# a 404 here is no verdict either, in words of its own. A 204 is `ok`
+# whatever the read of the repository said (each is one line, wrapped here):
 #
 #   not read  Dependabot alerts (Req 3.14): GitHub answered 404 for a
 #             repository it does not show without a token: alerts are off,
 #             or the token does not see the repository
+#   not read  Dependabot alerts (Req 3.14): GitHub answered 404, and whether
+#             it shows the repository without a token was not read: alerts
+#             are off, or the token does not see the repository
 #
 # `not read`: a line is `ok` or `missing` only on an answer that says so.
 # Otherwise every line a read serves is `not read`, in its own place, with
@@ -1072,7 +1082,8 @@ for name, files in declared.items():
 # (the default branch), issues and the page's source need something from it.
 # When it gives no repository its reason is theirs, and neither a list of
 # branches nor the page is read; public alone has a verdict on a 404. Each
-# line takes its own field, so a field that is off hits that line alone.
+# line takes its own field, so a field that is off hits that line alone. The
+# alerts line, last, takes this read's status: what a 404 there says.
 shown, repository = ask_as_anyone(f"repos/{repo}")
 # Which environments GitHub holds is known from one read. When it gives no
 # verdict nothing is known about any of them: its reason is every
@@ -1339,20 +1350,26 @@ if page:
 # Dependabot alerts, always: GitHub answers this read with a status, 204
 # while they are on and 404 while they are off, whatever the headers say.
 # Any other answer is not the awaited one. It answers 404 also for a
-# repository the token does not see, so a 404 is no verdict where the
-# repository read, sent above without a token, was a 404 too.
+# repository the token does not see, so a 404 says they are off only where
+# the repository read, sent above without a token, was answered 200: that
+# repository GitHub shows to anyone. Its status alone is taken for that.
+# Where it was a 404 too, or anything else, a 404 here is no verdict.
 thing, needs = "Dependabot alerts", "Req 3.14"
 status, answer = read_with_token(f"repos/{repo}/vulnerability-alerts", (204, 404))
 if answer.unread:
     line("not read", thing, needs, answer.unread)
 elif status == 204:
     line("ok", thing, needs, "they are on")
+elif status == 404 and shown == 200:
+    line("missing", thing, needs, "they are off", f"switch them on at {web}/settings/security_analysis")
 elif status == 404 and shown == 404:
     line("not read", thing, needs,
          "GitHub answered 404 for a repository it does not show without a token: "
          "alerts are off, or the token does not see the repository")
 elif status == 404:
-    line("missing", thing, needs, "they are off", f"switch them on at {web}/settings/security_analysis")
+    line("not read", thing, needs,
+         "GitHub answered 404, and whether it shows the repository without a token was not read: "
+         "alerts are off, or the token does not see the repository")
 
 # The closing line, last: the lines above it counted by their state.
 print("preflight: " + ", ".join(f"{states.count(state)} {state}" for state in ("ok", "missing", "not read")))

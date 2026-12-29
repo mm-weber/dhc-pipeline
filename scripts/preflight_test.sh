@@ -3830,23 +3830,34 @@ expect_no_text "$RUN: no line says that GitHub shows no repository" out 'shows n
 #   not read  Dependabot alerts (Req 3.14): GitHub answered 404 for a
 #   repository it does not show without a token: alerts are off, or the
 #   token does not see the repository
-# (one line), never `missing` with the place to switch them on. Nothing
-# else changes: a 204 there is `ok`, a 404 where the repository read gave
-# the repository is `missing` as case 33 holds it, and every other answer
-# to the alerts read keeps its words.
+# (one line), never `missing` with the place to switch them on. Where the
+# repository read gave no verdict of either kind (a 500, no answer), a 404
+# on the alerts read is no verdict either (slice 65): whether GitHub shows
+# the repository is not known, so the line is
+#   not read  Dependabot alerts (Req 3.14): GitHub answered 404, and
+#   whether it shows the repository without a token was not read: alerts
+#   are off, or the token does not see the repository
+# (one line, no place after it). `missing` is said only where the
+# repository read gave the repository, as case 33 holds it. A 204 is `ok`
+# whatever the repository read said, and every other answer to the alerts
+# read keeps its words.
 #   Run 1, the repository read answered 404 (case 24's answer) and the
 #   alerts read answered 404 (case 33's answer): the new line in the alerts
 #   line's place, no ok line and no missing line for the alerts, the read
 #   sent once with the token; public stays missing, so the result is 1.
 #   Run 2, the same while `release.public` is false: no line for public,
 #   so no line at all is missing and the result is 2.
-#   Guards, none of them with a line in the new words:
+#   Guards, none of them with a line in the words of run 1:
 #   Run 3, the repository read 404 and the alerts on (the 204 on file): ok.
 #   Run 4, the repository read as on file and the alerts read 404: missing,
 #   as in case 33.
-#   Run 5, the repository read answered 500 and the alerts read 404:
-#   missing too, since a 500 does not say that GitHub shows no repository.
-#   Run 6, the repository read 404 and the alerts read refused (the 403 on
+#   Run 5, the repository read answered 500 and the alerts read 404: the
+#   line of slice 65, no ok line and no missing line for the alerts; public
+#   is not read there, so nothing is missing and the result is 2.
+#   Run 6, the repository read not answered and the alerts read 404: the
+#   same line, the same result.
+#   Run 7, a guard: the repository read answered 500 and the alerts on: ok.
+#   Run 8, the repository read 404 and the alerts read refused (the 403 on
 #   file, which names the permission): the words of case 35.
 [ -n "${ALERTS_OFF:-}" ] && [ -n "${ALERTS_REFUSED:-}" ] && [ -n "${NOT_SHOWN:-}" ] && [ -n "${NOT_PUBLIC:-}" ] && [ -n "${AS_JSON:-}" ] || die "case 62: a line or an answer of cases 24, 33, 35 or 58 is not there"
 begin "62 Dependabot alerts for a repository GitHub does not show"
@@ -3887,12 +3898,30 @@ run
 expect_line "$RUN: the alerts are missing, as in case 33" "$ALERTS_OFF"
 expect_no_text "$RUN: no line in the new words" out "$NEW_WORDS"
 base
+ALERTS_UNKNOWN="not read  Dependabot alerts (Req 3.14): GitHub answered 404, and whether it shows the repository without a token was not read: alerts are off, or the token does not see the repository"
+REPOSITORY_500='{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository", "status": "500"}'
 RUN="the repository read answered 500 and the alerts read 404"
-answer repos/acme/cat anon 500 '{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository", "status": "500"}' "$AS_JSON"
+answer repos/acme/cat anon 500 "$REPOSITORY_500" "$AS_JSON"
 answer "$ALERTS" token 404 "$ALERTS_404" "$AS_JSON"
 run
-expect_line "$RUN: the alerts are missing, a 500 is no 404" "$ALERTS_OFF"
-expect_no_text "$RUN: no line in the new words" out "$NEW_WORDS"
+expect_line "$RUN: the alerts are not read, whether GitHub shows the repository was not read" "$ALERTS_UNKNOWN"
+expect_neither "$RUN" "Dependabot alerts"
+expect_no_text "$RUN: no line in the words of run 1" out "$NEW_WORDS"
+expect_went_on "$RUN" 2
+base
+RUN="the repository read not answered and the alerts read 404"
+no_answer repos/acme/cat anon
+answer "$ALERTS" token 404 "$ALERTS_404" "$AS_JSON"
+run
+expect_line "$RUN: the alerts are not read, in the same words" "$ALERTS_UNKNOWN"
+expect_neither "$RUN" "Dependabot alerts"
+expect_no_text "$RUN: no line in the words of run 1" out "$NEW_WORDS"
+expect_went_on "$RUN" 2
+base
+RUN="the repository read answered 500 and the alerts on"
+answer repos/acme/cat anon 500 "$REPOSITORY_500" "$AS_JSON"
+run
+expect_line "$RUN: the alerts are ok, a 204 is a verdict whatever the repository read said" "$ALERTS_LINE"
 base
 RUN="the repository not shown and the alerts read refused"
 answer repos/acme/cat anon 404 "$NOT_SHOWN" "$AS_JSON"
