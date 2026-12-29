@@ -198,8 +198,9 @@ Validate holds the export to the checks and rule types `catalogue-policy.yaml`
 declares under `governance:` and to being active on the default branch
 (`scripts/lint-governance-policy.sh`, Req 9.8), so a gate dropped from the export and the live ruleset alike turns validate
 red; bypass actors and the values inside the rules, other than the strict
-up-to-date setting, are not checked there. `CODEOWNERS` names the maintainer
-per lane.
+up-to-date setting and `dismiss_stale_reviews_on_push`, are not checked there.
+An approval ends with the diff it was given for: a push that changes the diff
+dismisses it (Req 3.19). `CODEOWNERS` names the maintainer per lane.
 
 ## Reporting a vulnerability
 

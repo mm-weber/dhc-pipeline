@@ -1092,7 +1092,7 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
   (GitHub's export format) keeps requiring every check and rule type that
   `catalogue-policy.yaml` declares under `governance:`, with the strict
-  up-to-date setting on, and stays switched on for the default branch
+  up-to-date setting and `dismiss_stale_reviews_on_push` on (Req 3.19), and stays switched on for the default branch
   (`enforcement` `active`, `target` `branch`, `~DEFAULT_BRANCH` in
   `conditions.ref_name.include` and not in its `exclude`); every declared
   check is a job name in a workflow; validate fails naming what the export
@@ -1107,7 +1107,7 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   conditions and the values inside its rules equal to the live ruleset; it
   cannot see bypass actors, which anonymous reads withhold, so nothing
   compares them. No declaration covers bypass actors or the values inside
-  the rules other than the strict setting: a change to either in the export
+  the rules other than these two settings: a change to either in the export
   and the live ruleset alike stays green, and only review catches it.
   Check: `scripts/lint-governance-policy.sh`; Check: `scripts/check-governance.sh`.
 - `CODEOWNERS` names the maintainer per lane (Req 9.10), and

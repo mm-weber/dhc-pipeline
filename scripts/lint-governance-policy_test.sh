@@ -12,7 +12,8 @@
 #   required_rules:   the rule types the export carries
 # The lint fails by name, exit 1, one '::error::lint-governance-policy: ...'
 # line per finding, when the export lacks a declared check, lacks a declared
-# rule type, has strict_required_status_checks_policy not true, when a
+# rule type, has strict_required_status_checks_policy or
+# dismiss_stale_reviews_on_push not true, when a
 # declared check is no job 'name:' in any .github/workflows/*.yml or *.yaml,
 # when the ruleset name differs, or when catalogue-policy.yaml has no
 # governance key. It fails by name too unless the export is switched on for
@@ -27,7 +28,7 @@
 # ruleset name that is no string. Exit 2 on usage.
 #
 # Known limits (F32), not covered: bypass_actors; the values inside rules
-# other than the strict setting; a gate dropped from both the declaration and
+# other than these two settings; a gate dropped from both the declaration and
 # the export in one PR (only review catches that); job names in reusable
 # (workflow_call) or non-pull_request workflows count as job names all the
 # same.
@@ -143,7 +144,8 @@ EOF
   "conditions": {"ref_name": {"exclude": [], "include": ["~DEFAULT_BRANCH"]}},
   "rules": [
     {"type": "non_fast_forward"},
-    {"type": "pull_request", "parameters": {"required_approving_review_count": 1}},
+    {"type": "pull_request", "parameters": {"required_approving_review_count": 1,
+      "dismiss_stale_reviews_on_push": true}},
     {"type": "required_linear_history"},
     {"type": "required_status_checks", "parameters": {
       "strict_required_status_checks_policy": true,
@@ -263,6 +265,14 @@ fresh
 export_edit 'rule(d, "pull_request").setdefault("parameters", {})["dismiss_stale_reviews_on_push"] = True'
 run_lint
 expect "dismiss stale reviews true passes" 0 "$RC" "$OUT"
+
+# 6c: the pull_request rule gone fails naming the rule, never with a traceback
+fresh
+export_edit 'd["rules"] = [r for r in d["rules"] if r["type"] != "pull_request"]'
+run_lint
+expect "a missing pull request rule fails by name" 1 "$RC" "$OUT" \
+  "$E" "main_sec.json carries no pull_request rule" "governance.required_rules"
+refute "a missing pull request rule gives no traceback" "$OUT" "Traceback"
 
 # 7: a declared check that is no job name in any workflow fails by name, even
 #    when the export requires it too (a typo copied to both places)

@@ -8,7 +8,9 @@ review, linear history, signed commits and squash merges.
 
 What the export must keep requiring is declared under `governance:` in
 `catalogue-policy.yaml`: the seven check names (each a job `name:` in a
-workflow), the seven rule types and, implied, the strict up-to-date setting.
+workflow), the seven rule types and, implied, two settings: the strict
+up-to-date one and `dismiss_stale_reviews_on_push`, so that an approval ends
+with the diff it was given for (Req 3.19).
 Validate holds the export to it (`scripts/lint-governance-policy.sh`, Req
 9.8, finding F32); extra checks or rules in the export are allowed. Example:
 deleting `build gate` from `main_sec.json` turns validate red with
