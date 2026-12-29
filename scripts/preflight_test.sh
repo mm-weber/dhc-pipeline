@@ -1880,5 +1880,123 @@ expect_line_like "$RUN: the first environment is not read, with the error's text
 UNANSWERED=$(sed -nE "s/$NO_ANSWER/\1/p" <<<"$OUT" | head -1) # that reason as the run printed it; the other four lines must carry the same
 expect_environments_unread "$RUN" "${UNANSWERED:-(the run printed no such reason)}"
 
+# 24: the repository read is not answered with the repository. That read,
+# `GET /repos/acme/cat` without a token, serves four kinds of line: public
+# (`private`), each environment's rules (`default_branch`), issues
+# (`has_issues`) and the page's source (`has_pages`). When it gives no
+# repository, the lines that need something from it are `not read` and
+# carry that read's reason, each in its line's place, never ok and never
+# missing: the rules line of every environment GitHub holds (the default
+# branch is not known; the environment's own line stays ok, and so does the
+# line of its secret), issues, the page's source. No environment's list of
+# branches and no page are asked for, since nothing could be judged from
+# them. The read is sent once, the run goes on to its closing line without
+# a traceback, and every other line is judged as ever.
+# Run 1, the read answered 404, which is what GitHub answers without a token
+# for a repository it does not show: public is `missing`, with the place,
+# and the result is 1. No 404 of this read was measured; the body is the
+# basic error GitHub's description names for it, in the shape of the
+# measured 404 on file (pages.anon.json), with this read's documentation
+# address.
+# Run 2, the read answered 500 with a message (made up, as in cases 38 and
+# 42): no verdict on public either, so its line is `not read` with the same
+# reason, and the result is 2.
+# Run 3, no answer: the same lines say `no answer from GitHub (...)`, all
+# with one and the same text in the parentheses, which is Python's and is
+# not pinned; result 2.
+# Run 4, the 404 while `release.public` is false: no line for public in any
+# state, the other four lines not read, and so the result is 2.
+# Run 5, a 200 that says `private` true. GitHub does not send this without
+# a token, but an answer that says so is believed: public is `missing` and
+# says that GitHub says the repository is private. Everything else that
+# read serves is in the answer, so the rules, issues and the page are ok as
+# in the base state, and the result is 1.
+expect_repository_unread() { # run reason result [public line]: what the runs of case 24 with no repository in the answer assert; the four lines that hang on that read carry the reason, and the public line, where the run has one, stands in its place
+  local run=$1 public=${4:-}
+  local pages_rules="not read  rules of environment github-pages (register rows M23 and M36): $2"
+  local status_rules="not read  rules of environment status-data (register rows M23 and M36): $2"
+  local issues="not read  issues (Req 6.3: the rescan files each finding as an issue): $2"
+  local page="not read  the page's source (release.page: true; Req 6.61, register row M23): $2"
+  expect_line "$run: the first environment's rules are not read, with that read's reason" "$pages_rules"
+  expect_line "$run: the second environment's rules are not read" "$status_rules"
+  expect_line "$run: issues are not read" "$issues"
+  expect_line "$run: the page's source is not read" "$page"
+  expect_line "$run: the first environment's own line stays ok" "$PAGES_LINE"
+  expect_line "$run: the second environment's own line stays ok" "$STATUS_LINE"
+  expect_after "$run: the first environment's rules line stands directly after its own line" "$PAGES_LINE" "$pages_rules"
+  expect_after "$run: the second environment's line follows directly" "$pages_rules" "$STATUS_LINE"
+  expect_after "$run: the second environment's rules line stands directly after its own line" "$STATUS_LINE" "$status_rules"
+  expect_after "$run: the environment's secret follows directly, ok" "$status_rules" "$STATUS_SECRET_LINE"
+  if [ -n "$public" ]; then
+    expect_after "$run: the public line stands directly after the last ruleset's line" "$WRITER_LINE" "$public"
+    expect_after "$run: the issues line stands directly after the public line" "$public" "$issues"
+  else
+    expect_no_line "$run: no line for public, in any state" "public"
+    expect_after "$run: the issues line stands directly after the last ruleset's line" "$WRITER_LINE" "$issues"
+  fi
+  expect_after "$run: the page's line stands directly after the issues line" "$issues" "$page"
+  expect_after "$run: Dependabot alerts follow directly, ok" "$page" "$ALERTS_LINE"
+  expect_neither "$run" "rules of environment github-pages" "rules of environment status-data" "issues" "the page's source"
+  expect_no_read "$run: no request to the first environment's list of branches" "$PAGES_BRANCHES"
+  expect_no_read "$run: no request to the second environment's list of branches" "$STATUS_BRANCHES"
+  expect_no_read "$run: no request to the page" "$PAGES"
+  expect_read "$run: the repository read sent once, without a token" "repos/acme/cat" none
+  expect_went_on "$run" "$3"
+}
+begin "24 the repository read gives no repository"
+RUN="a 404"
+NOT_SHOWN='{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository", "status": "404"}'
+NOT_PUBLIC="missing   public (release.public: true; Req 2.21): GitHub shows no repository acme/cat without a token, so it is private or the name is wrong; change it at https://github.com/acme/cat/settings"
+answer repos/acme/cat anon 404 "$NOT_SHOWN" 'content-type: application/json; charset=utf-8'
+run
+expect_line "$RUN: public is missing, GitHub shows no such repository without a token, with the place" "$NOT_PUBLIC"
+expect_no_line "$RUN: no ok line for public" "public" ok
+expect_repository_unread "$RUN" "GitHub answered 404 (Not Found)" 1 "$NOT_PUBLIC"
+for STILL in "ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it" \
+  "$STATUS_SECRET_LINE" "$KEYS_LINE" "$REPORTING_LINE" "$MAIN_SEC_LINE" "$WRITER_LINE" "$ALERTS_LINE"; do
+  THING=${STILL#ok        }
+  expect_line "$RUN: still ok: ${THING%% (*}" "$STILL"
+done
+base
+RUN="a 500 with a message"
+PUBLIC_UNREAD="not read  public (release.public: true; Req 2.21): GitHub answered 500 (Server Error)"
+answer repos/acme/cat anon 500 '{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository", "status": "500"}' 'content-type: application/json; charset=utf-8'
+run
+expect_line "$RUN: public is not read, with that read's reason" "$PUBLIC_UNREAD"
+expect_neither "$RUN" "public"
+expect_repository_unread "$RUN" "GitHub answered 500 (Server Error)" 2 "$PUBLIC_UNREAD"
+base
+RUN="no answer"
+NO_ANSWER='^not read  issues \(Req 6\.3: the rescan files each finding as an issue\): (no answer from GitHub \(.+\))$'
+no_answer repos/acme/cat anon
+run
+expect_line_like "$RUN: issues are not read, with the error's text in parentheses" "$NO_ANSWER"
+UNANSWERED=$(sed -nE "s/$NO_ANSWER/\1/p" <<<"$OUT" | head -1) # that reason as the run printed it; the other lines must carry the same
+PUBLIC_UNREAD="not read  public (release.public: true; Req 2.21): ${UNANSWERED:-(the run printed no such reason)}"
+expect_line "$RUN: public is not read, with the same reason" "$PUBLIC_UNREAD"
+expect_neither "$RUN" "public"
+expect_repository_unread "$RUN" "${UNANSWERED:-(the run printed no such reason)}" 2 "$PUBLIC_UNREAD"
+base
+RUN="a 404 while release.public is false"
+sed 's/^  public: true$/  public: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qx '  public: false' "$ROOT/catalogue-policy.yaml" || die "case 24: the policy file's public switch could not be turned"
+answer repos/acme/cat anon 404 "$NOT_SHOWN" 'content-type: application/json; charset=utf-8'
+run
+expect_repository_unread "$RUN" "GitHub answered 404 (Not Found)" 2
+base
+RUN="a 200 that says private"
+SAID_PRIVATE="missing   public (release.public: true; Req 2.21): GitHub says the repository is private; change it at https://github.com/acme/cat/settings"
+edit_answer repos/acme/cat anon '.private = true | .visibility = "private"'
+run
+expect_line "$RUN: public is missing, GitHub says the repository is private, with the place" "$SAID_PRIVATE"
+expect_no_line "$RUN: no ok line for public" "public" ok
+expect_after "$RUN: the public line stands directly after the last ruleset's line" "$WRITER_LINE" "$SAID_PRIVATE"
+expect_after "$RUN: the issues line follows directly, ok" "$SAID_PRIVATE" "$ISSUES_LINE"
+expect_line "$RUN: the first environment's rules are ok, as in the base state" "$PAGES_RULES_LINE"
+expect_line "$RUN: the second environment's rules are ok" "$STATUS_RULES_LINE"
+expect_line "$RUN: the page's source is ok" "$PAGE_LINE"
+expect_read "$RUN: the repository read sent once, without a token" "repos/acme/cat" none
+expect_went_on "$RUN" 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

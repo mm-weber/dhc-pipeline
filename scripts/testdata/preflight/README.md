@@ -110,6 +110,15 @@ only header is the content type the description names.
   measured 404 on file (`pages.anon.json`: `message`, `documentation_url`,
   `status`) with the documentation address the description names for this
   read.
+- A repository read that gives no repository (a 404, a 500, no answer) and
+  one that says `private` true: none was measured, the repository is public
+  and the read is sent without a token. The description names a 404 for
+  that read, a basic error without an example. Case 24 of the suite writes
+  these answers itself: the 404 has the body's shape of the measured 404 on
+  file (`pages.anon.json`) with the documentation address the description
+  names for this read; the 500's text is made up, as in case 38; the
+  private repository is the measured answer on file (`repo.anon.json`) with
+  `private` turned to true and `visibility` to `private`.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one

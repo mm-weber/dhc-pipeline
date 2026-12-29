@@ -183,11 +183,31 @@
 # `release-policy.sh`, the script beside the command, once, as
 # `release-policy.sh <root> public`; it prints `true` or `false`, and the
 # command never reads the key from the policy file itself. The repository is
-# the read sent anyway, without a token: `ok` when its `private` is false.
-# While the switch is not `true` there is no line; a repository whose
-# `private` is not false has no line yet:
+# the read sent anyway, without a token: `ok` when its `private` is false;
+# `missing` when it is true, and `missing` when the read is answered 404,
+# which is what GitHub answers without a token for a repository it does not
+# show. Both end with the place where a person changes it. While the switch
+# is not `true` there is no line (each is one line, wrapped here):
 #
 #   ok        public (release.public: true; Req 2.21): the repository is public
+#   missing   public (release.public: true; Req 2.21): GitHub says the
+#             repository is private; change it at <web>/settings
+#   missing   public (release.public: true; Req 2.21): GitHub shows no
+#             repository <owner>/<repository> without a token, so it is
+#             private or the name is wrong; change it at <web>/settings
+#
+# The read of the repository serves more than that line: each environment's
+# rules need its default branch, issues its `has_issues`, the page's source
+# its `has_pages`. When it gives no repository (a 404, any other answer than
+# the awaited 200, or no answer; see `not read` below), those lines are
+# `not read` with that read's reason, each in its own place, and neither a
+# list of branches nor the page is read. Public is `not read` with them,
+# except on the 404, which is its verdict. An environment's own line and the
+# lines of its secrets do not need this read and stay as they are (one line,
+# wrapped here):
+#
+#   not read  issues (Req 6.3: the rescan files each finding as an issue):
+#             GitHub answered 404 (Not Found)
 #
 # Issues, always, whatever the switches say, from `has_issues` of the same
 # read of the repository: `ok` when it is true; `missing` when it is false,
@@ -232,10 +252,12 @@
 #
 # `not read`: a line is `ok` or `missing` only on an answer that says so.
 # Otherwise every line a read serves is `not read`, in its own place, with
-# the reason and no place after it, and the run goes on. This holds for the
-# reads with the token, for an environment's list of branches, which serves
-# its rules line, and for the read of the environments, which serves the
-# lines of every environment. The reasons:
+# the reason and no place after it, and the run goes on. This holds for
+# every read the command sends: the reads with the token, an environment's
+# list of branches, which serves its rules line, the read of the
+# environments, which serves the lines of every environment, and the read of
+# the repository, which serves each environment's rules, public, issues and
+# the page's source. The reasons:
 #
 # - No token is given, GH_TOKEN absent or empty: none of the reads with the
 #   token is sent, and no request carries an `Authorization` header.
@@ -264,14 +286,18 @@
 #             (<urlopen error [Errno 111] Connection refused>)
 #
 # The closing line, last: the lines above it counted by their state. A run
-# that a Python error ends (see the results below) has no closing line:
+# that a Python error ends (see below, after the results) has no closing
+# line:
 #
 #   preflight: 16 ok, 0 missing, 0 not read
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
-# when none is `missing` and at least one is `not read`. One read has no
-# `not read` line yet, the repository, on which other lines hang: an error
-# status or no answer there ends the run with a Python error.
+# when none is `missing` and at least one is `not read`. No answer GitHub
+# gives to a read, and no read left without an answer, ends the run: each
+# gives its lines. What still ends the run with a Python error, and without
+# a closing line: an answer with the awaited status whose body has another
+# shape than awaited (no JSON, or without a field the command reads), and a
+# record of the governance script that is absent or cannot be read.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
@@ -343,19 +369,12 @@ def read(path, token=None):
             body = None
         return e.code, e.headers, body
 
-def get(path):
-    """The body of one read without the token on which other lines hang, the
-    repository. An error status has no line and ends the run."""
-    status, _, body = read(path)
-    if not 200 <= status < 300:
-        raise RuntimeError(f"{path}: GitHub answered with the status {status}, which has no line")
-    return body
-
 def ask(path, awaited, token=None):
     """One read and what it gave: the status and the body of an awaited answer,
-    and None; or None, None and why the lines this read serves are not read.
-    The status decides first: the permission header alone says nothing,
-    answers that are fine carry it too."""
+    and None; or the status, None and why the lines this read serves are not
+    read, the status None too where no answer came. The status decides first:
+    the permission header alone says nothing, answers that are fine carry it
+    too."""
     try:
         status, headers, body = read(path, token)
     except (OSError, http.client.HTTPException) as e:
@@ -365,13 +384,13 @@ def ask(path, awaited, token=None):
         return status, body, None
     permission = headers.get("X-Accepted-GitHub-Permissions")
     if permission:
-        return None, None, f"GitHub answered {status} and asks for the permission {permission}"
+        return status, None, f"GitHub answered {status} and asks for the permission {permission}"
     # The message only from a body that is a JSON object and holds one as a
     # text; any other body gives the status alone.
     message = body.get("message") if isinstance(body, dict) else None
     if isinstance(message, str):
-        return None, None, f"GitHub answered {status} ({message})"
-    return None, None, f"GitHub answered {status}"
+        return status, None, f"GitHub answered {status} ({message})"
+    return status, None, f"GitHub answered {status}"
 
 def read_with_token(path, awaited):
     """One read with the token, in the one place that sends such a read, and
@@ -444,8 +463,13 @@ for file, workflow in policy["workflows"].items():
             for secret in entry.get("secrets", []):
                 environment_secrets.setdefault(entry["environment"], {}).setdefault(secret, []).append(
                     f"{file} job {job}")
-repository = get(f"repos/{repo}")
-default = repository["default_branch"]
+# The repository, read without a token: public, each environment's rules
+# (the default branch), issues and the page's source need something from it.
+# When it gives no repository its reason is theirs, and neither a list of
+# branches nor the page is read; public alone has a verdict on a 404.
+shown, repository, unshown = ask(f"repos/{repo}", (200,))
+if not unshown:
+    default = repository["default_branch"]
 # Which environments GitHub holds is known from one read. When it gives no
 # verdict nothing is known about any of them: its reason is every
 # environment's, on its own line, its rules line and the lines of its
@@ -465,6 +489,10 @@ for name, jobs in environments.items():
         line("not read", rules, rows, unknown)
     elif name in there:
         line("ok", thing, needs, "GitHub holds it")
+        if unshown:
+            # The default branch is not known, so the rules are not judged.
+            line("not read", rules, rows, unshown)
+            continue
         # Its rules: what it serves, compared with the default branch alone,
         # its reviewers and its wait timer. Its entry says every branch,
         # protected branches or a list of its own; that list is read only
@@ -596,13 +624,26 @@ for live in record["live_only"]:
          ".github/rulesets/ holds no file for it", f"commit its export or delete it at {web}/settings/rules")
 
 # Public, only while release.public is true; the repository is the read
-# sent above without a token.
-if switch("public") == "true" and repository["private"] is False:
-    line("ok", "public", "release.public: true; Req 2.21", "the repository is public")
+# sent above without a token. A 404 is what GitHub answers there for a
+# repository it does not show, so it is a verdict for this line alone.
+if switch("public") == "true":
+    thing, needs = "public", "release.public: true; Req 2.21"
+    if shown == 404:
+        line("missing", thing, needs,
+             f"GitHub shows no repository {repo} without a token, so it is private or the name is wrong",
+             f"change it at {web}/settings")
+    elif unshown:
+        line("not read", thing, needs, unshown)
+    elif repository["private"] is False:
+        line("ok", thing, needs, "the repository is public")
+    elif repository["private"] is True:
+        line("missing", thing, needs, "GitHub says the repository is private", f"change it at {web}/settings")
 
 # Issues, always, from the same read of the repository.
 thing, needs = "issues", "Req 6.3: the rescan files each finding as an issue"
-if repository["has_issues"] is True:
+if unshown:
+    line("not read", thing, needs, unshown)
+elif repository["has_issues"] is True:
     line("ok", thing, needs, "they are on")
 elif repository["has_issues"] is False:
     line("missing", thing, needs, "they are off", f"switch them on at {web}/settings")
@@ -611,7 +652,9 @@ elif repository["has_issues"] is False:
 # builds the page from a workflow.
 if switch("page") == "true":
     thing, needs = "the page's source", "release.page: true; Req 6.61, register row M23"
-    if repository["has_pages"] is False:
+    if unshown:
+        line("not read", thing, needs, unshown)
+    elif repository["has_pages"] is False:
         # No page whose source could be asked: the page read is not sent.
         line("missing", thing, needs, 'GitHub holds no page, asked is "GitHub Actions"',
              f"set it at {web}/settings/pages")
