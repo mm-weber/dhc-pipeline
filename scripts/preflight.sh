@@ -510,7 +510,10 @@
 #   lets stand in a path as that environment, and where it has one its
 #   `secrets`, a list of texts. `secrets`, `jobs` and `environment` may be
 #   absent. A value JSON has no word for is named by its kind, as
-#   `"date 2024-01-01"`.
+#   `"date 2024-01-01"`, and so is a key that is such a value, as in
+#   `{"date 2024-01-01":"x"}` for a key written `2024-01-01`; a key that is a
+#   number, true, false or null stands as JSON words it. A value that cannot
+#   be put into words at all is said to be one, behind its path.
 # - A switch: `release-policy.sh` cannot be run or prints neither `true` nor
 #   `false`; `release.public` is asked first, then `release.page`, both after
 #   the policy file is taken. The script's own line on its standard error is
@@ -568,7 +571,7 @@
 # lines, Python itself ends the run, with its `BrokenPipeError` message and
 # the result 120 (one line, wrapped here):
 #
-#   preflight: stopped by an error of its own (ValueError, line 180 of its
+#   preflight: stopped by an error of its own (ValueError, line 201 of its
 #   Python part); its text is withheld, since it could hold the token, and no
 #   line above is a verdict
 #
@@ -708,6 +711,23 @@ class Unread(Exception):
 
 UNPARSED = object()  # in place of what does not parse: an answer's body, a file
 
+def kind_and_value(other):
+    """The words for a value JSON has no word for, which a YAML file can
+    hold: its kind and its value, as `date 2024-01-01`."""
+    return f"{type(other).__name__} {other}"
+
+def keys_worded(value):
+    """`value` with every key JSON cannot word put into those words, in the
+    objects and lists below it too. JSON words a key that is a text, a
+    number, true, false or null itself; any other, as the date YAML reads
+    from a key written `2024-01-01`, it refuses, the whole value with it."""
+    if isinstance(value, dict):
+        return {key if isinstance(key, (str, int, float, type(None))) else kind_and_value(key): keys_worded(inner)
+                for key, inner in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [keys_worded(inner) for inner in value]
+    return value
+
 class Part:
     """A part of an answer's body and its path in the answer, as `secrets[0]`;
     the body itself has the empty path. Whatever a line needs comes out of an
@@ -727,13 +747,17 @@ class Part:
         """Unread, for a source that has not the awaited shape: `what`, or
         without it this part's path and its value as compact JSON. A YAML
         file can hold what JSON has no word for: a date, say, is named by its
-        kind, and a value that holds itself, built with an anchor, as such."""
+        kind, where it is a value and where it is a key, and a value that
+        holds itself, built with an anchor, as such. Whatever else stands in
+        the way of wording a value, the line still names the path: this must
+        never end in an error of the command's own."""
         if what is None:
             try:
-                value = json.dumps(self.value, separators=(",", ":"),
-                                   default=lambda other: f"{type(other).__name__} {other}")
+                value = json.dumps(keys_worded(self.value), separators=(",", ":"), default=kind_and_value)
             except (ValueError, RecursionError):
                 value = "a value that holds itself"
+            except Exception:
+                value = "a value that cannot be put into words"
             what = f"{self.path} is {value}"
         return Unread(f"{self.source} has not the awaited shape ({what})")
 

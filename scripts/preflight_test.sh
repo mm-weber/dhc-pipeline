@@ -3012,7 +3012,7 @@ expect_unstarted() { # state: the stand-in check-governance.sh beside the copy o
 }
 policy() { # sed-script line: the policy file is the base state's changed by that script; the line must then stand in it
   sed "$1" "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
-  grep -qxF -- "$2" "$ROOT/catalogue-policy.yaml" || die "case 45: the policy file could not be changed to hold: $2"
+  grep -qxF -- "$2" "$ROOT/catalogue-policy.yaml" || die "policy: the policy file could not be changed to hold: $2"
 }
 begin "45 the command cannot start"
 run
@@ -4109,6 +4109,44 @@ BY_SCRIPTS=$(grep ' token=absent ' "$NOTED" 2>/dev/null)
 [ -z "$BY_SCRIPTS" ] && pass "$CASE: $RUN: no planted module was imported by a Python part that runs without the token" \
   || fail "$CASE: $RUN: no planted module was imported by a Python part that runs without the token" "noted by such parts, a line for each import (its name, the arguments of the Python part):" "$BY_SCRIPTS" "everything noted in this run:" "$(cat "$NOTED")"
 ARGS=(acme/cat "$ROOT")
+
+# 68: a value whose key is no text, in the line of a policy file that has
+# not the awaited shape (review of pull request #633). YAML reads a key
+# written as `2024-01-01` as a date. Where a mapping with such a key stands
+# in the place of a value of another kind, the command says what it found
+# there, as for every other value that is not the awaited one (case 45):
+#   preflight: <root>/catalogue-policy.yaml has not the awaited shape (...)
+# on standard error, nothing on standard output, no request, result 3. It
+# does not end with the line for an error of its own, which a key that is
+# no text brought about while the value was put into words. How the key is
+# worded between the brackets is not pinned. The line names the place, as
+# the first word there, and holds the date as written, `2024-01-01`, so a
+# person finds the key in the file.
+#   Run 1, a job's `environment:` is a mapping with such a key, where a
+#   name is awaited.
+#   Run 2, a workflow's `secrets:` is a mapping with such a key, where a
+#   list is awaited.
+expect_shape_with_date() { # run place: the last run could not start, and its one line is that of a policy file that has not the awaited shape, names that place first between the brackets and holds the date as written; four assertions
+  local head="preflight: $ROOT/catalogue-policy.yaml has not the awaited shape ($2 "
+  [ "$(wc -l < "$SB/stderr")" -eq 1 ] && [ "${ERR#"$head"}" != "$ERR" ] && [ "${ERR%")"}" != "$ERR" ] && [ -z "$OUT" ] && [ "$RC" -eq 3 ] \
+    && pass "$CASE: $1: standard error is the one line of a policy file that has not the awaited shape, with the place; standard output is empty, result 3" \
+    || fail "$CASE: $1: standard error is the one line of a policy file that has not the awaited shape, with the place; standard output is empty, result 3" "wanted on standard error one line that begins:" "$head" "and ends with a closing bracket" "standard error:" "${ERR:-(nothing)}" "standard output:" "${OUT:-(nothing)}" "result: $RC"
+  grep -qF -- '2024-01-01' <<<"$ERR" && pass "$CASE: $1: the line holds the date as written, 2024-01-01" \
+    || fail "$CASE: $1: the line holds the date as written, 2024-01-01" "standard error:" "${ERR:-(nothing)}"
+  expect_no_text "$1: no line for an error of the command's own, and no TypeError" err 'error of its own|TypeError'
+  [ ! -s "$LOG" ] && pass "$CASE: $1: no request sent" \
+    || fail "$CASE: $1: no request sent" "the requests of the run:" "$(logged)"
+}
+begin "68 a key that is no text, in the line of a policy file of another shape"
+RUN="under a job's environment, a key that YAML reads as a calendar day"
+policy 's/^        environment: github-pages$/        environment:\n          2024-01-01: x/' '          2024-01-01: x'
+run
+expect_shape_with_date "$RUN" "workflows.rescan.yml.jobs.page.environment"
+base
+RUN="under a workflow's secrets, a key that YAML reads as a calendar day"
+policy 's/^    secrets: \[DHI_USERNAME, DHI_TOKEN\]$/    secrets:\n      2024-01-01: x/' '      2024-01-01: x'
+run
+expect_shape_with_date "$RUN" "workflows.build.yml.secrets"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
