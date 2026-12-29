@@ -500,7 +500,13 @@
 #   and with nothing behind that, capitals read as small letters. Over plain
 #   http the token would travel unprotected, and a proxy the environment
 #   names would get it.
-# - No policy file: `<root>/catalogue-policy.yaml` cannot be opened.
+# - No policy file: `<root>/catalogue-policy.yaml` is not there, which is
+#   also so where the root is itself a file.
+# - The policy file is there and cannot be read: the system does not let the
+#   command open or read it, as a folder of that name or a file without the
+#   permission to read. The line names the file and gives the system's own
+#   reason between brackets, as `Is a directory`, and nothing else of the
+#   error: no number and no path a second time.
 # - The policy file has not the awaited shape, said as for an answer (see
 #   `not read`): `it is no YAML`, `it is no YAML object`, or the path and
 #   what is off there. Taken are `workflows`, an object by file name, each
@@ -518,6 +524,11 @@
 #   `false`; `release.public` is asked first, then `release.page`, both after
 #   the policy file is taken. The script's own line on its standard error is
 #   not passed on.
+# - A committed ruleset file cannot be read: said in the same words, the file
+#   named by its path under the root. A link among those files that points
+#   nowhere is such a file, with the reason `No such file or directory`. The
+#   files are taken in the order of their names, and the first that cannot be
+#   read or has not the awaited shape ends the run.
 # - A committed ruleset file has not the awaited shape, the file named by its
 #   path under the root: `it is no JSON`, `it is no JSON object`, or the path
 #   and what is off there. Taken are `name`, a text, and `bypass_actors`,
@@ -545,10 +556,13 @@
 #   preflight: DHC_GITHUB_API is 'http://example.invalid', which is neither
 #   https nor this machine, so the token would travel unprotected
 #   preflight: no policy file at <root>/catalogue-policy.yaml
+#   preflight: <root>/catalogue-policy.yaml cannot be read (Is a directory)
 #   preflight: <root>/catalogue-policy.yaml has not the awaited shape
 #   (workflows.rescan.yml.jobs.page.environment is 5)
 #   preflight: scripts/release-policy.sh says neither true nor false for
 #   release.public; run it for the cause
+#   preflight: .github/rulesets/main_sec.json cannot be read (Permission
+#   denied)
 #   preflight: .github/rulesets/main_sec.json has not the awaited shape (name
 #   is absent)
 #   preflight: the token in GH_TOKEN holds a character no token holds (a line
@@ -1056,16 +1070,25 @@ def declared_in(policy):
                             its.setdefault(first_spelling(its, secret.of(str)), []).append(f"{file} job {job}")
     return secrets, environments, environment_secrets
 
+def cannot_be_read(file, error):
+    """The words for a file the system does not let the command open or
+    read: the file as the command names it and the system's own reason, the
+    error's `strerror`, as `Is a directory`. Never the error's whole text,
+    which holds a number and the path once more."""
+    return f"{file} cannot be read ({error.strerror})"
+
 def ruleset_in(file):
     """What the command takes from a committed ruleset file: its path under
     the root, its `name`, and whether it lets a deploy key through, which is
-    a bypass actor of `actor_type` `DeployKey`; `bypass_actors` may be absent."""
+    a bypass actor of `actor_type` `DeployKey`; `bypass_actors` may be absent.
+    A file that cannot be opened or read is Unread in the words for that,
+    and nothing is said of its shape, which nobody saw."""
     path = os.path.relpath(file, root)
     try:
         with open(file) as f:
             content = parsed(f)
-    except OSError:
-        content = UNPARSED
+    except OSError as e:
+        raise Unread(cannot_be_read(path, e))
     ruleset = Part(content, source=path, unparsed="it is no JSON")
     name = ruleset.field("name").of(str)
     actors = dict(ruleset.items()).get("bypass_actors")
@@ -1106,8 +1129,12 @@ policy_file = os.path.join(root, "catalogue-policy.yaml")
 try:
     with open(policy_file) as f:
         policy = yaml.safe_load(f)
-except OSError:
+except (FileNotFoundError, NotADirectoryError):
+    # It is not there: no file of that name, or the root is no folder.
     cannot_start(f"no policy file at {policy_file}")
+except OSError as e:
+    # It is there and the system does not let the command open or read it.
+    cannot_start(cannot_be_read(policy_file, e))
 except (yaml.YAMLError, ValueError, RecursionError):
     policy = UNPARSED
 try:

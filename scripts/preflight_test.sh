@@ -4148,5 +4148,47 @@ policy 's/^    secrets: \[DHI_USERNAME, DHI_TOKEN\]$/    secrets:\n      2024-01
 run
 expect_shape_with_date "$RUN" "workflows.build.yml.secrets"
 
+# 69: a file that is there and cannot be opened (review of pull request
+# #633). The command opens two kinds of file under the root: the policy file
+# and every committed ruleset file. Where the system refuses to open one of
+# them, the command cannot start and its one line on standard error names
+# the file and gives the system's own reason between brackets, the words the
+# system has for that kind of error, here
+#   (Is a directory)
+# and not the error's whole text, which holds a number and the path once
+# more. Standard output is empty, no request is sent and the result is 3, as
+# for every state in which the command cannot start (case 45). The line says
+# neither that the file has not the awaited shape, which nobody saw, nor
+# that there is no policy file, which is there. The words between the file
+# and the reason are not pinned. A folder stands in the file's place in both
+# runs: root cannot open that either, who reads a file that withholds the
+# permission to read.
+#   Run 1, a folder named x.json among the committed ruleset files.
+#   Run 2, a folder named catalogue-policy.yaml in the policy file's place.
+# What stays as it is, case 45 holds: a policy file that is not there, also
+# under a root that is a file, reads `no policy file at <path>`, and a
+# ruleset file that is read and is no JSON reads `it is no JSON`.
+FOLDER_REASON=$(python3 -c 'import errno, os; print(os.strerror(errno.EISDIR))')
+[ -n "$FOLDER_REASON" ] || die "case 69: the system's words for a folder opened as a file could not be asked"
+expect_not_opened() { # run file: the last run could not start, and its one line names that file and gives the system's reason between brackets; it says neither what is said today nor the error's whole text; four assertions
+  [ "$(wc -l < "$SB/stderr")" -eq 1 ] && [ "${ERR#"preflight: "}" != "$ERR" ] && grep -qF -- "$2" <<<"$ERR" && grep -qF -- "($FOLDER_REASON)" <<<"$ERR" && [ -z "$OUT" ] && [ "$RC" -eq 3 ] \
+    && pass "$CASE: $1: standard error is one line that names the file and gives the system's reason between brackets; standard output is empty, result 3" \
+    || fail "$CASE: $1: standard error is one line that names the file and gives the system's reason between brackets; standard output is empty, result 3" "wanted on standard error one line that begins:" "preflight: " "names the file:" "$2" "and holds the system's reason:" "($FOLDER_REASON)" "standard error:" "${ERR:-(nothing)}" "standard output:" "${OUT:-(nothing)}" "result: $RC"
+  expect_no_text "$1: the line says neither that a file has not the awaited shape nor that there is no policy file" err 'has not the awaited shape|it is no JSON|it is no YAML|no policy file'
+  expect_no_text "$1: not the error's whole text, and no line for an error of the command's own" err 'Errno|IsADirectoryError|error of its own'
+  [ ! -s "$LOG" ] && pass "$CASE: $1: no request sent" \
+    || fail "$CASE: $1: no request sent" "the requests of the run:" "$(logged)"
+}
+begin "69 a file that is there and cannot be opened"
+RUN="a folder named x.json among the committed ruleset files"
+mkdir "$ROOT/.github/rulesets/x.json" || die "case 69: the folder could not be laid out"
+run
+expect_not_opened "$RUN" ".github/rulesets/x.json"
+base
+RUN="a folder in the policy file's place"
+rm "$ROOT/catalogue-policy.yaml" && mkdir "$ROOT/catalogue-policy.yaml" || die "case 69: the folder could not be laid out"
+run
+expect_not_opened "$RUN" "$ROOT/catalogue-policy.yaml"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
