@@ -9,7 +9,9 @@
 # the end.
 #
 # --trusted-root hands cosign Sigstore's keys as a file, for a machine that does
-# not reach the service cosign otherwise gets them from.
+# not reach the service cosign otherwise gets them from. cosign takes that file
+# for the newer bundle format alone, the kinds bundle: and record: below; for
+# the others it is left out, and a check that could not be made says so.
 #
 # The file's address comes from the tool's install script (--url), so an
 # address has one home.
@@ -31,8 +33,7 @@ set -euo pipefail
 #                  signature
 #   bundle:<name>  over the checksum statement; <name> is a Sigstore bundle, one
 #                  file with the certificate, the signature and the log entry
-#   old-bundle:<name>  the same in cosign's own older format, which cosign does
-#                  not check with --trusted-root
+#   old-bundle:<name>  the same in cosign's own older format
 #   record:<name>@<owner/repo>  over a build record, a signed note of which build
 #                  made which files, each with its sha256; <name> is a Sigstore
 #                  bundle. The signer is a generator that many repositories
@@ -154,7 +155,10 @@ published=$(awk -v a="$asset" '$2 == a || $2 == "*" a { print $1; exit }' "$work
 [ -n "$published" ] || undecided "published checksum: not read: $statement_url holds no entry for $asset"
 
 printf 'published %s at %s\n' "$published" "$statement_url"
-echo "the statement comes from the same origin as the file: it shows a whole download, not who published it"
+# The same line says where no signature follows.
+unsigned=""
+[ "$signature" != "-" ] || unsigned=", and the publisher signs nothing"
+echo "the statement comes from the same origin as the file$unsigned: it shows a whole download, not who published it"
 
 fetch_signature() { # address, where to put it
   if ! read_origin "$1" > "$2"; then
@@ -171,11 +175,19 @@ refused() { # who refuses what, and why
 # One function per kind of signature that cosign checks. Each fetches the
 # signature and sets what is signed (its name and its bytes), cosign's command
 # for it and the options that hand it over.
+# cosign refuses --trusted-root outside the newer bundle format, whoever signed.
+without_trusted_root() { # what the signature comes as
+  if [ ${#trusted[@]} -gt 0 ]; then
+    trusted=()
+    unhelped="; --trusted-root does not help here: cosign cannot use that file with $1"
+  fi
+}
 cert_signature() { # name
   fetch_signature "${url%/*}/$1.pem" "$work/pem"
   fetch_signature "${url%/*}/$1.sig" "$work/sig"
   signed="$asset" signed_file="$work/file"
   evidence=(verify-blob --certificate "$work/pem" --signature "$work/sig")
+  without_trusted_root "a certificate and a signature file"
 }
 bundle_signature() { # name
   fetch_signature "${url%/*}/$1" "$work/bundle"
@@ -186,11 +198,7 @@ old_bundle_signature() { # name
   fetch_signature "${url%/*}/$1" "$work/bundle"
   signed="$statement" signed_file="$work/statement"
   evidence=(verify-blob --bundle "$work/bundle")
-  # cosign refuses this format together with a trusted root, whoever signed.
-  if [ ${#trusted[@]} -gt 0 ]; then
-    trusted=()
-    unhelped="; --trusted-root does not help here: cosign cannot use that file with the older bundle format of $1"
-  fi
+  without_trusted_root "the older bundle format of $1"
 }
 record_signature() { # name@owner/repo
   local repository="${1##*@}"
