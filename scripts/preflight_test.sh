@@ -1553,8 +1553,8 @@ expect_rc "the page read refused: result 2" 2
 # five reads that need it are not sent: the stand-in would answer four of
 # them with the 401 on file and the page read with its 404, and the command
 # must not ask. The seven lines those reads serve are `not read` and say
-# why, `no token given (GH_TOKEN) and GitHub asks for one here`; none of
-# them is ok and none missing. What GitHub answers to anyone is read and
+# why, `no token given (GH_TOKEN or GITHUB_TOKEN) and GitHub asks for one
+# here`; none of them is ok and none missing. What GitHub answers to anyone is read and
 # judged as ever: the other nine lines are ok. The run goes on to its
 # closing line, and the result is 2.
 # Run 1, neither GH_TOKEN nor GITHUB_TOKEN in the command's environment.
@@ -1568,7 +1568,7 @@ expect_rc "the page read refused: result 2" 2
 # GITHUB_TOKEN as the token's second name is case 46's matter and stays
 # unset here.
 begin "36 no token at all"
-NO_TOKEN="no token given (GH_TOKEN) and GitHub asks for one here"
+NO_TOKEN="no token given (GH_TOKEN or GITHUB_TOKEN) and GitHub asks for one here"
 DHI_USERNAME_UNREAD="not read  secret DHI_USERNAME (renovate.yml, build.yml): $NO_TOKEN"
 DHI_TOKEN_UNREAD="not read  secret DHI_TOKEN (renovate.yml, build.yml): $NO_TOKEN"
 RENOVATE_TOKEN_UNREAD="not read  secret RENOVATE_TOKEN (renovate.yml): $NO_TOKEN"
@@ -3114,6 +3114,68 @@ run DHC_GITHUB_API=https://127.0.0.1:1 no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
 expect_no_text "$RUN: standard error says nothing about the address" err 'DHC_GITHUB_API'
 expect_went_on "$RUN: where nothing listens the run goes to its end" 2
 CMD=$PREFLIGHT
+
+# 46: the token's second name. The token is that of GH_TOKEN; where GH_TOKEN
+# is absent or empty it is that of GITHUB_TOKEN, and an empty one counts as
+# none. Each run is compared with a run of this case's own: the base state
+# with the token as GH_TOKEN alone, or the run with neither name.
+#   Run 1, GH_TOKEN absent and GITHUB_TOKEN the token: each of the five
+#   reads that need a token goes out once with it, and the output is the
+#   base state's, result 0.
+#   Run 2, GH_TOKEN empty and GITHUB_TOKEN the token: the same.
+#   Run 3, both set and different: GH_TOKEN wins. The five reads carry the
+#   suite's token. A request with the other one would stand in the log as
+#   `auth=other`, and there is none. The other token is made up as the
+#   suite's is, and its text is in no output.
+#   Run 4, neither name: no token. Case 36 holds that run in full; here its
+#   first line is held with its reason, and its output is kept.
+#   Run 5, both names set and empty: the output of run 4, none of the five
+#   reads sent, no Authorization header on any request, result 2.
+# The suite's token is in no output of any run: `run` holds that. The
+# scripts the command runs get neither name, whichever holds the token:
+# that is case 54's.
+OTHER_TOKEN="tok-preflight-other-1111" # made up; it stands in GITHUB_TOKEN where GH_TOKEN must win
+TOKEN_READS=("$SECRETS?per_page=100" "$STATUS_SECRETS?per_page=100" "repos/acme/cat/keys?per_page=100" "$PAGES" "$ALERTS")
+expect_token_reads() { # label: each of the five reads that need a token went out once in the last run, as written and with the suite's token, and its path was read in no other way
+  local read off=""
+  for read in "${TOKEN_READS[@]}"; do
+    [ "$(grep -cxF -- "GET /$read auth=present" "$LOG")" -eq 1 ] && [ "$(reads "$read")" -eq 1 ] || off="$off /$read"
+  done
+  [ -z "$off" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted one request with the token to each of the five; not so for:$off" "all requests of the run:" "$(logged)"
+}
+expect_output_of() { # label output result: standard output is that one, of an earlier run of this case, and the result is that one
+  [ "$OUT" = "$2" ] && [ "$RC" -eq "$3" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted the result $3 and on standard output:" "$2" "result: $RC" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+}
+begin "46 GITHUB_TOKEN where GH_TOKEN gives no token"
+run
+BASE_OUT=$OUT
+run env -u GH_TOKEN GITHUB_TOKEN="$TOKEN"
+expect_token_reads "GH_TOKEN absent, GITHUB_TOKEN set: the five token reads go out with that token"
+expect_output_of "GH_TOKEN absent, GITHUB_TOKEN set: the base state's output, result 0" "$BASE_OUT" 0
+run GH_TOKEN= GITHUB_TOKEN="$TOKEN"
+expect_token_reads "GH_TOKEN empty, GITHUB_TOKEN set: the five token reads go out with that token"
+expect_output_of "GH_TOKEN empty, GITHUB_TOKEN set: the base state's output, result 0" "$BASE_OUT" 0
+run GITHUB_TOKEN="$OTHER_TOKEN"
+expect_token_reads "both set and different: the five token reads go out with the token of GH_TOKEN"
+OTHERS=$(grep -E ' auth=other( |$)' "$LOG")
+[ -z "$OTHERS" ] && pass "$CASE: both set and different: no request carries the token of GITHUB_TOKEN" \
+  || fail "$CASE: both set and different: no request carries the token of GITHUB_TOKEN" "these carried an Authorization header that is not the token of GH_TOKEN:" "$OTHERS"
+expect_output_of "both set and different: the base state's output, result 0" "$BASE_OUT" 0
+grep -qF -- "$OTHER_TOKEN" "$SB/stdout" "$SB/stderr" \
+  && fail "$CASE: both set and different: the output does not hold the text of GITHUB_TOKEN" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}" \
+  || pass "$CASE: both set and different: the output does not hold the text of GITHUB_TOKEN"
+run env -u GH_TOKEN -u GITHUB_TOKEN
+NONE_OUT=$OUT
+expect_line "neither name: the first secret is not read, no token given" "$DHI_USERNAME_UNREAD"
+run GH_TOKEN= GITHUB_TOKEN=
+expect_output_of "both empty: the output of the run with neither name, result 2" "$NONE_OUT" 2
+SENT=""
+for READ in "${TOKEN_READS[@]}"; do [ "$(reads "$READ")" -eq 0 ] || SENT="$SENT /${READ%%\?*}"; done
+[ -z "$SENT" ] && pass "$CASE: both empty: none of the five token reads is sent" \
+  || fail "$CASE: both empty: none of the five token reads is sent" "sent:$SENT" "all requests of the run:" "$(logged)"
+expect_no_auth "both empty: no request of the run carries an Authorization header"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

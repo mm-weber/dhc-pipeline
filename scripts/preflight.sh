@@ -319,8 +319,9 @@
 # the page's source. What the governance script reads has its two reasons
 # with its lines above. The reasons of the command's own reads:
 #
-# - No token is given, GH_TOKEN absent or empty: none of the reads with the
-#   token is sent, and no request carries an `Authorization` header.
+# - No token is given, GH_TOKEN and GITHUB_TOKEN both absent or empty: none
+#   of the reads with the token is sent, and no request carries an
+#   `Authorization` header.
 # - GitHub answers with a status of the redirects' class, 300 to 399; a 301,
 #   302, 303, 307 or 308 names another address in its `Location` header. No
 #   redirect is followed, on no read, with or without the token: nothing is
@@ -354,7 +355,7 @@
 # (each is one line, wrapped here)
 #
 #   not read  secret DHI_TOKEN (renovate.yml, build.yml): no token given
-#             (GH_TOKEN) and GitHub asks for one here
+#             (GH_TOKEN or GITHUB_TOKEN) and GitHub asks for one here
 #   not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 301
 #             and no redirect is followed
 #   not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 403
@@ -477,24 +478,26 @@
 #   is absent)
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once, and once
-# more where the rate limit was waited out:
-# `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
-# `private`, `has_issues` and `has_pages`), `environments?per_page=100`, for
-# each environment GitHub holds with a list of branches of its own
+# more where the rate limit was waited out: `actions/secrets?per_page=100`,
+# the repository itself (its `default_branch`, `private`, `has_issues` and
+# `has_pages`), `environments?per_page=100`, for each environment GitHub
+# holds with a list of branches of its own
 # `environments/<name>/deployment-branch-policies?per_page=100`, for each
 # environment GitHub holds with a declared secret
 # `environments/<name>/secrets?per_page=100`, when a committed ruleset lets a
 # deploy key through `keys?per_page=100`, while `release.page` is true and
 # the repository has a page `pages`, and `vulnerability-alerts`. Of a list
-# the first 100 entries are read. Each read is a GET with
-# `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`
-# and `User-Agent: dhc-pipeline preflight`. GitHub shows the names of
-# secrets, the repository's and an environment's, the deploy keys, the page
-# and whether Dependabot alerts are on to no reader without a token, so
-# those reads carry the token of GH_TOKEN as `Authorization: Bearer <token>`
-# and are not sent without one. The others it answers to anyone for a public
-# repository, so they carry none, whether or not the run has one. The token
-# is never printed. GitHub shows names and never values, so the command
+# the first 100 entries are read. Each read is a GET with `Accept:
+# application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
+# `User-Agent: dhc-pipeline preflight`. GitHub shows the names of secrets,
+# the repository's and an environment's, the deploy keys, the page and
+# whether Dependabot alerts are on to no reader without a token, so those
+# reads carry the token as `Authorization: Bearer <token>` and are not sent
+# without one. The token is that of GH_TOKEN; where that name is absent or
+# empty it is that of GITHUB_TOKEN, and where both are set GH_TOKEN wins and
+# the other's text goes on no request. The others it answers to anyone for a
+# public repository, so they carry none, whether or not the run has one. The
+# token is never printed. GitHub shows names and never values, so the command
 # cannot say whether a credential works.
 #
 # What stands against the token reaching another address. No answer decides
@@ -744,11 +747,12 @@ def ask(path, awaited, token=None):
 
 def read_with_token(path, awaited):
     """One read with the token, in the one place that sends such a read, and
-    what it gave, as `ask` hands it back. The token is that of GH_TOKEN;
-    absent or empty is none, and then no request is sent."""
-    token = os.environ.get("GH_TOKEN")
+    what it gave, as `ask` hands it back. The token is that of GH_TOKEN, and
+    where that name is absent or empty that of GITHUB_TOKEN; both absent or
+    empty is none, and then no request is sent."""
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not token:
-        return None, Part(unread="no token given (GH_TOKEN) and GitHub asks for one here")
+        return None, Part(unread="no token given (GH_TOKEN or GITHUB_TOKEN) and GitHub asks for one here")
     return ask(path, awaited, token)
 
 def get_with_token(path):
