@@ -248,6 +248,22 @@ export_edit 'rule(d, "required_status_checks")["parameters"]["strict_required_st
 run_lint
 expect "strict setting as the text true fails by name" 1 "$RC" "$OUT" "$E" "strict_required_status_checks_policy"
 
+# 6b: the pull request rule's dismiss_stale_reviews_on_push false fails with
+#     one error naming the setting and what is given up; true passes (Req 3.19)
+fresh
+export_edit 'rule(d, "pull_request").setdefault("parameters", {})["dismiss_stale_reviews_on_push"] = False'
+run_lint
+expect "dismiss stale reviews false fails by name" 1 "$RC" "$OUT" \
+  "$E" "main_sec.json" "dismiss_stale_reviews_on_push" \
+  "an approval would outlive the change it was given for"
+N=$(grep -cF -- "$E" <<<"$OUT")
+if [ "$N" -eq 1 ]; then pass "dismiss stale reviews false gives one error"
+else fail "dismiss stale reviews false gives one error" "errors=$N, wanted 1" "$OUT"; fi
+fresh
+export_edit 'rule(d, "pull_request").setdefault("parameters", {})["dismiss_stale_reviews_on_push"] = True'
+run_lint
+expect "dismiss stale reviews true passes" 0 "$RC" "$OUT"
+
 # 7: a declared check that is no job name in any workflow fails by name, even
 #    when the export requires it too (a typo copied to both places)
 fresh
