@@ -3266,7 +3266,7 @@ renamed() { # path other-path: the answers on file to that read, for either cred
   for cred in anon token; do
     from="$SB/github/$(key "$1").$cred.json"; to="$SB/github/$(key "$2").$cred.json"
     [ -f "$from" ] || continue
-    jq --indent 1 --arg path "$2" '.path = $path' "$from" > "$to" && rm "$from" || die "case 48: the answer to $1 could not be laid under $2"
+    jq --indent 1 --arg path "$2" '.path = $path' "$from" > "$to" && rm "$from" || die "renamed: the answer to $1 could not be laid under $2"
   done
 }
 begin "48 names without regard to case"
@@ -3340,6 +3340,117 @@ expect_no_line "$RUN: no ok line for it" "ruleset Main_Sec" ok
 expect_line "$RUN: missing, GitHub holds none of this name" "missing   ruleset Main_Sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds none or several active rulesets of this name; import the file or delete all but one at https://github.com/acme/cat/settings/rules"
 expect_line "$RUN: the ruleset GitHub holds has its line as one without a committed file" "missing   ruleset main_sec (live, id 20716271; Req 9.8, register row M15): .github/rulesets/ holds no file for it; commit its export or delete it at https://github.com/acme/cat/settings/rules"
 expect_rc "$RUN: result 1" 1
+
+# 50: an environment's name in the path of a read. The branch list and the
+# secrets of an environment are read under `environments/<name>/...`, the
+# name as GitHub holds it, and GitHub's description says of that path: "any
+# slashes in the name must be replaced with `%2F`". So the name goes into
+# the path percent-encoded: each byte of its UTF-8 text that is no ASCII
+# letter, no digit and none of `-`, `.`, `_` and `~` as `%` and two
+# hexadecimal digits, the letters among them capitals as in GitHub's `%2F`.
+# A read then asks about that environment and about nothing else, whatever
+# its name holds. The lines print the name as the policy file declares it.
+#   Six runs, each the base state with the environment status-data under
+#   another name: the policy file declares it so, GitHub's list of
+#   environments holds it so, and its branch list and its secrets answer
+#   under the encoded name alone. Wanted in each: both reads under the
+#   encoded name, each once, every line as in the base state with that name,
+#   the result 0.
+#     status/data    under status%2Fdata; as it is, the slash would make
+#                    two parts of it, another path
+#     status data    under status%20data; as it is, urllib sends nothing
+#     st, the letter a with two dots (the bytes C3 A4), tus
+#                    under st%C3%A4tus; as it is, urllib sends nothing
+#     status%2Fdata  under status%252Fdata; as it is, the path would be the
+#                    one of the environment status/data
+#     status?data    under status%3Fdata; as it is, the path would end
+#                    behind `status` and the rest be a query
+#     status#data    under status%23data; as it is, urllib would cut the
+#                    request off before the `#`
+#   The stand-in for GitHub tells an encoded path from a bare one because it
+#   decodes nothing: it logs the target of a request as it came and looks
+#   for its answer under that same text, so `status%2Fdata` and
+#   `status/data` are two paths to it, with an answer each or none.
+#   Run 7, a request that cannot be built at all: DHC_GITHUB_API is
+#   `https://a..b`. Python cannot encode that host, a label of it is empty,
+#   so the error comes before a name is looked up and nothing leaves this
+#   machine; the case asks Python for the error's text first and stops the
+#   suite where Python has none. The run names no proxy for any host and
+#   goes through the copy of case 45 beside the stand-in
+#   check-governance.sh, which sends nothing and writes the base state's
+#   record. Wanted: each line of a read of the command's own is `not read
+#   ...: no answer from GitHub (<the error's text>)`, the lines the record
+#   gives stay as in the base state, the run goes on to its closing line,
+#   the result is 2, and standard error holds no traceback.
+#   Runs 8 and 9, a name that is exactly `..` or exactly `.`: no encoding
+#   lets it stand in a path as that environment, for a dot is encoded as
+#   itself and a server takes `%2E` for a dot too. The command does not
+#   start with it, as with any policy file of another shape (case 45): one
+#   line on standard error that names the place in the file and the name,
+#   standard output empty, no request, the result 3. GitHub's answers are
+#   the base state's in both runs: nothing is asked of them.
+declared_as() { # name: the policy file is the base state's with the environment of the job status-data declared under that name, in double quotes
+  NAME=$1 awk '$0 == "        environment: status-data" { print "        environment: \"" ENVIRON["NAME"] "\""; next } { print }' \
+    "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+  grep -qxF -- "        environment: \"$1\"" "$ROOT/catalogue-policy.yaml" || die "case 50: the policy file could not be changed to declare the environment $1"
+}
+expect_asked_encoded() { # label name encoded [tail]...: the base state with the environment status-data under that name, one run, and what it shows: both reads sent under the encoded name, no read sent to environments/<tail> for each tail given (where the name as it is would send one), every line as in the base state with that name, result 0
+  local label=$1 name=$2 encoded=$3 was="environment status-data" now="environment $2" cred file tail
+  shift 3
+  base
+  declared_as "$name"
+  for cred in anon token; do
+    file="$SB/github/$(key "repos/acme/cat/environments").$cred.json"
+    jq --indent 1 --arg name "$name" '.body.environments |= map(if .name == "status-data" then .name = $name else . end)' "$file" > "$file.new" && mv "$file.new" "$file" \
+      || die "case 50: the list of environments could not be changed to name $name"
+  done
+  jq -e --arg name "$name" '[.body.environments[].name] == ["github-pages", $name]' "$SB/github/$(key "repos/acme/cat/environments").anon.json" >/dev/null \
+    || die "case 50: the list of environments does not name $name"
+  renamed "$STATUS_BRANCHES" "repos/acme/cat/environments/$encoded/deployment-branch-policies"
+  renamed "$STATUS_SECRETS" "repos/acme/cat/environments/$encoded/secrets"
+  run
+  expect_read "$label: the branch list is asked under the encoded name" "repos/acme/cat/environments/$encoded/deployment-branch-policies?per_page=100" none
+  expect_read "$label: the secrets are asked under the encoded name" "repos/acme/cat/environments/$encoded/secrets?per_page=100" present
+  for tail in "$@"; do
+    expect_no_read "$label: no read to environments/$tail" "repos/acme/cat/environments/$tail"
+  done
+  expect_output_of "$label: every line as in the base state with that name, result 0" "${BASE_OUT//$was/$now}" 0
+}
+begin "50 an environment's name in the path of a read"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_asked_encoded "a name with a slash" "status/data" "status%2Fdata" "status/data/deployment-branch-policies" "status/data/secrets"
+expect_asked_encoded "a name with a space" "status data" "status%20data"
+expect_asked_encoded "a name that is not ASCII" "$(printf 'st\303\244tus')" "st%C3%A4tus"
+expect_asked_encoded "a name with a percent sign" "status%2Fdata" "status%252Fdata" "status%2Fdata/deployment-branch-policies" "status%2Fdata/secrets"
+expect_asked_encoded "a name with a question mark" "status?data" "status%3Fdata" "status"
+expect_asked_encoded "a name with a number sign" "status#data" "status%23data" "status"
+RUN="a request that cannot be built"
+NO_HOST=$(python3 -c '
+try:
+    "a..b".encode("idna")
+except UnicodeError as e:
+    print(e)') || die "case 50: Python could not be asked whether it encodes the host a..b"
+[ -n "$NO_HOST" ] || die "case 50: Python encodes the host a..b, so a request to https://a..b could be built and a name looked up; the run is not made"
+[ -x "$SB/unstarted/preflight.sh" ] && [ -x "$SB/unstarted/check-governance.sh" ] || die "case 50: the copy of case 45 beside the stand-in check-governance.sh is not there"
+NO_ANSWERS=()
+while IFS= read -r NAMED; do
+  case "$NAMED" in "private vulnerability reporting"|"ruleset main_sec"|"ruleset status-data-writer") continue ;; esac
+  NO_ANSWERS+=("$NAMED" "no answer from GitHub ($NO_HOST)")
+done < <(things_of <<<"$BASE_OUT")
+[ "${#NO_ANSWERS[@]}" -gt 0 ] || die "case 50: the base state's output names no thing a read of the command's own serves"
+base
+CMD="$SB/unstarted/preflight.sh"
+run DHC_GITHUB_API=https://a..b no_proxy='*' NO_PROXY='*'
+CMD=$PREFLIGHT
+expect_these_unread "$RUN" "${NO_ANSWERS[@]}"
+for NAMED in ".." "."; do
+  case "$NAMED" in ..) RUN="a name that is two dots and no more" ;; *) RUN="a name that is one dot and no more" ;; esac
+  base
+  declared_as "$NAMED"
+  run
+  expect_no_start "$RUN" "preflight: $ROOT/catalogue-policy.yaml has not the awaited shape (workflows.rescan.yml.jobs.status-data.environment is \"$NAMED\")"
+done
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

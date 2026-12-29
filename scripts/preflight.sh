@@ -357,8 +357,10 @@
 #   the status, and in parentheses the `message` of the body where the body
 #   is a JSON object that holds one as a text; any other body gives the
 #   status alone.
-# - No answer, the connection refused, closed or timed out: Python's text
-#   of the error in parentheses. The read is not sent again.
+# - No answer: the connection refused, closed or timed out, or a request
+#   Python cannot build at all, as for a host it cannot encode
+#   (`https://a..b`). Python's text of the error stands in parentheses. The
+#   read is not sent again.
 # - GitHub answers with the awaited status and the answer does not hold what
 #   a line takes from it: `GitHub's answer has not the awaited shape (...)`.
 #   In the parentheses: `the body is no JSON`; `the body is no JSON object`
@@ -435,10 +437,12 @@
 # status and its shape, no read left without an answer, and nothing the
 # governance script does or leaves as its record ends the run or drops a
 # line: every thing judged from them has its one line. What still ends a run
-# with a Python error and without a closing line: the name of a declared
-# environment that is not ASCII, for names go into the paths of the reads as
-# they are; and an https address in DHC_GITHUB_API whose host Python cannot
-# encode, as `https://a..b`, at the first read that is sent.
+# with a Python error and without a closing line: a token that holds a
+# carriage return or a line break, which Python refuses as the value of a
+# header, and its error names that value on standard error, the token with
+# it; a proxy variable of the environment that is no address, as
+# `https_proxy=http:/x`; and a declared environment whose name holds one half
+# of a surrogate pair, where GitHub's answer holds the same name.
 #
 # The command cannot start: where it is not told a repository it can ask for,
 # or cannot take from its own files what it would ask about, it gives no
@@ -465,9 +469,11 @@
 #   what is off there. Taken are `workflows`, an object by file name, each
 #   entry an object; of a workflow its `secrets`, a list of texts, and its
 #   `jobs`, an object by job name, each entry an object; of a job its
-#   `environment`, a text, and where it has one its `secrets`, a list of
-#   texts. `secrets`, `jobs` and `environment` may be absent. A value JSON
-#   has no word for is named by its kind, as `"date 2024-01-01"`.
+#   `environment`, a text that is neither `.` nor `..`, which no encoding
+#   lets stand in a path as that environment, and where it has one its
+#   `secrets`, a list of texts. `secrets`, `jobs` and `environment` may be
+#   absent. A value JSON has no word for is named by its kind, as
+#   `"date 2024-01-01"`.
 # - A switch: `release-policy.sh` cannot be run or prints neither `true` nor
 #   `false`; `release.public` is asked first, then `release.page`, both after
 #   the policy file is taken. The script's own line on its standard error is
@@ -504,8 +510,13 @@
 # `environments/<name>/secrets?per_page=100`, when a committed ruleset lets a
 # deploy key through `keys?per_page=100`, while `release.page` is true and
 # the repository has a page `pages`, and `vulnerability-alerts`. Of a list
-# the first 100 entries are read. Each read is a GET with `Accept:
-# application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and
+# the first 100 entries are read. An environment's name stands in its two
+# paths as GitHub holds it and percent-encoded, once: every character outside
+# letters, digits, `-`, `.`, `_` and `~` as its UTF-8 bytes in `%XX`. So
+# `status/data` is asked as `status%2Fdata`, and a space, a `?`, a `#` or a
+# `%` in a name stays part of the name; the lines print the name as declared.
+# Each read is a GET with `Accept: application/vnd.github+json`,
+# `X-GitHub-Api-Version: 2022-11-28` and
 # `User-Agent: dhc-pipeline preflight`. GitHub shows the names of secrets,
 # the repository's and an environment's, the deploy keys, the page and
 # whether Dependabot alerts are on to no reader without a token, so those
@@ -546,7 +557,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SITS_IN="$(cd "$(dirname "$0")/.." && pwd)"
 
 python3 - "$API" "$HERE" "$MAX_WAIT" "$SITS_IN" "$@" <<'PY'
-import glob, http.client, json, os, re, subprocess, sys, tempfile, time, urllib.request
+import glob, http.client, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 import yaml
 
 # The address, the bound, the repository the command sits in and the
@@ -728,8 +739,9 @@ def ask(path, awaited, token=None):
     for waited in range(3):
         try:
             status, headers, body = read(path, token)
-        except (OSError, http.client.HTTPException) as e:
-            # No answer: the connection refused, closed or timed out.
+        except (OSError, http.client.HTTPException, UnicodeError) as e:
+            # No answer: the connection refused, closed or timed out, or a
+            # request Python cannot build, as for a host it cannot encode.
             return None, Part(unread=f"no answer from GitHub ({e})")
         if not spent(status, headers):
             break
@@ -825,6 +837,13 @@ def switch(name):
         cannot_start(f"scripts/release-policy.sh says neither true nor false for release.{name}; run it for the cause")
     return said == b"true"
 
+def in_path(name):
+    """An environment's name as it stands in the path of a read: every
+    character outside letters, digits, `-`, `.`, `_` and `~` as its UTF-8
+    bytes in `%XX`. A slash, a `?`, a `#` or a `%` in it stays part of the
+    name so, and the read asks about that environment and nothing else."""
+    return urllib.parse.quote(name, safe="")
+
 def folded(name):
     """The name of a secret or of an environment as it is compared: the
     letters A to Z as a to z, every other character as it is. GitHub takes
@@ -856,7 +875,11 @@ def declared_in(policy):
             for job, entry in workflow["jobs"].items():
                 entry = dict(entry.items())
                 if "environment" in entry:
-                    environment = first_spelling(environments, entry["environment"].of(str))
+                    environment = entry["environment"].of(str)
+                    if environment in (".", ".."):
+                        # No encoding lets it stand in a path as that environment.
+                        raise entry["environment"].off()
+                    environment = first_spelling(environments, environment)
                     environments.setdefault(environment, []).append(f"{file} job {job}")
                     if "secrets" in entry:
                         its = environment_secrets.setdefault(environment, {})
@@ -978,7 +1001,7 @@ for name, jobs in environments.items():
             else:
                 # The list holds branches and tags alike, told apart by `type`
                 # alone; an entry without one is a branch.
-                _, answer = ask(f"repos/{repo}/environments/{held}/deployment-branch-policies?per_page=100",
+                _, answer = ask(f"repos/{repo}/environments/{in_path(held)}/deployment-branch-policies?per_page=100",
                                 (200,))
                 listed = []
                 for policy_entry in answer.field("branch_policies").entries():
@@ -1012,7 +1035,7 @@ for environment, secrets in environment_secrets.items():
     unread = unknown
     if exists:
         held = there[folded(environment)][0]  # asked under the name as GitHub holds it
-        answer = get_with_token(f"repos/{repo}/environments/{held}/secrets?per_page=100")
+        answer = get_with_token(f"repos/{repo}/environments/{in_path(held)}/secrets?per_page=100")
         names, unread = taken(lambda: {folded(s.field("name").of(str)) for s in answer.field("secrets").entries()})
     for secret, jobs in secrets.items():
         thing, needs = f"secret {secret} of environment {environment}", ", ".join(jobs)

@@ -173,6 +173,18 @@ only header is the content type the description names.
   unchanged, under the paths with that name alone. That GitHub takes such
   names without regard to case is the brief's word; no answer on file shows
   it.
+- An environment whose name holds more than letters, digits and a hyphen:
+  none was measured, the two on file are `github-pages` and `status-data`.
+  Case 50 of the suite makes six up from the answers on file, as run 1 of
+  case 48 does: the entry `status-data` of the list of environments renamed
+  to `status/data`, `status data`, `st`, a with two dots, `tus`,
+  `status%2Fdata`, `status?data` or `status#data`, and that environment's
+  branch list and its secrets, unchanged, under the paths with the
+  percent-encoded name alone. That a slash in the name goes into the path as
+  `%2F` is the description's word for these two reads; that GitHub holds an
+  environment under each of these names, and answers under the other encoded
+  names, is shown by no answer on file. The address `https://a..b` of that
+  case's last run is no answer either: no request can be built for it.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
