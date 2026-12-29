@@ -176,7 +176,7 @@ done
 
 setup
 table="$SB/repo/scripts/check-pin.sh"
-sed -i -E 's/^(helm +install-tool\.sh +HELM_SHA256 +)<asset>\.sha256sum *$/\1-/' "$table"
+sed -i -E 's/^(helm +install-tool\.sh +HELM_SHA256 +)<asset>\.sha256sum(( +-)*) *$/\1-\2/' "$table"
 name="stated nothing: the scratch copy's helm row names no statement"
 if cmp -s "$table" "$HERE/check-pin.sh"; then
   fail "$name" "the substitution changed nothing in the scratch copy of check-pin.sh"
@@ -262,6 +262,115 @@ if [[ "$signed" == *"$COSIGN_SIGNER"* && "$signed" == *"$COSIGN_ISSUER"* ]]; the
 else fail "$name" "got '$signed', expected 'signature holds' with $COSIGN_SIGNER and $COSIGN_ISSUER, after 'published $X at $COSIGN_STATEMENT'" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR" "cosign calls: $(cat "$SB/cosign-calls")")"; fi
 assert_eq "signed: the verifier accepted the file" "$(tail -n 1 "$SB/cosign-calls")" "accepted"
 assert_eq "signed: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "COSIGN_SHA256=\"$X\""
+
+# --- 6: no signature that holds (Req 7.33, 7.34) -----------------------------
+# The published checksum agrees in every case here, and there is still no line
+# to record: the verifier refuses the signature (a), it could not check it (b),
+# one of the signature's two files cannot be read (c), or the tool's row does
+# not say what the signature needs (d).
+
+serve_signed_cosign() { # after setup: the file, its two signature files and an agreeing statement -> X
+  serve "$COSIGN_URL" "cosign 2.6.6 (test fixture)"
+  serve "$COSIGN_URL-keyless.pem" "certificate (test fixture)"
+  serve "$COSIGN_URL-keyless.sig" "signature (test fixture)"
+  X=$(served_sha256 "$COSIGN_URL")
+  serve "$COSIGN_STATEMENT" "$X  cosign-linux-amd64"
+}
+stand_in_failing_cosign() { # reason: said twice as cosign says it, then exit 1 -> LAST, its last line
+  LAST="error during command execution: $1"
+  printf '%s\n' "Error: $1" "$LAST" > "$SB/cosign-says"
+  cat > "$SB/bin/cosign" <<COSIGN
+#!/usr/bin/env bash
+cat "$SB/cosign-says" >&2
+exit 1
+COSIGN
+  chmod +x "$SB/bin/cosign"
+}
+assert_nothing_to_record() { # case
+  assert_eq "$1: no line to record on stdout" "$(grep 'COSIGN_SHA256=' <<<"$OUT")" ""
+}
+
+# (a) The verifier's answer is about the signature: the file is refused.
+setup
+serve_signed_cosign
+stand_in_failing_cosign "none of the expected identities matched what was in the certificate, got subjects [someone@example.com] with issuer https://accounts.google.com"
+run cosign 2.6.6
+
+assert_eq "refused signature: exit code" "$RC" 1
+assert_eq "refused signature: one error on stderr" "$(grep -c '^::error' <<<"$ERR")" 1
+name="refused signature: the error names the file's sha256 and the verifier's last line"
+error=$(grep '^::error::check-pin: ' <<<"$ERR")
+if [[ "$error" == *"$X"* && "$error" == *"$LAST"* ]]; then pass "$name"
+else fail "$name" "got '$error', expected '::error::check-pin: ' with $X and '$LAST'" "stderr: $ERR"; fi
+assert_nothing_to_record "refused signature"
+
+# (b) The verifier never got to the signature: Sigstore's servers are out of
+# reach. The first text is what cosign v3.1.2 printed in the devcontainer on
+# 2026-12-29, the second is about the transparency log. Both exit 1, as a
+# refusal does, so only the text tells them apart.
+for server in "key server" "transparency log"; do
+  case "$server" in
+    "key server") reason='setting up clients and keys: getting rekor public keys: updating local metadata and targets: error updating to TUF remote mirror: tuf: failed to download 13.root.json: Get "https://tuf-repo-cdn.sigstore.dev/13.root.json": dial tcp 34.117.62.14:443: connect: no route to host' ;;
+    *) reason='searching log query: Post "https://rekor.sigstore.dev/api/v1/log/entries/retrieve": giving up after 4 attempt(s): Post "https://rekor.sigstore.dev/api/v1/log/entries/retrieve": dial tcp 34.36.47.134:443: connect: no route to host' ;;
+  esac
+  setup
+  serve_signed_cosign
+  stand_in_failing_cosign "$reason"
+  run cosign 2.6.6
+
+  assert_eq "unchecked signature, $server: exit code" "$RC" 2
+  name="unchecked signature, $server: a line says it was not checked, with the verifier's last line"
+  said=$(grep '^signature: not checked' <<<"$OUT")
+  if [[ "$said" == *"$LAST"* ]]; then pass "$name"
+  else fail "$name" "got '$said', expected 'signature: not checked' first, then '$LAST'" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR")"; fi
+  assert_eq "unchecked signature, $server: nothing is said to hold or be verified" \
+    "$(grep -iE 'signature holds|verified' <<<"$OUT")" ""
+  assert_nothing_to_record "unchecked signature, $server"
+done
+
+# (c) The certificate or the signature answers 404 after the retries. The
+# verifier would accept, so nothing but the missing file stops the run.
+for part in pem sig; do
+  setup
+  stand_in_cosign
+  serve_signed_cosign
+  rm "$SB/origin/${COSIGN_URL#*://}-keyless.$part"
+  run cosign 2.6.6
+
+  assert_eq "unread signature, .$part answers 404: exit code" "$RC" 2
+  name="unread signature, .$part answers 404: a line says it was not read, and its address"
+  said=$(grep '^signature: not read' <<<"$OUT")
+  if [[ "$said" == *"$COSIGN_URL-keyless.$part"* ]]; then pass "$name"
+  else fail "$name" "got '$said', expected 'signature: not read' first, then $COSIGN_URL-keyless.$part" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR")"; fi
+  assert_nothing_to_record "unread signature, .$part answers 404"
+done
+
+# (d) "-" in a signature column says "not signed"; an empty column says
+# nothing, so the row is refused. cosign's row is cut short in the scratch copy
+# alone, once before each of its three signature columns.
+for missing in "the signature's files" "the signer" "the issuer"; do
+  case "$missing" in
+    "the signature's files") kept=4 ;;
+    "the signer") kept=5 ;;
+    *) kept=6 ;;
+  esac
+  setup
+  stand_in_cosign
+  serve_signed_cosign
+  table="$SB/repo/scripts/check-pin.sh"
+  sed -i -E "s/^(cosign( +[^ ]+){$((kept - 1))}) .*$/\1/" "$table"
+  name="incomplete row, without $missing: the scratch copy's cosign row has $kept columns"
+  columns=$(awk '$1 == "cosign" && $2 == "install-tool.sh" { print NF }' "$table")
+  assert_eq "$name" "$columns" "$kept"
+  run cosign 2.6.6
+
+  assert_eq "incomplete row, without $missing: exit code" "$RC" 2
+  name="incomplete row, without $missing: the error names the tool"
+  error=$(grep '^::error::check-pin: ' <<<"$ERR")
+  if [[ "$error" == *cosign* ]]; then pass "$name"
+  else fail "$name" "got '$error', expected '::error::check-pin: ' with 'cosign'" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR")"; fi
+  assert_nothing_to_record "incomplete row, without $missing"
+done
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
