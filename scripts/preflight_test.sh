@@ -3901,5 +3901,47 @@ run
 expect_line "$RUN: the alerts keep the status and the permission, as in case 35" "$ALERTS_REFUSED"
 expect_no_text "$RUN: no line in the new words" out "$NEW_WORDS"
 
+# 64: a root whose path holds square brackets (review of pull request
+# #633). The committed ruleset files are looked up with a search for
+# `*.json` under the root's path, and in that search `[1]` stands for the
+# one character `1`: for the root $SB/copy[1] the search looks into
+# $SB/copy1. With no such folder it finds nothing, so no committed ruleset
+# has a line and the deploy keys have none, and nothing says so. Asked: the
+# lines of such a root are those of a plain root, in the same order, with
+# the same result.
+#   Run 1, the base state's root copied to $SB/copy[1], after a run from
+#   the plain root: standard output and the result are the plain root's,
+#   the line of each committed ruleset and the deploy keys line among them.
+#   Run 2, the same with a folder $SB/copy1 beside it, which holds the file
+#   of another ruleset, one that lets a deploy key through, where that
+#   search would look: nothing is taken from there. Standard output and the
+#   result are still the plain root's, and that other ruleset is named
+#   nowhere.
+as_plain_root() { # run: what both runs of case 64 assert; standard output and the result are the plain root's ($PLAIN_OUT, $PLAIN_RC), with the lines the search serves among them
+  expect_output_of "$1: standard output and the result are the plain root's" "$PLAIN_OUT" "$PLAIN_RC"
+  expect_line "$1: the first committed ruleset has its line" "$MAIN_SEC_LINE"
+  expect_line "$1: the second committed ruleset has its line" "$WRITER_LINE"
+  expect_line "$1: the deploy keys have their line" "$KEYS_LINE"
+  expect_went_on "$1" 0
+}
+begin "64 a root whose path holds square brackets"
+run
+PLAIN_OUT=$OUT; PLAIN_RC=$RC
+BRACKETED="$SB/copy[1]"
+cp -R "$ROOT" "$BRACKETED" || die "case 64: the base state's root could not be copied"
+[ -f "$BRACKETED/catalogue-policy.yaml" ] && [ -f "$BRACKETED/.github/rulesets/main_sec.json" ] && [ -f "$BRACKETED/.github/rulesets/status-data-writer.json" ] \
+  || die "case 64: the copy of the root does not hold the policy file and the two committed rulesets"
+ARGS=(acme/cat "$BRACKETED")
+RUN="the root in a folder named copy[1]"
+run
+as_plain_root "$RUN"
+RUN="the same with a folder copy1 beside it that holds another ruleset"
+mkdir -p "$SB/copy1/.github/rulesets" || die "case 64: the folder beside the root could not be laid out"
+jq --indent 1 '.name = "stray"' "$SB/base/root/.github/rulesets/status-data-writer.json" > "$SB/copy1/.github/rulesets/stray.json" || die "case 64: the other ruleset could not be written"
+run
+as_plain_root "$RUN"
+expect_no_text "$RUN: the other ruleset is named nowhere on standard output" out 'stray|copy1'
+expect_no_text "$RUN: nor on standard error" err 'stray|copy1'
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

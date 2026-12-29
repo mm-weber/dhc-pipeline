@@ -15,20 +15,22 @@
 # own `scripts/` directory, as the other scripts here find theirs, no link
 # resolved, whatever the working directory is. A root given wins. It reads
 # <root>/catalogue-policy.yaml and the committed rulesets,
-# <root>/.github/rulesets/*.json, and prints one line per thing on standard
-# output: the secrets of the repository first, then the environments, each
-# with its rules, then the secrets of the environments, then the deploy keys,
-# then private vulnerability reporting, then the committed rulesets, then the
-# live rulesets without a committed file, then public, then issues, then the
-# page's source, then Dependabot alerts, and last the closing line. The state
-# is padded to 8 characters and followed by two spaces. Every control
-# character in a line (all below U+0020, U+007F, U+0085, U+2028 and U+2029)
-# is printed as one space each, so no text from an answer or from the policy
-# file ends a line early and starts one of its own. A lone surrogate, one
-# half of a pair, which no output can hold, is printed as one `?`. Every
-# thing the command judges from an answer of GitHub or from the governance
-# script's record has exactly one line in every run that reaches the closing
-# line; the results say which runs do not.
+# <root>/.github/rulesets/*.json, the root's path taken as it is written:
+# `[`, `]`, `*` and `?` in it are no pattern, and the folder is handed to
+# `check-governance.sh`, which takes it the same way. It prints one line per
+# thing on standard output: the secrets of the repository first, then the
+# environments, each with its rules, then the secrets of the environments,
+# then the deploy keys, then private vulnerability reporting, then the
+# committed rulesets, then the live rulesets without a committed file, then
+# public, then issues, then the page's source, then Dependabot alerts, and
+# last the closing line. The state is padded to 8 characters and followed by
+# two spaces. Every control character in a line (all below U+0020, U+007F,
+# U+0085, U+2028 and U+2029) is printed as one space each, so no text from an
+# answer or from the policy file ends a line early and starts one of its own.
+# A lone surrogate, one half of a pair, which no output can hold, is printed
+# as one `?`. Every thing the command judges from an answer of GitHub or from
+# the governance script's record has exactly one line in every run that
+# reaches the closing line; the results say which runs do not.
 #
 # Names. The name of a secret and the name of an environment are compared
 # without regard to case, as GitHub takes them: a secret declared `Dhi_Token`
@@ -1036,7 +1038,10 @@ try:
     public, page = switch("public"), switch("page")
     # The committed rulesets, in the order of their file names: they say
     # whether a deploy key is let through, and each has a line further down.
-    committed = [ruleset_in(file) for file in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json")))]
+    # The root's path is taken as it is written: `[`, `]`, `*` and `?` in it
+    # are no pattern, only `*.json` is one.
+    committed = [ruleset_in(file) for file in sorted(glob.glob(
+        os.path.join(glob.escape(root), ".github", "rulesets", "*.json")))]
 except Unread as why:
     cannot_start(str(why))
 # The token, judged last: that of GH_TOKEN, and where that name is absent or
