@@ -2196,5 +2196,134 @@ expect_these_unread "$RUN" \
   "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "GitHub answered 502" \
   "deploy keys" "GitHub answered 500"
 
+# 39: a rate limit on one of the command's own reads is waited out, as
+# check-governance.sh does it for its reads. An answer 403 or 429 that says
+# `x-ratelimit-remaining: 0` or carries a `retry-after` header is no verdict
+# and no refusal: the command writes one line to standard error,
+#   preflight: <path>: GitHub's rate limit is spent, waiting <n> seconds for its reset
+# with the read's path as it sends it, then runs the external command
+# `sleep <n>`, then sends the same read again, and that answer counts. The
+# seconds are those of `retry-after` plus 5 where the answer has one, else
+# `x-ratelimit-reset` less the clock's seconds, plus 5.
+# The waiting is that external command, so a stand-in for it stands first
+# on the PATH of every run here: it notes its arguments, a line for each
+# call, keeps what the run had written to standard error and the requests
+# it had sent by then, and returns at once. A real wait would be cut off by
+# the run's own limit of 20 seconds.
+# No rate-limited answer was measured for this command: the two bodies
+# below are made up, and the headers are those the rate-limited answers of
+# check-governance_test.sh carry (`x-ratelimit-limit`, `-remaining`,
+# `-used`, `-resource`, a reset) and `retry-after`. Each such answer is
+# given once, in front of the base answer.
+# Run 1, a read with the token (the repository's secrets) answered 403 with
+# `x-ratelimit-remaining: 0` and a reset 40 seconds ahead: the line with
+# that path and its seconds, `sleep` called once with the same seconds, the
+# line there before `sleep` is called and the read sent again only after,
+# the read sent twice and both times with the token, the three secrets ok,
+# standard output as in the base state, so nothing of the wait in it, and
+# the result 0. The clock's seconds are taken before and after the run, and
+# the seconds must lie between what the two give.
+# Run 2, a read without a token (the environments) answered 429 with
+# `retry-after: 7`, while `x-ratelimit-remaining` is not 0: `sleep 12`, the
+# read sent twice and never with a token, every line as in the base state.
+# Run 3, a rate-limited answer that also carries
+# `X-Accepted-GitHub-Permissions` (the page read, 403, the reset 90 seconds
+# ahead): it is waited out like the others and the page's source is ok;
+# no line says that GitHub asks for a permission.
+# Run 4 holds what is not waited, and passes before this slice. A 403
+# without `x-ratelimit-remaining: 0` and without `retry-after` is a refusal:
+# the measured one of the keys read, which says 4895 remaining, gives its
+# `not read` line as in case 35. And the status decides, not the header: the
+# repository's answer on file, a 200, here saying `x-ratelimit-remaining: 0`
+# as the last request inside a limit does, is taken as it is. `sleep` is
+# never called, standard error says nothing of a wait, each read is sent
+# once, and the result is 2.
+mkdir -p "$SB/waits/bin"
+cat > "$SB/waits/bin/sleep" <<SH
+#!/bin/sh
+# The stand-in for sleep: its arguments, a line for each call; what the run
+# had on standard error and the requests it had sent by then; no waiting.
+echo "\$*" >> "$SB/waits/calls"
+cp "$SB/stderr" "$SB/waits/stderr-then"
+cp "$LOG" "$SB/waits/requests-then"
+SH
+chmod +x "$SB/waits/bin/sleep"
+run_waiting() { # [VAR=value ...]: one run with the stand-in sleep first on PATH; beside what run sets, BEFORE and AFTER are the clock's seconds around the run
+  : > "$SB/waits/calls"; : > "$SB/waits/stderr-then"; : > "$SB/waits/requests-then"
+  BEFORE=$(date -u +%s)
+  run PATH="$SB/waits/bin:$PATH" "$@"
+  AFTER=$(date -u +%s)
+}
+expect_no_wait() { # label: sleep was never called in the run
+  [ ! -s "$SB/waits/calls" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted no call of sleep; its calls, the arguments of each on a line:" "$(cat "$SB/waits/calls")"
+}
+expect_one_wait() { # run path lo hi present|none: that read was waited out once and then counted: the one line on standard error with the path and its seconds, from lo to hi; sleep called once with the same; the line there before sleep was called and the read sent again only after; the read sent twice, with or without the token; standard output as the base run of this case printed it ($BASE_OUT); the result 0
+  local run=$1 path=$2 lo=$3 hi=$4 before="preflight: $2: GitHub's rate limit is spent, waiting " after=" seconds for its reset" said calls sent
+  said=${ERR#"$before"}; said=${said%"$after"}
+  [ "$ERR" = "$before$said$after" ] && [[ "$said" =~ ^[0-9]+$ ]] && [ "$said" -ge "$lo" ] && [ "$said" -le "$hi" ] \
+    && pass "$CASE: $run: standard error holds one line, the wait's, with the read's path as sent and its seconds" \
+    || fail "$CASE: $run: standard error holds one line, the wait's, with the read's path as sent and its seconds" "wanted this line and no other, <n> a whole number from $lo to $hi:" "$before<n>$after" "standard error:" "${ERR:-(nothing)}"
+  calls=$(cat "$SB/waits/calls")
+  [[ "$calls" =~ ^[0-9]+$ ]] && [ "$calls" -ge "$lo" ] && [ "$calls" -le "$hi" ] \
+    && pass "$CASE: $run: sleep called once, with one argument, those seconds" \
+    || fail "$CASE: $run: sleep called once, with one argument, those seconds" "wanted one call with a whole number from $lo to $hi; its calls, the arguments of each on a line:" "${calls:-(no call)}"
+  [ -n "$calls" ] && [ "$calls" = "$said" ] && pass "$CASE: $run: the line and sleep carry the same seconds" \
+    || fail "$CASE: $run: the line and sleep carry the same seconds" "the line says: ${said:-(nothing)}" "sleep was called with: ${calls:-(no call)}"
+  [ "$(grep -cF -- "$before" "$SB/waits/stderr-then")" -eq 1 ] && pass "$CASE: $run: the line stood on standard error before sleep was called" \
+    || fail "$CASE: $run: the line stood on standard error before sleep was called" "standard error when sleep was called (nothing, too, where it never was):" "$(cat "$SB/waits/stderr-then")"
+  sent=$(awk -v want="/${path%%\?*}" '{ p = $2; sub(/\?.*/, "", p); if (p == want) n++ } END { print n + 0 }' "$SB/waits/requests-then")
+  [ "$sent" -eq 1 ] && pass "$CASE: $run: the read sent again only after sleep was called" \
+    || fail "$CASE: $run: the read sent again only after sleep was called" "wanted one request to /$path by then, found $sent; the requests sent when sleep was called (none, too, where it never was):" "$(cat "$SB/waits/requests-then")"
+  expect_read "$run: the read sent twice, both times $([ "$5" = present ] && echo "with the token" || echo "without a token")" "$path" "$5" 2
+  [ "$OUT" = "$BASE_OUT" ] && pass "$CASE: $run: standard output as in the base state, nothing of the wait in it" \
+    || fail "$CASE: $run: standard output as in the base state, nothing of the wait in it" "wanted:" "$BASE_OUT" "standard output:" "${OUT:-(nothing)}"
+  expect_rc "$run: result 0" 0
+}
+begin "39 a rate limit on one of its own reads is waited out"
+: > "$SB/waits/calls"
+GOT=$(env PATH="$SB/waits/bin:$PATH" timeout 5 sleep 3600 2>&1; echo "rc=$?"; cat "$SB/waits/calls")
+[ "$GOT" = "rc=0"$'\n'"3600" ] && pass "$CASE: the stand-in for sleep, first on PATH, notes its argument and returns at once" \
+  || fail "$CASE: the stand-in for sleep, first on PATH, notes its argument and returns at once" "wanted the result 0 and one noted call, 3600; got:" "$GOT"
+run_waiting
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_no_wait "the base state, which every run here is held against: sleep never called"
+expect_went_on "the base state, which every run here is held against" 0
+SPENT='{"message": "API rate limit exceeded for user ID 1.", "documentation_url": "https://docs.github.com/rest/overview/rate-limits-for-the-rest-api", "status": "403"}'
+SLOWED='{"message": "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.", "documentation_url": "https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits", "status": "429"}'
+base
+RUN="a read with the token, the limit spent"
+RESET=$(( $(date -u +%s) + 40 ))
+queue "$SECRETS" token 403 "$SPENT" 'content-type: application/json; charset=utf-8' 'x-ratelimit-limit: 5000' 'x-ratelimit-remaining: 0' 'x-ratelimit-used: 5000' "x-ratelimit-reset: $RESET" 'x-ratelimit-resource: core'
+run_waiting
+expect_one_wait "$RUN" "$SECRETS?per_page=100" $(( RESET - AFTER + 5 )) $(( RESET - BEFORE + 5 )) present
+expect_line "$RUN: the first secret is ok" "ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it"
+expect_line "$RUN: the second secret is ok" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it"
+expect_line "$RUN: the third secret is ok" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it"
+base
+RUN="a read without a token, told to retry after 7 seconds"
+queue repos/acme/cat/environments anon 429 "$SLOWED" 'content-type: application/json; charset=utf-8' 'x-ratelimit-limit: 60' 'x-ratelimit-remaining: 41' 'retry-after: 7'
+run_waiting
+expect_one_wait "$RUN" "repos/acme/cat/environments?per_page=100" 12 12 none
+base
+RUN="a rate-limited answer that also names a permission"
+RESET=$(( $(date -u +%s) + 90 ))
+queue "$PAGES" token 403 "$SPENT" 'content-type: application/json; charset=utf-8' 'x-accepted-github-permissions: pages=read' 'x-ratelimit-limit: 5000' 'x-ratelimit-remaining: 0' 'x-ratelimit-used: 5000' "x-ratelimit-reset: $RESET" 'x-ratelimit-resource: core'
+run_waiting
+expect_one_wait "$RUN" "$PAGES" $(( RESET - AFTER + 5 )) $(( RESET - BEFORE + 5 )) present
+expect_line "$RUN: the page's source is ok" "$PAGE_LINE"
+expect_no_text "$RUN: no line says that GitHub asks for a permission" out 'asks for the permission'
+base
+RUN="what is not waited"
+RESET=$(( $(date -u +%s) + 40 ))
+variant keys.token.refused
+answer repos/acme/cat anon 200 "$(jq -c '.body' "$DATA/repo.anon.json")" 'content-type: application/json; charset=utf-8' 'x-ratelimit-limit: 60' 'x-ratelimit-remaining: 0' 'x-ratelimit-used: 60' "x-ratelimit-reset: $RESET" 'x-ratelimit-resource: core'
+run_waiting
+expect_no_wait "$RUN: sleep never called"
+expect_no_text "$RUN: standard error says nothing of a wait" err 'rate limit'
+expect_these_unread "$RUN" "deploy keys" "GitHub answered 403 and asks for the permission administration=read"
+expect_read "$RUN: the refused read sent once, with the token" "repos/acme/cat/keys?per_page=100" present
+expect_read "$RUN: the repository read sent once, without a token" "repos/acme/cat" none
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

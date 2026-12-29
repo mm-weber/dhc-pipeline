@@ -308,6 +308,28 @@
 #
 #   preflight: 16 ok, 0 missing, 0 not read
 #
+# The rate limit on the command's own reads, as the governance script does
+# it for its reads: an answer 403 or 429 that says `x-ratelimit-remaining: 0`
+# or carries a `retry-after` header is no verdict and no refusal. The
+# command writes one line to standard error, runs the external command
+# `sleep` with those seconds, and sends the same read again, with the token
+# where the first went with one; that answer counts. The seconds are those
+# of `retry-after` plus 5 where the answer has one, else `x-ratelimit-reset`
+# less the clock's seconds, plus 5. It is judged after the status, so a 200
+# that says `x-ratelimit-remaining: 0` is taken as it is, and before the
+# permission header. Nothing of the wait reaches standard output (one line,
+# wrapped here):
+#
+#   preflight: repos/<owner>/<repository>/actions/secrets?per_page=100:
+#   GitHub's rate limit is spent, waiting 45 seconds for its reset
+#
+# A read is waited out once, and the seconds have no bound yet. The answer
+# after the wait counts whatever it says: one that says the limit is spent
+# again is `not read` as any other answer that is not the awaited one,
+# `GitHub answered 403 (...)`. So is one that names no seconds, neither a
+# `retry-after` that is a whole number nor an `x-ratelimit-reset`: it is not
+# waited.
+#
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
 # when none is `missing` and at least one is `not read`. No answer GitHub
 # gives to a read, whatever its status and its shape, and no read left
@@ -321,7 +343,8 @@
 # of a declared environment that is not ASCII: names go into the paths of
 # the reads as they are.
 #
-# The reads, under `repos/<owner>/<repository>`, each sent once:
+# The reads, under `repos/<owner>/<repository>`, each sent once, and once
+# more where the rate limit was waited out:
 # `actions/secrets?per_page=100`, the repository itself (its `default_branch`,
 # `private`, `has_issues` and `has_pages`), `environments?per_page=100`, for
 # each environment GitHub holds with a list of branches of its own
@@ -356,7 +379,7 @@ API="${DHC_GITHUB_API:-https://api.github.com}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 python3 - "$REPO" "$ROOT" "$API" "$HERE" <<'PY'
-import glob, http.client, json, os, subprocess, sys, tempfile, urllib.error, urllib.request
+import glob, http.client, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.request
 import yaml
 
 repo, root, api, here = sys.argv[1:5]
@@ -463,18 +486,43 @@ def read(path, token=None):
     except urllib.error.HTTPError as e:
         return e.code, e.headers, parsed(e)
 
+def spent(status, headers):
+    """The seconds to wait where an answer says GitHub's rate limit is spent,
+    else None: a 403 or 429 with `x-ratelimit-remaining: 0` or a `retry-after`
+    header, as check-governance.sh takes it. The seconds are those of
+    `retry-after`, which wins, or the reset less the clock's seconds, plus 5.
+    None too where such an answer names no seconds."""
+    if status not in (403, 429) or not (headers.get("x-ratelimit-remaining") == "0" or headers.get("retry-after")):
+        return None
+    try:
+        if headers.get("retry-after"):
+            return int(headers["retry-after"]) + 5
+        return max(0, int(headers.get("x-ratelimit-reset")) - int(time.time())) + 5
+    except (TypeError, ValueError):
+        return None
+
 def ask(path, awaited, token=None):
     """One read and what it gave: the answer's status, None where no answer
     came, and a Part to take from. For an awaited answer that is its body;
     where GitHub answered otherwise or not at all, the Part holds why the
     lines this read serves are not read. The status decides first: the
     permission header alone says nothing, answers that are fine carry it too,
-    and the shape of a body is judged only behind an awaited status."""
-    try:
-        status, headers, body = read(path, token)
-    except (OSError, http.client.HTTPException) as e:
-        # No answer: the connection refused, closed or timed out.
-        return None, Part(unread=f"no answer from GitHub ({e})")
+    and the shape of a body is judged only behind an awaited status. An
+    answer that says the rate limit is spent is waited out once, before the
+    permission header is looked at: a line on standard error, the external
+    command `sleep`, the same read again, and that answer counts."""
+    for waited in range(2):
+        try:
+            status, headers, body = read(path, token)
+        except (OSError, http.client.HTTPException) as e:
+            # No answer: the connection refused, closed or timed out.
+            return None, Part(unread=f"no answer from GitHub ({e})")
+        seconds = None if waited else spent(status, headers)
+        if seconds is None:
+            break
+        print(f"preflight: {path}: GitHub's rate limit is spent, waiting {seconds} seconds for its reset",
+              file=sys.stderr, flush=True)
+        subprocess.run(["sleep", str(seconds)], env=scripts_env, stdin=subprocess.DEVNULL)
     if status in awaited:
         return status, Part(body)
     permission = headers.get("X-Accepted-GitHub-Permissions")

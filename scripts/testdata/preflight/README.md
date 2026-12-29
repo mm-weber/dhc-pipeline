@@ -132,6 +132,15 @@ only header is the content type the description names.
   202), a 500 whose message holds a lone surrogate, a 204 where a 200 is
   awaited, and errors whose body is a JSON object without a `message` or a
   JSON list.
+- A rate-limited answer: none was measured for this command. Case 39 of
+  the suite writes them itself: a 403 that says `x-ratelimit-remaining: 0`
+  with a reset some seconds ahead, a 429 with `retry-after: 7`, and such a
+  403 that also carries `x-accepted-github-permissions`; both bodies are
+  made up, the headers are those the rate-limited answers of
+  `check-governance_test.sh` carry. What it holds as not waited is the
+  measured refusal of the keys read on file (`keys.token.refused.json`, 4895
+  remaining, no `retry-after`) and the repository's measured 200 on file
+  (`repo.anon.json`) with its `x-ratelimit-remaining` turned to 0.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
