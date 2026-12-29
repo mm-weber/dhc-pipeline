@@ -4,8 +4,9 @@
 # Prints the sha256 of a pinned tool's file at that version, beside the
 # checksum its publisher states, and ends with the line to record
 # (Req 7.32; task 34.5). Where the publisher signs the file or its checksums
-# file, cosign checks the signature and the output names who signed. It changes
-# no file: the downloads go to a temporary directory that is removed at the end.
+# file, cosign or gpg checks the signature and the output names who signed. It
+# changes no file: the downloads go to a temporary directory that is removed at
+# the end.
 #
 # --trusted-root hands cosign Sigstore's keys as a file, for a machine that does
 # not reach the service cosign otherwise gets them from.
@@ -13,11 +14,12 @@
 # The file's address comes from the tool's install script (--url), so an
 # address has one home.
 #
-# Exit 0: the file agrees with the statement. Exit 1: it does not, or cosign
-# refuses the signature (Req 7.33). Exit 2: the file, the statement or the
-# signature could not be read after the retries of read_origin, the statement
-# holds no entry for the file, or cosign could not check the signature
-# (Req 7.34); or the tool's row below is incomplete.
+# Exit 0: the file agrees with the statement. Exit 1: it does not, or cosign or
+# gpg refuses the signature (Req 7.33). Exit 2: the file, the statement, the
+# signature or the signers' keys could not be read after the retries of
+# read_origin, the statement holds no entry for the file, or the signature could
+# not be checked (Req 7.34); or the tool's row below is incomplete, or
+# --trusted-root names no file.
 set -euo pipefail
 
 # The publishers, one row per tool: the tool, the script that installs it, the
@@ -29,14 +31,20 @@ set -euo pipefail
 #                  signature
 #   bundle:<name>  over the checksum statement; <name> is a Sigstore bundle, one
 #                  file with the certificate, the signature and the log entry
+#   record:<name>  over a build record, a signed note of which build made which
+#                  files, each with its sha256; <name> is a Sigstore bundle
+#   pgp:<address>  over the file; <address> is the PGP signature. The issuer
+#                  column is the address of the signers' public keys, and
+#                  "any-key" as the signer means that each key there is accepted
 # <version> is the version asked for, <asset> the file's own name, <statement>
 # the statement's. "-" as the statement means the publisher states no checksum;
 # "-" in the three signature columns means it signs nothing. An empty column
 # says neither, so the row is refused. Measured 2026-12-29.
 PUBLISHERS='
-helm    install-tool.sh  HELM_SHA256    <asset>.sha256sum             -                                 -                                                                              -
-cosign  install-tool.sh  COSIGN_SHA256  cosign_checksums.txt          cert:<asset>-keyless              keyless@projectsigstore.iam.gserviceaccount.com                                https://accounts.google.com
-syft    install-tool.sh  SYFT_SHA256    syft_<version>_checksums.txt  bundle:<statement>.sigstore.json  https://github.com/anchore/syft/.github/workflows/release.yaml@refs/heads/main  https://token.actions.githubusercontent.com
+helm    install-tool.sh  HELM_SHA256    <asset>.sha256sum             pgp:https://github.com/helm/helm/releases/download/v<version>/<asset>.asc  any-key                                                                                                                 https://raw.githubusercontent.com/helm/helm/main/KEYS
+cosign  install-tool.sh  COSIGN_SHA256  cosign_checksums.txt          cert:<asset>-keyless                                                       keyless@projectsigstore.iam.gserviceaccount.com                                                                         https://accounts.google.com
+crane   install-tool.sh  CRANE_SHA256   checksums.txt                 record:multiple.intoto.jsonl                                               https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@refs/tags/v2.1.0  https://token.actions.githubusercontent.com
+syft    install-tool.sh  SYFT_SHA256    syft_<version>_checksums.txt  bundle:<statement>.sigstore.json                                           https://github.com/anchore/syft/.github/workflows/release.yaml@refs/heads/main                                          https://token.actions.githubusercontent.com
 '
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -47,6 +55,10 @@ err() { printf '::error::check-pin: %s\n' "$1" >&2; }
 
 trusted=()
 if [ "${1:-}" = "--trusted-root" ]; then
+  if [ ! -f "$2" ]; then
+    err "--trusted-root names $2, which is not a file; nothing was downloaded (Req 7.34)"
+    exit 2
+  fi
   trusted=(--trusted-root "$2")
   shift 2
 fi
@@ -73,7 +85,9 @@ signer=$(expand "$signer")
 statement_url="${url%/*}/$statement"
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+gpg_home="$work/gnupg"
+# gpg may leave an agent running on its directory: stopped before that is gone.
+trap '[ ! -d "$gpg_home" ] || gpgconf --homedir "$gpg_home" --kill all || true; rm -rf "$work"' EXIT
 
 # To a file, never a variable: the shell drops the zero bytes of a binary.
 # read_origin puts its reason where the body would have been.
@@ -117,45 +131,87 @@ published=$(awk -v a="$asset" '$2 == a || $2 == "*" a { print $1; exit }' "$work
 printf 'published %s at %s\n' "$published" "$statement_url"
 echo "the statement comes from the same origin as the file: it shows a whole download, not who published it"
 
-fetch_signature() { # name beside the file, where to put it
-  if ! read_origin "${url%/*}/$1" > "$2"; then
+fetch_signature() { # address, where to put it
+  if ! read_origin "$1" > "$2"; then
     undecided "signature: not read: $(cat "$2")"
   fi
 }
-# One function per kind of signature. Each fetches the signature and sets what
-# is signed (its name and its bytes) and the options that hand it to cosign.
+needs() { # the program that checks the signature
+  command -v "$1" > /dev/null || undecided "signature: not checked: $1 is not on PATH"
+}
+refused() { # who refuses what, and why
+  err "$asset has sha256 $got, but $1; do not record it (Req 7.33)"
+  exit 1
+}
+# One function per kind of signature that cosign checks. Each fetches the
+# signature and sets what is signed (its name and its bytes), cosign's command
+# for it and the options that hand it over.
 cert_signature() { # name
-  fetch_signature "$1.pem" "$work/pem"
-  fetch_signature "$1.sig" "$work/sig"
+  fetch_signature "${url%/*}/$1.pem" "$work/pem"
+  fetch_signature "${url%/*}/$1.sig" "$work/sig"
   signed="$asset" signed_file="$work/file"
-  evidence=(--certificate "$work/pem" --signature "$work/sig")
+  evidence=(verify-blob --certificate "$work/pem" --signature "$work/sig")
 }
 bundle_signature() { # name
-  fetch_signature "$1" "$work/bundle"
+  fetch_signature "${url%/*}/$1" "$work/bundle"
   signed="$statement" signed_file="$work/statement"
-  evidence=(--new-bundle-format --bundle "$work/bundle")
+  evidence=(verify-blob --new-bundle-format --bundle "$work/bundle")
+}
+record_signature() { # name
+  fetch_signature "${url%/*}/$1" "$work/bundle"
+  signed="a build record naming $asset" signed_file="$work/file"
+  evidence=(verify-blob-attestation --new-bundle-format --type slsaprovenance --bundle "$work/bundle")
+}
+check_with_cosign() { # after one of the three above
+  if ! cosign "${evidence[@]}" ${trusted[@]+"${trusted[@]}"} \
+    --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$signed_file" \
+    > "$work/answer" 2>&1; then
+    answer=$(tail -n 1 "$work/answer")
+    if out_of_reach "$answer"; then undecided "signature: not checked: $answer"; fi
+    refused "cosign refuses the signature over $signed: $answer"
+  fi
+  printf 'signature holds: over %s, signed by %s, an identity vouched for by %s\n' "$signed" "$signer" "$issuer"
+}
+# gpg works in a directory of its own, so the person's keyring is neither read
+# nor changed. Its status lines are read, never its text for people: GOODSIG
+# carries the signer's name and is absent for an expired or revoked key,
+# VALIDSIG follows it and ends with the fingerprint of the signer's main key.
+check_pgp() { # the signature's address
+  fetch_signature "$1" "$work/asc"
+  fetch_signature "$issuer" "$work/keys"
+  mkdir -m 700 "$gpg_home"
+  # gpg's exit code also speaks of single keys it skips; one key read is enough.
+  gpg --homedir "$gpg_home" --batch --status-fd 1 --import "$work/keys" > "$work/imported" 2> "$work/answer" || true
+  grep -q '^\[GNUPG:\] IMPORT_OK ' "$work/imported" \
+    || undecided "signature: not read: $issuer holds no key that gpg can read: $(tail -n 1 "$work/answer")"
+  local by=""
+  if gpg --homedir "$gpg_home" --batch --status-fd 1 --verify "$work/asc" "$work/file" > "$work/status" 2> "$work/answer"; then
+    by=$(awk '$2 == "GOODSIG" { name = substr($0, index($0, $3) + length($3) + 1) }
+      $2 == "VALIDSIG" && name != "" { print name ", key " $NF; exit }' "$work/status")
+  fi
+  [ -n "$by" ] || refused "gpg finds no good signature over it by a key of $issuer: $(tail -n 1 "$work/answer")"
+  printf 'signature holds: over %s, signed by %s, one of the keys at %s\n' "$asset" "$by" "$issuer"
 }
 
 # The line to record stands behind the comparison and the signature, so that no
 # path reaches it without both (Req 7.33).
 if [ "$got" != "$published" ]; then
-  err "$asset has sha256 $got, but its publisher states $published at $statement_url; do not record it (Req 7.33)"
-  exit 1
+  refused "its publisher states $published at $statement_url"
 fi
-if [ "$signature" != "-" ]; then
-  command -v cosign > /dev/null || undecided "signature: not checked: cosign is not on PATH"
-  case "$signature" in
-    cert:*) cert_signature "${signature#*:}" ;;
-    bundle:*) bundle_signature "${signature#*:}" ;;
-  esac
-  if ! cosign verify-blob "${evidence[@]}" ${trusted[@]+"${trusted[@]}"} \
-    --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$signed_file" \
-    > "$work/answer" 2>&1; then
-    answer=$(tail -n 1 "$work/answer")
-    if out_of_reach "$answer"; then undecided "signature: not checked: $answer"; fi
-    err "$asset has sha256 $got, but cosign refuses the signature over $signed: $answer; do not record it (Req 7.33)"
-    exit 1
-  fi
-  printf 'signature holds: over %s, signed by %s, an identity vouched for by %s\n' "$signed" "$signer" "$issuer"
-fi
+case "$signature" in
+  -) ;;
+  pgp:*)
+    needs gpg
+    check_pgp "${signature#*:}"
+    ;;
+  *)
+    needs cosign
+    case "$signature" in
+      cert:*) cert_signature "${signature#*:}" ;;
+      bundle:*) bundle_signature "${signature#*:}" ;;
+      record:*) record_signature "${signature#*:}" ;;
+    esac
+    check_with_cosign
+    ;;
+esac
 printf '%s="%s"\n' "$pin" "$got"
