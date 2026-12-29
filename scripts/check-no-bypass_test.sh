@@ -57,14 +57,24 @@ run() { # stdout in OUT, stderr in ERR
   ERR=$(cat "$SB/err")
 }
 
+repository() { # <rulesets of the rules of main: id>... ; none gives []
+  local id rules=""
+  recorded repos/acme/dhc '{"name":"dhc","full_name":"acme/dhc","default_branch":"main"}'
+  for id in "$@"; do
+    rules="${rules:+$rules,}"'{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"acme/dhc","ruleset_id":'"$id"'}'
+  done
+  recorded repos/acme/dhc/rules/branches/main "[$rules]"
+}
+ruleset() { # <id> <name> [current_user_can_bypass; left out, the answer holds no such field]
+  recorded "repos/acme/dhc/rulesets/$1" '{"id":'"$1"',"name":"'"$2"'","target":"branch","source_type":"Repository","source":"acme/dhc","enforcement":"active"'"${3:+,\"current_user_can_bypass\":\"$3\"}"'}'
+}
+
 # 1: the one ruleset GitHub applies to the default branch answers "never": one
 #    line on stdout naming it, exit 0. Several rules name that one ruleset, and
 #    it is read once (Req 3.17)
 fresh
-recorded repos/acme/dhc '{"name":"dhc","full_name":"acme/dhc","default_branch":"main"}'
-from='"ruleset_source_type":"Repository","ruleset_source":"acme/dhc","ruleset_id":20716271'
-recorded repos/acme/dhc/rules/branches/main '[{"type":"deletion",'"$from"'},{"type":"non_fast_forward",'"$from"'},{"type":"required_signatures",'"$from"'},{"type":"pull_request",'"$from"'}]'
-recorded repos/acme/dhc/rulesets/20716271 '{"id":20716271,"name":"main_sec","target":"branch","source_type":"Repository","source":"acme/dhc","enforcement":"active","current_user_can_bypass":"never"}'
+repository 20716271 20716271 20716271 20716271
+ruleset 20716271 main_sec never
 run
 [ "$RC" -eq 0 ] && pass "never: exit 0" || fail "never: rc=$RC, want 0" "stdout: $OUT" "stderr: $ERR"
 [ "$(grep -c . <<<"$OUT")" -eq 1 ] && grep -qF main_sec <<<"$OUT" && grep -qF 'bypasses nothing' <<<"$OUT" \
@@ -74,6 +84,63 @@ READ=$(sed 's/?.*//' "$SB/sent")
 WANT=$(printf '%s\n' "$API" "$API/rules/branches/main" "$API/rulesets/20716271")
 [ "$READ" = "$WANT" ] && pass "never: reads the repository, the rules of main, the ruleset once" \
   || fail "never: want these reads, in order: ${WANT//$'\n'/ }; got: '${READ//$'\n'/ }'"
+
+# refused <label> <exit> <text the one error line holds>...: the exit code, one
+# check-no-bypass error line holding every text, and no "bypasses nothing"
+refused() {
+  local label="$1" want="$2" line text missing=""
+  shift 2
+  line=$(grep '^::error::check-no-bypass: ' <<<"$ERR")
+  [ "$RC" -eq "$want" ] && pass "$label: exit $want" || fail "$label: rc=$RC, want $want" "stderr: $ERR"
+  for text in "$@"; do grep -qF -- "$text" <<<"$line" || missing="$missing [$text]"; done
+  [ "$(grep -c . <<<"$line")" -eq 1 ] && [ -z "$missing" ] \
+    && pass "$label: one error line holding what is wanted" \
+    || fail "$label: want one error line holding $(printf '[%s] ' "$@"), got '$line'" "missing:$missing"
+  grep -qF 'bypasses nothing' <<<"$OUT" \
+    && fail "$label: want no 'bypasses nothing' on stdout, got '$OUT'" \
+    || pass "$label: stdout does not say 'bypasses nothing'"
+}
+
+# 2: "always": exit 1, the error names the ruleset, the value, what follows and
+#    the way out (Req 3.17)
+fresh
+repository 20716271
+ruleset 20716271 main_sec always
+run
+refused "always" 1 main_sec always 'Renovate does not start' "take the identity off that ruleset's bypass list"
+
+# 3: any other value than "never" refuses too, and is named (Req 3.17)
+fresh
+repository 20716271
+ruleset 20716271 main_sec pull_requests_only
+run
+refused "pull_requests_only" 1 main_sec pull_requests_only
+
+# 4: the answer holds no current_user_can_bypass: exit 2, not read as no (Req 3.17)
+fresh
+repository 20716271
+ruleset 20716271 main_sec
+run
+refused "no field" 2 main_sec "GitHub's answer holds no current_user_can_bypass; not read as no"
+
+# 5: two rulesets, the second one "always": both are read, the error names the
+#    second (its name is made up) (Req 3.17)
+fresh
+repository 20716271 20716272
+ruleset 20716271 main_sec never
+ruleset 20716272 release_guard always
+run
+refused "second always" 1 release_guard always
+READ=$(sed 's/?.*//' "$SB/sent" | grep /rulesets/)
+[ "$READ" = "$API/rulesets/20716271"$'\n'"$API/rulesets/20716272" ] && pass "second always: both rulesets are read" \
+  || fail "second always: want both rulesets read, got: '${READ//$'\n'/ }'"
+
+# 6: GitHub applies no ruleset to the default branch: exit 2, naming the branch
+#    (Req 3.17)
+fresh
+repository
+run
+refused "no ruleset" 2 'to main'
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-no-bypass tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
