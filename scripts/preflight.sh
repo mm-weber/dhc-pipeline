@@ -332,6 +332,17 @@
 #   missing   Dependabot alerts (Req 3.14): they are off; switch them on at
 #             <web>/settings/security_analysis
 #
+# GitHub answers that read with 404 also for a repository the token does not
+# see. So where the read of the repository, sent without a token, was
+# answered 404, a 404 here is no verdict and the line is `not read`, with no
+# place after it; a 204 there is `ok` as ever. Where the read of the
+# repository gave the repository, or failed in any other way than a 404, a
+# 404 here stays `missing` (one line, wrapped here):
+#
+#   not read  Dependabot alerts (Req 3.14): GitHub answered 404 for a
+#             repository it does not show without a token: alerts are off,
+#             or the token does not see the repository
+#
 # `not read`: a line is `ok` or `missing` only on an answer that says so.
 # Otherwise every line a read serves is `not read`, in its own place, with
 # the reason and no place after it, and the run goes on. This holds for
@@ -1317,13 +1328,19 @@ if page:
 
 # Dependabot alerts, always: GitHub answers this read with a status, 204
 # while they are on and 404 while they are off, whatever the headers say.
-# Any other answer is not the awaited one.
+# Any other answer is not the awaited one. It answers 404 also for a
+# repository the token does not see, so a 404 is no verdict where the
+# repository read, sent above without a token, was a 404 too.
 thing, needs = "Dependabot alerts", "Req 3.14"
 status, answer = read_with_token(f"repos/{repo}/vulnerability-alerts", (204, 404))
 if answer.unread:
     line("not read", thing, needs, answer.unread)
 elif status == 204:
     line("ok", thing, needs, "they are on")
+elif status == 404 and shown == 404:
+    line("not read", thing, needs,
+         "GitHub answered 404 for a repository it does not show without a token: "
+         "alerts are off, or the token does not see the repository")
 elif status == 404:
     line("missing", thing, needs, "they are off", f"switch them on at {web}/settings/security_analysis")
 

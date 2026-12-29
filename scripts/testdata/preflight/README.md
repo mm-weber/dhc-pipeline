@@ -205,6 +205,13 @@ only header is the content type the description names.
   with 404 for a repository it does not show is the brief's word. The 500s
   of its run 3 are those of cases 24 and 42, and the 404 of an environment's
   list of branches in run 4 has that same made-up body.
+- The alerts read for a repository the token does not see: no such answer
+  is on file. That it is a 404, as for alerts that are off, is the brief's
+  word (slice 62, from a run of 2026-12-29 for a name GitHub does not
+  hold). Case 62 of the suite puts the state together from answers written
+  before: the 404 of the repository read of case 24, the 404 of the alerts
+  read of case 33, the 500 of case 24, and the measured refusal on file
+  (`alerts.token.refused.json`).
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one

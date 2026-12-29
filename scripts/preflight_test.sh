@@ -3822,5 +3822,84 @@ run
 expect_line "$RUN: that environment's rules keep the status and its message" "$(unread_line "$STATUS_RULES_LINE" "GitHub answered 404 (Not Found)")"
 expect_no_text "$RUN: no line says that GitHub shows no repository" out 'shows no repository'
 
+# 62: Dependabot alerts for a repository GitHub does not show. The alerts
+# read, sent with the token, answers 204 for on and 404 for off, and for a
+# repository the token does not see it answers 404 too. So where the
+# repository read, sent without a token, was a 404, a 404 on the alerts
+# read is no verdict. The line is
+#   not read  Dependabot alerts (Req 3.14): GitHub answered 404 for a
+#   repository it does not show without a token: alerts are off, or the
+#   token does not see the repository
+# (one line), never `missing` with the place to switch them on. Nothing
+# else changes: a 204 there is `ok`, a 404 where the repository read gave
+# the repository is `missing` as case 33 holds it, and every other answer
+# to the alerts read keeps its words.
+#   Run 1, the repository read answered 404 (case 24's answer) and the
+#   alerts read answered 404 (case 33's answer): the new line in the alerts
+#   line's place, no ok line and no missing line for the alerts, the read
+#   sent once with the token; public stays missing, so the result is 1.
+#   Run 2, the same while `release.public` is false: no line for public,
+#   so no line at all is missing and the result is 2.
+#   Guards, none of them with a line in the new words:
+#   Run 3, the repository read 404 and the alerts on (the 204 on file): ok.
+#   Run 4, the repository read as on file and the alerts read 404: missing,
+#   as in case 33.
+#   Run 5, the repository read answered 500 and the alerts read 404:
+#   missing too, since a 500 does not say that GitHub shows no repository.
+#   Run 6, the repository read 404 and the alerts read refused (the 403 on
+#   file, which names the permission): the words of case 35.
+[ -n "${ALERTS_OFF:-}" ] && [ -n "${ALERTS_REFUSED:-}" ] && [ -n "${NOT_SHOWN:-}" ] && [ -n "${NOT_PUBLIC:-}" ] && [ -n "${AS_JSON:-}" ] || die "case 62: a line or an answer of cases 24, 33, 35 or 58 is not there"
+begin "62 Dependabot alerts for a repository GitHub does not show"
+ALERTS_UNSEEN="not read  Dependabot alerts (Req 3.14): GitHub answered 404 for a repository it does not show without a token: alerts are off, or the token does not see the repository"
+ALERTS_404='{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/repos/repos#check-if-vulnerability-alerts-are-enabled-for-a-repository", "status": "404"}'
+NEW_WORDS='a repository it does not show' # what only the new line says; the lines of case 58 say `GitHub shows no repository`
+RUN="the repository not shown and the alerts read 404"
+answer repos/acme/cat anon 404 "$NOT_SHOWN" "$AS_JSON"
+answer "$ALERTS" token 404 "$ALERTS_404" "$AS_JSON"
+run
+expect_line "$RUN: the alerts are not read, a 404 there is no verdict" "$ALERTS_UNSEEN"
+expect_neither "$RUN" "Dependabot alerts"
+expect_after "$RUN: the line stands directly after the page line" "$(unread_line "$PAGE_LINE" "$UNSHOWN")" "$ALERTS_UNSEEN"
+expect_read "$RUN: the alerts read sent once, with the token" "$ALERTS" present
+expect_line "$RUN: public stays missing, with its place" "$NOT_PUBLIC"
+expect_went_on "$RUN" 1
+base
+RUN="the same while release.public is false"
+sed 's/^  public: true$/  public: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qx '  public: false' "$ROOT/catalogue-policy.yaml" || die "case 62: the policy file's public switch could not be turned"
+answer repos/acme/cat anon 404 "$NOT_SHOWN" "$AS_JSON"
+answer "$ALERTS" token 404 "$ALERTS_404" "$AS_JSON"
+run
+expect_line "$RUN: the alerts are not read" "$ALERTS_UNSEEN"
+expect_no_line "$RUN: no line for public, in any state" "public"
+expect_no_text "$RUN: no line at all is missing" out '^missing '
+expect_went_on "$RUN" 2
+base
+RUN="the repository not shown and the alerts on"
+answer repos/acme/cat anon 404 "$NOT_SHOWN" "$AS_JSON"
+run
+expect_line "$RUN: the alerts are ok, a 204 is a verdict" "$ALERTS_LINE"
+expect_no_text "$RUN: no line in the new words" out "$NEW_WORDS"
+base
+RUN="the repository shown and the alerts read 404"
+answer "$ALERTS" token 404 "$ALERTS_404" "$AS_JSON"
+run
+expect_line "$RUN: the alerts are missing, as in case 33" "$ALERTS_OFF"
+expect_no_text "$RUN: no line in the new words" out "$NEW_WORDS"
+base
+RUN="the repository read answered 500 and the alerts read 404"
+answer repos/acme/cat anon 500 '{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository", "status": "500"}' "$AS_JSON"
+answer "$ALERTS" token 404 "$ALERTS_404" "$AS_JSON"
+run
+expect_line "$RUN: the alerts are missing, a 500 is no 404" "$ALERTS_OFF"
+expect_no_text "$RUN: no line in the new words" out "$NEW_WORDS"
+base
+RUN="the repository not shown and the alerts read refused"
+answer repos/acme/cat anon 404 "$NOT_SHOWN" "$AS_JSON"
+variant alerts.token.refused
+run
+expect_line "$RUN: the alerts keep the status and the permission, as in case 35" "$ALERTS_REFUSED"
+expect_no_text "$RUN: no line in the new words" out "$NEW_WORDS"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
