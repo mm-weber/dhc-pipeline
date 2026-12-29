@@ -9,7 +9,11 @@
 # (-H @-), never as an argument. A read that fails is tried again, resting as
 # definition-lib.sh sets it (DHC_RETRY_RESTS).
 #
-# Exit codes: 0 each of those rulesets answers "never"; 1 otherwise.
+# Exit codes: 0 each of those rulesets answers "never"; 1 a ruleset answers
+# something else, so the identity can bypass it; 2 something could not be read
+# or is not there: a failed read, no ruleset on the branch, or an answer without
+# current_user_can_bypass. Every ruleset is read before deciding, so that each
+# one at fault is named.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -19,7 +23,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 err() { printf '::error::check-no-bypass: %s\n' "$1" >&2; }
 
 REPO="$1"
-WORK=$(mktemp -d) || { err "a temporary directory could not be created"; exit 1; }
+WORK=$(mktemp -d) || { err "a temporary directory could not be created"; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 
 api_get() { # <url> -> the body in $WORK/body; exit 1 when no attempt got a 200
@@ -56,24 +60,28 @@ print(eval(sys.argv[2]))' "$WORK/body" "$1"
 }
 
 api="https://api.github.com/repos/${REPO}"
-api_get "$api" || exit 1
-branch=$(field 'doc["default_branch"]') || exit 1
-api_get "$api/rules/branches/$branch?per_page=100" || exit 1
-ids=$(field '" ".join(str(i) for i in sorted({rule["ruleset_id"] for rule in doc}))') || exit 1
+api_get "$api" || exit 2
+branch=$(field 'doc["default_branch"]') || exit 2
+api_get "$api/rules/branches/$branch?per_page=100" || exit 2
+ids=$(field '" ".join(str(i) for i in sorted({rule["ruleset_id"] for rule in doc}))') || exit 2
 if [ -z "$ids" ]; then
   err "${REPO}: GitHub applies no ruleset to ${branch}"
-  exit 1
+  exit 2
 fi
 
-names=""
+names="" status=0
 for id in $ids; do
-  api_get "$api/rulesets/$id" || exit 1
-  name=$(field 'doc["name"]') || exit 1
-  bypass=$(field 'doc.get("current_user_can_bypass")') || exit 1
-  if [ "$bypass" != never ]; then
-    err "${REPO}: ruleset ${name}: current_user_can_bypass is not \"never\""
-    exit 1
+  api_get "$api/rulesets/$id" || exit 2
+  name=$(field 'doc["name"]') || exit 2
+  bypass=$(field 'doc.get("current_user_can_bypass", "")') || exit 2
+  if [ -z "$bypass" ]; then
+    err "${REPO}: ruleset ${name}: GitHub's answer holds no current_user_can_bypass; not read as no (Req 3.17)"
+    [ "$status" -eq 1 ] || status=2
+  elif [ "$bypass" != never ]; then
+    err "${REPO}: ruleset ${name}: current_user_can_bypass is \"${bypass}\", so Renovate does not start; take the identity off that ruleset's bypass list (Req 3.17)"
+    status=1
   fi
   names="${names:+$names, }${name}"
 done
+[ "$status" -eq 0 ] || exit "$status"
 echo "check-no-bypass: the identity behind RENOVATE_TOKEN bypasses nothing on ${branch} of ${REPO} (rulesets: ${names})"
