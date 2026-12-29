@@ -52,6 +52,11 @@ fresh; def app "${GOOD[@]}"; def two; def three 'accounts:' '  run-as: root'
 out=$("$LINT" "$SB" 2>&1); rc=$?
 expect "every failing definition is named" 1 "$rc" "$out" "image/two/image.yaml" "image/three/image.yaml" "2 violation(s)"
 
+# 7 (drill, never merged): a case that needs the shipped grafana definition
+fresh; mkdir -p "$SB/image"; cp -r "$HERE/../image/grafana" "$SB/image/"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+expect "the shipped grafana definition passes" 0 "$rc" "$out" "1 definition(s)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-accounts tests passed"
