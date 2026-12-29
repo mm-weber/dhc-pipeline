@@ -323,12 +323,26 @@
 #   preflight: repos/<owner>/<repository>/actions/secrets?per_page=100:
 #   GitHub's rate limit is spent, waiting 45 seconds for its reset
 #
-# A read is waited out once, and the seconds have no bound yet. The answer
-# after the wait counts whatever it says: one that says the limit is spent
-# again is `not read` as any other answer that is not the awaited one,
-# `GitHub answered 403 (...)`. So is one that names no seconds, neither a
-# `retry-after` that is a whole number nor an `x-ratelimit-reset`: it is not
-# waited.
+# A read is waited for at most twice, each read on its own count, and only
+# while the wait lies inside the bound, the whole seconds of
+# DHC_GOVERNANCE_MAX_WAIT (default 3900), which is the governance script's
+# bound for its reads too; a wait of exactly the bound is made. Where the
+# limit cannot be waited out, the lines that read serves are `not read` and
+# name the cause, no line goes to standard error for it, and the read is not
+# sent again. The causes, the seconds with their 5 in them:
+#
+#   GitHub's rate limit is spent, its reset 5005 seconds away, beyond the
+#   bound of 3900 seconds
+#   GitHub's rate limit is spent and the answer names no reset
+#   GitHub's rate limit is still spent after two waits
+#   GitHub's rate limit is spent and the wait for its reset failed (sleep
+#   ended with 3)
+#
+# The second is an answer without `x-ratelimit-reset`, or whose reset or
+# `retry-after` is no whole number. The last is `sleep` ending with a status
+# other than 0, or not to be run at all, and then Python's text of the error
+# stands in the parentheses; the wait's line is on standard error by then.
+# A later spent answer of the same read is judged as the first.
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
 # when none is `missing` and at least one is `not read`. No answer GitHub
@@ -371,18 +385,22 @@
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
 # scripts get the rest of the environment as it is, so the same address
-# reaches the governance script.
+# reaches the governance script, and so does DHC_GOVERNANCE_MAX_WAIT. A
+# bound that is no whole number ends the command with a Python error before
+# any read.
 set -uo pipefail
 REPO="$1"
 ROOT="$2"
 API="${DHC_GITHUB_API:-https://api.github.com}"
+MAX_WAIT="${DHC_GOVERNANCE_MAX_WAIT:-3900}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-python3 - "$REPO" "$ROOT" "$API" "$HERE" <<'PY'
+python3 - "$REPO" "$ROOT" "$API" "$HERE" "$MAX_WAIT" <<'PY'
 import glob, http.client, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.request
 import yaml
 
 repo, root, api, here = sys.argv[1:5]
+max_wait = int(sys.argv[5])  # the bound of one wait for the rate limit, in seconds
 web = f"https://github.com/{repo}"
 states = []  # the state of every line printed, in order
 # The environment of the scripts this command runs: its own, the token's two
@@ -487,13 +505,15 @@ def read(path, token=None):
         return e.code, e.headers, parsed(e)
 
 def spent(status, headers):
-    """The seconds to wait where an answer says GitHub's rate limit is spent,
-    else None: a 403 or 429 with `x-ratelimit-remaining: 0` or a `retry-after`
-    header, as check-governance.sh takes it. The seconds are those of
-    `retry-after`, which wins, or the reset less the clock's seconds, plus 5.
-    None too where such an answer names no seconds."""
-    if status not in (403, 429) or not (headers.get("x-ratelimit-remaining") == "0" or headers.get("retry-after")):
-        return None
+    """Whether an answer says GitHub's rate limit is spent: a 403 or 429 with
+    `x-ratelimit-remaining: 0` or a `retry-after` header, as
+    check-governance.sh takes it."""
+    return status in (403, 429) and (headers.get("x-ratelimit-remaining") == "0" or bool(headers.get("retry-after")))
+
+def wait_named(headers):
+    """The seconds a spent answer asks to wait: those of `retry-after`, which
+    wins, or the reset less the clock's seconds, plus 5. None where it names
+    none: no reset, or one that is no whole number."""
     try:
         if headers.get("retry-after"):
             return int(headers["retry-after"]) + 5
@@ -508,21 +528,37 @@ def ask(path, awaited, token=None):
     lines this read serves are not read. The status decides first: the
     permission header alone says nothing, answers that are fine carry it too,
     and the shape of a body is judged only behind an awaited status. An
-    answer that says the rate limit is spent is waited out once, before the
+    answer that says the rate limit is spent is waited out before the
     permission header is looked at: a line on standard error, the external
-    command `sleep`, the same read again, and that answer counts."""
-    for waited in range(2):
+    command `sleep`, the same read again, and that answer counts. A read is
+    waited for at most twice and only inside the bound; where the limit
+    cannot be waited out, the cause is the reason and the read is not sent
+    again."""
+    for waited in range(3):
         try:
             status, headers, body = read(path, token)
         except (OSError, http.client.HTTPException) as e:
             # No answer: the connection refused, closed or timed out.
             return None, Part(unread=f"no answer from GitHub ({e})")
-        seconds = None if waited else spent(status, headers)
-        if seconds is None:
+        if not spent(status, headers):
             break
+        seconds = wait_named(headers)
+        if seconds is None:
+            return status, Part(unread="GitHub's rate limit is spent and the answer names no reset")
+        if seconds > max_wait:
+            return status, Part(unread=f"GitHub's rate limit is spent, its reset {seconds} seconds away, "
+                                       f"beyond the bound of {max_wait} seconds")
+        if waited == 2:
+            return status, Part(unread="GitHub's rate limit is still spent after two waits")
         print(f"preflight: {path}: GitHub's rate limit is spent, waiting {seconds} seconds for its reset",
               file=sys.stderr, flush=True)
-        subprocess.run(["sleep", str(seconds)], env=scripts_env, stdin=subprocess.DEVNULL)
+        try:
+            ended = subprocess.run(["sleep", str(seconds)], env=scripts_env, stdin=subprocess.DEVNULL).returncode
+            failed = f"sleep ended with {ended}" if ended else None
+        except OSError as e:
+            failed = str(e)
+        if failed:
+            return status, Part(unread=f"GitHub's rate limit is spent and the wait for its reset failed ({failed})")
     if status in awaited:
         return status, Part(body)
     permission = headers.get("X-Accepted-GitHub-Permissions")

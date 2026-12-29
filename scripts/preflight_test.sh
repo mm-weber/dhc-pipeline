@@ -2325,5 +2325,204 @@ expect_these_unread "$RUN" "deploy keys" "GitHub answered 403 and asks for the p
 expect_read "$RUN: the refused read sent once, with the token" "repos/acme/cat/keys?per_page=100" present
 expect_read "$RUN: the repository read sent once, without a token" "repos/acme/cat" none
 
+# 40: a rate limit that cannot be waited out. A read is waited out at most
+# twice, and only while the wait lies inside the bound, the whole seconds
+# of DHC_GOVERNANCE_MAX_WAIT, 3900 where it is not set, the same bound
+# check-governance.sh has for its reads. Where the limit cannot be waited
+# out the lines that read serves are `not read` and name the cause:
+#   GitHub's rate limit is spent, its reset <n> seconds away, beyond the bound of <bound> seconds
+#   GitHub's rate limit is spent and the answer names no reset
+#   GitHub's rate limit is still spent after two waits
+#   GitHub's rate limit is spent and the wait for its reset failed (<why>)
+# <n> is what the wait would have been, its 5 seconds included; a wait of
+# exactly the bound is still made. The count of waits is each read's own.
+# Where the wait fails, `sleep` ending with a status other than 0 or not to
+# be run at all, the read is not sent again: <why> is `sleep ended with
+# <status>` or the error's text. Nothing of a wait reaches standard output,
+# and no run ends with a traceback.
+# The stand-in for sleep of case 39 stands first on the PATH of every run,
+# but for two: one has a stand-in in front that notes its call and ends
+# with 3, and one has a PATH that holds every command of the suite's own
+# PATH but `sleep`, links in one directory of the sandbox. The rate-limited
+# answers are made up as in case 39, none was measured; all but one name
+# their seconds in `retry-after`, so every number below is exact.
+# Run 1, the wait lies beyond a small bound: the environments read told to
+# retry after 7 seconds while the bound is 11. Its five lines name 12
+# seconds and the bound; `sleep` is never called, standard error is empty,
+# the read is sent once, the result is 2.
+# Run 2 passes before this slice and holds where the bound lies: the same
+# answer under a bound of 12 is waited out, 12 seconds.
+# Run 3, the bound nobody set: the alerts read with a reset 5000 seconds
+# ahead. The line names the seconds, which must lie between what the clock
+# gives before and after the run, and the bound of 3900.
+# Run 4, three answers that say the limit is spent and name no seconds:
+# the keys read with no `x-ratelimit-reset`, the page read with a reset
+# that is no number, a list of branches with a `retry-after` that is a
+# date. No wait, each read sent once.
+# Run 5, two waits: the secrets read spent twice, then answered. Two lines
+# on standard error, `sleep` called twice, the read sent three times, every
+# line as in the base state, result 0.
+# Run 6, spent three times (the repository read): two waits, then its five
+# lines say it is still spent; the read is sent three times and no fourth,
+# though a fourth would have been answered.
+# Run 7, the second spent answer lies beyond the bound (the keys read, the
+# bound 30): one wait of 12 seconds, then the line names 65 seconds and the
+# bound.
+# Run 8, the count is each read's own: the secrets read and the alerts
+# read are each spent twice, so the run has four waits, and every line is
+# as in the base state.
+# Run 9, `sleep` ends with 3 (the page read): the line says so, `sleep`
+# was called once, the read is not sent again.
+# Run 10, no `sleep` on the PATH (the alerts read): the line carries the
+# error's text, which is Python's and is not pinned; no traceback, the read
+# is not sent again. Two lines before it hold that this PATH has no `sleep`
+# and that the base state runs on it as on any other.
+mkdir -p "$SB/waits/failing" "$SB/waits/without"
+cat > "$SB/waits/failing/sleep" <<SH
+#!/bin/sh
+# A stand-in for sleep that fails: its arguments noted, a line for each
+# call, then the status 3.
+echo "\$*" >> "$SB/waits/calls"
+exit 3
+SH
+chmod +x "$SB/waits/failing/sleep"
+IFS=: read -ra PATH_DIRS <<<"$PATH"
+for (( I = ${#PATH_DIRS[@]} - 1; I >= 0; I-- )); do # the last directory first: a name found in several is the first directory's, as on the PATH itself
+  [ -d "${PATH_DIRS[I]}" ] && [ -r "${PATH_DIRS[I]}" ] && [ -x "${PATH_DIRS[I]}" ] || continue # a directory that is absent or closed gives no command on the PATH either
+  find "${PATH_DIRS[I]}/" -maxdepth 1 ! -type d ! -name sleep -exec ln -sf -t "$SB/waits/without" {} + || die "case 40: no PATH without sleep could be laid out"
+done
+expect_waits() { # run [path seconds]...: the waits of the run, in order: standard error holds the line of each and nothing else, and sleep was called once for each with its seconds; with none named, standard error is empty and sleep was never called
+  local run=$1 lines="" calls="" got; shift
+  while [ $# -gt 0 ]; do
+    lines+="preflight: $1: GitHub's rate limit is spent, waiting $2 seconds for its reset"$'\n'; calls+="$2"$'\n'
+    shift 2
+  done
+  lines=${lines%$'\n'}; calls=${calls%$'\n'}; got=$(cat "$SB/waits/calls")
+  if [ -n "$lines" ]; then
+    [ "$ERR" = "$lines" ] && pass "$CASE: $run: standard error holds the line of each wait, in order, and nothing else" \
+      || fail "$CASE: $run: standard error holds the line of each wait, in order, and nothing else" "wanted:" "$lines" "standard error:" "${ERR:-(nothing)}"
+    [ "$got" = "$calls" ] && pass "$CASE: $run: sleep called once for each wait, in order, with its seconds" \
+      || fail "$CASE: $run: sleep called once for each wait, in order, with its seconds" "wanted these calls, the argument of each on a line:" "$calls" "its calls:" "${got:-(no call)}"
+  else
+    [ -z "$ERR" ] && pass "$CASE: $run: standard error is empty" || fail "$CASE: $run: standard error is empty" "standard error:" "$ERR"
+    [ -z "$got" ] && pass "$CASE: $run: sleep never called" || fail "$CASE: $run: sleep never called" "its calls, the arguments of each on a line:" "$got"
+  fi
+}
+expect_as_base() { # run: standard output is the base run's of this case ($BASE_OUT), so nothing of a wait is in it, and the result is 0
+  [ "$OUT" = "$BASE_OUT" ] && pass "$CASE: $1: standard output as in the base state, nothing of a wait in it" \
+    || fail "$CASE: $1: standard output as in the base state, nothing of a wait in it" "wanted:" "$BASE_OUT" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+  expect_rc "$1: result 0" 0
+}
+RETRY=('content-type: application/json; charset=utf-8' 'x-ratelimit-limit: 60' 'x-ratelimit-remaining: 41') # a 429 that tells when to retry carries these and its retry-after
+NONE_LEFT=('content-type: application/json; charset=utf-8' 'x-ratelimit-limit: 5000' 'x-ratelimit-remaining: 0' 'x-ratelimit-used: 5000' 'x-ratelimit-resource: core') # a 403 with the limit spent carries these and its reset
+begin "40 a rate limit that cannot be waited out"
+run_waiting
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_waits "the base state, which every run here is held against"
+expect_went_on "the base state, which every run here is held against" 0
+RUN="the wait lies beyond a small bound"
+BEYOND="GitHub's rate limit is spent, its reset 12 seconds away, beyond the bound of 11 seconds"
+queue repos/acme/cat/environments anon 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 7'
+run_waiting DHC_GOVERNANCE_MAX_WAIT=11
+expect_these_unread "$RUN" \
+  "environment github-pages" "$BEYOND" "rules of environment github-pages" "$BEYOND" \
+  "environment status-data" "$BEYOND" "rules of environment status-data" "$BEYOND" \
+  "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "$BEYOND"
+expect_waits "$RUN"
+expect_read "$RUN: the read sent once" "repos/acme/cat/environments?per_page=100" none
+base
+RUN="a wait of exactly the bound"
+queue repos/acme/cat/environments anon 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 7'
+run_waiting DHC_GOVERNANCE_MAX_WAIT=12
+expect_one_wait "$RUN" "repos/acme/cat/environments?per_page=100" 12 12 none
+base
+RUN="the wait lies beyond the bound nobody set"
+RESET=$(( $(date -u +%s) + 5000 ))
+queue "$ALERTS" token 403 "$SPENT" "${NONE_LEFT[@]}" "x-ratelimit-reset: $RESET"
+run_waiting env -u DHC_GOVERNANCE_MAX_WAIT
+AWAY=$(sed -nE "s/^not read  Dependabot alerts \(Req 3\.14\): GitHub's rate limit is spent, its reset ([0-9]+) seconds away, beyond the bound of 3900 seconds\$/\1/p" <<<"$OUT" | head -1)
+[ -n "$AWAY" ] && [ "$AWAY" -ge $(( RESET - AFTER + 5 )) ] && [ "$AWAY" -le $(( RESET - BEFORE + 5 )) ] \
+  && pass "$CASE: $RUN: the line names the seconds the wait would have had, and the bound of 3900" \
+  || fail "$CASE: $RUN: the line names the seconds the wait would have had, and the bound of 3900" "wanted a line that ends: GitHub's rate limit is spent, its reset <n> seconds away, beyond the bound of 3900 seconds" "with <n> from $(( RESET - AFTER + 5 )) to $(( RESET - BEFORE + 5 )), found: ${AWAY:-(no such line)}" "standard output:" "${OUT:-(nothing)}"
+expect_these_unread "$RUN" "Dependabot alerts" "GitHub's rate limit is spent, its reset ${AWAY:-<n>} seconds away, beyond the bound of 3900 seconds"
+expect_waits "$RUN"
+expect_read "$RUN: the read sent once" "$ALERTS" present
+base
+RUN="spent answers that name no seconds"
+NO_RESET="GitHub's rate limit is spent and the answer names no reset"
+queue repos/acme/cat/keys token 403 "$SPENT" "${NONE_LEFT[@]}"
+queue "$PAGES" token 403 "$SPENT" "${NONE_LEFT[@]}" 'x-ratelimit-reset: soon'
+queue "$STATUS_BRANCHES" anon 429 "$SLOWED" "${RETRY[@]}" 'retry-after: Wed, 21 Oct 2026 07:28:00 GMT'
+run_waiting
+expect_these_unread "$RUN" \
+  "rules of environment status-data" "$NO_RESET" "deploy keys" "$NO_RESET" "the page's source" "$NO_RESET"
+expect_waits "$RUN"
+expect_read "$RUN: the keys read, which names no reset, sent once" "repos/acme/cat/keys?per_page=100" present
+expect_read "$RUN: the page read, whose reset is no number, sent once" "$PAGES" present
+expect_read "$RUN: the list of branches, told to retry at a date, sent once" "$STATUS_BRANCHES?per_page=100" none
+base
+RUN="two waits"
+queue "$SECRETS" token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 7'
+queue "$SECRETS" token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 3'
+run_waiting
+expect_waits "$RUN" "$SECRETS?per_page=100" 12 "$SECRETS?per_page=100" 8
+expect_read "$RUN: the read sent three times, each time with the token" "$SECRETS?per_page=100" present 3
+expect_as_base "$RUN"
+base
+RUN="spent three times"
+STILL="GitHub's rate limit is still spent after two waits"
+queue repos/acme/cat anon 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 7'
+queue repos/acme/cat anon 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 3'
+queue repos/acme/cat anon 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 2'
+run_waiting
+expect_these_unread "$RUN" \
+  "rules of environment github-pages" "$STILL" "rules of environment status-data" "$STILL" \
+  "public" "$STILL" "issues" "$STILL" "the page's source" "$STILL"
+expect_waits "$RUN" repos/acme/cat 12 repos/acme/cat 8
+expect_read "$RUN: the read sent three times and no fourth" "repos/acme/cat" none 3
+base
+RUN="the second spent answer lies beyond the bound"
+queue repos/acme/cat/keys token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 7'
+queue repos/acme/cat/keys token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 60'
+run_waiting DHC_GOVERNANCE_MAX_WAIT=30
+expect_these_unread "$RUN" "deploy keys" "GitHub's rate limit is spent, its reset 65 seconds away, beyond the bound of 30 seconds"
+expect_waits "$RUN" "repos/acme/cat/keys?per_page=100" 12
+expect_read "$RUN: the read sent twice and no third time" "repos/acme/cat/keys?per_page=100" present 2
+base
+RUN="two reads, each spent twice"
+queue "$SECRETS" token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 7'
+queue "$SECRETS" token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 3'
+queue "$ALERTS" token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 2'
+queue "$ALERTS" token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 1'
+run_waiting
+expect_waits "$RUN" "$SECRETS?per_page=100" 12 "$SECRETS?per_page=100" 8 "$ALERTS" 7 "$ALERTS" 6
+expect_read "$RUN: the first read sent three times" "$SECRETS?per_page=100" present 3
+expect_read "$RUN: the other read sent three times" "$ALERTS" present 3
+expect_as_base "$RUN"
+base
+RUN="sleep ends with 3"
+queue "$PAGES" token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 7'
+run_waiting PATH="$SB/waits/failing:$PATH"
+expect_these_unread "$RUN" "the page's source" "GitHub's rate limit is spent and the wait for its reset failed (sleep ended with 3)"
+GOT=$(cat "$SB/waits/calls")
+[ "$GOT" = 12 ] && pass "$CASE: $RUN: sleep was called once, with its seconds" \
+  || fail "$CASE: $RUN: sleep was called once, with its seconds" "wanted one call, 12; its calls, the arguments of each on a line:" "${GOT:-(no call)}"
+expect_read "$RUN: the read not sent again" "$PAGES" present
+base
+RUN="no sleep on the PATH"
+GOT=$(ls -ld "$SB/waits/without/sleep" 2>/dev/null)
+[ -z "$GOT" ] && pass "$CASE: $RUN: the PATH laid out for it holds no sleep" \
+  || fail "$CASE: $RUN: the PATH laid out for it holds no sleep" "found in its one directory:" "$GOT"
+run_waiting PATH="$SB/waits/without"
+expect_as_base "$RUN: the base state on that PATH"
+base
+WAIT_FAILED="^not read  Dependabot alerts \(Req 3\.14\): (GitHub's rate limit is spent and the wait for its reset failed \(.+\))\$"
+queue "$ALERTS" token 429 "$SLOWED" "${RETRY[@]}" 'retry-after: 7'
+run_waiting PATH="$SB/waits/without"
+expect_line_like "$RUN: the line says that the wait failed, with the error's text in parentheses" "$WAIT_FAILED"
+FAILED=$(sed -nE "s/$WAIT_FAILED/\1/p" <<<"$OUT" | head -1) # that reason as the run printed it
+expect_these_unread "$RUN" "Dependabot alerts" "${FAILED:-(the run printed no such reason)}"
+expect_read "$RUN: the read not sent again" "$ALERTS" present
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

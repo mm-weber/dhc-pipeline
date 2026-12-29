@@ -141,6 +141,13 @@ only header is the content type the description names.
   measured refusal of the keys read on file (`keys.token.refused.json`, 4895
   remaining, no `retry-after`) and the repository's measured 200 on file
   (`repo.anon.json`) with its `x-ratelimit-remaining` turned to 0.
+- A rate limit that cannot be waited out: none was measured either. Case 40
+  of the suite writes its answers itself, with the two made-up bodies of
+  case 39: a 429 with a `retry-after` of 1, 2, 3, 7 or 60 seconds, given
+  once, twice or three times to one read; a 403 that says
+  `x-ratelimit-remaining: 0` with a reset 5000 seconds ahead, with no
+  `x-ratelimit-reset` at all, and with the reset `soon`; and a 429 whose
+  `retry-after` is a date, which HTTP allows in that header.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
