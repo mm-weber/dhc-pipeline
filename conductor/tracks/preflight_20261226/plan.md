@@ -3,7 +3,7 @@
 **Track ID:** preflight_20261226
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-26
-**Status:** [~] in progress (phase 0 merged as #615, 3d80ae2e, on 2026-12-27 without a comment, so the five drafted answers stand; phase 1 merged as #621, 0eaa8993, on 2026-12-28 without a comment, so its four choices stand, its drill #620 closed without a merge; phase 2 is being built)
+**Status:** [x] completed with #633 (phase 0 merged as #615, 3d80ae2e, on 2026-12-27 without a comment, so the five drafted answers stand; phase 1 merged as #621, 0eaa8993, on 2026-12-28 without a comment, so its four choices stand, its drill #620 closed without a merge; phase 2 is #633, built on 2026-12-28 and 2026-12-29, its choices put to the owner in its text)
 
 ## Overview
 
@@ -43,17 +43,29 @@ Dependency: phase 1 merged.
 
 ### Tasks
 
-- [~] **2.1 RED and GREEN, one slice per line it prints:** a declared secret, an environment and its rules, a secret of an environment, the deploy keys, private vulnerability reporting, the rulesets through `scripts/check-governance.sh`, public, issues, the page's source, Dependabot alerts (FR-2, FR-3)
-- [ ] **2.2 RED and GREEN:** a refused read named with its permission; no token at all; a rate limit; missing and not read in one run; the three results (FR-4)
-- [ ] **2.3 RED and GREEN:** the stand-in for GitHub fails on any request that is not a read (FR-2)
-- [ ] **2.4** One validate step for the suite; the manual's "Operator setup" as one numbered list and the script table's row; register rows M15, M23, M33 and M36 point at the list (FR-5)
-- [ ] **2.5** The run against this repository and the run from a scratch copy that declares `drill-absent`; ledger rows 7.21 to 7.23; one LOG entry (FR-6)
-- [ ] **2.6** The pull request; the owner merges (checkpoint)
+- [x] **2.1 RED and GREEN, one slice per line it prints:** a declared secret, an environment and its rules, a secret of an environment, the deploy keys, private vulnerability reporting, the rulesets through `scripts/check-governance.sh`, public, issues, the page's source, Dependabot alerts (FR-2, FR-3)
+  - Built 2026-12-28 and 2026-12-29 in sixty-two slices, each seen failing first, one commit each on the branch: 61 cases of `scripts/preflight_test.sh`, 1448 assertions (slice 49 is held by case 48). GitHub's answers are on file under `scripts/testdata/preflight/`; its README says which were measured and which are made up
+  - The sixteen behaviours of tasks 2.1 to 2.3 are cases 1 to 37, 39, 40 and 43. The others were found on the way, each a state the sixteen left open (the deviations log)
+- [x] **2.2 RED and GREEN:** a refused read named with its permission; no token at all; a rate limit; missing and not read in one run; the three results (FR-4)
+  - Cases 35 (a refusal with its permission), 36 (no token at all), 39 and 40 (a rate limit), 37 (missing and not read in one run), 34 (the closing line and the results)
+  - A fourth result as built: 3 says no verdict (cases 45 and 59 to 61; the deviations log)
+- [x] **2.3 RED and GREEN:** the stand-in for GitHub fails on any request that is not a read (FR-2)
+  - Case 43: the suite's `run` fails a case by itself on a request that is no GET, seen failing first with a copy of the command that also sends a POST
+- [x] **2.4** One validate step for the suite; the manual's "Operator setup" as one numbered list and the script table's row; register rows M15, M23, M33 and M36 point at the list (FR-5)
+  - `validate.yml`: the step "preflight unit tests (Req 7.21 to 7.23)", after the step of the check-governance suite
+  - `docs/user-manual.md`: "Operator setup" as items 1 to 16, with the lines of the two runs of 2.5; the script table's row with every line a person can meet. `docs/CONVENTIONS.md`: rows M15, M23, M33 and M36
+  - `design.md`: the as-built sentences in the policy-file paragraph and one more error-handling row, for result 3
+- [x] **2.5** The run against this repository and the run from a scratch copy that declares `drill-absent`; ledger rows 7.21 to 7.23; one LOG entry (FR-6)
+  - 2026-12-29T19:10:14Z on commit de37a21b against `mm-weber/dhc-pipeline`, with the devcontainer's token: 18 lines, 11 `ok`, 6 `not read`, result 2
+  - 2026-12-29T19:10:21Z with the scratch root that declares `drill-absent`: 21 lines, three `missing`, result 1; nothing pushed, so GitHub created nothing
+  - A third run, for a name GitHub does not hold, printed a false `missing` for Dependabot alerts; closed test-first as slice 62 and run again at 19:10:26Z
+  - Ledger rows 7.21 to 7.23 are `exercised`; LOG 2026-12-29 holds every line of the two runs
+- [~] **2.6** The pull request, #633; the owner merges (checkpoint)
 
 ### Verification
 
 - [ ] The suites of both phases pass; validate green on each pull request
-- [ ] The two runs of 2.5 with every line they printed
+- [x] The two runs of 2.5 with every line they printed (LOG 2026-12-29)
 
 ## Deviations log
 
@@ -65,7 +77,7 @@ Dependency: phase 1 merged.
 | 2026-12-28 | 1.1 | A job with an `environment:` key declares every secret it names at its own entry, stricter than GitHub, where such a job reads the repository's secrets too | The spec's acceptance case "a job's secret declared at the workflow instead of the job" needs one place per secret to be checkable, and the file then says for each secret where a copy sets it. The price: a copy whose environment job needs a secret of the repository puts that secret into the environment too | Built as drafted (case 46); put to the owner in the pull request with its other choice |
 | 2026-12-28 | 1.1 | A text between single quotes inside an expression is no read, for the word `secrets` and for a name alike; an environment's name is compared as written | The first follows GitHub, which reads such a text as a text: without it `contains(x, 'secrets')` could be written in no workflow. The second is the strict side: GitHub compares an environment's name without regard to case | Both in the manual's rows and the design's as-built sentences |
 | 2026-12-26 | 0.1 | "Each substrate" of that item is left out | RFC 0002, which names the substrates, is undecided | Out of scope in the spec |
-| 2026-12-29 | 2.1 | Sixty-one slices, where tasks 2.1 to 2.3 list sixteen behaviours | Each further one is a state the sixteen left open, found while building or by the agent that made a case pass: an answer of another shape, a read that fails otherwise, a rate limit, a redirect, a start that cannot succeed, a name in another case or with a slash, a token that cannot be sent, an error of the command's own | One commit each on the branch, each seen failing first; the cases of `scripts/preflight_test.sh` carry their slice's number (slice 49 is held by case 48) |
+| 2026-12-29 | 2.1 | Sixty-two slices, where tasks 2.1 to 2.3 list sixteen behaviours | Each further one is a state the sixteen left open, found while building or by the agent that made a case pass: an answer of another shape, a read that fails otherwise, a rate limit, a redirect, a start that cannot succeed, a name in another case or with a slash, a token that cannot be sent, an error of the command's own | One commit each on the branch, each seen failing first; the cases of `scripts/preflight_test.sh` carry their slice's number (slice 49 is held by case 48) |
 | 2026-12-29 | 2.2 | The command reads the token from `GH_TOKEN`, else `GITHUB_TOKEN`, and sends it itself with Python's `urllib`; `gh` is not used, where the spec's risk row said the token goes to `gh` | The suite stands a server of its own in GitHub's place and has to see each request's method, path and headers; `scripts/check-governance.sh`, which the command runs, reads the same way. `gh` would be a second program to hold to reads alone | The spec's risk row corrected. The token goes on five reads and no other (cases 34 to 36, 46) |
 | 2026-12-29 | 2.2 | Four results, where the spec names three: 3 says the command could not start (its arguments, no policy file, a policy file or a ruleset file of another shape, a switch `release-policy.sh` does not answer, a bound that is no number, an address the token must not travel to) | A run that judged nothing is none of the three: 1 would say that something is missing on GitHub, 2 that GitHub refused a read | One line on standard error, nothing on standard output, no request sent (case 45); the manual's item 16 and the script table name each line |
 | 2026-12-29 | 2.1 | One rule for every declared environment: it serves the default branch alone, has no reviewer and no wait timer. Its line names register rows M23 and M36 whichever environment it is | Both rows ask the same of the two environments this repository has, and the policy file has no place that says otherwise for one of them. The price: a copy that wants a reviewer on an environment gets `missing` for it until that rule is a declared value | Cases 5 to 9, 51 and 52; put to the owner in the pull request |
@@ -86,4 +98,5 @@ Dependency: phase 1 merged.
 | 2026-12-29 | 2.2 | A token with a character outside U+0021 to U+007E (a line end, a space, a letter outside ASCII) stops the command before any request, with one line that names the variable and nothing of the value | Found while building slice 50: a token that ends in a carriage return, as a token file with Windows line ends gives it, ended the run in a Python error whose text held the token. The command does not mend the token: it changes no credential it was given | Case 59 |
 | 2026-12-29 | 2.2 | An error the command did not foresee ends with one line that names the error's kind and withholds its text, and with result 3 | A Python error ended with result 1, which reads as "something is missing", and its text can hold a secret such as a proxy's password. Result 3 therefore means no verdict: the command could not start or stopped on an error of its own | Case 60 |
 | 2026-12-29 | 2.2 | Python's yaml module not installed is a start state of its own, with a line that names the module and how to install it | The command reads the policy file with PyYAML, and a person's own machine may lack it. The last resort above would withhold the one thing that person needs, the module's name | Case 61 |
+| 2026-12-29 | 2.5 | A 404 on the alerts read is `not read`, not `missing`, where GitHub does not show the repository without a token | Found by a real run for a name GitHub does not hold (`mm-weber/dhc-pipeline-no-such-name`, 2026-12-29T18:57:36Z): it printed `missing   Dependabot alerts (Req 3.14): they are off` for a repository that does not exist. GitHub answers 404 for alerts that are off and for a repository the token does not see | Case 62; the run repeated on the commit that holds it |
 | 2026-12-28 | 2.1 | An incident while building: a throwaway copy of the command, made by the agent that writes the tests, ran the real `check-governance.sh` with an environment that held `PATH` alone, and that script sent reads without a token for the made-up repository `acme/cat` to api.github.com for about a minute | Without the test's address in its environment the script took its default, the real GitHub. No token was sent and nothing was changed | Since then a guarded stand-in takes the script's place in every throwaway and runs nothing unless the address is this machine, and no agent hands a script an environment built anew; named in the pull request |

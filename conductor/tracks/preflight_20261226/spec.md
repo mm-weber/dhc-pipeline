@@ -80,9 +80,9 @@ WHEN a maintainer runs this repository's preflight command against a repository 
 
 **Acceptance criteria:**
 
-- [ ] Each line names the thing, the workflows that need it and what GitHub holds
-- [ ] The rulesets are compared by `scripts/check-governance.sh`, not by a second comparison
-- [ ] Every request is a read; the suite fails on any other method
+- [x] Each line names the thing, the workflows that need it and what GitHub holds (case 34 holds the whole output)
+- [x] The rulesets are compared by `scripts/check-governance.sh`, not by a second comparison: the command runs it once and reads its record (cases 17 to 22, 41, 55, 56)
+- [x] Every request is a read; the suite fails on any other method (case 43)
 
 ### FR-3: A missing thing fails the run by name (Req 7.22, new)
 
@@ -90,8 +90,8 @@ IF GitHub does not hold one of those as this repository asks THEN THE Repository
 
 **Acceptance criteria:**
 
-- [ ] One case per kind: a secret, an environment, an environment that serves another branch, a reviewer on an environment, no deploy key, two deploy keys with write access, a ruleset that differs, reporting off, the page off, the page built from a branch, alerts off, issues off, the repository private
-- [ ] Every missing thing of one run is named in that run, not only the first
+- [x] One case per kind: a secret, an environment, an environment that serves another branch, a reviewer on an environment, no deploy key, two deploy keys with write access, a ruleset that differs, reporting off, the page off, the page built from a branch, alerts off, issues off, the repository private (cases 2, 4, 6, 8, 14, 15, 20, 18, 29, 30, 33, 27 and 24, in that order)
+- [x] Every missing thing of one run is named in that run, not only the first (cases 12 and 37; the drill run of FR-6 names three)
 
 ### FR-4: A read that was refused is not counted as held (Req 7.23, new)
 
@@ -99,10 +99,10 @@ IF GitHub refuses or fails a read that preflight command needs THEN THE Reposito
 
 **Acceptance criteria:**
 
-- [ ] A 403 with `X-Accepted-GitHub-Permissions: secrets=read` gives `not read` with `secrets=read` in the line
-- [ ] Without any token the run still reports what GitHub shows without one
-- [ ] A rate limit is waited out as `scripts/check-governance.sh` does it
-- [ ] Missing and not read in one run: the result is the failure of Req 7.22
+- [x] A 403 with `X-Accepted-GitHub-Permissions: secrets=read` gives `not read` with `secrets=read` in the line (case 35; live in the run of FR-6)
+- [x] Without any token the run still reports what GitHub shows without one (case 36)
+- [x] A rate limit is waited out as `scripts/check-governance.sh` does it (cases 39 and 40)
+- [x] Missing and not read in one run: the result is the failure of Req 7.22 (case 37; live in the drill run of FR-6)
 
 ### FR-5: The setup as one list (Req 7.21)
 
@@ -110,8 +110,8 @@ THE Repository SHALL give in its user manual one numbered list of what a person 
 
 **Acceptance criteria:**
 
-- [ ] Each of the things in the table above is one item
-- [ ] Register rows M15, M23, M33 and M36 point at the list; the script table in Part VI has the command's row and its failure lines
+- [x] Each of the things in the table above is one item: items 1 to 15, and item 16 the command. As built it has four results, not three: 3 says no verdict (the plan's deviations log)
+- [x] Register rows M15, M23, M33 and M36 point at the list; the script table in Part VI has the command's row and its failure lines
 
 ### FR-6: Shown live (Req 7.11)
 
@@ -120,9 +120,9 @@ THE Repository SHALL record one pull request that validation refused for an unde
 **Acceptance criteria:**
 
 - [x] A draft pull request that names a secret no file declares: validate red naming the workflow and the secret, green after the restore; closed without a merge, its branch kept (#620, runs 52308919680 and 52311688134)
-- [ ] Against `mm-weber/dhc-pipeline` with the token as it is (open question 4)
-- [ ] From a scratch copy whose policy file declares an environment `drill-absent` that GitHub does not hold: result 1, the line names it. Nothing is pushed, so GitHub creates nothing
-- [ ] Ledger rows 7.21 to 7.23 and one LOG entry
+- [x] Against `mm-weber/dhc-pipeline` with the token as it is (open question 4): 2026-12-29T19:10:14Z on commit de37a21b, 11 `ok`, 6 `not read`, result 2
+- [x] From a scratch copy whose policy file declares an environment `drill-absent` that GitHub does not hold: result 1, the line names it. Nothing is pushed, so GitHub creates nothing. 2026-12-29T19:10:21Z: three `missing` lines, the environment, its rules and its secret
+- [x] Ledger rows 7.21 to 7.23 and one LOG entry (LOG 2026-12-29)
 
 ## Scope
 

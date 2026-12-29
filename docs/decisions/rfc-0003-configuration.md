@@ -304,13 +304,14 @@ policies are rendered from one file by a generator.
    provenance expectations stay written out: the SLSA track decided on
    2026-11-20 that none of them is derived.
 6. **A seed file with the product's defaults** (question 2).
-7. **A preflight** for the secrets and the settings GitHub keeps. Drafted
-   on 2026-12-26 (conductor track preflight_20261226; Req 7.21 to 7.23,
-   with 7.7 and 7.10 amended): the secrets and the environments declared in
-   the policy file's `workflows` map and held to the workflows by the lint,
-   and one command that reads what GitHub holds and changes nothing. The
-   settings get no list of their own (that track's open question 5); the
-   owner answers by the review of that track's first pull request.
+7. **A preflight** for the secrets and the settings GitHub keeps. Built
+   on 2026-12-28 and 2026-12-29 (conductor track preflight_20261226; Req
+   7.21 to 7.23, with 7.7 and 7.10 amended): the secrets and the
+   environments are declared in the policy file's `workflows` map and held
+   to the workflows by the lint, and one command, `scripts/preflight.sh`,
+   reads what GitHub holds and changes nothing. The settings get no list of
+   their own: the owner left that track's open question 5 as drafted. The
+   manual's "Operator setup" is the list a person follows.
 8. **The substrate section** (RFC 0002).
 
 **Beside the eight steps.** The section "Three levels" below lists five more

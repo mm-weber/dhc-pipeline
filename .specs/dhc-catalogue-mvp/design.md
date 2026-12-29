@@ -444,9 +444,30 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      the permission GitHub's answer asks for and is never counted as held. The settings
      are fixed in the command, each tied to the criterion or register row that asks for
      it, and follow what the file declares already (`release.page`, `release.public`)
-     and the committed rulesets. Drafted; the owner's calls are the five open questions
-     of the track's spec. Not taken: a workflow started by hand (it can run only once
-     the files are on `main`, and that push starts the build it was meant to precede);
+     and the committed rulesets. As built with task 32.3 (2026-12-29):
+     `scripts/preflight.sh <owner>/<repository> [root]`, a shell wrapper around Python
+     with the standard library and PyYAML. On this tree it prints 17 lines and a closing
+     line that counts them. Private vulnerability reporting and the rulesets are taken
+     from the record of `scripts/check-governance.sh`, which the command runs once, and
+     the two switches from `scripts/release-policy.sh`, so nothing is compared a second
+     time. The command sends the token itself, from `GH_TOKEN` or else `GITHUB_TOKEN`,
+     on the five reads GitHub refuses without one and on no other; `gh` is not used, so
+     the suite can stand a server of its own in GitHub's place and fail any request that
+     is no read. It follows no redirect, refuses an address that is neither https nor
+     this machine, hands the scripts it runs no token and prints no part of a token.
+     Four results where the draft had three: 0 all held, 1 something missing, 2 nothing
+     missing and something not read, 3 no verdict (it could not start, or it stopped on
+     an error of its own, whose text it withholds). One rule holds for every declared
+     environment (the default branch alone, no reviewer, no wait timer), the deploy keys
+     line is printed where a committed ruleset lets a deploy key through, the names of
+     secrets and environments are compared without regard to case, and the first 100
+     entries of each list are read. A repository GitHub does not show without a token
+     gets `not read`, in those words, on the lines read without one: the command is run
+     once the repository is public. Each of these choices is a row of the track's
+     deviations log. The owner's calls were the five open questions of the track's
+     spec, left as drafted when #615 was merged. Not taken: a workflow started by hand
+     (it can run only once the files are on `main`, and that push starts the build it
+     was meant to precede);
      a test that a credential works (GitHub shows a secret's name and never its value,
      and the first run that uses a credential fails by name); and a list of the
      settings in the file (each would repeat a value declared already).
@@ -3193,6 +3214,7 @@ ports:
 | A workflow reads secrets without naming one (`toJSON(secrets)`, a computed index, `secrets: inherit`), or a job's environment is given by an expression or holds no plain name (from task 32.2) | validate.yml fails naming the workflow, the job and what was written, whatever the policy file declares | 7.10 |
 | GitHub does not hold a declared secret, a declared environment or one of the settings the preflight command asks for (from task 32.3) | the command exits 1 naming each one, what GitHub holds instead and where a person sets it; nothing is changed | 7.22, 7.21 |
 | GitHub refuses or fails a read the preflight command needs (from task 32.3) | each line that read serves is reported as not read, with the permission GitHub's answer names, and none as held; where nothing is missing the command exits 2 | 7.23 |
+| The preflight command cannot start, or stops on an error of its own (from task 32.3) | it exits 3 with one line on standard error: a start that cannot succeed sends no request, and an error of its own is named by its kind while its text is withheld; no line of such a run is a verdict | 7.21, 7.23 |
 | A check or a suite of validation fails on a copy of the tree reduced to one active definition (from task 33.3) | the job of that copy fails naming the copy and each failing check or suite; the tree itself is unchanged | 7.26, 7.25 |
 | A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |
 | An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |

@@ -7892,3 +7892,133 @@ which cannot start in it.
 
 **Not yet held.** Nothing stops a new line that names an example. The job that
 runs both copies on every pull request is task 33.3.
+
+## 2026-12-29: one command reads what GitHub holds for a copy and names what is missing (task 32.3)
+
+*Images: none (the catalogue's own configuration). Req 7.21, 7.22, 7.23. Step 7
+of RFC 0003's proposal, its second build part. Run against this repository and
+from a scratch root; nothing was changed on GitHub.*
+
+**Before.** What a copy needs outside its files stood in the manual's table,
+in four register rows and in prose, and nothing asked GitHub whether it was
+there. On 2026-11-04, with the page switched off for the drill of task 16.13,
+that setting showed 19 minutes into rescan run 41748083578, as `Failed to
+create deployment (status: 404)` (LOG 2026-11-01).
+
+**Now.** `scripts/preflight.sh <owner>/<repository> [root]` reads GitHub once
+and changes nothing there. It prints one line for each declared secret, each
+declared environment and its rules, the deploy keys, private vulnerability
+reporting, each committed ruleset, public, issues, the page's source and
+Dependabot alerts, then a closing line that counts them. A line is `ok`, or
+`missing` with what GitHub holds instead and the address where a person sets
+it, or `not read` with the reason.
+
+| Result | Meaning |
+| --- | --- |
+| 0 | every line is `ok` |
+| 1 | a line is `missing` |
+| 2 | nothing is missing and a line is `not read` |
+| 3 | no verdict: the command could not start, or stopped on an error of its own |
+
+The manual's "Operator setup" is now one numbered list of the fifteen things a
+person sets, and its item 16 is the command.
+
+**Seen live, this repository.** At 2026-12-29T19:10:14Z on commit de37a21b, with the
+devcontainer's token, which holds `pages=read` and none of `secrets=read`,
+`environments=read` and `administration=read`. Result 2, standard error
+empty, every line:
+
+```text
+not read  secret DHI_USERNAME (build.yml, renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+not read  secret DHI_TOKEN (build.yml, renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+not read  secret RENOVATE_TOKEN (renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+ok        environment github-pages (rescan.yml job page): GitHub holds it
+ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer
+ok        environment status-data (rescan.yml job status-data): GitHub holds it
+ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer
+not read  secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): GitHub answered 403 and asks for the permission environments=read
+not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub answered 403 and asks for the permission administration=read
+ok        private vulnerability reporting (Req 9.2, register row M15): it is on
+ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        public (release.public: true; Req 2.21): the repository is public
+ok        issues (Req 6.3: the rescan files each finding as an issue): they are on
+ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions
+not read  Dependabot alerts (Req 3.14): GitHub answered 403 and asks for the permission administration=read
+preflight: 11 ok, 0 missing, 6 not read
+```
+
+GitHub refused four reads with 403, and the six lines they serve are
+`not read`, each with the permission GitHub's answer names. None is counted as
+held.
+
+**Seen live, a missing thing.** At 2026-12-29T19:10:21Z on the same commit, with a scratch
+copy of the policy file as the root, in which one more job of `rescan.yml`,
+`drill`, names an environment `drill-absent` with the secret
+`DRILL_ABSENT_SECRET`. Nothing was pushed, so GitHub created nothing. Result
+1, standard error empty, every line:
+
+```text
+not read  secret DHI_USERNAME (build.yml, renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+not read  secret DHI_TOKEN (build.yml, renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+not read  secret RENOVATE_TOKEN (renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+ok        environment github-pages (rescan.yml job page): GitHub holds it
+ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer
+missing   environment drill-absent (rescan.yml job drill): GitHub holds no environment of this name; create it at https://github.com/mm-weber/dhc-pipeline/settings/environments
+missing   rules of environment drill-absent (register rows M23 and M36): GitHub holds no environment of this name; create it at https://github.com/mm-weber/dhc-pipeline/settings/environments
+ok        environment status-data (rescan.yml job status-data): GitHub holds it
+ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer
+missing   secret DRILL_ABSENT_SECRET of environment drill-absent (rescan.yml job drill): GitHub holds no environment of this name; create it at https://github.com/mm-weber/dhc-pipeline/settings/environments
+not read  secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): GitHub answered 403 and asks for the permission environments=read
+not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub answered 403 and asks for the permission administration=read
+ok        private vulnerability reporting (Req 9.2, register row M15): it is on
+ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        public (release.public: true; Req 2.21): the repository is public
+ok        issues (Req 6.3: the rescan files each finding as an issue): they are on
+ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions
+not read  Dependabot alerts (Req 3.14): GitHub answered 403 and asks for the permission administration=read
+preflight: 11 ok, 3 missing, 6 not read
+```
+
+**Found by a real run.** At 2026-12-29T18:57:36Z, on commit e2d12f9f, a run
+for a name GitHub does not hold, `mm-weber/dhc-pipeline-no-such-name`, printed
+`missing   Dependabot alerts (Req 3.14): they are off` with the address to
+switch them on, for a repository that does not exist. GitHub answers 404 where
+alerts are off and also where the token does not see the repository. Closed
+test-first (case 62). The run repeated at 2026-12-29T19:10:26Z on commit de37a21b printed
+`not read  Dependabot alerts (Req 3.14): GitHub answered 404 for a repository it does not show without a token: alerts are off, or the token does not see the repository`
+and closed with `preflight: 0 ok, 1 missing, 16 not read`, result 1.
+
+**Not seen live.** An `ok` for the names of the secrets, for the deploy keys
+and for Dependabot alerts: the token here lacks the three permissions. Those
+lines are held by the suite, `scripts/preflight_test.sh` (61 cases, 1448
+assertions, a step of validate), with GitHub's answers on file under
+`scripts/testdata/preflight/`. They wait for the successor's cut, where the
+command meets a new repository.
+
+**Not checked by this.** Whether a credential works: GitHub shows the names of
+secrets, never their values. Whether the packages are public: there is none
+before the first release, and the daily rescan checks it from then on
+(Req 2.21).
+
+**Limits.** Each is a row of the track's deviations log
+(`conductor/tracks/preflight_20261226/plan.md`).
+
+- The first 100 entries of each list are read.
+- One rule holds for every declared environment: the default branch alone, no
+  reviewer, no wait timer.
+- A private repository gets `not read` on the lines read without a token, so
+  the command is run once the repository is public.
+- A name's letters outside ASCII are compared exactly; A to Z without regard
+  to case.
+
+**An incident while building.** On 2026-12-28 a throwaway copy of the command,
+made by the agent that writes the tests, ran the real
+`scripts/check-governance.sh` with an environment that held `PATH` alone. The
+script took its default address and sent reads without a token for the made-up
+repository `acme/cat` to api.github.com for about a minute. No token was sent
+and nothing was changed. Since then a guarded stand-in takes the script's place
+in every throwaway and runs nothing unless the address is this machine.

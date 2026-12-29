@@ -16,7 +16,7 @@
 
 ---
 
-### [~] preflight_20261226: What a copy needs outside its files, declared and checked before its first run
+### [x] preflight_20261226: What a copy needs outside its files, declared and checked before its first run
 
 **Description:** A copy of this repository needs things GitHub keeps and no file holds: three secrets of the repository, two environments, one secret of an environment, one deploy key, three rulesets and five settings. Today they stand in prose in the manual and in four register rows, nothing holds that prose to the workflows, and a missing one shows when a run fails on it (rescan run 41748083578 of 2026-11-04, 19 minutes in). The secrets and the environments are to be declared in `catalogue-policy.yaml`'s `workflows` map and held to the workflow files by `scripts/lint-workflow-policy.sh`; one command, run on a person's machine before a copy's first push, is to read what GitHub holds and change nothing, with one line per thing: held, missing, or not read with the permission GitHub's answer names (Req 7.21 to 7.23 new, 7.7 and 7.10 amended; task group 32; step 7 of RFC 0003's proposal)
 **Priority:** medium (no clock; task 12.1, the successor's cut, sets these things up once)
