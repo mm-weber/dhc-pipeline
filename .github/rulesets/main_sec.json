@@ -54,6 +54,10 @@
             "integration_id": 15368
           },
           {
+            "context": "one image gate",
+            "integration_id": 15368
+          },
+          {
             "context": "render + policy gate",
             "integration_id": 15368
           },

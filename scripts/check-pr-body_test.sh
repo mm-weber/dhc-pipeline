@@ -50,7 +50,7 @@
 # edit re-runs this one job and not validate's three (9 to 15 minutes). The
 # validate workflow no longer runs the check and its pull_request trigger
 # takes GitHub's default types again, but still runs this suite; the main_sec
-# ruleset requires 'PR body', seven checks in all.
+# ruleset requires 'PR body', eight checks in all.
 # shellcheck disable=SC2016  # the injection payloads are single-quoted on purpose
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -460,19 +460,19 @@ PY
 ); RC=$?
 expect "pr-body.yml runs the check alone, on the four pull_request types, contents: read, env only" 0 "$RC" "$OUT"
 
-# 20: the real main_sec ruleset requires 'PR body', seven checks in all
+# 20: the real main_sec ruleset requires 'PR body', eight checks in all
 OUT=$(python3 - "$ROOT/.github/rulesets/main_sec.json" <<'PY' 2>&1
 import json, sys
 rs = json.load(open(sys.argv[1]))
 got = [c.get("context") for r in rs.get("rules", []) if r.get("type") == "required_status_checks"
        for c in (r.get("parameters") or {}).get("required_status_checks", [])]
 want = ["yamllint, pin lint, policy tests", "go module (e2e)", "go module (rescan tool)",
-        "render + policy gate", "e2e gate", "build gate", "PR body"]
+        "one image gate", "render + policy gate", "e2e gate", "build gate", "PR body"]
 if sorted(got) != sorted(want):
-    print(f"required checks are {got!r}, want the seven {want!r}"); sys.exit(1)
+    print(f"required checks are {got!r}, want the eight {want!r}"); sys.exit(1)
 PY
 ); RC=$?
-expect "the main_sec ruleset requires 'PR body', seven checks in all" 0 "$RC" "$OUT"
+expect "the main_sec ruleset requires 'PR body', eight checks in all" 0 "$RC" "$OUT"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

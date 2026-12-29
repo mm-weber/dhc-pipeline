@@ -450,14 +450,14 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      a test that a credential works (GitHub shows a secret's name and never its value,
      and the first run that uses a credential fails by name); and a list of the
      settings in the file (each would repeat a value declared already).
-     A catalogue of one image follows with task group 33 (7.24 to 7.26, specified
-     2026-12-29). The repository checks already pass on such a tree; six places in the
-     suites and in `validate.yml` name an example image or count seven. They are to
-     bring their own example, or to run where the shipped example is and say so where it
-     is not. One command writes two copies of the tree, the other definitions switched
-     off or removed, and one job of `validate.yml` runs on each the commands
-     validation's own steps name. Drafted; the owner's calls are the four open questions
-     of the track's spec. Not taken: a second list of suites for the copies (it would
+     A catalogue of one image follows with task group 33 (7.24 to 7.26, 2026-12-29). A
+     case about a rule brings its own example; a case about a shipped example runs where
+     that example is and says so where it is not. `scripts/one-image-copy.sh` writes two
+     copies of the tree, the other definitions switched off or removed, and one job of
+     `validate.yml` per copy runs on it the steps of validation's other jobs, read from
+     the workflow by `scripts/one-image-checks.sh`. The steps run one after another, as
+     GitHub runs them, and a form the script does not know is refused, not guessed. One
+     fan-in job, `one image gate`, is the required check. Not taken: a second list of suites for the copies (it would
      fall behind the first), and frozen copies of the example definitions (they would
      stop following the real files).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
@@ -3193,7 +3193,7 @@ ports:
 | A workflow reads secrets without naming one (`toJSON(secrets)`, a computed index, `secrets: inherit`), or a job's environment is given by an expression or holds no plain name (from task 32.2) | validate.yml fails naming the workflow, the job and what was written, whatever the policy file declares | 7.10 |
 | GitHub does not hold a declared secret, a declared environment or one of the settings the preflight command asks for (from task 32.3) | the command exits 1 naming each one, what GitHub holds instead and where a person sets it; nothing is changed | 7.22, 7.21 |
 | GitHub refuses or fails a read the preflight command needs (from task 32.3) | each line that read serves is reported as not read, with the permission GitHub's answer names, and none as held; where nothing is missing the command exits 2 | 7.23 |
-| A check or a suite of validation fails on a copy of the tree reduced to one active definition (from task 33.3) | the job of that copy fails naming the copy and each failing check or suite; the tree itself is unchanged | 7.26, 7.25 |
+| A check or a suite of validation fails on a copy of the tree reduced to one active definition | the job of that copy fails naming the copy and each failing check or suite; the tree itself is unchanged | 7.26, 7.25 |
 | A Go binary built by a Go release whose layout the restore step does not know, or whose own symbol table names another address than the one found (from task 23.5) | the binary is reported not measured with its Go version and is not read by govulncheck's fallback; the step "govulncheck evidence gate (Req 6.13)" fails the leg naming it | 6.13, 6.16 |
 | An entry under `triage/go-advisories/` is not an OSV record, names no package or no function, or names no fix (from task 23.4) | validate.yml fails naming the entry | 6.69 |
 | A pull request adds an execute-path statement and a Go binary in a published platform manifest it names cannot be read precisely, or that manifest cannot be pulled or exported (from task 27.3) | the binary or the manifest is reported not measured by name, a binary with its Go release and processor; the read's own leg fails naming it, and the build gate with it | 6.73, 6.16 |
