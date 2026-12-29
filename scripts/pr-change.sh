@@ -51,6 +51,8 @@ git diff "${diff_opts[@]}" --raw -z "$from" "$head" -- |
   while IFS=' ' read -r -d '' old_mode new_mode _ _ status; do
     IFS= read -r -d '' path
     case $status in
+      A) word=added ;;
+      D) word=deleted ;;
       M) word=modified ;;
       *) echo "pr-change.sh: $path: no record for status $status" >&2; exit 2 ;;
     esac
