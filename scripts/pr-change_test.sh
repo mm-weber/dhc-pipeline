@@ -142,6 +142,63 @@ label="added, deleted, mode alone and renamed files: exit 0, each header names w
 [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ] && pass "$label" \
   || fail "$label" "want rc=0, stdout:" "$want" "got rc=$RC, stdout:" "${OUT:-(nothing)}" "stderr: $ERR"
 
+# 4: a binary file has no lines to record, so its record names the full blob ids,
+#    the old one and the new one, and an added or deleted file the one it has
+#    (Req 7.29). The other branch puts another content under the same path: the
+#    comparison of the two records names that file.
+fresh
+bin() { # <text> <file>: bytes with a NUL among them
+  printf '%s\0\001\002\n' "$1" > "$REPO/$2"
+}
+blob() { # <commit:path> -> the full blob id
+  git -C "$REPO" rev-parse "$1"
+}
+bin one blob.bin
+bin gone gone.bin
+commit "the merge base"
+git -C "$REPO" checkout -q -b feature
+bin two blob.bin
+bin new added.bin
+rm "$REPO/gone.bin"
+commit "binary files added, deleted and changed"
+git -C "$REPO" checkout -q -b other main
+bin three blob.bin
+bin new added.bin
+rm "$REPO/gone.bin"
+commit "another content under blob.bin"
+run main feature
+printf '%s\n' "$OUT" > "$SB/feature"
+want="added 000000 100644 added.bin
++binary $(blob feature:added.bin)
+modified 100644 100644 blob.bin
+-binary $(blob main:blob.bin)
++binary $(blob feature:blob.bin)
+deleted 100644 000000 gone.bin
+-binary $(blob main:gone.bin)"
+got=$OUT got_rc=$RC got_err=$ERR
+run main other
+printf '%s\n' "$OUT" > "$SB/other"
+run --compare "$SB/feature" "$SB/other"
+label="binary files: header and full blob ids, exit 0; another content is named by --compare, exit 1"
+[ "$got_rc" -eq 0 ] && [ "$got" = "$want" ] && [ "$RC" -eq 1 ] && [ "$OUT" = blob.bin ] && pass "$label" \
+  || fail "$label" "want rc=0, stdout:" "$want" "got rc=$got_rc, stdout:" "${got:-(nothing)}" "stderr: $got_err" \
+    "want --compare rc=1, stdout: blob.bin" "got rc=$RC, stdout: ${OUT:-(nothing)}" "stderr: $ERR"
+
+# 5: a commit git does not know, as head and then as base (Req 7.29): a refusal,
+#    exit 2, nothing on stdout, and stderr names that ref.
+fresh
+printf 'one\n' > "$REPO/file.txt"
+commit "the only commit"
+run main no-such-head
+head_rc=$RC head_out=$OUT head_err=$ERR
+run no-such-base main
+label="unknown commit as head or base: exit 2, nothing on stdout, stderr names the ref"
+[ "$head_rc" -eq 2 ] && [ -z "$head_out" ] && [[ $head_err == *no-such-head* ]] \
+  && [ "$RC" -eq 2 ] && [ -z "$OUT" ] && [[ $ERR == *no-such-base* ]] && pass "$label" \
+  || fail "$label" "want rc=2, stdout: (nothing), stderr naming the ref" \
+    "got for head rc=$head_rc, stdout: ${head_out:-(nothing)}, stderr: $head_err" \
+    "got for base rc=$RC, stdout: ${OUT:-(nothing)}, stderr: $ERR"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all pr-change tests passed"
