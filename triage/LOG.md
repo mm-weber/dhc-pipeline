@@ -7892,3 +7892,42 @@ which cannot start in it.
 
 **Not yet held.** Nothing stops a new line that names an example. The job that
 runs both copies on every pull request is task 33.3.
+
+## 2026-12-29: the parts that need no App, run on real inputs before their first use (tasks 34.2 to 34.12)
+
+*Images: none (the catalogue's own tooling). Req 3.17 to 3.22, 7.29, 7.32 to
+7.34. Built and tested here, not yet run on main.*
+
+**The pin check.** On the real `test/go.mod` of #508 and #519 it failed with two
+errors: `e2e.yml` and `validate.yml` had go-version 1.26.0, not 1.26.7.
+`scripts/sync-go-version.sh test` changed those two lines, and the pin check
+passed. The script also ran inside `ghcr.io/renovatebot/renovate:42.68.5`.
+
+**The checksum command,** real runs of `scripts/check-pin.sh`:
+
+| Tool | sha256 | Published checksum | Signature |
+| --- | --- | --- | --- |
+| helm 4.3.3 | `6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656` | agrees | holds, George Jenkins, key BF888333D96A1C18E2682AAED79D67C9EC016739 |
+| syft 1.58.0 | `8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8` | agrees | holds |
+| grype 0.124.0 | `eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe` | agrees | holds |
+| cosign 2.6.6 | `5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905` | agrees | not checked, Sigstore's service out of reach |
+
+The cosign run ended with exit 2 and printed no line to record. All eleven
+tools at their pinned versions gave the recorded sha256.
+
+**Drills,** syft 1.58.0 from a local server:
+
+- One byte changed: exit 1, sha256
+  `e5ad165f114bfd24b72040519bb54fa32ba8de5ebd826ca7ad64025a82a0d893` against the
+  published `8bf6b1b9...`, no line to record.
+- The checksums file changed to match: exit 1, cosign refuses the signature.
+- The checksums file missing: exit 2, "published checksum: not read: ... HTTP
+  404, after 4 attempts", no line to record.
+
+**The bypass check.** `scripts/check-no-bypass.sh` with the owner's token
+answered "always" for `main_sec`, exit 1, as expected before the App exists.
+
+**The change record.** `scripts/pr-change.sh` read #566's real change.
+
+**Not seen live.** No Renovate run has used any of this, and no review was
+written on GitHub.

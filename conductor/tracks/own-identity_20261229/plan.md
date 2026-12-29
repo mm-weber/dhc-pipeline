@@ -7,24 +7,24 @@
 
 ## Overview
 
-Sixteen criteria in four parts, built as fifteen pull requests after this one (34.2 to 34.16). **Each is one logical change, branches from `main` in a worktree of its own, and is never stacked on another:** where one needs another, the other is merged first and the table says so. Eleven of them need no App and start now (34.2 to 34.12). Two wait for an act of the owner's (34.13, 34.14) and two for the live test (34.15 records it, 34.16 is built on it).
+Sixteen criteria in four parts, built as fifteen logical changes after the spec (34.2 to 34.16). On 2026-12-29 the owner asked for the spec and the seven parts built first (34.2, 34.3, 34.5, 34.7, 34.10, 34.11, 34.12) in one pull request, #624; the other eight (34.4, 34.6, 34.8, 34.9, 34.13 to 34.16) follow as pull requests of their own. **Each of those eight branches from `main` in a worktree of its own and is never stacked on another:** where one needs another, the other is merged first and the table says so. Eleven of the fifteen need no App (34.2 to 34.12): seven are built in #624, and 34.4, 34.6, 34.8 and 34.9 start next. Two wait for an act of the owner's (34.13, 34.14) and two for the live test (34.15 records it, 34.16 is built on it).
 
 Every behaviour below is one slice of `conductor/workflow.md`: a RED agent writes the failing test and shows it failing for the stated reason, a GREEN agent makes it pass and touches no test. "Input" and "Expected" are what the RED agent encodes. Difficulty picks the building model: **simple** is built by sonnet at medium effort, **hard** by opus at medium effort.
 
 | Task | Pull request (one logical change) | Req | Builds | Merged first | Difficulty |
 | --- | --- | --- | --- | --- | --- |
 | 34.1 | this spec | all sixteen | now | none | done here |
-| 34.2 | a module's `go` line and its workflow versions move together | 3.20 | **now** | none | hard |
-| 34.3 | two groups: the test libraries, the image versions under `chart/` | 3.21, 3.22 | **now** | none (34.2 first makes the Go group green) | simple |
+| 34.2 | a module's `go` line and its workflow versions move together | 3.20 | built, #624 | none | hard |
+| 34.3 | two groups: the test libraries, the image versions under `chart/` | 3.21, 3.22 | built, #624 | none (34.2 first makes the Go group green) | simple |
 | 34.4 | a test holds that Renovate writes no checksum | 7.35 | **now** | none | simple |
-| 34.5 | the checksum command, for the 11 pinned tools | 7.32, 7.33, 7.34 | **now** | none | hard |
+| 34.5 | the checksum command, for the 11 pinned tools | 7.32, 7.33, 7.34 | built, #624 | none | hard |
 | 34.6 | the checksum command, for the 4 Python packages | 7.32, 7.33, 7.34 | **now** | 34.5 | simple |
-| 34.7 | the check that an identity bypasses nothing (the script) | 3.17 | **now** | none | simple |
+| 34.7 | the check that an identity bypasses nothing (the script) | 3.17 | built, #624 | none | simple |
 | 34.8 | what an approval admits: a chart's digest line | 3.18, 3.19 | **now** | none | hard |
 | 34.9 | what an approval admits: a from-source patch | 3.18, 3.19 | **now** | 34.8 | hard |
-| 34.10 | the review is written and withdrawn (the script) | 3.18, 3.19 | **now** | none | simple |
-| 34.11 | a pull request's own change, as a record that survives a rebase | 7.29 | **now** | none | simple |
-| 34.12 | `main_sec` withdraws an approval when the diff changes | open question a | **now**; applied by the owner (action 9) | none | simple |
+| 34.10 | the review is written and withdrawn (the script) | 3.18, 3.19 | built, #624 | none | simple |
+| 34.11 | a pull request's own change, as a record that survives a rebase | 7.29 | built, #624 | none | simple |
+| 34.12 | `main_sec` withdraws an approval when the diff changes | open question a | built, #624; applied by the owner (action 9) | none | simple |
 | 34.13 | Renovate runs as the App | 3.16, 3.17 | **waits: owner actions 1 to 6** | 34.7 | hard |
 | 34.14 | the approval job | 3.18, 3.19 | **waits: owner action 7** | 34.8, 34.9, 34.10, 34.13 | hard |
 | 34.15 | the live test, recorded; the merge command's details fixed | 7.27 to 7.31 | **waits: 34.12 applied, 34.13, 34.14** | those three | simple (documents) |
@@ -232,7 +232,7 @@ The spec lists them with what each changes and how it is undone.
 
 - [ ] Actions 1 to 6: the App for Renovate, its key, its installation, the environment `renovate`, its two secrets, the Actions setting left off
 - [ ] Action 7: the second App, the environment `renovate-approve`, its two secrets
-- [ ] Action 9, after 34.12 is merged: the ruleset applied between two rescans
+- [ ] Action 9, after #624 is merged (it holds 34.12): the owner applies `.github/rulesets/main_sec.json`, before the next rescan at 06:17 UTC
 
 ## Phase 3: After the Apps exist
 
@@ -360,3 +360,6 @@ For each building pull request: its own suite, `validate.yml`'s checks, and the 
 | 2026-12-29 | 34.1 | The counts are today's: 22 open pull requests, 20 of Renovate, 10 green. The owner's text of 2026-12-28 says 20, 19 and 9 | #621 merged and #622 and #623 opened since | The spec states today's numbers with their date |
 | 2026-12-29 | 34.1 | Both Apps' keys are secrets of an environment that serves `main` alone. The reviewers asked this for the approving key alone | A workflow on a pull request's branch reads a repository secret. Whoever holds Renovate's one-hour token could push such a workflow and turn the hour into a key that does not expire | Owner actions 4, 5 and 7. The price: task 34.13 cannot be tried before its merge; going back is one revert |
 | 2026-12-29 | 34.1 | A sixth open question, f (a tag that moved), joins the five that were handed to this spec | 3.5 admits a "digest" update of a from-source upstream, and 3.18 follows 3.5; whether a moved tag should ever be approved by rule is the owner's call and was not asked before | Drafted as "the job admits what 3.5 admits"; the other answer is one changed expectation in task 34.9 |
+| 2026-12-29 | 34.2, 34.3, 34.5, 34.7, 34.10 to 34.12 | The seven parts are in pull request #624 with the spec, not in seven pull requests of their own | The owner asked on 2026-12-29 to put them into one | #625 (34.3), #626 (34.11), #627 (34.7), #628 (34.12), #629 (34.10), #630 (34.2) and #631 (34.5) closed as superseded by #624. The other eight parts follow as pull requests of their own |
+| 2026-12-29 | 34.5 | For crane the command demands more than who signed: the build record also has to name the repository google/go-containerregistry | crane's signer is a build service shared by many repositories | `scripts/check-pin.sh` refuses a record of another repository |
+| 2026-12-29 | 34.5 | kyverno's and cosign's signatures cannot be checked where Sigstore's service is out of reach, as in the devcontainer | The check needs keys from that service | The command says the signature is not checked, ends with exit 2 and prints no line to record |
