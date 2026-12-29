@@ -168,6 +168,29 @@ for how in "answers 404" "holds no entry"; do
   assert_eq "unread, $how: no line to record on stdout" "$(grep 'HELM_SHA256=' <<<"$OUT")" ""
 done
 
+# --- 4: the publisher states nothing to compare with (Req 7.34) -------------
+# Its row names no checksum statement and no signature ("-"). The person gets
+# the address, the sha256 and that neither exists, and no line to record. All
+# publishers of today state a checksum, so the row is made up: helm's, changed
+# in the scratch copy alone.
+
+setup
+table="$SB/repo/scripts/check-pin.sh"
+sed -i -E 's/^(helm +install-tool\.sh +HELM_SHA256 +)<asset>\.sha256sum *$/\1-/' "$table"
+name="stated nothing: the scratch copy's helm row names no statement"
+if cmp -s "$table" "$HERE/check-pin.sh"; then
+  fail "$name" "the substitution changed nothing in the scratch copy of check-pin.sh"
+else pass "$name"; fi
+serve "$HELM_URL" "helm 4.3.3 (test fixture)"
+X=$(served_sha256 "$HELM_URL")
+run helm 4.3.3
+
+assert_eq "stated nothing: exit code" "$RC" 0
+assert_eq "stated nothing: the address, the sha256 and that it is not verified" "$OUT" \
+  "$(printf '%s\n' "$HELM_URL" "sha256 $X" "publisher states no checksum and no signature; not verified")"
+assert_eq "stated nothing: no line to record on stdout" "$(grep 'HELM_SHA256=' <<<"$OUT")" ""
+assert_eq "stated nothing: only the file was fetched" "$(sort -u "$SB/calls")" "$HELM_URL"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
