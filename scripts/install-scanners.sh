@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # install-scanners.sh [<destdir>]
+# install-scanners.sh --url <grype|trivy> <version>
+#
+# The second form prints the address of that version's asset and stops: nothing
+# is downloaded or installed (Req 7.32).
 #
 # Install the two CVE scanners this repo's gate runs on — trivy and grype —
 # pinned to an exact version and verified against a checksum recorded in this
@@ -32,7 +36,8 @@
 # for the Renovate custom manager in renovate.json5 (Req 7.6): each
 # `# renovate:` comment must stay on the line DIRECTLY above its `*_VERSION=`,
 # because Renovate binds it positionally — one blank line in between and the
-# manager matches nothing, with no error.
+# manager matches nothing, with no error. To get a new digest:
+# scripts/check-pin.sh <grype|trivy> <version>.
 #
 # Nothing is installed until both artifacts have been fetched and verified. A
 # half-done install is worse than no install: the next step finds trivy on PATH
@@ -46,6 +51,13 @@
 #   INSTALL_SCANNERS_ARCH       architecture the pins are for (default uname -m)
 set -euo pipefail
 
+URL_TOOL=""
+URL_VERSION=""
+if [ "${1:-}" = "--url" ]; then
+  URL_VERSION="${3:?usage: install-scanners.sh --url <grype|trivy> <version>}"
+  URL_TOOL="${2:-}"
+  set --
+fi
 DEST_DIR="${1:-/usr/local/bin}"
 BASE_URL="${INSTALL_SCANNERS_BASE_URL:-https://github.com}"
 BASE_URL="${BASE_URL%/}"
@@ -75,10 +87,24 @@ case "$ARCH" in
     ;;
 esac
 
-trivy_asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
-trivy_url="${BASE_URL}/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${trivy_asset}"
-grype_asset="grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
-grype_url="${BASE_URL}/anchore/grype/releases/download/v${GRYPE_VERSION}/${grype_asset}"
+trivy_version="${URL_VERSION:-$TRIVY_VERSION}"
+trivy_asset="trivy_${trivy_version}_Linux-64bit.tar.gz"
+trivy_url="${BASE_URL}/aquasecurity/trivy/releases/download/v${trivy_version}/${trivy_asset}"
+grype_version="${URL_VERSION:-$GRYPE_VERSION}"
+grype_asset="grype_${grype_version}_linux_amd64.tar.gz"
+grype_url="${BASE_URL}/anchore/grype/releases/download/v${grype_version}/${grype_asset}"
+
+if [ -n "$URL_VERSION" ]; then
+  case "$URL_TOOL" in
+    trivy) printf '%s\n' "$trivy_url" ;;
+    grype) printf '%s\n' "$grype_url" ;;
+    *)
+      err "usage: install-scanners.sh --url <grype|trivy> <version>, got '${URL_TOOL}'"
+      exit 1
+      ;;
+  esac
+  exit 0
+fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT

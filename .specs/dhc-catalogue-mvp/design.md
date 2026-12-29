@@ -132,6 +132,62 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      exactly Req 3.5's scope since the cluster C amendment; repackage bumps never automerge
      (they swap a binary we did not build), nor do Action bumps (review D4).
    - **Trade-offs**: We own the runner config; slower than hosted app to first PR.
+   - **Specified 2026-12-29 (task group 34, conductor track own-identity_20261229), not built
+     yet**: Renovate stops acting as the owner. Today its token is a token of the administrator's
+     account, whom `main_sec` lets bypass every rule, so the automerge of Req 3.5 and 3.12 is a
+     merge without a review (#566, 2026-12-19, 0 reviews), and every other pull request of
+     Renovate is one nobody can approve, since GitHub lets no account approve its own. Four
+     parts change that (Req 3.16 to 3.22, 7.27 to 7.35).
+     *Identity:* a GitHub App of the owner's account, installed on this repository alone and
+     on no ruleset's bypass list. `renovate.yml` asks for a one-hour token at its start
+     (`actions/create-github-app-token`, pinned by commit); the App's key is a secret of an
+     environment that serves `main` alone, so no run for a pull request's branch reads it.
+     Renovate commits through GitHub's API (`platformCommit`), which makes GitHub sign each
+     commit, as the rule for signed commits asks of every commit on a branch. Before Renovate
+     starts, `scripts/check-no-bypass.sh` asks GitHub, with that token, whether it may bypass
+     a ruleset of the default branch; any answer but "never", and an answer without that
+     field, fails the run (Req 3.17).
+     *Approval:* a second workflow, started by `pull_request_target` so that it runs `main`'s
+     file and `main`'s scripts, fetches a pull request of that identity as data and never
+     runs a file of it. `scripts/admit-renovate.sh` admits two shapes. A chart's digest: a
+     file the chart-pin managers read, each changed line differing from its old line in the
+     64 hex digits of a digest alone, the image in the catalogue's namespace, the tag
+     unchanged; the registry is asked whether it states that digest for that tag. A
+     from-source definition: the version rises in its patch part alone, or stays while the
+     pinned commit changes; the file equals, byte for byte, what `main`'s own
+     `scripts/refresh-definition.sh` writes from the base's file; `main`'s
+     `scripts/check-authenticity.sh` over the pull request's files records the signal as
+     verified. An added, deleted or renamed file, a changed mode, a second commit, a commit
+     of another author and a change that cannot be read whole are never admitted. Three
+     outcomes: an approving review on the head commit; no approval, an earlier one
+     withdrawn, file and line named, the job green and the pull request left to a
+     maintainer; or, for a value that differs from its origin and for a read that failed,
+     no approval and a red job. The review is written by a second App that holds the
+     permission for pull requests and nothing else, its key again a secret of an
+     environment for `main` alone: GitHub's own token for Actions was weighed and not
+     taken, since the setting that lets it approve holds for every workflow, a pull
+     request's own included (the track's open question d). `main_sec` withdraws an
+     approval when a pull request's diff changes (`dismiss_stale_reviews_on_push`).
+     *Merging:* `scripts/merge-prs.sh` takes the numbers a maintainer names, one at a time:
+     a rebase in a local clone that keeps the bot as author (Renovate 42.68.5 reads a branch
+     as edited from its commits' author addresses alone) and has the maintainer commit and
+     sign, a push with a lease, a wait for every check GitHub's rules for `main` require,
+     a merge request that names the commit. It merges solely when GitHub itself reports
+     nothing unmet, since GitHub applies an administrator's bypass unasked. A pull
+     request's own change is its record of files, modes and changed lines against the merge
+     base, without line numbers; a rebase that alters it stops the command. Its details
+     wait for a live test that needs the App (task 34.15). "Up to date" stays required: a
+     green check says what held against the `main` of that hour, and this catalogue's
+     verdicts rest on the `main` they land on. The owner's own pull requests keep the
+     bypass: nobody else is there to approve them (register row M16).
+     *Pins that move together:* a task after each Go module update writes the module's
+     `go` line into every workflow `go-version` the pin check holds equal to it, read from
+     the pin check itself. Two groups: the minor and patch updates of the libraries
+     `test/go.mod` requires, and the version updates of catalogue image pins under `chart/`.
+     *Checksums:* `scripts/check-pin.sh` downloads what a pin covers and prints its sha256,
+     what the publisher states and whether a signature holds; a person records the line.
+     A checksum that comes from the same release as the file shows that the download is
+     whole and not that the release is the publisher's, and the output says so.
 
 3. **Stale-pin bootstrap for immediate real history (Req 3.6, retired 2026-08-26 once the loop had been proven)**
    - **Decision**: Initial pins sit ≥1 release behind latest so Renovate opens genuine PRs (including one real major staged in the dashboard) from day 1; cron keeps history growing after the 3 days.
@@ -3269,6 +3325,17 @@ ports:
 | An active definition declares no functional probe | validate.yml fails naming that definition | 5.8 |
 | An active set splits a byte-equal pair or a grouped monorepo | validate.yml fails naming that group | 1.18 |
 | An active-set entry names no definition directory | validate.yml fails naming that entry | 1.19 |
+| A ruleset of the default branch lets Renovate's identity bypass a rule, or GitHub's answer holds no such field, or it cannot be read (from task 34.13) | the run fails before Renovate starts, naming the ruleset: exit 1 for a bypass, exit 2 for an answer not read | 3.17 |
+| A changed line of a Renovate pull request is not admitted; or it adds, deletes or renames a file, changes a mode, or holds a second commit or a commit of another author (from task 34.14) | no approval; the job's earlier approval is withdrawn; the file and line or the reason is named; the job stays green and the pull request waits for a maintainer | 3.19, 3.18 |
+| A value a Renovate pull request writes differs from what its origin states: a digest the registry does not state for that tag, a commit whose signal does not verify (from task 34.14) | no approval, an earlier one withdrawn, and the job fails naming both values | 3.19 |
+| The approval job cannot read a pull request's change whole, or an origin it asks (from task 34.14) | no approval, an earlier one withdrawn, and the job fails naming what was not read; never read as admitted | 3.19 |
+| A workflow's `go-version` line cannot be rewritten in place after a Go module update (from task 34.2) | the task exits 1 naming file and line and changes no file; the pin lint stays red on that pull request | 3.20 |
+| In the merge command a required check fails, a check or an approval is missing at the declared time's end, a rebase meets a conflict, or the branch moved since it was read (from task 34.16) | the command stops, merges neither that pull request nor a later one, and names the reason and each number left | 7.30 |
+| A pull request's own change differs after the merge command's rebase (from task 34.16) | nothing is pushed; the command stops naming each file that differs | 7.29 |
+| GitHub reports a pull request as blocked although every check the merge command read is green (from task 34.16) | no merge request is sent and GitHub's state is named; the bypass is never used | 7.28 |
+| A file the checksum command downloaded differs from a published checksum, or its signature does not hold (from task 34.5) | the command exits 1 naming both values and prints no line to record | 7.33 |
+| A publisher states neither a checksum nor a signature, or a statement cannot be read (from task 34.5) | the command says so for that file, never calls it verified and prints no ready line; a statement not read ends the run with exit 2 | 7.34 |
+| A manager of `renovate.json5` captures a checksum line of a pinned tool or a hash line of a Python package (from task 34.4) | validate.yml fails naming the manager and the pin | 7.35 |
 
 ## Testing Strategy
 

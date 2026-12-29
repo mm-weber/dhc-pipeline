@@ -14,7 +14,8 @@
 #   required_rules:   the rule types the export carries
 # It fails (exit 1), one '::error::lint-governance-policy: ...' line per
 # finding, when the export lacks a declared check, lacks a declared rule type,
-# has strict_required_status_checks_policy not the boolean true, when a
+# has strict_required_status_checks_policy not the boolean true or
+# dismiss_stale_reviews_on_push not the boolean true (Req 3.19), when a
 # declared check is no job 'name:' in any .github/workflows/*.yml or *.yaml
 # (a workflow's own name or a step name does not count), when the export's
 # ruleset name differs, or when catalogue-policy.yaml has no governance key.
@@ -31,7 +32,7 @@
 # ruleset name that is no string. Exit 2 on usage.
 #
 # Known limits (F32), not covered: bypass_actors; the values inside rules
-# other than the strict setting; a gate dropped from both the declaration and
+# other than these two settings; a gate dropped from both the declaration and
 # the export in one PR (only review catches that); job names in reusable
 # (workflow_call) or non-pull_request workflows count as job names all the
 # same.
@@ -175,6 +176,12 @@ params = params if isinstance(params, dict) else {}
 if status is not None and params.get("strict_required_status_checks_policy") is not True:
     err("%s: strict_required_status_checks_policy is %r, not true (a gate passed on a stale base would count)"
         % (exp_base, params.get("strict_required_status_checks_policy")))
+pull = next((r for r in found if r.get("type") == "pull_request"), None)
+pull_params = (pull or {}).get("parameters")
+pull_params = pull_params if isinstance(pull_params, dict) else {}
+if pull is not None and pull_params.get("dismiss_stale_reviews_on_push") is not True:
+    err("%s: dismiss_stale_reviews_on_push is %r, not true (an approval would outlive the change it was given for) (Req 3.19)"
+        % (exp_base, pull_params.get("dismiss_stale_reviews_on_push")))
 req = params.get("required_status_checks")
 if req is not None and not isinstance(req, list):
     err("%s: required_status_checks is not a list" % exp_base)

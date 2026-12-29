@@ -1323,6 +1323,66 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
   }
 }
 
+// --- a Go module update moves its workflow versions (Req 3.20; task 34.2) ---
+// A gomod update can raise the go line of its go.mod, and lint-pins.sh holds
+// each workflow go-version equal to that line. So the update's own branch runs
+// scripts/sync-go-version.sh on the module's directory and commits the workflow
+// files it changed. The mode has to be "update": in the pinned Renovate a
+// "branch" task runs once, with the first upgrade's fields only
+// (workers/repository/updates/generate.js spreads upgrades[0] into the branch,
+// update/branch/execute-post-upgrade-commands.js fills the template from it).
+// Example: a group that touches test/go.mod and triage/rescan/go.mod would sync
+// one of the two. With "update" the command runs for every upgrade in the group.
+{
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const template = require("renovate/dist/util/template/index.js");
+  const { regEx } = require("renovate/dist/util/regex.js");
+  const { parseSingleYaml } = require("renovate/dist/util/yaml.js");
+  const tasksFor = async (update) =>
+    (await applyPackageRules({ packageRules: config.packageRules, packageName: update.depName, ...update })).postUpgradeTasks;
+
+  const gomod = await tasksFor({ depName: "github.com/onsi/gomega", manager: "gomod", datasource: "go", depType: "require", packageFile: "test/go.mod", updateType: "minor" });
+  const wanted = { commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"], fileFilters: [".github/workflows/*.yml"], executionMode: "update" };
+  check(
+    "go version sync: a gomod update of test/go.mod (github.com/onsi/gomega, minor) runs sync-go-version.sh on its directory (Req 3.20)",
+    Object.entries(wanted).every(([k, v]) => JSON.stringify(gomod?.[k]) === JSON.stringify(v)),
+    `expected ${JSON.stringify(wanted)}, got ${JSON.stringify(gomod)}`,
+  );
+  const source = await tasksFor({ depName: "mm-weber/hardened-app", manager: "custom.regex", datasource: "github-tags", packageFile: "image/hardened-app/image.yaml", updateType: "patch" });
+  check(
+    "go version sync: an update of image/hardened-app/image.yaml runs refresh-definition.sh and no sync (Req 3.20)",
+    JSON.stringify(source?.commands) === JSON.stringify(["scripts/refresh-definition.sh {{{packageFileDir}}}"]),
+    JSON.stringify(source),
+  );
+
+  // Renovate runs a task command only when the filled-in command matches a
+  // pattern of RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS. Every command anywhere
+  // in renovate.json5 is held to that, so one added later without its pattern
+  // fails here by name.
+  const commandsIn = (node) =>
+    node === null || typeof node !== "object"
+      ? []
+      : Object.entries(node).flatMap(([k, v]) => (k === "postUpgradeTasks" ? (v?.commands ?? []) : commandsIn(v)));
+  const steps = parseSingleYaml(read(".github/workflows/renovate.yml")).jobs.renovate.steps;
+  const allowed = JSON.parse(steps.find((s) => s.env?.RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS)?.env.RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS ?? "[]");
+  const refused = (cfg) =>
+    commandsIn(cfg)
+      .map((c) => template.compile(c, { packageFileDir: "some/dir" }))
+      .filter((c) => !allowed.some((p) => regEx(p).test(c)));
+  check(
+    "go version sync: every postUpgradeTasks command matches an allowed pattern in renovate.yml (Req 3.20)",
+    commandsIn(config).length > 0 && refused(config).length === 0,
+    `${commandsIn(config).length} commands, not allowed: ${refused(config).join("; ")}`,
+  );
+  // The check can fail: a changed copy with one command no pattern allows.
+  const copy = { ...config, packageRules: [...config.packageRules, { postUpgradeTasks: { commands: ["scripts/not-allowed.sh {{{packageFileDir}}}"] } }] };
+  check(
+    "go version sync: a command without its pattern is named (Req 3.20)",
+    refused(copy).includes("scripts/not-allowed.sh some/dir"),
+    JSON.stringify(refused(copy)),
+  );
+}
+
 // --- every pin has a Renovate rule (review F29, F30; owner 2026-11-28) -----
 // The pins F29 and F30 added move only when Renovate moves them, so each one
 // is read here the way the pinned Renovate reads it: its own regex manager
@@ -1811,6 +1871,98 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
       check(`pr body: a body with ${what}, cut ${way}, passes check-pr-body.sh as mm-weber`, r.status === 0, JSON.stringify({ status: r.status, stderr: r.stderr, head }));
     }
   }
+}
+
+// Which group a dependency lands in is asked of the pinned renovate's own
+// packageRules engine, with the update as its manager reports it. Both
+// "groups:" blocks below ask through this one helper.
+const resolveUpdate = (dep) =>
+  require("renovate/dist/util/package-rules/index.js").applyPackageRules({ packageRules: config.packageRules, ...dep });
+
+// --- the test libraries travel as one pull request (Req 3.21) ---
+{
+  const testLibrary = (depName, currentValue, newValue, updateType) =>
+    resolveUpdate({
+      manager: "gomod",
+      packageFile: "test/go.mod",
+      depType: "require",
+      datasource: "go",
+      depName,
+      packageName: depName,
+      currentValue,
+      newValue,
+      updateType,
+    });
+  const ginkgo = await testLibrary("github.com/onsi/ginkgo/v2", "v2.34.0", "v2.40.3", "minor");
+  check("groups: a minor of ginkgo in test/go.mod lands in \"e2e test libraries\" (Req 3.21)", ginkgo.groupName === "e2e test libraries", `expected "e2e test libraries", got ${JSON.stringify(ginkgo.groupName)}`);
+
+  // A major waits behind the dashboard (Req 3.4) and does not hold the group.
+  // The gomega minor and the patch are the controls. v3.0.0 is made up.
+  const patch = await testLibrary("github.com/onsi/ginkgo/v2", "v2.34.0", "v2.34.1", "patch");
+  check("groups: a patch of ginkgo in test/go.mod lands in \"e2e test libraries\" (Req 3.22)", patch.groupName === "e2e test libraries", `expected "e2e test libraries", got ${JSON.stringify(patch.groupName)}`);
+  const gomega = await testLibrary("github.com/onsi/gomega", "v1.44.0", "v1.47.5", "minor");
+  check("groups: a minor of gomega in test/go.mod lands in \"e2e test libraries\" (Req 3.22)", gomega.groupName === "e2e test libraries", `expected "e2e test libraries", got ${JSON.stringify(gomega.groupName)}`);
+  const major = await testLibrary("github.com/onsi/ginkgo/v2", "v2.34.0", "v3.0.0", "major");
+  check("groups: a major of ginkgo in test/go.mod waits for dashboard approval (Req 3.4)", major.dependencyDashboardApproval === true, `expected true, got ${JSON.stringify(major.dependencyDashboardApproval)}`);
+  check("groups: a major of ginkgo in test/go.mod is not in \"e2e test libraries\" (Req 3.22)", major.groupName !== "e2e test libraries", `expected any group but "e2e test libraries", got ${JSON.stringify(major.groupName)}`);
+}
+
+// --- the catalogue's image versions under chart/ travel as one pull request (Req 3.21) ---
+// valkey's and cert-manager's pins as the custom.regex manager reports them.
+// The digest updates, the toolchain line, triage/rescan and the dependencies
+// kept out of both groups are the controls. New versions are made up where
+// none was offered.
+{
+  const valkeyPin = (newValue, updateType) =>
+    resolveUpdate({
+      manager: "custom.regex",
+      packageFile: "chart/valkey/config/values-hardened.yaml",
+      datasource: "docker",
+      depName: "ghcr.io/mm-weber/dhc/valkey",
+      packageName: "ghcr.io/mm-weber/dhc/valkey",
+      currentValue: "9.1.3-alpine3.23",
+      newValue,
+      updateType,
+    });
+  const version = await valkeyPin("9.2.2-alpine3.23", "minor");
+  check("groups: a minor of valkey's image pin under chart/ lands in \"chart image versions\" (Req 3.21)", version.groupName === "chart image versions", `expected "chart image versions", got ${JSON.stringify(version.groupName)}`);
+
+  const digest = await valkeyPin("9.1.3-alpine3.23", "digest");
+  check("groups: a digest update of valkey's pin is not in \"chart image versions\" and automerges (Req 3.12)", digest.groupName !== "chart image versions" && digest.automerge === true, `expected another group and automerge true, got ${JSON.stringify({ groupName: digest.groupName, automerge: digest.automerge })}`);
+  const toolchain = await resolveUpdate({ manager: "gomod", packageFile: "test/go.mod", depType: "toolchain", datasource: "golang-version", depName: "go", packageName: "go", updateType: "patch" });
+  check("groups: the toolchain line of test/go.mod stays in \"go toolchain\" (Req 3.21)", toolchain.groupName === "go toolchain", `expected "go toolchain", got ${JSON.stringify(toolchain.groupName)}`);
+  const rescan = await resolveUpdate({ manager: "gomod", packageFile: "triage/rescan/go.mod", depType: "require", datasource: "go", depName: "github.com/onsi/gomega", packageName: "github.com/onsi/gomega", updateType: "minor" });
+  check("groups: a minor in triage/rescan/go.mod is not in \"e2e test libraries\" (Req 3.21)", rescan.groupName !== "e2e test libraries", `expected any group but "e2e test libraries", got ${JSON.stringify(rescan.groupName)}`);
+
+  const certManagerPin = (newValue, updateType) =>
+    resolveUpdate({
+      manager: "custom.regex",
+      packageFile: "chart/cert-manager/config/values-hardened.yaml",
+      datasource: "docker",
+      depName: "ghcr.io/mm-weber/dhc/cert-manager-controller",
+      packageName: "ghcr.io/mm-weber/dhc/cert-manager-controller",
+      currentValue: "1.21.3-alpine3.23",
+      newValue,
+      updateType,
+    });
+  const certMinor = await certManagerPin("1.22.0-alpine3.23", "minor");
+  check("groups: a minor of a cert-manager chart image pin lands in \"chart image versions\" (Req 3.21)", certMinor.groupName === "chart image versions", `expected "chart image versions", got ${JSON.stringify(certMinor.groupName)}`);
+  const certDigest = await certManagerPin("1.21.3-alpine3.23", "digest");
+  check("groups: a digest update of a cert-manager chart pin stays in \"cert-manager chart pins\" (Req 3.12)", certDigest.groupName === "cert-manager chart pins", `expected "cert-manager chart pins", got ${JSON.stringify(certDigest.groupName)}`);
+
+  // Kept out of both groups, each under the group it had before (Req 3.21,
+  // 3.22): undefined is a pull request of its own.
+  const keptOut = async (what, want, dep) => {
+    const got = (await resolveUpdate({ manager: "custom.regex", packageName: dep.depName, updateType: "minor", ...dep })).groupName;
+    check(`groups: ${what} is in neither new group (Req 3.21)`, got === want, `expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
+  };
+  await keptOut("a minor of cert-manager/cert-manager in image/", "cert-manager monorepo", { packageFile: "image/cert-manager-controller/image.yaml", datasource: "github-tags", depName: "cert-manager/cert-manager" });
+  await keptOut("a minor of aquasecurity/trivy", undefined, { packageFile: "scripts/install-scanners.sh", datasource: "github-releases", depName: "aquasecurity/trivy" });
+  await keptOut("a minor of golang.org/x/vuln in build.yml", undefined, { packageFile: ".github/workflows/build.yml", datasource: "go", depName: "golang.org/x/vuln" });
+  await keptOut("a minor of helm/helm", undefined, { packageFile: "scripts/install-tool.sh", datasource: "github-releases", depName: "helm/helm" });
+  await keptOut("a minor of dhi.io/build", "dhi.io build layer", { packageFile: "image/hardened-app/image.yaml", datasource: "docker", depName: "dhi.io/build" });
+  const valkeyMajor = await valkeyPin("10.0.0-alpine3.23", "major");
+  check("groups: a major of valkey's image pin under chart/ is not in \"chart image versions\" (Req 3.22)", valkeyMajor.groupName !== "chart image versions", `expected any group but "chart image versions", got ${JSON.stringify(valkeyMajor.groupName)}`);
 }
 
 if (failures > 0) {

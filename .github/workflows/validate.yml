@@ -416,6 +416,10 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/definition-lib_test.sh
 
+      - name: sync-go-version unit tests (postUpgradeTask, Req 3.20)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/sync-go-version_test.sh
+
       - name: pin-linter unit tests
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-pins_test.sh
@@ -511,6 +515,9 @@ jobs:
       - name: statement-images unit tests (the images a pull request's added statements name; Req 6.73)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/statement-images_test.sh
+      - name: pr-change unit tests (a pull request's own change, as a record that survives a rebase; Req 7.29)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/pr-change_test.sh
       - name: image-manifests unit tests (the platform manifests of those images; Req 6.73; stub crane)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/image-manifests_test.sh
@@ -525,6 +532,10 @@ jobs:
       - name: install-tool unit tests (Req 7.5)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/install-tool_test.sh
+
+      - name: check-pin unit tests (Req 7.32, 7.33, 7.34)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/check-pin_test.sh
 
       - name: scanner-database filler unit tests (Req 6.55)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
@@ -623,6 +634,9 @@ jobs:
       - name: status issue publish unit tests (review of PR B, finding 3; F72; Req 6.47, 6.66, 6.67; stub gh)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/status-publish_test.sh
+      - name: Renovate approving review unit tests (task 34.10; Req 3.18; stub curl)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/review-renovate_test.sh
       - name: status branch fetch and commit unit tests (task 26.1; Req 6.47, 6.67; local git remote)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/status-branch_test.sh
@@ -733,6 +747,10 @@ jobs:
       - name: Dependabot alert read check unit tests (F14; Req 3.14)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-alert-read_test.sh
+
+      - name: ruleset bypass check unit tests (Req 3.17; stub curl)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/check-no-bypass_test.sh
 
       - name: actions alert report unit tests (F14; Req 3.14)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}

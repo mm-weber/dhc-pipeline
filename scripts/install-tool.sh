@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # install-tool.sh <kind|kyverno|helm|ct|syft|crane|vexctl|cosign|lychee> [<destdir>]
+# install-tool.sh --url <tool> <version>
+#
+# The second form prints the address of that version's asset and stops: nothing
+# is downloaded or installed (Req 7.32).
 #
 # Install one workflow tool pinned to an exact version and verified against a
 # sha256 recorded in this file (Req 7.5, docs/CONVENTIONS.md "Pinning").
@@ -39,6 +43,7 @@
 # line, versions are bare (the URLs add the v), and Renovate bumps only the
 # version — the sha256 stays behind, so a bump PR fails until a human records
 # the new digest. That friction is the design, not a defect.
+# To get the digest: scripts/check-pin.sh <tool> <version>.
 #
 # Seams, all defaulted for CI (same shape as install-scanners.sh; the test
 # suite cannot mint a fixture that hashes to a real release digest):
@@ -47,6 +52,11 @@
 #   INSTALL_TOOL_ARCH       architecture the pins are for (default uname -m)
 set -euo pipefail
 
+URL_VERSION=""
+if [ "${1:-}" = "--url" ]; then
+  URL_VERSION="${3:?usage: install-tool.sh --url <tool> <version>}"
+  set -- "${2:-}"
+fi
 TOOL="${1:-}"
 DEST_DIR="${2:-/usr/local/bin}"
 BASE_URL="${INSTALL_TOOL_BASE_URL:-https://github.com}"
@@ -118,27 +128,27 @@ esac
 # — and everything else in the archive stays out of the PATH directory.
 case "$TOOL" in
   kind)
-    version="$KIND_VERSION"
+    version="${URL_VERSION:-$KIND_VERSION}"
     shipped="$KIND_SHA256"
     asset="kind-linux-amd64"
-    url="${BASE_URL}/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/${asset}"
+    url="${BASE_URL}/kubernetes-sigs/kind/releases/download/v${version}/${asset}"
     tarball=""
     member=""
     extras=""
     ;;
   kyverno)
-    version="$KYVERNO_VERSION"
+    version="${URL_VERSION:-$KYVERNO_VERSION}"
     shipped="$KYVERNO_SHA256"
-    asset="kyverno-cli_v${KYVERNO_VERSION}_linux_x86_64.tar.gz"
-    url="${BASE_URL}/kyverno/kyverno/releases/download/v${KYVERNO_VERSION}/${asset}"
+    asset="kyverno-cli_v${version}_linux_x86_64.tar.gz"
+    url="${BASE_URL}/kyverno/kyverno/releases/download/v${version}/${asset}"
     tarball=yes
     member=""
     extras=""
     ;;
   helm)
-    version="$HELM_VERSION"
+    version="${URL_VERSION:-$HELM_VERSION}"
     shipped="$HELM_SHA256"
-    asset="helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+    asset="helm-v${version}-linux-amd64.tar.gz"
     # get.helm.sh serves from its root — the seam replaces the whole host.
     helm_base="${INSTALL_TOOL_BASE_URL:-https://get.helm.sh}"
     url="${helm_base%/}/${asset}"
@@ -147,19 +157,19 @@ case "$TOOL" in
     extras=""
     ;;
   ct)
-    version="$CT_VERSION"
+    version="${URL_VERSION:-$CT_VERSION}"
     shipped="$CT_SHA256"
-    asset="chart-testing_${CT_VERSION}_linux_amd64.tar.gz"
-    url="${BASE_URL}/helm/chart-testing/releases/download/v${CT_VERSION}/${asset}"
+    asset="chart-testing_${version}_linux_amd64.tar.gz"
+    url="${BASE_URL}/helm/chart-testing/releases/download/v${version}/${asset}"
     tarball=yes
     member=""
     extras="etc/lintconf.yaml etc/chart_schema.yaml"
     ;;
   syft)
-    version="$SYFT_VERSION"
+    version="${URL_VERSION:-$SYFT_VERSION}"
     shipped="$SYFT_SHA256"
-    asset="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
-    url="${BASE_URL}/anchore/syft/releases/download/v${SYFT_VERSION}/${asset}"
+    asset="syft_${version}_linux_amd64.tar.gz"
+    url="${BASE_URL}/anchore/syft/releases/download/v${version}/${asset}"
     tarball=yes
     member=""
     extras=""
@@ -168,10 +178,10 @@ case "$TOOL" in
     # Lists registry tags for the rescan enumeration (Req 2.22, task 9.3).
     # The one asset here whose filename carries no version — only the URL
     # path does, so a Renovate bump still changes the fetched bytes.
-    version="$CRANE_VERSION"
+    version="${URL_VERSION:-$CRANE_VERSION}"
     shipped="$CRANE_SHA256"
     asset="go-containerregistry_Linux_x86_64.tar.gz"
-    url="${BASE_URL}/google/go-containerregistry/releases/download/v${CRANE_VERSION}/${asset}"
+    url="${BASE_URL}/google/go-containerregistry/releases/download/v${version}/${asset}"
     tarball=yes
     member=""
     extras=""
@@ -180,10 +190,10 @@ case "$TOOL" in
     # Merges several OpenVEX documents into one, field-preserving (ADR 0003's
     # measurement): the rescan's carry-forward input when a digest still
     # carries more than one OpenVEX attestation (task 10.3, Req 6.43).
-    version="$VEXCTL_VERSION"
+    version="${URL_VERSION:-$VEXCTL_VERSION}"
     shipped="$VEXCTL_SHA256"
     asset="vexctl-linux-amd64"
-    url="${BASE_URL}/openvex/vexctl/releases/download/v${VEXCTL_VERSION}/${asset}"
+    url="${BASE_URL}/openvex/vexctl/releases/download/v${version}/${asset}"
     tarball=""
     member=""
     extras=""
@@ -195,10 +205,10 @@ case "$TOOL" in
     # sigstore/cosign-installer action since review D4, so the binary's
     # checksum is recorded in this repository and the pin is tracked
     # (Req 7.5, 7.6; register row P1 closed).
-    version="$COSIGN_VERSION"
+    version="${URL_VERSION:-$COSIGN_VERSION}"
     shipped="$COSIGN_SHA256"
     asset="cosign-linux-amd64"
-    url="${BASE_URL}/sigstore/cosign/releases/download/v${COSIGN_VERSION}/${asset}"
+    url="${BASE_URL}/sigstore/cosign/releases/download/v${version}/${asset}"
     tarball=""
     member=""
     extras=""
@@ -208,10 +218,10 @@ case "$TOOL" in
     # file, offline (validate.yml, Req 9.20). lychee's releases are tagged
     # lychee-v<ver> (the library's lychee-lib-v<ver>), not v<ver>; the asset
     # name carries no version and nests the binary in a subdirectory.
-    version="$LYCHEE_VERSION"
+    version="${URL_VERSION:-$LYCHEE_VERSION}"
     shipped="$LYCHEE_SHA256"
     asset="lychee-x86_64-unknown-linux-musl.tar.gz"
-    url="${BASE_URL}/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/${asset}"
+    url="${BASE_URL}/lycheeverse/lychee/releases/download/lychee-v${version}/${asset}"
     tarball=yes
     member="lychee-x86_64-unknown-linux-musl/lychee"
     extras=""
@@ -221,6 +231,11 @@ case "$TOOL" in
     exit 1
     ;;
 esac
+
+if [ -n "$URL_VERSION" ]; then
+  printf '%s\n' "$url"
+  exit 0
+fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT

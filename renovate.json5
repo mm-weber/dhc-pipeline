@@ -526,6 +526,20 @@
       automerge: false,
     },
     {
+      // A gomod update can raise the go line of its go.mod, and lint-pins.sh
+      // holds each workflow go-version equal to that line, so the update's
+      // branch moves those lines too (Req 3.20). "update", not "branch": in
+      // the pinned Renovate a "branch" task is filled from the group's first
+      // upgrade only, so a group touching both modules would sync one of
+      // them. Allowlisted in renovate.yml.
+      matchManagers: ["gomod"],
+      postUpgradeTasks: {
+        commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"],
+        fileFilters: [".github/workflows/*.yml"],
+        executionMode: "update",
+      },
+    },
+    {
       // Req 3.11: a chart release reaching a chart is reviewed, never
       // automerged. Explicit, though no automerge rule reaches the helm
       // datasource: the scope is a requirement, and a default that happens
@@ -617,8 +631,31 @@
       groupName: "renovate bot and validator",
     },
     {
+      // Req 3.21: the e2e test libraries move as one pull request. Patches and
+      // minors only: a major waits behind the dashboard (Req 3.4) and must
+      // not hold the group (Req 3.22).
+      matchManagers: ["gomod"],
+      matchFileNames: ["test/go.mod"],
+      matchDepTypes: ["require"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "e2e test libraries",
+    },
+    {
+      // Req 3.21: version updates of the catalogue's image pins under chart/
+      // move as one pull request. Patches and minors only: a major waits
+      // behind the dashboard (Req 3.4), a digest keeps its own pull request
+      // and its automerge (Req 3.12). Stands after the cert-manager chart
+      // pins rule, so this group name wins for their version updates.
+      matchDatasources: ["docker"],
+      matchPackageNames: ["ghcr.io/mm-weber/dhc/**"],
+      matchFileNames: ["chart/**"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "chart image versions",
+    },
+    {
       // The go.mod toolchain lines and the workflows' GOTOOLCHAIN move as one
-      // PR, since lint-pins.sh requires them equal (review F30).
+      // PR, since lint-pins.sh requires them equal (review F30). The go line
+      // is another value, moved by the gomod rule above (Req 3.20).
       matchManagers: ["gomod"],
       matchDepTypes: ["toolchain"],
       groupName: "go toolchain",

@@ -606,6 +606,11 @@ publish stays complete and verifiable. Reactivation is adding the line back
   postUpgradeTask that refuses still leaves Renovate free to open the PR
   carrying the manager's partial edit, and grafana 13.1.3 (#36) is what that
   costs when nothing checks. Check: `scripts/lint-pins.sh`.
+- A module's `go` line and the workflow `go-version` values held equal to it
+  move in one pull request: after a `gomod` update Renovate runs
+  `scripts/sync-go-version.sh`, which takes the lines from the pin check
+  (Req 3.20). Check: `scripts/lint-pins.sh`;
+  Check: `scripts/sync-go-version_test.sh`.
 - What automerges, exactly (Req 3.5, 3.12): patch and digest updates of a
   compile-from-source upstream, and digest-only updates of the catalogue's own
   image pins under `chart/`, both behind green required checks. Repackage bumps
@@ -626,6 +631,16 @@ publish stays complete and verifiable. Reactivation is adding the line back
   8.23.0), each pinned by digest or version and reviewed at merge; and the
   fix PR of a vulnerability alert (Req 3.14: speed wins over age).
   Check: `test/renovate/managers.test.mjs`.
+- **Two sets of updates travel as one pull request each** (Req 3.21, 3.22):
+  minor and patch updates of the libraries `test/go.mod` requires ("e2e test
+  libraries"), and minor and patch updates of the catalogue's image pins
+  under `chart/` ("chart image versions"). A major stays out and waits behind
+  the Dependency Dashboard (Req 3.4), and a digest update of a chart pin keeps
+  its own pull request and its automerge (Req 3.12). What a group costs: one
+  red member holds the whole group. Example: ginkgo 2.40.3 and gomega 1.47.5
+  arrive in one pull request, and if either fails a required check neither
+  merges. Check: `test/renovate/managers.test.mjs` (which group each update
+  lands in).
 - Age is one half of independence from a compromised release; the declared
   signal is the other. A refresh verifies the definition's `# authenticity:`
   class before it writes any field of a bump and refuses by name otherwise
@@ -935,7 +950,7 @@ the step altogether.
 
 | Id | Step | Class | Reason | Fork switch | Review by |
 |---|---|---|---|---|---|
-| M1 | Complete a tool-pin bump: record the new sha256 in `scripts/install-scanners.sh` or `scripts/install-tool.sh` (and the hash in `.github/requirements-ci.txt`) after comparing the release's checksums with a second source (Req 7.5) | deliberate | A checksum that updates itself verifies nothing: CVE-2026-33634 republished bytes under already-adopted versions. The second source is a Sigstore bundle, SLSA provenance, or the binary's embedded source commit (measured 2026-09-08: trivy, grype, kyverno and crane sign or attest, kind does not; lychee does not either, 2026-11-20: like kind it has no independent second source, and the release's `.sha256` file and GitHub's own asset digest only confirm the download, since both change with the asset) | A verifier over the published signature where one exists, leaving the unsigned tools human | none |
+| M1 | Complete a tool-pin bump: record the new sha256 in `scripts/install-scanners.sh` or `scripts/install-tool.sh` (and the hash in `.github/requirements-ci.txt`) after comparing the release's checksums with a second source; `scripts/check-pin.sh <tool> <version>` does the comparison for the tools of the two scripts and prints the line to record (Req 7.5, 7.32) | deliberate | A checksum that updates itself verifies nothing: CVE-2026-33634 republished bytes under already-adopted versions. The second source is a Sigstore bundle, SLSA provenance, or the binary's embedded source commit (measured 2026-09-08: trivy, grype, kyverno and crane sign or attest, kind does not; lychee does not either, 2026-11-20: like kind it has no independent second source, and the release's `.sha256` file and GitHub's own asset digest only confirm the download, since both change with the asset) | A verifier over the published signature where one exists, leaving the unsigned tools human | none |
 | M2 | Review and merge build-layer bumps (`dhi.io/build` frontend, `dhi.io/golang` builders) | deliberate | A toolchain change moves stdlib findings in every compiled image at once; the scan-gate delta is what the reviewer reads | `automerge: true` on the build-layer rule in `renovate.json5` | none |
 | M3 | Decide a finding: write a VEX statement (`vexctl`, `triage/vex/`), an accepted-risk exception (`triage/accepted-risk/`), a fix bump, or a drop, and the LOG entry that argues it (Req 6.4, 6.5) | deliberate | Judgement is the human's; everything mechanical around it (compile, lint, ceilings, the issue lifecycle, expiries, the status clocks) is automated | none: a fork automates evidence, never the decision | per entry: the exception's `expired_at`, the statement's LOG citation |
 | M4 | Sign hardened-app's release tags in its own repository (the `signed-commit` class needs a verified commit) | deliberate | The authenticity signal rests on a key only a person holds; the refresh refuses an unverified bump (Req 3.8) | The definition's class, or an upstream whose release workflow signs with a Sigstore identity | none |
@@ -955,7 +970,7 @@ the step altogether.
 | M18 | Decide what a supply-chain signal means (the rescan's `supply-chain` issue: a tag that moved, a rotated key, a compromise, a changed origin; Req 3.10) | deliberate | The rescan can measure a mismatch, not its cause; it fails daily and keeps the issue open until someone decides, while every other daily assertion and the status issue keep running (D1) | none | none |
 | M19 | Read the VEX portability block and decide whether a divergence matters (Req 9.12) | deliberate | Matcher semantics differ across scanners; a divergence is information about portability, not a defect in the statement, until someone says otherwise | `consumers.gating: true` in `catalogue-policy.yaml` fails a run on a divergence: the pull request leg, the rescan's portability step and the smoke test (finding F34, 2026-12-02) | none |
 | M20 | Review chart image-pin tag bumps (a new image release reaching a chart; digest-only bumps automerge, Req 3.12) | deliberate | A tag move is a release reaching the deployed chart; the upgrade e2e runs, a human reads its result | `matchUpdateTypes` on the digest automerge rule | none |
-| M21 | When forking, the registry-namespace literals in `renovate.json5` are written by the rename command, `scripts/rename-catalogue.sh` (Req 7.19, task 29.3), and no longer by hand: the two chart-pin managers' `matchStrings`, the cert-manager chart-pins group's `matchDepNames`, the digest-automerge rule's `matchPackageNames` (four sites), with the expectations in `test/renovate/managers.test.mjs` that name them. They stay literals, so an edit by hand at one site is still possible. Measured on 2026-12-26 on a renamed copy, one site set back at a time: either `matchStrings` and the `matchPackageNames` turn `test/renovate/managers.test.mjs` red, without naming the line; a `matchDepNames` entry set back turns nothing red | deliberate | Renovate reads no policy file and a regex manager's match strings take no value from one; the tracking block covers what can be rendered (task 14.2), the namespace cannot be (review 4.7) | `verification.registry` in `catalogue-policy.yaml` is the value; the command writes the literals with it, and the fixtures fail when a manager stops matching the catalogue's own images | none |
+| M21 | When forking, the registry-namespace literals in `renovate.json5` are written by the rename command, `scripts/rename-catalogue.sh` (Req 7.19, task 29.3), and no longer by hand: the two chart-pin managers' `matchStrings`, the cert-manager chart-pins group's `matchDepNames`, the digest-automerge rule's and the "chart image versions" rule's `matchPackageNames` (five sites), with the expectations in `test/renovate/managers.test.mjs` that name them. They stay literals, so an edit by hand at one site is still possible. Measured on 2026-12-26 on a renamed copy, one site set back at a time: either `matchStrings` and the digest-automerge `matchPackageNames` turn `test/renovate/managers.test.mjs` red, without naming the line; a `matchDepNames` entry set back turns nothing red. Measured on 2026-12-29 the same way: the "chart image versions" `matchPackageNames` set back turns the suite red too | deliberate | Renovate reads no policy file and a regex manager's match strings take no value from one; the tracking block covers what can be rendered (task 14.2), the namespace cannot be (review 4.7) | `verification.registry` in `catalogue-policy.yaml` is the value; the command writes the literals with it, and the fixtures fail when a manager stops matching the catalogue's own images | none |
 | M22 | When forking, the reference namespace in the Kyverno fixture `policies/tests/resources.yaml` is written by the rename command, `scripts/rename-catalogue.sh` (Req 7.19, task 29.3), and no longer by hand. Measured on 2026-12-26 on a renamed copy with one image line of the fixture set back: `kyverno test policies/tests/` turns red (`Want pass, got fail` for `good-pod`), without naming the line | deliberate | A fixture states its expected values as literals; one that read the value under test would prove nothing. The policy itself renders from the policy file (task 14.1) | `verification.registry`; the command writes the fixture with it | none |
 | M23 | Keep GitHub Pages enabled with source "GitHub Actions" and its `github-pages` environment without reviewers or wait timers (Req 6.61, 6.62); items 4 and 14 of the manual's "Operator setup", which `scripts/preflight.sh` reads (Req 7.21) | deliberate | GitHub exposes Pages as a setting; the rescan's page job fails by name when the deployment is refused or the served data is not the run's, and a reviewer on the environment shows as a rescan waiting for approval. `release.page: false` turns the page off for a fork without Pages | `release.page` | none |
 | M24 | Approve a grafana minor stream in the Dependency Dashboard when it has become the stable maintenance track, that is, when the next minor has shipped (triage/LOG.md 2026-09-10) | deliberate | Grafana runs a feature track and a maintenance track in parallel and patches both; the definition rides the maintenance track, so a minor is a decision, not an update. 13.2.1 measured 32 CVEs across eleven newly bundled plugin binaries against the stable line's 14 | the two `grafana/grafana` rules in `renovate.json5` (`separateMultipleMinor`, `dependencyDashboardApproval` on minors) | none |
@@ -1045,6 +1060,14 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   update type, a vulnerability fix included; and a body the pinned Renovate
   cut for GitHub's size limit passes it too, so a later Renovate that words
   its note differently fails in the pull request that bumps it).
+- A pull request's own change is, for the commits between the merge base with
+  the default branch and the head, each file's status (added, deleted,
+  modified), old and new mode, and removed and added lines in order without
+  line numbers and context (a binary file has its blob ids instead; a rename
+  is one deletion and one addition) (Req 7.29). Two changes are equal when the
+  sets of files are equal and each file's record is equal. No command uses
+  `scripts/pr-change.sh` yet: the merge command (Req 7.29, task 34.16) will.
+  Check: `scripts/pr-change.sh`.
 - Green checks required: the `main_sec` ruleset requires them before merge.
   No pull request check reads the ruleset, so a pull request never fails on
   this rule: the daily rescan detects drift, comparing the ruleset's required
@@ -1093,7 +1116,7 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
 - The ruleset that enforces the gates is code: `.github/rulesets/main_sec.json`
   (GitHub's export format) keeps requiring every check and rule type that
   `catalogue-policy.yaml` declares under `governance:`, with the strict
-  up-to-date setting on, and stays switched on for the default branch
+  up-to-date setting and `dismiss_stale_reviews_on_push` on (Req 3.19), and stays switched on for the default branch
   (`enforcement` `active`, `target` `branch`, `~DEFAULT_BRANCH` in
   `conditions.ref_name.include` and not in its `exclude`); every declared
   check is a job name in a workflow; validate fails naming what the export
@@ -1108,7 +1131,7 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   conditions and the values inside its rules equal to the live ruleset; it
   cannot see bypass actors, which anonymous reads withhold, so nothing
   compares them. No declaration covers bypass actors or the values inside
-  the rules other than the strict setting: a change to either in the export
+  the rules other than these two settings: a change to either in the export
   and the live ruleset alike stays green, and only review catches it.
   Check: `scripts/lint-governance-policy.sh`; Check: `scripts/check-governance.sh`.
 - `CODEOWNERS` names the maintainer per lane (Req 9.10), and
