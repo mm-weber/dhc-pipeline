@@ -7,8 +7,9 @@
 # from $SB/reviews.json, POST pulls/<number>/reviews with 200 and a review. Any
 # PUT pulls/<number>/reviews/<id>/dismissals with 200. A case that records
 # $SB/reviews2.json gets it as the second page of the reviews, and one that
-# records $SB/write_status gets that status for every write. Any other request
-# is answered 404. Each request is one line of $SB/sent: method, address,
+# records $SB/write_status gets that status for every write, and one that records
+# $SB/write_status_<id> gets that status for the dismissal of that review. Any
+# other request is answered 404. Each request is one line of $SB/sent: method, address,
 # Authorization and request body, tab-separated. The arguments of each call are
 # one line of $SB/args.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -77,6 +78,10 @@ case "$method ${url%%\?*}" in
 esac
 if [ "$method" != GET ] && [ -f "$STUB_DIR/write_status" ]; then
   status=$(cat "$STUB_DIR/write_status") answer='{"message":"refused"}'
+fi
+id="${url%/dismissals}"
+if [ "$method" = PUT ] && [ -f "$STUB_DIR/write_status_${id##*/}" ]; then
+  status=$(cat "$STUB_DIR/write_status_${id##*/}") answer='{"message":"refused"}'
 fi
 [ -z "$hdr" ] || { if [ "$hdr" = - ]; then printf 'HTTP/2 %s \r\n\r\n' "$status"; else printf 'HTTP/2 %s \r\n\r\n' "$status" > "$hdr"; fi; }
 if [ -n "$out" ] && [ "$out" != - ]; then printf '%s' "$answer" > "$out"; else printf '%s' "$answer"; fi
@@ -269,6 +274,21 @@ printf '[%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" > "$SB/reviews2.json"
 run
 expect_rc "second page" 0
 expect_dismissals "second page" 41
+
+# 11: two approvals to withdraw, GitHub refuses the first dismissal and accepts
+#     the second: both are sent, exit 2, the refused one is named and is not
+#     reported as done (Req 3.19)
+fresh; not_admitted
+printf '[%s,%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" "$(review 42 "$LOGIN" "$OLD_SHA")" > "$SB/reviews.json"
+echo 422 > "$SB/write_status_41"
+run
+expect_rc "first refused" 2
+expect_dismissals "first refused" 41 42
+grep -E '^::error::.*approval 41 still stands.*422' <<<"$ERR" >/dev/null && pass "first refused: approval 41 is named with the status" \
+  || fail "first refused: stderr is '$ERR', want approval 41 still standing, HTTP 422"
+! grep -qE 'approval 41 dismissed' <<<"$OUT" && grep -qE 'approval 42 dismissed' <<<"$OUT" \
+  && pass "first refused: 42 is reported as dismissed, 41 is not" \
+  || fail "first refused: stdout is '$OUT', want 42 dismissed and not 41"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all review-renovate tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
