@@ -73,6 +73,11 @@ CURL
   git -C "$SB/repo" -c user.name=test -c user.email=test@example.invalid \
     -c commit.gpgsign=false commit -q -m "scratch copy"
 }
+helm_signs_nothing() { # after setup: groups 1 to 4 are about the checksum alone
+  # helm's publisher signs its file (group 8). The row of the scratch copy says
+  # it does not, whatever the row holds today.
+  sed -i -E 's/^(helm +install-tool\.sh +HELM_SHA256 +[^ ]+) .*$/\1  -  -  -/' "$SB/repo/scripts/check-pin.sh"
+}
 serve() { # address, content
   local path="$SB/origin/${1#*://}"
   mkdir -p "${path%/*}"
@@ -94,6 +99,7 @@ line() { sed -n "${1}p" <<<"$OUT"; } # number
 # left behind in the repository or in the download directory.
 
 setup
+helm_signs_nothing
 HELM_URL="https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz"
 serve "$HELM_URL" "helm 4.3.3 (test fixture)"
 X=$(served_sha256 "$HELM_URL")
@@ -123,6 +129,7 @@ assert_eq "agreed: the download directory is gone" "$(find "$SB/tmp" -mindepth 1
 # to record.
 
 setup
+helm_signs_nothing
 serve "$HELM_URL" "helm 4.3.3 (test fixture)"
 X=$(served_sha256 "$HELM_URL")
 Y=$(sha256sum <<<"another file" | cut -d' ' -f1)
@@ -145,6 +152,7 @@ assert_eq "disagreed: no line to record on stdout" "$(grep 'HELM_SHA256=' <<<"$O
 export DHC_RETRY_RESTS="0 0 0" # the retries of read_origin take no time
 for how in "answers 404" "holds no entry"; do
   setup
+  helm_signs_nothing
   serve "$HELM_URL" "helm 4.3.3 (test fixture)"
   X=$(served_sha256 "$HELM_URL")
   why="HTTP 404"
@@ -175,6 +183,7 @@ done
 # in the scratch copy alone.
 
 setup
+helm_signs_nothing
 table="$SB/repo/scripts/check-pin.sh"
 sed -i -E 's/^(helm +install-tool\.sh +HELM_SHA256 +)<asset>\.sha256sum(( +-)*) *$/\1-\2/' "$table"
 name="stated nothing: the scratch copy's helm row names no statement"
@@ -458,6 +467,168 @@ for form in "without a trusted root" "with a trusted root"; do
   assert_eq "signed checksums, $form: the checksums file was fetched once" "$(grep -cxF "$SYFT_STATEMENT" "$SB/calls")" 1
   assert_eq "signed checksums, $form: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "SYFT_SHA256=\"$X\""
 done
+
+# --- 8: two more kinds of signature, and a trusted root that is not there -----
+# (a) helm's publisher signs the file with PGP (Req 7.32, 7.33). The file, the
+# signature and the signers' keys come from three addresses. gpg is the real
+# one, with throw-away keys. The key that KEYS does not hold is in the person's
+# own keyring, so a run that reads that keyring accepts it and fails here.
+
+HELM_ASC="https://github.com/helm/helm/releases/download/v4.3.3/helm-v4.3.3-linux-amd64.tar.gz.asc"
+HELM_KEYS="https://raw.githubusercontent.com/helm/helm/main/KEYS"
+HELM_SIGNER="Helm Signer (test fixture)"
+new_key() { # keyring directory, name
+  mkdir -p "$1"
+  chmod 700 "$1"
+  gpg --homedir "$1" --batch --quiet --passphrase '' \
+    --quick-generate-key "$2 <signer@example.invalid>" ed25519 sign never 2>> "$SB/gpg-log"
+}
+fingerprint_of() { # keyring directory
+  gpg --homedir "$1" --batch --with-colons --list-keys 2>> "$SB/gpg-log" | awk -F: '$1 == "fpr" { print $10; exit }'
+}
+signature_by() { # keyring directory, file -> its detached signature, as text
+  gpg --homedir "$1" --batch --quiet --passphrase '' --armor --output - --detach-sign "$2" 2>> "$SB/gpg-log"
+}
+public_key() { gpg --homedir "$1" --batch --armor --export 2>> "$SB/gpg-log"; } # keyring directory
+keyring_state() { # every file of the person's keyring with its sha256; sockets are no files
+  (cd "$SB/home/.gnupg" && find . -type f -exec sha256sum {} + | sort -k 2)
+}
+
+for how in "by a key of KEYS" "by a key that is not in KEYS" "over other bytes"; do
+  setup
+  mkdir "$SB/home"
+  new_key "$SB/signer" "$HELM_SIGNER"
+  new_key "$SB/colleague" "Another Signer (test fixture)"
+  new_key "$SB/home/.gnupg" "Person (test fixture)"
+  fingerprint=$(fingerprint_of "$SB/signer")
+  serve "$HELM_URL" "helm 4.3.3 (test fixture)"
+  X=$(served_sha256 "$HELM_URL")
+  serve "$HELM_URL.sha256sum" "$X  helm-v4.3.3-linux-amd64.tar.gz"
+  # As the real file: words first, then one block for each signer.
+  serve "$HELM_KEYS" "$(printf '%s\n' "This file contains the PGP keys of developers who have signed releases of Helm." "" \
+    "$(public_key "$SB/colleague")" "" "$(public_key "$SB/signer")")"
+  signing="$SB/signer" bytes="$SB/origin/${HELM_URL#*://}"
+  case "$how" in
+    "by a key that is not in KEYS") signing="$SB/home/.gnupg" ;;
+    "over other bytes") bytes="$SB/other"; echo "another file" > "$bytes" ;;
+  esac
+  serve "$HELM_ASC" "$(signature_by "$signing" "$bytes")"
+  for ring in "$SB/signer" "$SB/colleague" "$SB/home/.gnupg"; do gpgconf --homedir "$ring" --kill all; done
+  name="PGP, $how: the fixture has a fingerprint and a signature"
+  if [[ "$fingerprint" =~ ^[0-9A-F]{40}$ ]] && grep -q 'BEGIN PGP SIGNATURE' "$SB/origin/${HELM_ASC#*://}"; then pass "$name"
+  else fail "$name" "got fingerprint '$fingerprint', expected 40 hex digits and an armored signature" "$(cat "$SB/gpg-log")"; fi
+
+  before=$(keyring_state)
+  HOME="$SB/home" GNUPGHOME="$SB/home/.gnupg" run helm 4.3.3
+  after=$(keyring_state)
+
+  if [ "$how" = "by a key of KEYS" ]; then
+    assert_eq "PGP, $how: exit code" "$RC" 0
+    name="PGP, $how: a line says the signature holds, who signed with which key, and where the keys come from"
+    signed=$(grep 'signature holds' <<<"$OUT")
+    if [[ "$signed" == *"$HELM_SIGNER"* && "$signed" == *"$fingerprint"* && "$signed" == *"$HELM_KEYS"* ]]; then pass "$name"
+    else fail "$name" "got '$signed', expected 'signature holds' with $HELM_SIGNER, $fingerprint and $HELM_KEYS" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR")"; fi
+    assert_eq "PGP, $how: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "HELM_SHA256=\"$X\""
+  else
+    assert_eq "PGP, $how: exit code" "$RC" 1
+    name="PGP, $how: the error names the file's sha256"
+    error=$(grep '^::error::check-pin: ' <<<"$ERR")
+    if [[ "$error" == *"$X"* ]]; then pass "$name"
+    else fail "$name" "got '$error', expected '::error::check-pin: ' with $X" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR")"; fi
+    assert_eq "PGP, $how: no line to record on stdout" "$(grep 'HELM_SHA256=' <<<"$OUT")" ""
+  fi
+  assert_eq "PGP, $how: the person's keyring is unchanged" "$after" "$before"
+  assert_eq "PGP, $how: the download directory is gone" "$(find "$SB/tmp" -mindepth 1)" ""
+done
+
+# (b) crane's publisher signs a build record that names the file and its sha256
+# (Req 7.32). The stand-in accepts the one call that cosign 2.6.6 and 3.1.2 both
+# accepted for crane 0.22.1 on 2026-12-29, and refuses every option it does not
+# know.
+
+CRANE_URL="https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz"
+CRANE_ASSET="${CRANE_URL##*/}"
+CRANE_BUNDLE="${CRANE_URL%/*}/multiple.intoto.jsonl"
+CRANE_SIGNER="https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@refs/tags/v2.1.0"
+CRANE_ISSUER="https://token.actions.githubusercontent.com"
+stand_in_record_cosign() { # after setup: the verifier of a build record comes first on PATH
+  : > "$SB/cosign-calls"
+  cat > "$SB/bin/cosign" <<COSIGN
+#!/usr/bin/env bash
+signer="$CRANE_SIGNER" issuer="$CRANE_ISSUER"
+served="$SB/origin/${CRANE_URL#*://}" record="$SB/origin/${CRANE_BUNDLE#*://}" calls="$SB/cosign-calls"
+COSIGN
+  cat >> "$SB/bin/cosign" <<'COSIGN'
+set -u
+printf '%s\n' "$*" >> "$calls"
+refuse() { echo "refused: $1" >> "$calls"; echo "Error: $1" >&2; exit 1; }
+[ "${1:-}" = verify-blob-attestation ] || refuse "not verify-blob-attestation"
+file="${!#}" identity="" vouched="" bundle="" type="" new_format=""
+shift
+while [ $# -gt 1 ]; do
+  option="$1" value=""
+  case "$option" in # --option=value and --option value are the same to cosign
+    --new-bundle-format | --new-bundle-format=true) option=--new-bundle-format ;;
+    --*=*) value="${option#*=}"; option="${option%%=*}" ;;
+    *) value="$2"; shift ;;
+  esac
+  case "$option" in
+    --new-bundle-format) new_format=yes ;;
+    --certificate-identity) identity="$value" ;;
+    --certificate-oidc-issuer) vouched="$value" ;;
+    --bundle) bundle="$value" ;;
+    --type) type="$value" ;;
+    *) refuse "unexpected option $option" ;;
+  esac
+  shift
+done
+[ -n "$new_format" ] || refuse "no --new-bundle-format"
+[ "$type" = slsaprovenance ] || refuse "expected type slsaprovenance, got '$type'"
+[ "$identity" = "$signer" ] || refuse "expected identity $signer, got '$identity'"
+[ "$vouched" = "$issuer" ] || refuse "expected issuer $issuer, got '$vouched'"
+cmp -s "$bundle" "$record" || refuse "not the served bundle: '$bundle'"
+cmp -s "$file" "$served" || refuse "not the served file: '$file'"
+echo accepted >> "$calls"
+echo "Verified OK" >&2
+COSIGN
+  chmod +x "$SB/bin/cosign"
+}
+
+setup
+stand_in_record_cosign
+serve "$CRANE_URL" "crane 0.22.1 (test fixture)"
+X=$(served_sha256 "$CRANE_URL")
+serve "${CRANE_URL%/*}/checksums.txt" "$X  $CRANE_ASSET"
+serve "$CRANE_BUNDLE" "bundle (test fixture)"
+run crane 0.22.1
+
+context=$(printf '%s\n' "stdout: $OUT" "stderr: $ERR" "cosign calls: $(cat "$SB/cosign-calls")")
+assert_eq "build record: exit code" "$RC" 0
+name="build record: a line says the signature holds, over a build record naming the file, who signed and who vouches for it"
+signed=$(grep 'signature holds' <<<"$OUT")
+if [[ "$signed" == *"build record"* && "$signed" == *"$CRANE_ASSET"* && "$signed" == *"$CRANE_SIGNER"* && "$signed" == *"$CRANE_ISSUER"* ]]; then pass "$name"
+else fail "$name" "got '$signed', expected 'signature holds' with 'build record', $CRANE_ASSET, $CRANE_SIGNER and $CRANE_ISSUER" "$context"; fi
+assert_eq "build record: the verifier accepted the file" "$(tail -n 1 "$SB/cosign-calls")" "accepted"
+assert_eq "build record: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "CRANE_SHA256=\"$X\""
+
+# (c) --trusted-root names a file that does not exist. Everything else is
+# served and the verifier would accept, so nothing but that file stops the run.
+
+setup
+missing="$SB/no-such-root.json"
+stand_in_bundle_cosign "$missing"
+serve "$SYFT_URL" "syft 1.58.0 (test fixture)"
+serve "$SYFT_STATEMENT" "$(served_sha256 "$SYFT_URL")  ${SYFT_URL##*/}"
+serve "$SYFT_STATEMENT.sigstore.json" "bundle (test fixture)"
+run --trusted-root "$missing" syft 1.58.0
+
+assert_eq "missing trusted root: exit code" "$RC" 2
+assert_eq "missing trusted root: nothing was downloaded" "$(cat "$SB/calls")" ""
+assert_eq "missing trusted root: one error on stderr" "$(grep -c '^::error' <<<"$ERR")" 1
+name="missing trusted root: the error names the file"
+error=$(grep '^::error::check-pin: ' <<<"$ERR")
+if [[ "$error" == *"$missing"* ]]; then pass "$name"
+else fail "$name" "got '$error', expected '::error::check-pin: ' with $missing" "stdout: $OUT"; fi
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
