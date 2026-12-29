@@ -3177,5 +3177,55 @@ for READ in "${TOKEN_READS[@]}"; do [ "$(reads "$READ")" -eq 0 ] || SENT="$SENT 
   || fail "$CASE: both empty: none of the five token reads is sent" "sent:$SENT" "all requests of the run:" "$(logged)"
 expect_no_auth "both empty: no request of the run carries an Authorization header"
 
+# 47: no root argument. With the name alone the command reads the
+# repository it sits in: the directory above its own `scripts/`, as the
+# other commands of this repository find theirs. Where the caller stands
+# does not matter. Laid out for it:
+#   $SB/placed     a root as the base state's (the policy file and the
+#                  committed rulesets) with `scripts/` in it: a copy of the
+#                  command and of the two scripts it runs
+#   $SB/bare       `scripts/` with the same three copies, and no policy file
+#   $SB/stood-in   the directory both runs are started from. It holds a
+#                  policy file of its own that says other things: another
+#                  secret, and both switches false. A command that took the
+#                  working directory for the root, or handed it to a
+#                  script, would print other lines.
+# Run 1, the copy under $SB/placed with the name alone: the base state's
+# output, result 0.
+# Run 2, the copy under $SB/bare with the name alone: it cannot start, and
+# the one line names the policy file of the root it sits in, written
+# without `scripts/..` in it; result 3, no request.
+# That a root given wins over the place the command sits in is held by
+# every case that runs the command of this repository with the sandbox's
+# root, case 34 with the whole output. The usage line for no argument and
+# for three is case 45's.
+run_from() { # directory [what run takes]: one run as `run` makes it, started with that directory as the working directory
+  local was=$PWD
+  cd "$1" || die "case 47: the working directory $1 could not be entered"
+  shift
+  run "$@"
+  cd "$was" || die "case 47: the suite's own working directory could not be entered again"
+}
+begin "47 without a root the command reads the repository it sits in"
+run
+BASE_OUT=$OUT
+mkdir -p "$SB/placed/scripts" "$SB/bare/scripts" "$SB/stood-in" || die "case 47: the roots could not be laid out"
+cp -R "$SB/base/root/." "$SB/placed/" || die "case 47: the base state's root could not be copied"
+cp "$PREFLIGHT" "$HERE/release-policy.sh" "$HERE/check-governance.sh" "$SB/placed/scripts/" \
+  && cp "$PREFLIGHT" "$HERE/release-policy.sh" "$HERE/check-governance.sh" "$SB/bare/scripts/" \
+  || die "case 47: the copies of the command and its scripts could not be laid out"
+sed -e 's/^  public: true$/  public: false/' -e 's/^  page: true$/  page: false/' -e 's/RENOVATE_TOKEN/MADE_UP_ELSEWHERE/' \
+  "$SB/base/root/catalogue-policy.yaml" > "$SB/stood-in/catalogue-policy.yaml"
+[ "$(grep -cx '  public: false\|  page: false' "$SB/stood-in/catalogue-policy.yaml")" -eq 2 ] && grep -q 'MADE_UP_ELSEWHERE' "$SB/stood-in/catalogue-policy.yaml" \
+  || die "case 47: the working directory's policy file does not say other things than the base state's"
+ARGS=(acme/cat)
+CMD="$SB/placed/scripts/preflight.sh"
+run_from "$SB/stood-in"
+expect_output_of "the name alone, called from a directory with another policy file: the output of the root the command sits in, result 0" "$BASE_OUT" 0
+CMD="$SB/bare/scripts/preflight.sh"
+run_from "$SB/stood-in"
+expect_no_start "the name alone, the root the command sits in without a policy file" "preflight: no policy file at $SB/bare/catalogue-policy.yaml"
+CMD=$PREFLIGHT; ARGS=(acme/cat "$ROOT")
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

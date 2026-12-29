@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
-# preflight.sh <owner>/<repository> <root>
+# preflight.sh <owner>/<repository> [root]
 #
 # One read-only run that asks GitHub whether it holds what a copy of this
 # repository needs outside its files (task 32.3, Req 7.21, 7.22). It is built
 # slice by slice, and this comment says what it does today, not what is
 # planned.
 #
-# It reads <root>/catalogue-policy.yaml and the committed rulesets,
+# Without a root it reads the repository it sits in: the directory above its
+# own `scripts/` directory, as the other scripts here find theirs, no link
+# resolved, whatever the working directory is. A root given wins. It reads
+# <root>/catalogue-policy.yaml and the committed rulesets,
 # <root>/.github/rulesets/*.json, and prints one line per thing on standard
 # output: the secrets of the repository first, then the environments, each
-# with its rules, then the secrets of the environments, then the deploy
-# keys, then private vulnerability reporting, then the committed rulesets,
-# then the live rulesets without a committed file, then public, then issues,
-# then the page's source, then Dependabot alerts, and last the closing line.
-# The state is padded to 8 characters and followed by two spaces. Every
-# control character in a line (all below U+0020, U+007F, U+0085, U+2028 and
-# U+2029) is printed as one space each, so no text from an answer or from
-# the policy file ends a line early and starts one of its own. A lone
-# surrogate, one half of a pair, which no output can hold, is printed as
-# one `?`. Every thing the command judges from an answer of GitHub or from
-# the governance script's record has exactly one line in every run that
-# reaches the closing line; the results say which runs do not.
+# with its rules, then the secrets of the environments, then the deploy keys,
+# then private vulnerability reporting, then the committed rulesets, then the
+# live rulesets without a committed file, then public, then issues, then the
+# page's source, then Dependabot alerts, and last the closing line. The state
+# is padded to 8 characters and followed by two spaces. Every control
+# character in a line (all below U+0020, U+007F, U+0085, U+2028 and U+2029)
+# is printed as one space each, so no text from an answer or from the policy
+# file ends a line early and starts one of its own. A lone surrogate, one
+# half of a pair, which no output can hold, is printed as one `?`. Every
+# thing the command judges from an answer of GitHub or from the governance
+# script's record has exactly one line in every run that reaches the closing
+# line; the results say which runs do not.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -430,8 +433,7 @@
 # before `check-governance.sh` is started, in this order, and the first state
 # that holds ends the run:
 #
-# - The arguments are not two: the usage line. It names the root as optional,
-#   which it is not yet: one argument alone gets this line too.
+# - The arguments are not one or two: the usage line.
 # - The name is no `<owner>/<repository>`: exactly one slash, both parts of
 #   the letters a to z in either case, digits, `.`, `_` and `-`, neither
 #   empty.
@@ -526,14 +528,16 @@ set -uo pipefail
 API="${DHC_GITHUB_API:-https://api.github.com}"
 MAX_WAIT="${DHC_GOVERNANCE_MAX_WAIT:-3900}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+SITS_IN="$(cd "$(dirname "$0")/.." && pwd)"
 
-python3 - "$API" "$HERE" "$MAX_WAIT" "$@" <<'PY'
+python3 - "$API" "$HERE" "$MAX_WAIT" "$SITS_IN" "$@" <<'PY'
 import glob, http.client, json, os, re, subprocess, sys, tempfile, time, urllib.request
 import yaml
 
-# The address, the bound and the command's arguments as given; whether the
-# command can start with them is judged further down, before anything is sent.
-api, here, bound, *arguments = sys.argv[1:]
+# The address, the bound, the repository the command sits in and the
+# command's arguments as given; whether the command can start with them is
+# judged further down, before anything is sent.
+api, here, bound, sits_in, *arguments = sys.argv[1:]
 states = []  # the state of every line printed, in order
 # The environment of the scripts this command runs: its own, the token's two
 # names taken out, so the reads they send stay without one. It is a copy and
@@ -850,9 +854,10 @@ def ruleset_in(file):
 # Whether the command can start, judged before anything is sent and before
 # check-governance.sh is started, in this order: the arguments, the name, the
 # bound, the address, the policy file, both switches, the committed rulesets.
-if len(arguments) != 2:
+if len(arguments) not in (1, 2):
     cannot_start("usage: preflight.sh <owner>/<repository> [root]")
-repo, root = arguments
+repo = arguments[0]
+root = arguments[1] if len(arguments) == 2 else sits_in  # no root given: the repository the command sits in
 if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
     cannot_start(f"'{repo}' is no <owner>/<repository>")
 web = f"https://github.com/{repo}"
