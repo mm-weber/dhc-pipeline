@@ -109,17 +109,20 @@
 #             minutes, asked is main alone without reviewers or a wait timer;
 #             change it at <web>/settings/environments
 #
-# What it serves stands in its entry of the environments answer: `every
-# branch` (`deployment_branch_policy` null), `protected branches`
+# What it serves stands in its entry of the environments answer:
+# `every branch` (`deployment_branch_policy` null), `protected branches`
 # (`protected_branches` true), or a list of its own, and that list is read
 # then and only then. The list holds branches and tags alike: its names are
-# joined with ` and `, an entry of `type` tag is printed as `tag <name>` and
-# is no branch, whatever its name, an entry without a `type` is a branch, and
-# an empty list is `no branch`. Its reviewers are the `reviewers` entries of
-# the rule of type `required_reviewers` among the entry's `protection_rules`:
-# `has 1 reviewer`, `has 2 reviewers`. Its wait timer is the value of the
-# rule of type `wait_timer` there, in minutes: `has a wait timer of 1
-# minute`, `of 30 minutes`; a value of 0 is no wait timer.
+# joined with ` and `, an entry of `type` `tag` is printed as `tag <name>`
+# and is no branch, whatever its name, an entry of `type` `branch` or without
+# a `type` is a branch, and an empty list is `no branch`. A `type` of any
+# other value, as `"Tag"` or null, is an answer that has not the awaited
+# shape (see `not read`), so the rules are not read. Its reviewers are the
+# `reviewers` entries of the rule of type `required_reviewers` among the
+# entry's `protection_rules`: `has 1 reviewer`, `has 2 reviewers`. Its wait
+# timer is the value of the rule of type `wait_timer` there, in minutes:
+# `has a wait timer of 1 minute`, `of 30 minutes`; a value of 0 is no wait
+# timer.
 #
 # The secrets of the environments, after all environments and their rules.
 # A secret that a job declares under `workflows.<file>.jobs.<job>.secrets`
@@ -1125,13 +1128,15 @@ for name, jobs in environments.items():
                 serves = "protected branches"
             else:
                 # The list holds branches and tags alike, told apart by `type`
-                # alone; an entry without one is a branch.
+                # alone: `branch` or `tag`, and any other value there is off.
+                # An entry without one is a branch.
                 _, answer = ask(f"repos/{repo}/environments/{in_path(held)}/deployment-branch-policies?per_page=100",
                                 (200,))
                 listed = []
                 for policy_entry in answer.field("branch_policies").entries():
                     branch = policy_entry.field("name").of(str)
-                    listed.append(f"tag {branch}" if policy_entry.value.get("type") == "tag" else branch)
+                    tag = "type" in policy_entry.value and policy_entry.field("type").of("branch", "tag") == "tag"
+                    listed.append(f"tag {branch}" if tag else branch)
                 serves = " and ".join(listed) or "no branch"
         except Unread as why:
             # Something the rules need was not read, so they are not judged.

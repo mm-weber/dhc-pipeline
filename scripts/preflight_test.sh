@@ -3972,5 +3972,38 @@ as_plain_root "$RUN"
 expect_no_text "$RUN: the other ruleset is named nowhere on standard output" out 'stray|copy1'
 expect_no_text "$RUN: nor on standard error" err 'stray|copy1'
 
+# 66: an entry of an environment's list of branches whose `type` is neither
+# `branch` nor `tag` (review of pull request #633). GitHub's list tells
+# branches and tags apart by `type` alone, and its description names these
+# two values and no third (case 51). An entry that carries another value
+# there is nothing the command knows, so nothing can be said of what the
+# environment serves: its rules line is `not read` and says that GitHub's
+# answer has not the awaited shape, with the entry's place and the value,
+# as for every other value that is none of the awaited ones (case 53). It
+# is never ok: taken as a branch, an entry named main of the type "Tag"
+# would read `it serves main alone`. Every other line is the base state's,
+# and the result is 2.
+#   Runs 1 to 3: the one entry of the list on file for status-data, the
+#   branch main, with the type "Tag", then null, then the number 5 (all
+#   three made up).
+#   The guard is the base run the three are held against: the type
+#   `branch`, as on file, is a branch, and the rules are ok. Case 51 holds
+#   that `tag` stays a tag and that an entry without a type stays a branch.
+[ -n "${SHAPE:-}" ] || die "case 66: the shape words of case 53 are not there"
+begin "66 a listed policy whose type is neither branch nor tag"
+[ "$(jq -c '.body.branch_policies | map({name, type})' "$SB/github/$(key "$STATUS_BRANCHES").anon.json")" = '[{"name":"main","type":"branch"}]' ] \
+  || die "case 66: the list on file for status-data is not the one branch main of the type branch"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_line "the type branch, as on file: a branch, the rules are ok" "$STATUS_RULES_LINE"
+expect_went_on "the base state, which every run here is held against" 0
+for OFF in '"Tag"' 'null' '5'; do
+  base
+  RUN="the type $OFF"
+  edit_answer "$STATUS_BRANCHES" anon ".branch_policies[0].type = $OFF"
+  run
+  expect_these_unread "$RUN" "rules of environment status-data" "$SHAPE (branch_policies[0].type is $OFF)"
+done
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

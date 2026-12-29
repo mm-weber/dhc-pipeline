@@ -212,6 +212,11 @@ only header is the content type the description names.
   before: the 404 of the repository read of case 24, the 404 of the alerts
   read of case 33, the 500 of case 24, and the measured refusal on file
   (`alerts.token.refused.json`).
+- An entry of an environment's list of branches whose `type` is neither
+  `branch` nor `tag`: none was measured, and the description names these
+  two values and no third. Case 66 of the suite makes three up from the
+  list on file for `status-data`: its one entry, the branch `main`, with
+  the `type` `"Tag"`, then `null`, then the number 5.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
