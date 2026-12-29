@@ -137,6 +137,37 @@ if [[ "$error" == *"$X"* && "$error" == *"$Y"* && "$error" == *"$HELM_URL.sha256
 else fail "$name" "got '$error', expected '::error::check-pin: ' with $X, $Y and $HELM_URL.sha256sum" "stderr: $ERR"; fi
 assert_eq "disagreed: no line to record on stdout" "$(grep 'HELM_SHA256=' <<<"$OUT")" ""
 
+# --- 3: the publisher's statement cannot be read (Req 7.34) -----------------
+# Its address answers 404 after the retries, or it answers and holds no entry
+# for this file. The person still gets the address and the sha256, and why
+# there is nothing to compare it with. Nothing is called verified.
+
+export DHC_RETRY_RESTS="0 0 0" # the retries of read_origin take no time
+for how in "answers 404" "holds no entry"; do
+  setup
+  serve "$HELM_URL" "helm 4.3.3 (test fixture)"
+  X=$(served_sha256 "$HELM_URL")
+  why="HTTP 404"
+  if [ "$how" = "holds no entry" ]; then
+    serve "$HELM_URL.sha256sum" "$X  helm-v4.3.3-linux-arm64.tar.gz"
+    why="no entry for"
+  fi
+  run helm 4.3.3
+
+  assert_eq "unread, $how: exit code" "$RC" 2
+  assert_eq "unread, $how: line 1 is the file's address" "$(line 1)" "$HELM_URL"
+  assert_eq "unread, $how: line 2 is the sha256 of the served bytes" "$(line 2)" "sha256 $X"
+  name="unread, $how: line 3 says the published checksum was not read, where and why"
+  case "$(line 3)" in
+    "published checksum: not read"*) said=yes ;;
+    *) said="" ;;
+  esac
+  if [ -n "$said" ] && [[ "$(line 3)" == *"$HELM_URL.sha256sum"* && "$(line 3)" == *"$why"* ]]; then pass "$name"
+  else fail "$name" "got '$(line 3)', expected 'published checksum: not read' first, then $HELM_URL.sha256sum and '$why'" "stderr: $ERR"; fi
+  assert_eq "unread, $how: nothing is called verified" "$(grep -i 'verified' <<<"$OUT"$'\n'"$ERR")" ""
+  assert_eq "unread, $how: no line to record on stdout" "$(grep 'HELM_SHA256=' <<<"$OUT")" ""
+done
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
