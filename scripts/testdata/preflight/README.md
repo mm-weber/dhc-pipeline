@@ -217,6 +217,23 @@ only header is the content type the description names.
   two values and no third. Case 66 of the suite makes three up from the
   list on file for `status-data`: its one entry, the branch `main`, with
   the `type` `"Tag"`, then `null`, then the number 5.
+- A secret whose name holds a letter outside ASCII: none was measured, and
+  whether GitHub can hold such a name is not known here. Case 71 of the
+  suite makes two up, in the shape of the first entry of the repository's
+  secrets on file: one named a with two dots and `_KEY`, one named
+  `STRASSE_SS`. The two names the policy file declares against them there
+  (A with two dots and `_KEY`; `STRASSE_` and a sharp s) are made up too.
+- The secrets of `github-pages` where its job declares one: case 72 of the
+  suite declares `PAGES_TOKEN`, a made-up name, and writes the answer
+  itself: that of `status-data` on file (`env-status-secrets.token.json`)
+  under the path of `github-pages`, its one entry under that name. The
+  deploy key that `main_sec.json` lets through in that case is the
+  sandbox's own change to its committed file; no answer is new for it.
+- An alerts 404 that carries `x-accepted-github-permissions`: none was
+  measured; the header is on file on the refusal of that read
+  (`alerts.token.refused.json`, a 403) and on the page's 200. Case 74 of the
+  suite makes it up: the 404 of case 33 with that refusal's header,
+  `administration=read`.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one

@@ -2985,7 +2985,11 @@ trap 'kill "$SERVER" 2>/dev/null; rm -rf "$SB"' EXIT
 #                   unprotected. That run names the stand-in as the proxy
 #                   for every scheme, so a command that takes the address
 #                   sends its requests to the stand-in on 127.0.0.1, where
-#                   the log shows them, and looks up no name.
+#                   the log shows them, and looks up no name. The same for
+#                   `http://localhost.example.com` and for
+#                   `http://127.0.0.1.example.com:8080` (slice 70): each
+#                   begins as this machine's address does and is another
+#                   machine's, for the rule reads an address to its end.
 # What is taken, so that the address rule refuses no more than it says:
 # `http://127.0.0.1:<port>` is the base state of every case; the same port
 # as `http://localhost:<port>` prints the base state too; and an https
@@ -3109,6 +3113,13 @@ CMD="$SB/unstarted/preflight.sh"
 run DHC_GITHUB_API=http://example.invalid http_proxy="$API" HTTP_PROXY="$API" https_proxy="$API" HTTPS_PROXY="$API" all_proxy="$API" ALL_PROXY="$API" no_proxy= NO_PROXY=
 expect_no_start "an address over plain http that is not this machine" "preflight: DHC_GITHUB_API is 'http://example.invalid', which is neither https nor this machine, so the token would travel unprotected"
 expect_unstarted "an address over plain http that is not this machine"
+for ADDRESS in http://localhost.example.com http://127.0.0.1.example.com:8080; do
+  RUN="an address that begins as this machine's does and goes on, $ADDRESS"
+  : > "$SB/unstarted/governance-started"
+  run DHC_GITHUB_API="$ADDRESS" http_proxy="$API" HTTP_PROXY="$API" https_proxy="$API" HTTPS_PROXY="$API" all_proxy="$API" ALL_PROXY="$API" no_proxy= NO_PROXY=
+  expect_no_start "$RUN" "preflight: DHC_GITHUB_API is '$ADDRESS', which is neither https nor this machine, so the token would travel unprotected"
+  expect_unstarted "$RUN"
+done
 run DHC_GITHUB_API="http://localhost:${API##*:}"
 [ "$OUT" = "$BASE_OUT" ] && [ "$RC" -eq 0 ] \
   && pass "$CASE: an address on localhost is taken: the base state's output, result 0" \
@@ -4189,6 +4200,155 @@ RUN="a folder in the policy file's place"
 rm "$ROOT/catalogue-policy.yaml" && mkdir "$ROOT/catalogue-policy.yaml" || die "case 69: the folder could not be laid out"
 run
 expect_not_opened "$RUN" "$ROOT/catalogue-policy.yaml"
+
+# 71: names are folded for the letters A to Z alone. GitHub takes the name of
+# a secret without regard to case (case 48); what it does with a letter
+# outside ASCII is not known here, so the command folds none of them: two
+# names that differ in such a letter are two names. A wider folding could
+# call a secret held that GitHub keeps apart from the one declared.
+#   One run. build.yml declares two secrets more, and GitHub holds for each
+#   a name that Unicode's own folding takes for the same one:
+#     declared: A with two dots, `_KEY`      held: a with two dots, `_KEY`
+#     declared: `STRASSE_`, a sharp s        held: `STRASSE_SS`
+#   Each is missing, with the place to set it, and no line calls it ok; the
+#   result is 1. Both names and both answers are made up.
+# The letters are written here by their escapes, in the policy file as
+# YAML's `"\u00C4_KEY"` and in GitHub's answer as JSON's, and in the lines
+# awaited as the bytes of their UTF-8 text, which is how the command prints
+# them: this file stays ASCII.
+begin "71 names are folded for A to Z alone"
+RUN="two secrets declared with a letter outside ASCII, each held under a name that differs in that letter"
+policy 's/^    secrets: \[DHI_USERNAME, DHI_TOKEN\]$/    secrets: [DHI_USERNAME, DHI_TOKEN, "\\u00C4_KEY", "STRASSE_\\u00DF"]/' '    secrets: [DHI_USERNAME, DHI_TOKEN, "\u00C4_KEY", "STRASSE_\u00DF"]'
+edit_answer "$SECRETS" token '.secrets += [(.secrets[0] | .name = "\u00e4_KEY"), (.secrets[0] | .name = "STRASSE_SS")] | .total_count = (.secrets | length)'
+jq -e '[.body.secrets[].name] | index("\u00e4_KEY") != null and index("STRASSE_SS") != null and index("\u00c4_KEY") == null and index("STRASSE_\u00df") == null' "$SB/github/$(key "$SECRETS").token.json" >/dev/null \
+  || die "case 71: the repository's secrets could not be changed to hold the two names in their other letters, and those alone"
+UMLAUT_SECRET=$(printf '\303\204_KEY'); SHARP_SECRET=$(printf 'STRASSE_\303\237')
+NOT_HELD="GitHub holds no secret of this name; set it at https://github.com/acme/cat/settings/secrets/actions"
+run
+expect_line "$RUN: the first is missing, with the place to set it" "missing   secret $UMLAUT_SECRET (build.yml): $NOT_HELD"
+expect_line "$RUN: the second is missing, with the place to set it" "missing   secret $SHARP_SECRET (build.yml): $NOT_HELD"
+expect_no_line "$RUN: no line calls the first ok" "secret $UMLAUT_SECRET" ok
+expect_no_line "$RUN: no line calls the second ok" "secret $SHARP_SECRET" ok
+expect_line "$RUN: a secret declared beside them in the letters A to Z is ok as ever" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it"
+expect_went_on "$RUN" 1
+
+# 72: more than one of each. The base state has one environment with a
+# secret and one committed ruleset that lets a deploy key through, so no
+# case above could tell a command that takes the first of each and stops.
+#   One run. The job page, whose environment is github-pages, declares the
+#   secret PAGES_TOKEN, and GitHub holds it there: the answer is made up,
+#   that of status-data on file under the other environment's path, its one
+#   entry under that name. And the committed main_sec.json lets a deploy key
+#   through too, with the bypass actor of status-data-writer.json; the
+#   governance script compares no bypass actors, so its line stays ok.
+#   Wanted: a line for each environment's secret, each list of names read
+#   once with the token; the deploy keys line names both rulesets, joined
+#   with a comma and a space in the order of their files; one line more than
+#   the base state has, and the result 0.
+begin "72 more than one of each"
+run
+BASE_LINES=$(wc -l < "$SB/stdout")
+expect_went_on "the base state, which the run is held against" 0
+RUN="two environments with a secret each, two rulesets that let a deploy key through"
+PAGES_SECRET_LINE="ok        secret PAGES_TOKEN of environment github-pages (rescan.yml job page): GitHub holds it"
+BOTH_KEYS_LINE="ok        deploy keys (ruleset main_sec, status-data-writer; Req 6.71, register row M36): GitHub holds one with write access"
+policy 's/^        environment: github-pages$/        environment: github-pages\n        secrets: [PAGES_TOKEN]/' '        secrets: [PAGES_TOKEN]'
+jq --indent 1 --arg path "$PAGES_SECRETS" '.path = $path | .body.secrets[0].name = "PAGES_TOKEN"' "$SB/github/$(key "$STATUS_SECRETS").token.json" > "$SB/github/$(key "$PAGES_SECRETS").token.json" \
+  || die "case 72: the answer for the secrets of github-pages could not be laid out"
+jq --indent 1 '.bypass_actors += [{"actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always"}]' "$SB/base/root/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/main_sec.json" \
+  || die "case 72: the committed ruleset main_sec could not be changed to let a deploy key through"
+run
+expect_line "$RUN: the first environment's secret has its line" "$PAGES_SECRET_LINE"
+expect_line "$RUN: the second environment's secret has its line" "$STATUS_SECRET_LINE"
+expect_read "$RUN: the names of the first environment's secrets read once, with the token" "$PAGES_SECRETS?per_page=100" present
+expect_read "$RUN: the names of the second environment's secrets read once, with the token" "$STATUS_SECRETS?per_page=100" present
+expect_line "$RUN: the deploy keys line names both rulesets" "$BOTH_KEYS_LINE"
+expect_line "$RUN: the ruleset that lets a deploy key through now is ok as before" "$MAIN_SEC_LINE"
+[ "$(wc -l < "$SB/stdout")" -eq $(( BASE_LINES + 1 )) ] && pass "$CASE: $RUN: one line more than the base state has" \
+  || fail "$CASE: $RUN: one line more than the base state has" "wanted $BASE_LINES line(s) and one more, found $(wc -l < "$SB/stdout"):" "${OUT:-(nothing)}"
+expect_went_on "$RUN" 0
+
+# 73: a secret of an environment declared in two spellings that differ in
+# case alone is one thing, as a secret of the repository and an environment
+# are (case 48, run 2): one line, under the spelling that comes first,
+# naming every job that declares it.
+#   One run. Below the job status-data, which declares
+#   STATUS_DATA_DEPLOY_KEY, a job mirror names the same environment and
+#   declares `Status_Data_Deploy_Key`. Wanted: one line for the secret under
+#   the first spelling, with both jobs; none under the second; the names of
+#   the environment's secrets read once; every other line as in the base
+#   state, the environment's own with both jobs; the result 0.
+begin "73 a secret of an environment in two spellings"
+run
+BASE_OUT=$OUT
+RUN="two jobs of one environment declare its secret in two spellings"
+BOTH_JOBS="rescan.yml job status-data, rescan.yml job mirror"
+{ cat "$SB/base/root/catalogue-policy.yaml"
+  printf '%s\n' '      mirror:' '        environment: status-data' '        secrets: [Status_Data_Deploy_Key]'; } > "$ROOT/catalogue-policy.yaml"
+grep -qx '        secrets: \[STATUS_DATA_DEPLOY_KEY\]' "$ROOT/catalogue-policy.yaml" && grep -qx '        secrets: \[Status_Data_Deploy_Key\]' "$ROOT/catalogue-policy.yaml" && [ "$(grep -cx '        environment: status-data' "$ROOT/catalogue-policy.yaml")" -eq 2 ] \
+  || die "case 73: the policy file could not be changed to declare the environment's secret in two spellings"
+run
+expect_line "$RUN: one line for the secret, under the first spelling, naming both jobs" "ok        secret STATUS_DATA_DEPLOY_KEY of environment status-data ($BOTH_JOBS): GitHub holds it"
+expect_no_line "$RUN: no line for the secret under the second spelling" "secret Status_Data_Deploy_Key of environment status-data"
+expect_read "$RUN: the names of the environment's secrets read once, with the token" "$STATUS_SECRETS?per_page=100" present
+expect_output_of "$RUN: every other line as in the base state, the environment's own with both jobs; result 0" "${BASE_OUT//"(rescan.yml job status-data)"/"($BOTH_JOBS)"}" 0
+
+# 74: Dependabot alerts off, on a 404 that names a permission. A 404 is one
+# of the two awaited answers of the alerts read, and an awaited status
+# decides before any header is looked at: `X-Accepted-GitHub-Permissions`
+# counts only on an answer that is none of the awaited ones (case 35), and
+# answers that are fine carry it too (the page's 200 on file). So where the
+# repository read, sent without a token, was answered 200, such a 404 says
+# what every 404 says there: the alerts are off.
+#   One run: the base state, whose repository read is a 200, with the 404
+#   of case 33 to the alerts read and on it the header of the measured
+#   refusal on file, `x-accepted-github-permissions: administration=read`.
+#   That 404 with that header is made up. Wanted: the line of case 33,
+#   missing with the place to switch them on; no line that calls the alerts
+#   not read; the permission named nowhere; the read sent once; result 1.
+begin "74 Dependabot alerts off, on a 404 that names a permission"
+RUN="a 404 that carries the permission header, for a repository GitHub shows"
+jq -e '.status == 200' "$SB/github/$(key repos/acme/cat).anon.json" >/dev/null || die "case 74: the base state's repository read without a token is no 200"
+answer "$ALERTS" token 404 '{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/repos/repos#check-if-vulnerability-alerts-are-enabled-for-a-repository", "status": "404"}' 'content-type: application/json; charset=utf-8' 'x-accepted-github-permissions: administration=read'
+jq -e '.status == 404 and .headers["x-accepted-github-permissions"] == "administration=read"' "$SB/github/$(key "$ALERTS").token.json" >/dev/null \
+  || die "case 74: the answer to the alerts read is no 404 that carries x-accepted-github-permissions: administration=read"
+run
+expect_line "$RUN: missing, they are off, and the place to switch them on" "$ALERTS_OFF"
+expect_no_line "$RUN: no line calls the alerts not read" "Dependabot alerts" "not read"
+expect_no_text "$RUN: the permission is named nowhere" out 'asks for the permission'
+expect_read "$RUN: the alerts read once, with the token" "$ALERTS" present
+expect_went_on "$RUN" 1
+
+# 77: two committed files with one ruleset name, in a run where the
+# governance script leaves no record. Why each of the two lines is not read
+# is known without any record: the other file holds the same name, and the
+# script compares one file for each name (case 55). So each line keeps that
+# reason, which names the other file and tells a person what to mend, and
+# does not fall back on the reason of a missing record (case 41). What no
+# other file shares, the other ruleset and reporting, is not read because
+# no record can be read.
+#   One run: the copy of case 41 beside its stand-in script, which sends
+#   nothing, writes no record and ends with 1, and under the root the
+#   second file of case 55, branch-rules.json with the name main_sec.
+#   Wanted: the two lines of case 55's first run, word for word; the lines
+#   of status-data-writer and of reporting with the reason of case 41; no
+#   line that calls the ruleset ok or missing; the run goes on, result 2.
+begin "77 two files with one ruleset name where no record can be read"
+[ -x "$GOVERNED/preflight.sh" ] && [ -f "$GOVERNED/check-governance.sh" ] || die "case 77: the copy of case 41 beside its stand-in check-governance.sh is not there"
+RUN="the script ends without a record"
+governed -
+echo 1 > "$GOVERNED/ends"
+jq --indent 1 '(.rules[] | select(.type == "pull_request")).parameters.required_approving_review_count = 2' "$ROOT/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/branch-rules.json" \
+  || die "case 77: the second file could not be laid out"
+run
+expect_line "$RUN: the first file's line keeps its reason and names the other file" "$BRANCH_RULES"
+expect_line "$RUN: so does the line of the file whose name it shares" "$MAIN_SEC_TWICE"
+expect_after "$RUN: the two lines stand together, in the order of the file names" "$BRANCH_RULES" "$MAIN_SEC_TWICE"
+expect_line "$RUN: the ruleset whose name no other file holds is not read because no record can be read" "not read  ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): $NO_RECORD"
+expect_line "$RUN: reporting is not read for that reason too" "not read  private vulnerability reporting (Req 9.2, register row M15): $NO_RECORD"
+expect_no_line "$RUN: no line calls the ruleset ok" "ruleset main_sec" ok
+expect_no_line "$RUN: no line calls it missing" "ruleset main_sec" missing
+expect_went_on "$RUN" 2
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
