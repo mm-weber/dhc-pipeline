@@ -6,10 +6,14 @@
 // synthetic fixture and asserts the captured datasource / depName / version /
 // digest — so a regex that silently stops matching fails CI.
 //
+// A case about a rule brings its own example and runs in every tree. A case
+// about a shipped example runs where that example is, and prints one skip line
+// where a catalogue has removed it (Req 7.24).
+//
 // Emulates Renovate's regex extraction: each matchString is a global regex with
 // named groups; datasource comes from the manager's datasourceTemplate.
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
@@ -77,6 +81,24 @@ function check(name, cond, detail) {
     failures++;
   }
 }
+
+// The shipped examples, by directory. shipped() says whether one is in this tree
+// and prints the skip line when it is not. Only a missing directory counts as
+// absent: a name not listed here throws, and so does a directory that cannot be
+// read; a file missing inside a present one fails at its read.
+const EXAMPLES = [
+  ...["hardened-app", "cert-manager-controller", "cert-manager-webhook", "cert-manager-cainjector", "grafana", "valkey", "valkey-compat"].map((n) => `image/${n}`),
+  ...["hardened-app", "cert-manager", "grafana", "valkey"].map((n) => `chart/${n}`),
+];
+function shipped(dir, name) {
+  if (!EXAMPLES.includes(dir)) throw new Error(`${dir} is not a shipped example`);
+  if (statSync(join(root, dir), { throwIfNoEntry: false }) !== undefined) return true;
+  console.log(`skip ${name}: ${dir} is not in this tree`);
+  return false;
+}
+const definitions = readdirSync(join(root, "image")).filter((n) => existsSync(join(root, "image", n, "image.yaml")));
+check("examples: the tree holds at least one definition", definitions.length > 0);
+
 const has = (deps, want) =>
   deps.some((d) =>
     Object.entries(want).every(([k, v]) => d[k] === v),
@@ -91,14 +113,15 @@ const dep = (deps, want) => deps.find((d) => Object.entries(want).every(([k, v])
 const isTag = (v) => /^v?\d+\.\d+\.\d+/.test(v ?? "");
 const is64 = (h) => /^sha256:[a-f0-9]{64}$/.test(h ?? "");
 
-const sHardened = extract(sourceMgr, read("image/hardened-app/image.yaml"));
-{
+if (shipped("image/hardened-app", "source: hardened-app")) {
+  const sHardened = extract(sourceMgr, read("image/hardened-app/image.yaml"));
   const d = dep(sHardened, { datasource: "github-tags", depName: "mm-weber/hardened-app" });
   check("source: hardened-app → github-tags mm-weber/hardened-app", !!d && isTag(d.currentValue), JSON.stringify(sHardened));
+  check("source: hardened-app yields exactly one dep", sHardened.length === 1, `${sHardened.length}`);
 }
-check("source: hardened-app yields exactly one dep", sHardened.length === 1, `${sHardened.length}`);
 
 for (const role of ["controller", "webhook", "cainjector"]) {
+  if (!shipped(`image/cert-manager-${role}`, `source: cert-manager-${role}`)) continue;
   const deps = extract(sourceMgr, read(`image/cert-manager-${role}/image.yaml`));
   const d = dep(deps, { datasource: "github-tags", depName: "cert-manager/cert-manager" });
   check(`source: cert-manager-${role} → cert-manager/cert-manager`, !!d && isTag(d.currentValue), JSON.stringify(deps));
@@ -109,6 +132,7 @@ for (const role of ["controller", "webhook", "cainjector"]) {
 // a bump has to move the pair: tracked separately they diverge, and the runtime
 // and compat images stop being the same valkey.
 for (const def of ["valkey", "valkey-compat"]) {
+  if (!shipped(`image/${def}`, `source: ${def}`)) continue;
   const deps = extract(sourceMgr, read(`image/${def}/image.yaml`));
   const d = dep(deps, { datasource: "github-tags", depName: "valkey-io/valkey" });
   check(`source: ${def} → github-tags valkey-io/valkey (no-v tag)`, !!d && isTag(d.currentValue), JSON.stringify(deps));
@@ -129,8 +153,8 @@ check(
 );
 
 // --- docker manager: the dhc build layer (version-agnostic) ---
-const dHardened = extract(dockerMgr, read("image/hardened-app/image.yaml"));
-{
+if (shipped("image/hardened-app", "docker: the hardened-app build layer")) {
+  const dHardened = extract(dockerMgr, read("image/hardened-app/image.yaml"));
   const b = dep(dHardened, { datasource: "docker", depName: "dhi.io/build" });
   check(
     "docker: captures dhi.io/build with tag + digest",
@@ -143,19 +167,19 @@ const dHardened = extract(dockerMgr, read("image/hardened-app/image.yaml"));
     !!g && /-alpine3\.23-dev$/.test(g.currentValue ?? "") && is64(g.currentDigest),
     JSON.stringify(dHardened),
   );
+  // every docker capture carries a digest (pinDigests invariant) and is a dhi.io image
+  check(
+    "docker: every capture is a digest-pinned dhi.io image",
+    dHardened.length > 0 && dHardened.every((d) => d.depName?.startsWith("dhi.io/") && is64(d.currentDigest)),
+    JSON.stringify(dHardened),
+  );
+  // the docker manager must NOT capture upstream git sources or bare actions
+  check(
+    "docker: ignores upstream git source + go/build actions",
+    dHardened.every((d) => !d.depName?.includes("github.com") && !d.depName?.startsWith("go/")),
+    JSON.stringify(dHardened),
+  );
 }
-// every docker capture carries a digest (pinDigests invariant) and is a dhi.io image
-check(
-  "docker: every capture is a digest-pinned dhi.io image",
-  dHardened.length > 0 && dHardened.every((d) => d.depName?.startsWith("dhi.io/") && is64(d.currentDigest)),
-  JSON.stringify(dHardened),
-);
-// the docker manager must NOT capture upstream git sources or bare actions
-check(
-  "docker: ignores upstream git source + go/build actions",
-  dHardened.every((d) => !d.depName?.includes("github.com") && !d.depName?.startsWith("go/")),
-  JSON.stringify(dHardened),
-);
 
 // --- grafana manager: the tarball-repackage archetype (ADR 0002) ---
 // Grafana ships a prebuilt tarball from dl.grafana.com, so there is no
@@ -163,14 +187,17 @@ check(
 // tracked nothing. This manager reads the version out of the download url and
 // looks it up against grafana/grafana releases — download host and version
 // datasource are deliberately separate concerns.
-const gGrafana = extract(grafanaMgr, read("image/grafana/image.yaml"));
-{
+if (shipped("image/grafana", "grafana: the shipped tarball url")) {
+  const gGrafana = extract(grafanaMgr, read("image/grafana/image.yaml"));
   const d = dep(gGrafana, { datasource: "github-releases", depName: "grafana/grafana" });
   check(
     "grafana: tarball url → github-releases grafana/grafana",
     !!d && isTag(d.currentValue),
     JSON.stringify(gGrafana),
   );
+  check("grafana: yields exactly one dep", gGrafana.length === 1, `${gGrafana.length}`);
+}
+{
   // the pinned url has no leading 'v'; upstream tags do — extractVersionTemplate
   // bridges that, so assert it is present and actually strips the prefix.
   const ev = grafanaMgr.extractVersionTemplate;
@@ -197,7 +224,6 @@ const gGrafana = extract(grafanaMgr, read("image/grafana/image.yaml"));
     `extractVersionTemplate=${ev}`,
   );
 }
-check("grafana: yields exactly one dep", gGrafana.length === 1, `${gGrafana.length}`);
 
 // A definition pinned to an out-of-band security build must stay tracked — the
 // same one url shape carries it, so the manager keeps matching and the next
@@ -215,24 +241,29 @@ check("grafana: yields exactly one dep", gGrafana.length === 1, `${gGrafana.leng
 
 // no cross-talk in either direction: the git-source manager must ignore the
 // tarball url, and the grafana manager must ignore git-source definitions.
-check(
-  "grafana: source manager ignores the dl.grafana.com tarball",
-  extract(sourceMgr, read("image/grafana/image.yaml")).length === 0,
-  JSON.stringify(extract(sourceMgr, read("image/grafana/image.yaml"))),
-);
+if (shipped("image/grafana", "grafana: source manager ignores the dl.grafana.com tarball")) {
+  check(
+    "grafana: source manager ignores the dl.grafana.com tarball",
+    extract(sourceMgr, read("image/grafana/image.yaml")).length === 0,
+    JSON.stringify(extract(sourceMgr, read("image/grafana/image.yaml"))),
+  );
+}
 for (const other of ["cert-manager-controller", "hardened-app", "valkey", "valkey-compat"]) {
+  if (!shipped(`image/${other}`, `grafana: manager ignores ${other}`)) continue;
   const deps = extract(grafanaMgr, read(`image/${other}/image.yaml`));
   check(`grafana: manager ignores ${other}`, deps.length === 0, JSON.stringify(deps));
 }
 // the build layer is still tracked in the grafana definition (it has a
 // `# syntax=` pin like every other image) — the new manager must not shadow it.
-check(
-  "grafana: docker manager still captures its dhi.io build layer",
-  extract(dockerMgr, read("image/grafana/image.yaml")).some(
-    (d) => d.depName === "dhi.io/build" && is64(d.currentDigest),
-  ),
-  JSON.stringify(extract(dockerMgr, read("image/grafana/image.yaml"))),
-);
+if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io build layer")) {
+  check(
+    "grafana: docker manager still captures its dhi.io build layer",
+    extract(dockerMgr, read("image/grafana/image.yaml")).some(
+      (d) => d.depName === "dhi.io/build" && is64(d.currentDigest),
+    ),
+    JSON.stringify(extract(dockerMgr, read("image/grafana/image.yaml"))),
+  );
+}
 
 // --- grafana versioning: out-of-band security builds must sort as upgrades ---
 // Under plain semver, build metadata is IGNORED for precedence: 13.0.1 and
@@ -494,6 +525,7 @@ check(
     ["chart/valkey/chart.yaml", "valkey", "https://valkey-io.github.io/valkey-helm"],
   ]) {
     check(`charts: manager file pattern matches ${file}`, !!helmMgr && filePatternMatches(helmMgr, file));
+    if (!shipped(`chart/${name}`, `charts: the pin of ${file}`)) continue;
     const text = read(file);
     const version = pinnedVersion(text);
     check(`charts: ${file} pins a semver chart version`, isChartVersion(version), `${version}`);
@@ -525,7 +557,11 @@ check(
     .filter((e) => e.isDirectory())
     .map((e) => `chart/${e.name}/chart.yaml`)
     .filter((f) => existsSync(join(root, f)) && /^upstream:/m.test(read(f)));
-  check("chart digests: three upstream charts found", upstreamCharts.length === 3, JSON.stringify(upstreamCharts));
+  // Exactly the shipped upstream charts that are in this tree, three in the full one.
+  const wantCharts = ["cert-manager", "grafana", "valkey"]
+    .filter((n) => shipped(`chart/${n}`, `chart digests: chart/${n}/chart.yaml`))
+    .map((n) => `chart/${n}/chart.yaml`);
+  check(`chart digests: the upstream charts of this tree are found (${wantCharts.length})`, JSON.stringify([...upstreamCharts].sort()) === JSON.stringify(wantCharts), JSON.stringify(upstreamCharts));
   for (const file of upstreamCharts) {
     const text = read(file);
     const version = pinnedVersion(text);
@@ -538,34 +574,54 @@ check(
     check(`chart digests: ${file} currentDigest is the recorded sha256`, !!digest && d.currentDigest === digest, `${d.currentDigest}`);
   }
 
+  // The faults below go into an example of their own, in the shape of a
+  // shipped chart.yaml, captured whole before anything is changed in it.
+  const example = [
+    "# Pinned upstream chart.",
+    "upstream:",
+    "  name: example",
+    "  repository: https://charts.example.org",
+    "  version: 1.2.3",
+    "  # archive sha256, equal to the repository index digest",
+    `  sha256: ${"0123456789abcdef".repeat(4)}`,
+    "deploys:",
+    "  - example",
+    "",
+  ].join("\n");
+  const whole = helmMgr ? extract(helmMgr, example) : [];
+  check(
+    "chart digests: the unchanged fixture is captured with version and sha256",
+    whole.length === 1 && whole[0].currentValue === "1.2.3" && whole[0].currentDigest === "0123456789abcdef".repeat(4),
+    JSON.stringify(whole),
+  );
+
   // The sha256 line directly under version (no comment between) is read too.
-  const valkey = read("chart/valkey/chart.yaml");
-  const noComment = valkey.replace(/^[ \t]*#[^\n]*\n(?=[ \t]*sha256:)/m, "");
-  check("chart digests: fixture drops the comment above sha256", noComment !== valkey);
+  const noComment = example.replace(/^[ \t]*#[^\n]*\n(?=[ \t]*sha256:)/m, "");
+  check("chart digests: fixture drops the comment above sha256", noComment !== example);
   const nc = helmMgr ? extract(helmMgr, noComment) : [];
   check(
     "chart digests: sha256 right under version is captured",
-    nc.length === 1 && nc[0].currentValue === pinnedVersion(valkey) && nc[0].currentDigest === pinnedDigest(valkey),
+    nc.length === 1 && nc[0].currentValue === pinnedVersion(example) && nc[0].currentDigest === pinnedDigest(example),
     JSON.stringify(nc),
   );
 
   // A chart.yaml without a sha256 line is not a pin this manager can keep
   // whole (version moved, checksum left behind), so it yields no match.
-  const noDigest = valkey.replace(/^[ \t]*sha256:[^\n]*\n/m, "");
-  check("chart digests: fixture drops the sha256 line", noDigest !== valkey);
+  const noDigest = example.replace(/^[ \t]*sha256:[^\n]*\n/m, "");
+  check("chart digests: fixture drops the sha256 line", noDigest !== example);
   const nd = helmMgr ? extract(helmMgr, noDigest) : [];
   check("chart digests: a chart.yaml without a sha256 line yields no match", nd.length === 0, JSON.stringify(nd));
 
   // Only comment lines may stand between version and sha256: any other line
   // there means the sha256 is not this pin's, so the chart.yaml yields no match.
-  const interloper = valkey.replace(/^([ \t]*sha256:)/m, "  note: between\n$1");
-  check("chart digests: fixture puts a non-comment line above sha256", interloper !== valkey);
+  const interloper = example.replace(/^([ \t]*sha256:)/m, "  note: between\n$1");
+  check("chart digests: fixture puts a non-comment line above sha256", interloper !== example);
   const il = helmMgr ? extract(helmMgr, interloper) : [];
   check("chart digests: a non-comment line between version and sha256 yields no match", il.length === 0, JSON.stringify(il));
 
   // A sha256 one digit short is not a sha256: no currentDigest is captured.
-  const short = valkey.replace(/^([ \t]*sha256:\s*"?)([a-f0-9]{64})/m, (_, p, h) => p + h.slice(0, 63));
-  check("chart digests: fixture shortens the sha256 to 63 digits", short !== valkey);
+  const short = example.replace(/^([ \t]*sha256:\s*"?)([a-f0-9]{64})/m, (_, p, h) => p + h.slice(0, 63));
+  check("chart digests: fixture shortens the sha256 to 63 digits", short !== example);
   const sh = helmMgr ? extract(helmMgr, short) : [];
   check("chart digests: a 63-character sha256 yields no currentDigest match", sh.every((d) => !d.currentDigest), JSON.stringify(sh));
 }
@@ -818,28 +874,30 @@ check(
 
   // cert-manager: all three images, tracked with tag AND digest so both a
   // version bump and a same-tag rebuild (digest drift) reach the chart.
-  const cm = chartDigestMgr ? extract(chartDigestMgr, read("chart/cert-manager/config/values-hardened.yaml")) : [];
-  check("chart pins: cert-manager yields exactly three deps", cm.length === 3, `${cm.length}`);
-  for (const role of ["controller", "webhook", "cainjector"]) {
-    const d = dep(cm, { datasource: "docker", depName: `ghcr.io/mm-weber/dhc/cert-manager-${role}` });
-    check(
-      `chart pins: cert-manager-${role} tracked with tag + digest`,
-      !!d && isChartTag(d.currentValue) && is64(d.currentDigest),
-      JSON.stringify(cm),
-    );
+  if (shipped("chart/cert-manager", "chart pins: cert-manager")) {
+    const cm = chartDigestMgr ? extract(chartDigestMgr, read("chart/cert-manager/config/values-hardened.yaml")) : [];
+    check("chart pins: cert-manager yields exactly three deps", cm.length === 3, `${cm.length}`);
+    for (const role of ["controller", "webhook", "cainjector"]) {
+      const d = dep(cm, { datasource: "docker", depName: `ghcr.io/mm-weber/dhc/cert-manager-${role}` });
+      check(
+        `chart pins: cert-manager-${role} tracked with tag + digest`,
+        !!d && isChartTag(d.currentValue) && is64(d.currentDigest),
+        JSON.stringify(cm),
+      );
+    }
   }
 
   // hardened-app: the owned chart's baked-in values carry the same spelling.
-  const ha = chartDigestMgr ? extract(chartDigestMgr, read("chart/hardened-app/values.yaml")) : [];
-  {
+  if (shipped("chart/hardened-app", "chart pins: hardened-app")) {
+    const ha = chartDigestMgr ? extract(chartDigestMgr, read("chart/hardened-app/values.yaml")) : [];
     const d = dep(ha, { datasource: "docker", depName: "ghcr.io/mm-weber/dhc/hardened-app" });
     check(
       "chart pins: hardened-app tracked with tag + digest",
       !!d && isChartTag(d.currentValue) && is64(d.currentDigest),
       JSON.stringify(ha),
     );
+    check("chart pins: hardened-app yields exactly one dep", ha.length === 1, `${ha.length}`);
   }
-  check("chart pins: hardened-app yields exactly one dep", ha.length === 1, `${ha.length}`);
 
   // grafana + valkey: registry/repository on separate keys, digest riding on
   // the tag. depName is composed from both keys by template.
@@ -847,6 +905,7 @@ check(
     ["grafana", "chart/grafana/config/values-hardened.yaml", ""],
     ["valkey", "chart/valkey/config/values-hardened.yaml", "-compat"],
   ]) {
+    if (!shipped(`chart/${name}`, `chart pins: ${name}`)) continue;
     const deps = chartTagMgr ? extract(chartTagMgr, read(file)) : [];
     const d = deps[0];
     check(
@@ -880,16 +939,20 @@ check(
       mgr && JSON.stringify(mgr.managerFilePatterns),
     );
   }
-  check(
-    "chart pins: digest-keyed manager ignores tag@digest files",
-    chartDigestMgr && extract(chartDigestMgr, read("chart/grafana/config/values-hardened.yaml")).length === 0,
-    chartDigestMgr && JSON.stringify(extract(chartDigestMgr, read("chart/grafana/config/values-hardened.yaml"))),
-  );
-  check(
-    "chart pins: tag@digest manager ignores digest-keyed files",
-    chartTagMgr && extract(chartTagMgr, read("chart/cert-manager/config/values-hardened.yaml")).length === 0,
-    chartTagMgr && JSON.stringify(extract(chartTagMgr, read("chart/cert-manager/config/values-hardened.yaml"))),
-  );
+  if (shipped("chart/grafana", "chart pins: digest-keyed manager ignores tag@digest files")) {
+    check(
+      "chart pins: digest-keyed manager ignores tag@digest files",
+      chartDigestMgr && extract(chartDigestMgr, read("chart/grafana/config/values-hardened.yaml")).length === 0,
+      chartDigestMgr && JSON.stringify(extract(chartDigestMgr, read("chart/grafana/config/values-hardened.yaml"))),
+    );
+  }
+  if (shipped("chart/cert-manager", "chart pins: tag@digest manager ignores digest-keyed files")) {
+    check(
+      "chart pins: tag@digest manager ignores digest-keyed files",
+      chartTagMgr && extract(chartTagMgr, read("chart/cert-manager/config/values-hardened.yaml")).length === 0,
+      chartTagMgr && JSON.stringify(extract(chartTagMgr, read("chart/cert-manager/config/values-hardened.yaml"))),
+    );
+  }
 }
 
 // --- CI python pins: the hash-verified requirements file (Req 7.5, 7.6) ------
@@ -1003,6 +1066,7 @@ check(
     JSON.stringify(["v4.1.9", "v4.1.6", "v4.1.5", "v4.0.9"].map((v) => atLeast(v, "v4.1.6"))),
   );
   for (const role of ["controller", "webhook", "cainjector"]) {
+    if (!shipped(`image/cert-manager-${role}`, `go-bump pins: cert-manager-${role}`)) continue;
     const live = extract(goBumpMgr, read(`image/cert-manager-${role}/image.yaml`));
     check(
       `go-bump pins: cert-manager-${role} carries the x/net pin of 2026-10-12 (CVE-2026-78669, CVE-2026-78661) at or above its floor of v0.62.0, the version fixing CVE-2026-78661, tracked via the go datasource`,
@@ -1040,11 +1104,13 @@ check(
     "go-bump pins: manager reads definition files",
     filePatternMatches(goBumpMgr, "image/cert-manager-controller/image.yaml"),
   );
-  check(
-    "go-bump pins: nothing hides in the repackage archetype (grafana)",
-    extract(goBumpMgr, read("image/grafana/image.yaml")).length === 0,
-    JSON.stringify(extract(goBumpMgr, read("image/grafana/image.yaml"))),
-  );
+  if (shipped("image/grafana", "go-bump pins: nothing hides in the repackage archetype (grafana)")) {
+    check(
+      "go-bump pins: nothing hides in the repackage archetype (grafana)",
+      extract(goBumpMgr, read("image/grafana/image.yaml")).length === 0,
+      JSON.stringify(extract(goBumpMgr, read("image/grafana/image.yaml"))),
+    );
+  }
 }
 
 // --- the tracking scope (task 14.2; Req 1.14, 3.2, 3.11) --------------------
@@ -1056,22 +1122,41 @@ check(
 // drops every package file under them.
 {
   const { spawnSync } = require("node:child_process");
-  const { mkdtempSync, cpSync, writeFileSync, rmSync } = require("node:fs");
+  const { mkdtempSync, mkdirSync, cpSync, writeFileSync, rmSync } = require("node:fs");
   const { tmpdir } = require("node:os");
+  const YAML = require("yaml");
   check("tracking scope: the committed block is an ignorePaths array", Array.isArray(config.ignorePaths), JSON.stringify(config.ignorePaths));
   const chk = spawnSync(join(root, "scripts/render-tracking.sh"), ["--check", root], { encoding: "utf8" });
   check("tracking scope: the committed block matches the active set (render-tracking --check)", chk.status === 0, `${chk.stdout}${chk.stderr}`);
-  // The reference instance activates everything again, grafana returned to the set on 2026-11-10 (design Decision 11; triage/LOG.md 2026-10-19, 2026-11-10), so it ignores no path at all.
-  check("tracking scope: the reference instance ignores no path", JSON.stringify(config.ignorePaths ?? []) === JSON.stringify([]), JSON.stringify(config.ignorePaths));
+  // What the block must hold, worked out here from the policy file and the
+  // charts' deploys lists: every switched-off definition and every chart that
+  // deploys only such ones, so nothing while all are active, as in the
+  // reference instance since 2026-11-10 (triage/LOG.md).
+  const active = YAML.parse(read("catalogue-policy.yaml")).active_set ?? [];
+  const charts = readdirSync(join(root, "chart")).filter((c) => existsSync(join(root, "chart", c, "chart.yaml")));
+  const off = [
+    ...definitions.filter((n) => !active.includes(n)).map((n) => `image/${n}/**`),
+    ...charts.filter((c) => !(YAML.parse(read(`chart/${c}/chart.yaml`)).deploys ?? []).some((n) => active.includes(n))).map((c) => `chart/${c}/**`),
+  ];
+  check("tracking scope: the active set names definitions of this tree", active.length > 0 && active.every((n) => definitions.includes(n)), JSON.stringify(active));
+  check(
+    `tracking scope: the ignored paths are those of the switched-off definitions and no other (${off.length})`,
+    JSON.stringify([...(config.ignorePaths ?? [])].sort()) === JSON.stringify([...off].sort()),
+    JSON.stringify({ got: config.ignorePaths, want: off }),
+  );
 
+  // The rendering case brings its own switched-off definition and chart, and
+  // an active set of every definition the tree holds.
   const sb = mkdtempSync(join(tmpdir(), "dhc-tracking-"));
   for (const d of ["image", "chart"]) cpSync(join(root, d), join(sb, d), { recursive: true });
   cpSync(join(root, "renovate.json5"), join(sb, "renovate.json5"));
-  const policy = read("catalogue-policy.yaml");
-  check("tracking scope: the fixture deactivates a listed definition", policy.includes("  - hardened-app\n"));
-  writeFileSync(join(sb, "catalogue-policy.yaml"), policy.replace("  - hardened-app\n", ""));
+  check("tracking scope: the fixture's switched-off definition is not one of the tree's", !definitions.includes("example-off") && !charts.includes("example-off"));
+  for (const d of ["image", "chart"]) mkdirSync(join(sb, d, "example-off"));
+  writeFileSync(join(sb, "image/example-off/image.yaml"), "name: example-off\n");
+  writeFileSync(join(sb, "chart/example-off/chart.yaml"), "deploys:\n  - example-off\n");
+  writeFileSync(join(sb, "catalogue-policy.yaml"), YAML.stringify({ active_set: definitions }));
   const r = spawnSync(join(root, "scripts/render-tracking.sh"), [sb], { encoding: "utf8" });
-  check("tracking scope: rendering with hardened-app inactive exits 0", r.status === 0, `${r.stdout}${r.stderr}`);
+  check("tracking scope: rendering with example-off inactive exits 0", r.status === 0, `${r.stdout}${r.stderr}`);
   let rendered;
   try {
     rendered = JSON5.parse(readFileSync(join(sb, "renovate.json5"), "utf8"));
@@ -1079,18 +1164,18 @@ check(
   } catch (e) {
     check("tracking scope: the rendered block is JSON5 the config loader reads", false, e.message);
   }
-  const want = ["image/hardened-app/**", "chart/hardened-app/**"];
+  const want = ["image/example-off/**", "chart/example-off/**"];
   check(
-    "tracking scope: the inactive definition's directory and the chart deploying only it are ignored (hardened-app in the fixture)",
+    "tracking scope: the inactive definition's directory and the chart deploying only it are ignored (example-off in the fixture)",
     !!rendered && JSON.stringify(rendered.ignorePaths) === JSON.stringify(want),
     JSON.stringify(rendered?.ignorePaths),
   );
   try {
     const fm = require("renovate/dist/workers/repository/extract/file-match.js");
     const files = [
-      "image/hardened-app/image.yaml",
-      "chart/hardened-app/chart.yaml",
-      "chart/hardened-app/values.yaml",
+      "image/example-off/image.yaml",
+      "chart/example-off/chart.yaml",
+      "chart/example-off/values.yaml",
       "image/valkey/image.yaml",
       "chart/valkey/config/values-hardened.yaml",
       "scripts/install-tool.sh",
@@ -1226,6 +1311,7 @@ check(
   // A github-tags update of a definition's git+ source still carries the
   // refresh, for every definition the source manager tracks.
   for (const def of ["cert-manager-controller", "cert-manager-webhook", "cert-manager-cainjector", "hardened-app", "valkey", "valkey-compat"]) {
+    if (!shipped(`image/${def}`, `refresh task: a source update of image/${def}/image.yaml`)) continue;
     const packageFile = `image/${def}/image.yaml`;
     const d = extract(sourceMgr, read(packageFile))[0] ?? {};
     const t = await tasksFor({ depName: d.depName, manager: "custom.regex", datasource: "github-tags", packageFile, updateType: "patch" });
