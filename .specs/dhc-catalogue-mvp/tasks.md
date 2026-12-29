@@ -758,9 +758,9 @@
     - _Requirements: Req 7.21, Req 7.22, Req 7.23, Req 7.11_
 
 - [ ] 33. A catalogue of one image passes every check and suite (the owner's go of 2026-12-29; task 12.1's successor starts with the small Go service switched on alone, the owner's decision of 2026-12-28). On copies of main 0eaa8993 the 27 repository checks pass, and six places in the suites and in `validate.yml` fail because they name an example image or count seven. Conductor track one-image_20261229, three pull requests
-  - [ ] 33.1 The track: its spec and its plan; Req 7.24, 7.25 and 7.26 added with their note; design.md's paragraph and one error-handling row; this group; ledger rows 7.24 to 7.26, awaiting the pull requests below; four open questions put to the owner, each drafted to its recommendation (a check on every pull request; both copies; a probe no chart declares is logged; cases about a shipped example run where it is)
+  - [x] 33.1 The track: its spec and its plan; Req 7.24, 7.25 and 7.26 added with their note; design.md's paragraph and one error-handling row; this group; ledger rows 7.24 to 7.26, awaiting the pull requests below; four open questions put to the owner, each drafted to its recommendation (a check on every pull request; both copies; a probe no chart declares is logged; cases about a shipped example run where it is)
     - _Requirements: Req 7.24, Req 7.25, Req 7.26_
-  - [ ] 33.2 The six places, each seen failing on a copy first: the suites of `lint-policy-schema.sh`, `lint-probes.sh` and `lint-pins.sh`, `test/renovate/managers.test.mjs`, `TestProbeDeclarations` in `test/e2e`, and the chart step of `validate.yml`
+  - [x] 33.2 The six places, each seen failing on a copy first: the suites of `lint-policy-schema.sh`, `lint-probes.sh` and `lint-pins.sh`, `test/renovate/managers.test.mjs`, `TestProbeDeclarations` in `test/e2e`, and the chart step of `validate.yml`
     - _Requirements: Req 7.24_
   - [ ] 33.3 `scripts/one-image-copy.sh` and one job of `validate.yml` per copy, test-first; the job a required check; a drill pull request whose suite names an example, never merged
     - _Requirements: Req 7.25, Req 7.26, Req 7.11_
