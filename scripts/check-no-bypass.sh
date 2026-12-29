@@ -40,35 +40,17 @@ WORK=$(mktemp -d) || { err "a temporary directory could not be created"; exit 2;
 trap 'rm -rf "$WORK"' EXIT
 
 api_get() { # <url> -> the body in $WORK/body; exit 1 when no attempt got a 200
-  local url="$1" attempt=1 total code reason after remaining rest
+  local url="$1" attempt=1 total rest
   total=$(retry_total)
   while :; do
-    rm -f "$WORK/body" "$WORK/headers"
-    after="" remaining=""
-    if ! code=$(printf 'Authorization: Bearer %s\n' "$RENOVATE_TOKEN" \
-        | curl -q -sS --max-time 60 -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' \
-            -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
-            -H @- "$url" 2>"$WORK/err"); then
-      reason=$(tr -d '\r' < "$WORK/err" | grep . | tail -n 1)
-      reason="${reason:-curl failed without a message}"
-    else
-      [ "$code" != 200 ] || return 0
-      reason="HTTP ${code}"
-      if [ -f "$WORK/headers" ]; then
-        after=$(header_value retry-after "$WORK/headers")
-        remaining=$(header_value x-ratelimit-remaining "$WORK/headers")
-      fi
-      case "$code" in
-        403 | 429)
-          if [ -n "$after" ] || [ "$remaining" = 0 ]; then reason="${reason}, GitHub's rate limit"; fi ;;
-      esac
-    fi
-    if ! rest=$(retry_rest "$attempt" "$after"); then
-      err "${url}: ${reason}, after ${attempt} attempts"
+    github_attempt "$url" "$WORK"
+    [ "$GH_CODE" != 200 ] || return 0
+    if ! rest=$(retry_rest "$attempt" "$GH_AFTER"); then
+      err "${url}: ${GH_REASON}, after ${attempt} attempts"
       return 1
     fi
     attempt=$((attempt + 1))
-    echo "retrying ${url} in ${rest%%|*}s${rest#*|} (attempt ${attempt} of ${total}): ${reason}" >&2
+    echo "retrying ${url} in ${rest%%|*}s${rest#*|} (attempt ${attempt} of ${total}): ${GH_REASON}" >&2
     sleep "${rest%%|*}"
   done
 }
