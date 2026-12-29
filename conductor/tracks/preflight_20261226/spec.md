@@ -152,7 +152,7 @@ THE Repository SHALL record one pull request that validation refused for an unde
 | The command writes to a repository by mistake | It sends reads alone; the suite's stand-in for GitHub fails on any other method |
 | A person reads result 2 as "all there" | The last line counts `ok`, `missing` and `not read`; the manual's list says what 2 means |
 | GitHub changes an answer's shape | Each read's answer is on file in the suite; the live run of FR-6 is repeated at the successor's cut |
-| The token is shown in output | It goes to `gh`, which reads it from the environment; the command prints no header and no token |
+| The token is shown in output or sent where it does not belong | As built (2026-12-29; `gh` is not used, the plan's deviations log): the command reads it from `GH_TOKEN`, else `GITHUB_TOKEN`, and sends it itself, on the five reads GitHub refuses without one and on no other; it follows no redirect, refuses an address that is neither https nor this machine, hands the scripts it runs no token and prints no header and no token. The suite fails any case whose output holds the token's text, and its cases hold for each read whether the token went along |
 
 ## Open questions (the owner's calls)
 
