@@ -36,8 +36,7 @@ jobs:
       - name: chart pins and compat decisions (Req 4.5, 4.8)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: |
-          yamale -s chart/chart.schema.yaml \
-            chart/cert-manager/chart.yaml chart/grafana/chart.yaml chart/hardened-app/chart.yaml chart/valkey/chart.yaml
+          yamale -s chart/chart.schema.yaml chart/*/chart.yaml
           scripts/lint-compat.sh
 
       # Req 9.6 (task 13.3): every entry of the revocation record fits its
@@ -920,8 +919,8 @@ jobs:
 
       # ./e2e/ runs cluster-free here (DHC_E2E unset: the Ginkgo specs skip)
       # for its three plain unit tests. TestProbeDeclarations (task 14.3, Req
-      # 5.5, 5.8): every probe a chart declares is registered, every
-      # registration is declared. The YAML half of that contract is
+      # 5.5, 5.8): every probe a chart declares is registered; one no
+      # chart declares is only logged. The YAML half of that contract is
       # lint-probes.sh above. TestSpecCoverage pins the guard TestMain uses
       # against a chart without specs, and TestEveryHarnessComponentHasSpecs
       # holds that every entry in harness.Components has one in componentSpecs.

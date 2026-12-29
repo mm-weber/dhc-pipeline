@@ -37,6 +37,14 @@ run_case() { # name, expected_exit, expect_substring(optional) — sandbox in $S
   echo "ok   $name"
 }
 
+# A case that reads a shipped example runs where that example is, and prints a
+# skip line where it was removed. The example's directory decides: with it
+# there, or with image/ itself not found, the case runs and fails on its own.
+in_tree() { # example directory (image/<name>), case name
+  [ -d "$HERE/../$1" ] || [ ! -d "$HERE/../${1%/*}" ] && return 0
+  echo "skip $2: $1 is not in this tree"; return 1
+}
+
 fresh() { SB=$(mktemp -d); mkdir -p "$SB/image/app" "$SB/chart/app/config" "$SB/policies/tests"; }
 DIGEST="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 SYNTAX="# syntax=dhi.io/build:2-alpine3.22@${DIGEST}"
@@ -894,8 +902,10 @@ fresh; tar_def "url: 'https://dl.example.com/app/1.0.0/app-1.0.0-#{ target.arch 
 run_case "tarball pin: a url naming the arch by expression passes" 0
 
 # 95: the real grafana definition passes
-fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
-run_case "tarball pin: the shipped grafana definition passes" 0
+if in_tree image/grafana "tarball pin: the shipped grafana definition passes"; then
+  fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+  run_case "tarball pin: the shipped grafana definition passes" 0
+fi
 
 # --- git sources read from the parsed YAML (review F6, cluster 3.12) --------
 # The shape check paired each git+ url with the NEXT checksum: line in the
@@ -1069,11 +1079,13 @@ run_case "checksum step: sha256sum -c on the download with the pin var passes" 0
 
 # 111: the real grafana without its verify step is refused, naming
 #      GRAFANA_SHA256 and the file; as shipped it passes (case 95)
-fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
-sed -i '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
-grep -q 'sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 111 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
-run_case "checksum step: grafana without its sha256sum -c step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
-run_case "checksum step: grafana without its sha256sum -c step fails, naming the file" 1 "image/grafana/image.yaml"
+if in_tree image/grafana "checksum step: grafana without its sha256sum -c step fails"; then
+  fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+  sed -i '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
+  grep -q 'sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 111 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+  run_case "checksum step: grafana without its sha256sum -c step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
+  run_case "checksum step: grafana without its sha256sum -c step fails, naming the file" 1 "image/grafana/image.yaml"
+fi
 
 # --- every tarball download names its file (review F6, cluster 3.12) ---------
 # The checksum-step rule (cases 106 to 111) ran only when the https download had
@@ -1108,18 +1120,20 @@ run_case "download path: a tarball without path: fails, naming the url" 1 "'$TAR
 #      whitespace or closing quote (a trailing comment is not part of it), as
 #      the lint names it, without quotes, in its path: message: '<url>' has
 #      no path:
-fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
-GRAFANA_URL_RE='^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*["'\'']?https://'
-GRAFANA_URLS=$(grep -cE "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml")
-GRAFANA_URL=$(grep -E "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml" | sed -E 's#^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*["'\'']?(https://[^[:space:]"'\'']*).*$#\2#')
-sed -i -e '/^            path: \${source.dir}\/grafana.tar.gz/d' -e '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
-grep -qE 'path: .*grafana.tar.gz|sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 114 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
-if [ "$GRAFANA_URLS" = 1 ]; then
-  run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'$GRAFANA_URL' has no path:"
-else
-  echo "FAIL case 114 fixture: image/grafana/image.yaml has ${GRAFANA_URLS:-no} https url: lines, expected exactly one (its files: download)"; FAILURES=$((FAILURES+1))
+if in_tree image/grafana "download path: grafana without path: or checksum step fails"; then
+  fresh; rm -rf "$SB/image/app"; cp -r "$HERE/../image/grafana" "$SB/image/"
+  GRAFANA_URL_RE='^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*["'\'']?https://'
+  GRAFANA_URLS=$(grep -cE "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml")
+  GRAFANA_URL=$(grep -E "$GRAFANA_URL_RE" "$HERE/../image/grafana/image.yaml" | sed -E 's#^[[:space:]]*(-[[:space:]]+)?url:[[:space:]]*["'\'']?(https://[^[:space:]"'\'']*).*$#\2#')
+  sed -i -e '/^            path: \${source.dir}\/grafana.tar.gz/d' -e '/- name: verify checksum/,/sha256sum -c -/d' "$SB/image/grafana/image.yaml"
+  grep -qE 'path: .*grafana.tar.gz|sha256sum' "$SB/image/grafana/image.yaml" && { echo "FAIL case 114 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+  if [ "$GRAFANA_URLS" = 1 ]; then
+    run_case "download path: grafana without path: or checksum step fails, naming the url" 1 "'$GRAFANA_URL' has no path:"
+  else
+    echo "FAIL case 114 fixture: image/grafana/image.yaml has ${GRAFANA_URLS:-no} https url: lines, expected exactly one (its files: download)"; FAILURES=$((FAILURES+1))
+  fi
+  run_case "download path: grafana without path: or checksum step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
 fi
-run_case "download path: grafana without path: or checksum step fails, naming GRAFANA_SHA256" 1 "GRAFANA_SHA256"
 
 # --- npm trees are installed from a committed lockfile (review F29; Req 7.5) -
 # validate.yml installed the Renovate validator with 'npm install' and no
@@ -2446,6 +2460,11 @@ CHART_ALLOWED="chart directories hold only chart.yaml, README.md and config/valu
 real_charts() { # the shipped chart/ tree, side by side as in the repo
   rm -rf "$SB/chart"; mkdir -p "$SB/chart"; cp -r "$HERE"/../chart/. "$SB/chart/"
 }
+adapted_chart() { # chart/app as an adapted chart: its upstream: pin and the allowed files alone
+  printf 'upstream:\n  name: app\n  repository: https://charts.example.com\n  version: 1.0.0\n  sha256: %s\ndeploys:\n  - app\n' "${DIGEST#sha256:}" > "$SB/chart/app/chart.yaml"
+  printf '# app\n' > "$SB/chart/app/README.md"
+  printf 'image: ghcr.io/mm-weber/dhc/app@%s\n' "$DIGEST" > "$SB/chart/app/config/values-hardened.yaml"
+}
 # chart_refused name path: the lint fails, and one output line names the
 # path, the allowed set and the convention, as a GitHub annotation on the file
 chart_refused() {
@@ -2459,34 +2478,37 @@ chart_refused() {
   echo "ok   $name, as an annotation on $path"
 }
 
-# 210: control: every shipped chart directory passes, the three adapted ones
-#      (cert-manager, grafana, valkey) and the owned hardened-app with its
-#      templates, values.yaml and .helmignore
+# 210: controls: every shipped chart directory passes, adapted (here
+#      cert-manager, grafana, valkey) or owned (hardened-app with its
+#      templates, values.yaml and .helmignore), and so does the adapted chart
+#      the cases below plant their faults in
 fresh; real_charts
 run_case "chart directories: the shipped chart/ tree passes" 0
+fresh; adapted_chart
+run_case "chart directories: an adapted chart with only its allowed files passes" 0
 
 # 211: the owner's example, a template added by hand to an adapted chart
-fresh; real_charts
-mkdir -p "$SB/chart/valkey/templates"
-printf 'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: dhc-valkey\n' > "$SB/chart/valkey/templates/statefulset.yaml"
-chart_refused "chart directories: chart/valkey/templates/statefulset.yaml fails" "chart/valkey/templates/statefulset.yaml"
+fresh; adapted_chart
+mkdir -p "$SB/chart/app/templates"
+printf 'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: dhc-app\n' > "$SB/chart/app/templates/statefulset.yaml"
+chart_refused "chart directories: chart/app/templates/statefulset.yaml fails" "chart/app/templates/statefulset.yaml"
 
 # 212: a delta outside values-hardened.yaml, a second values file, fails
-fresh; real_charts
-printf 'replicaCount: 2\n' > "$SB/chart/grafana/config/values-extra.yaml"
-chart_refused "chart directories: chart/grafana/config/values-extra.yaml fails" "chart/grafana/config/values-extra.yaml"
-fresh; real_charts
-printf 'replicaCount: 2\n' > "$SB/chart/cert-manager/values.yaml"
-chart_refused "chart directories: chart/cert-manager/values.yaml fails" "chart/cert-manager/values.yaml"
+fresh; adapted_chart
+printf 'replicaCount: 2\n' > "$SB/chart/app/config/values-extra.yaml"
+chart_refused "chart directories: chart/app/config/values-extra.yaml fails" "chart/app/config/values-extra.yaml"
+fresh; adapted_chart
+printf 'replicaCount: 2\n' > "$SB/chart/app/values.yaml"
+chart_refused "chart directories: chart/app/values.yaml fails" "chart/app/values.yaml"
 
 # 213: a Helm Chart.yaml in an adapted chart (a fork that looks owned) fails,
 #      and a file that is not YAML is read too
-fresh; real_charts
-printf 'apiVersion: v2\nname: valkey\nversion: 0.12.1\n' > "$SB/chart/valkey/Chart.yaml"
-chart_refused "chart directories: chart/valkey/Chart.yaml beside an upstream: pin fails" "chart/valkey/Chart.yaml"
-fresh; real_charts
-printf 'patched by hand\n' > "$SB/chart/valkey/NOTES.txt"
-chart_refused "chart directories: chart/valkey/NOTES.txt fails" "chart/valkey/NOTES.txt"
+fresh; adapted_chart
+printf 'apiVersion: v2\nname: app\nversion: 1.0.0\n' > "$SB/chart/app/Chart.yaml"
+chart_refused "chart directories: chart/app/Chart.yaml beside an upstream: pin fails" "chart/app/Chart.yaml"
+fresh; adapted_chart
+printf 'patched by hand\n' > "$SB/chart/app/NOTES.txt"
+chart_refused "chart directories: chart/app/NOTES.txt fails" "chart/app/NOTES.txt"
 
 # --- alpine-only as an allowlist, the release one, the variant and the tag
 #     VERSION (review F28 point 5 and the tag minors, cluster 3.15) ----------
@@ -2684,31 +2706,33 @@ NO_PIN="adapted chart without an upstream pin (CONVENTIONS Chart override style)
 
 # 228: an adapted chart's upstream: missing or empty fails by its chart.yaml
 #      (survivor M16); deleting the key no longer makes the chart owned
-fresh; real_charts
-sed -i '/^upstream:$/,/^  sha256: /d' "$SB/chart/valkey/chart.yaml"
-grep -q '^upstream:' "$SB/chart/valkey/chart.yaml" && { echo "FAIL case 228 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
-chart_path_refused "chart directories: chart/valkey/chart.yaml with upstream: deleted fails" "chart/valkey/chart.yaml" "chart/valkey/chart.yaml: $NO_PIN"
-fresh; real_charts
-sed -i '/^upstream:$/,/^  sha256: /c\upstream:' "$SB/chart/valkey/chart.yaml"
-grep -q '^upstream:$' "$SB/chart/valkey/chart.yaml" && ! grep -q '^  repository:' "$SB/chart/valkey/chart.yaml" || { echo "FAIL case 228 fixture: empty sed did not apply"; FAILURES=$((FAILURES+1)); }
-chart_path_refused "chart directories: chart/valkey/chart.yaml with an empty upstream: fails" "chart/valkey/chart.yaml" "chart/valkey/chart.yaml: $NO_PIN"
+fresh; adapted_chart
+sed -i '/^upstream:$/,/^  sha256: /d' "$SB/chart/app/chart.yaml"
+grep -q '^upstream:' "$SB/chart/app/chart.yaml" && { echo "FAIL case 228 fixture: sed did not apply"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: chart/app/chart.yaml with upstream: deleted fails" "chart/app/chart.yaml" "chart/app/chart.yaml: $NO_PIN"
+fresh; adapted_chart
+sed -i '/^upstream:$/,/^  sha256: /c\upstream:' "$SB/chart/app/chart.yaml"
+grep -q '^upstream:$' "$SB/chart/app/chart.yaml" && ! grep -q '^  repository:' "$SB/chart/app/chart.yaml" || { echo "FAIL case 228 fixture: empty sed did not apply"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: chart/app/chart.yaml with an empty upstream: fails" "chart/app/chart.yaml" "chart/app/chart.yaml: $NO_PIN"
 
 # 229: a symlink in an adapted chart fails by its path: a templates directory
 #      pointing elsewhere, and an allowed file name that is a link
-fresh; real_charts
-ln -s ../hardened-app/templates "$SB/chart/valkey/templates"
-chart_path_refused "chart directories: a symlinked chart/valkey/templates directory fails" "chart/valkey/templates"
-fresh; real_charts
-mv "$SB/chart/grafana/config/values-hardened.yaml" "$SB/chart/grafana/config/elsewhere.txt.orig"
-mkdir -p "$SB/elsewhere"; mv "$SB/chart/grafana/config/elsewhere.txt.orig" "$SB/elsewhere/values-hardened.yaml"
-ln -s ../../../elsewhere/values-hardened.yaml "$SB/chart/grafana/config/values-hardened.yaml"
-[ -L "$SB/chart/grafana/config/values-hardened.yaml" ] && [ -f "$SB/chart/grafana/config/values-hardened.yaml" ] || { echo "FAIL case 229 fixture: link did not resolve"; FAILURES=$((FAILURES+1)); }
-chart_path_refused "chart directories: a symlinked chart/grafana/config/values-hardened.yaml fails" "chart/grafana/config/values-hardened.yaml"
+fresh; adapted_chart
+mkdir -p "$SB/elsewhere/templates"; printf 'kind: Service\n' > "$SB/elsewhere/templates/service.yaml"
+ln -s ../../elsewhere/templates "$SB/chart/app/templates"
+[ -L "$SB/chart/app/templates" ] && [ -f "$SB/chart/app/templates/service.yaml" ] || { echo "FAIL case 229 fixture: directory link did not resolve"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: a symlinked chart/app/templates directory fails" "chart/app/templates"
+fresh; adapted_chart
+mv "$SB/chart/app/config/values-hardened.yaml" "$SB/chart/app/config/elsewhere.txt.orig"
+mkdir -p "$SB/elsewhere"; mv "$SB/chart/app/config/elsewhere.txt.orig" "$SB/elsewhere/values-hardened.yaml"
+ln -s ../../../elsewhere/values-hardened.yaml "$SB/chart/app/config/values-hardened.yaml"
+[ -L "$SB/chart/app/config/values-hardened.yaml" ] && [ -f "$SB/chart/app/config/values-hardened.yaml" ] || { echo "FAIL case 229 fixture: link did not resolve"; FAILURES=$((FAILURES+1)); }
+chart_path_refused "chart directories: a symlinked chart/app/config/values-hardened.yaml fails" "chart/app/config/values-hardened.yaml"
 
 # 230: survivor M18: a dotfile in an adapted chart fails by its path
-fresh; real_charts
-printf '.git\n' > "$SB/chart/cert-manager/.helmignore"
-chart_refused "chart directories: chart/cert-manager/.helmignore fails" "chart/cert-manager/.helmignore"
+fresh; adapted_chart
+printf '.git\n' > "$SB/chart/app/.helmignore"
+chart_refused "chart directories: chart/app/.helmignore fails" "chart/app/.helmignore"
 
 # 231: the shipped tree passes every rule above, definitions and charts
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"; real_charts

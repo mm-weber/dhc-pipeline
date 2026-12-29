@@ -113,9 +113,24 @@ proofs 'app:' '  kind: smoke'
 out=$("$LINT" "$SB" 2>&1); rc=$?
 expect "a reader refusal surfaces by name and stops the lint" 1 "$rc" "$out" "app" "smoke" "Req 5.10" "nothing checked"
 
-# 13: this repository: seven definitions chart-proved, none declared and grafana active again, the lint green (the live state the reference instance ships since grafana's return to the active set)
+# 13: this repository: every active definition chart-proved, none declared, the lint green. The two numbers wanted are read
+#     from the tree here and not through the lint's own readers, so a lint that miscounts fails in a catalogue of any size
+#     (Req 7.24): the entries of active_set, and the charts that declare a probe and deploy one of them. A count of zero is a failure
+name="the repository passes with every active definition chart-proved and none declared"
+counts=$(python3 - "$HERE/.." <<'PY'
+import glob, sys, yaml
+active = yaml.safe_load(open(sys.argv[1] + "/catalogue-policy.yaml"))["active_set"]
+charts = [yaml.safe_load(open(f)) for f in glob.glob(sys.argv[1] + "/chart/*/chart.yaml")]
+print(len(active), sum(1 for c in charts if c.get("probe") and set(c["deploys"]) & set(active)))
+PY
+)
+read -r definitions probes <<<"$counts"
 out=$("$LINT" "$HERE/.." 2>&1); rc=$?
-expect "the repository passes with seven chart-proved, none declared and grafana active again" 0 "$rc" "$out" "7 active definition(s)" "7 covered by 4 probe registration(s)" "0 declared none"
+if ! [ "${definitions:-0}" -gt 0 ] || ! [ "${probes:-0}" -gt 0 ]; then
+  fail "$name" "the tree holds ${definitions:-no} active definition(s) and ${probes:-no} probe(s) for them, wanted at least one of each" "$out"
+else
+  expect "$name" 0 "$rc" "$out" "lint-probes: $definitions active definition(s): $definitions covered by $probes probe registration(s)," ", 0 declared none"
+fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

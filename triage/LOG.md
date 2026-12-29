@@ -7846,3 +7846,49 @@ command (task 32.3).
 **Limits.** An environment's name is compared as written, though GitHub
 compares it without regard to case. A text between single quotes inside an
 expression is not read, as GitHub reads it as a text.
+
+## 2026-12-29: validation passes on a catalogue of one image (task 33.2)
+
+*Images: none (the catalogue's own tests). Req 7.24. The owner's decision of
+2026-12-28: a new catalogue starts with the small Go service switched on alone.*
+
+**Before.** Measured on copies of main 0eaa8993. The 27 repository checks
+passed on a one-image tree. Six places did not:
+
+| Place | Others switched off | Others removed |
+| --- | --- | --- |
+| `lint-policy-schema_test.sh` | 5 failures | 5 failures |
+| `lint-probes_test.sh` | 1 | 1 |
+| `test/renovate/managers.test.mjs` | 4 | ended on a missing file |
+| `lint-pins_test.sh` | passed | 22 |
+| `TestProbeDeclarations` | passed | 3 probes named |
+| the chart list in `validate.yml` | passed | failed |
+
+**Now.** All six pass on both copies and on the full tree. A case about a rule
+brings its own example. A case about a shipped image runs where that image is
+and prints a line where it is not, for example `skip tarball pin: the shipped
+grafana definition passes: image/grafana is not in this tree`.
+
+**Counts on the full tree, before and after.** `lint-pins` 526 and 527, the
+Renovate test 684 and 687, `lint-policy-schema` 103 and 103, `lint-probes` 14
+and 14. With the others removed, `lint-pins` prints 3 skip lines and the
+Renovate test 31.
+
+**A probe no chart declares is allowed** (the owner's merge of #623). The Go
+test logs it, and validate does not show the line: Go hides what a passing test
+logs. A chart that names a probe the code does not have still fails.
+
+**No longer noticed by two tests.** The probe suite asked for seven active
+definitions and the Renovate test for no ignored path, so both failed when an
+image was switched off here. Three checks still refuse one that drops out by
+accident. Tried on a copy with only grafana's `active_set` line removed:
+`lint-products.sh`, `lint-smoke.sh` and `render-tracking.sh --check` failed.
+A deactivation that takes its records along passes, as the manual describes.
+
+**How it was run.** In the devcontainer, on each of the three trees: 94 shell
+suites, 26 checks validate calls in one line, both Go modules, the Renovate
+test and the chart schema, 0 failures. Not run there: `provenance-real_test.sh`,
+which cannot start in it.
+
+**Not yet held.** Nothing stops a new line that names an example. The job that
+runs both copies on every pull request is task 33.3.
