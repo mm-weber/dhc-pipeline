@@ -232,6 +232,7 @@ while [ $# -gt 1 ]; do
     --certificate-identity | --certificate-oidc-issuer | --certificate | --signature)
       value="$2"; shift ;;
     --insecure-*) refuse "$option skips a part of the check" ;;
+    --trusted-root | --trusted-root=* | --new-bundle-format*) refuse "--trusted-root only supported with --new-bundle-format" ;;
   esac
   case "$option" in
     --certificate-identity) identity="$value" ;;
@@ -246,6 +247,9 @@ done
 cmp -s "$certificate" "$served-keyless.pem" || refuse "not the served certificate: '$certificate'"
 cmp -s "$signature" "$served-keyless.sig" || refuse "not the served signature: '$signature'"
 cmp -s "$file" "$served" || refuse "not the served file: '$file'"
+# Where a case wrote an answer, the call was right and this is what comes back.
+says="${calls%/*}/cosign-says"
+[ ! -f "$says" ] || { cat "$says" >&2; exit 1; }
 echo accepted >> "$calls"
 echo "Verified OK" >&2
 COSIGN
@@ -396,11 +400,13 @@ SYFT_ISSUER="https://token.actions.githubusercontent.com"
 # The bundle form needs other options than group 5's two files, so it has its
 # own stand-in. It refuses every option it does not know, and a trusted root
 # other than the expected one; with none expected it refuses any.
-stand_in_bundle_cosign() { # after setup: the trusted root to expect, or ""
+# With "old" as the second word it stands for the older bundle format: it
+# refuses --new-bundle-format and --trusted-root, as cosign does there.
+stand_in_bundle_cosign() { # after setup: the trusted root to expect, or "", [old]
   : > "$SB/cosign-calls"
   cat > "$SB/bin/cosign" <<COSIGN
 #!/usr/bin/env bash
-signer="$SYFT_SIGNER" issuer="$SYFT_ISSUER" root="$1"
+signer="$SYFT_SIGNER" issuer="$SYFT_ISSUER" root="$1" format="${2:-new}"
 served="$SB/origin/${SYFT_STATEMENT#*://}" calls="$SB/cosign-calls"
 COSIGN
   cat >> "$SB/bin/cosign" <<'COSIGN'
@@ -427,12 +433,19 @@ while [ $# -gt 1 ]; do
   esac
   shift
 done
-[ -n "$new_format" ] || refuse "no --new-bundle-format"
+if [ "$format" = old ]; then
+  [ -z "$trusted" ] || refuse "--trusted-root only supported with --new-bundle-format"
+  [ -z "$new_format" ] || refuse "--new-bundle-format for a bundle of the older format"
+else
+  [ -n "$new_format" ] || refuse "no --new-bundle-format"
+fi
 [ "$identity" = "$signer" ] || refuse "expected identity $signer, got '$identity'"
 [ "$vouched" = "$issuer" ] || refuse "expected issuer $issuer, got '$vouched'"
 [ "$trusted" = "$root" ] || refuse "expected trusted root '$root', got '$trusted'"
 cmp -s "$bundle" "$served.sigstore.json" || refuse "not the served bundle: '$bundle'"
 cmp -s "$file" "$served" || refuse "not the served checksums file: '$file'"
+says="${calls%/*}/cosign-says"
+[ ! -f "$says" ] || { cat "$says" >&2; exit 1; }
 echo accepted >> "$calls"
 echo "Verified OK" >&2
 COSIGN
@@ -723,6 +736,109 @@ refuses "no argument"
 refuses "one argument" helm
 refuses "a third argument" helm 4.3.3 4.3.4
 refuses "--trusted-root without a file" --trusted-root
+
+# --- 10: what the real runs showed (Req 7.32, 7.33, 7.34) --------------------
+# cosign takes --trusted-root with the newer bundle format alone. The stand-ins
+# refuse it elsewhere, as cosign does.
+
+cosign_answers() { # reason: the stand-in of group 5 or 7 fails with it -> LAST
+  LAST="error during command execution: $1"
+  printf '%s\n' "Error: $1" "$LAST" > "$SB/cosign-says"
+}
+UNREACHABLE='setting up clients and keys: error updating to TUF remote mirror: tuf: failed to download 13.root.json: dial tcp 34.117.62.14:443: connect: no route to host'
+context_of_run() { printf '%s\n' "stdout: $OUT" "stderr: $ERR" "cosign calls: $(cat "$SB/cosign-calls")"; }
+
+# (a) cosign's own signature, a certificate and a signature file, with
+# --trusted-root given: the option is not for this kind of signature.
+for answer in "accepted" "out of reach"; do
+  setup
+  stand_in_cosign
+  serve_signed_cosign
+  echo "trusted root (test fixture)" > "$SB/trusted_root.json"
+  [ "$answer" = accepted ] || cosign_answers "$UNREACHABLE"
+  run --trusted-root "$SB/trusted_root.json" cosign 2.6.6
+
+  name="trusted root with a certificate, $answer"
+  assert_eq "$name: nothing is called refused" "$(grep '^::error' <<<"$ERR")" ""
+  if [ "$answer" = accepted ]; then
+    assert_eq "$name: exit code" "$RC" 0
+    assert_eq "$name: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "COSIGN_SHA256=\"$X\""
+  else
+    assert_eq "$name: exit code" "$RC" 2
+    said=$(grep '^signature: not checked' <<<"$OUT")
+    if [[ "$said" == *"$LAST"*"--trusted-root does not help"* ]]; then pass "$name: not checked, and the file does not help"
+    else fail "$name: not checked, and the file does not help" "got '$said', expected 'signature: not checked' with '$LAST', then '--trusted-root does not help'" "$(context_of_run)"; fi
+    assert_nothing_to_record "$name"
+  fi
+done
+
+# (b) kyverno's signature over its checksums file, in the older bundle format.
+KYVERNO_VERSION=1.15.2
+KYVERNO_URL=$(INSTALL_TOOL_ARCH=x86_64 "$HERE/install-tool.sh" --url kyverno "$KYVERNO_VERSION")
+KYVERNO_STATEMENT="${KYVERNO_URL%/*}/checksums.txt"
+KYVERNO_SIGNER="https://github.com/kyverno/kyverno/.github/workflows/release-publish.yaml@refs/tags/v$KYVERNO_VERSION"
+for form in "without a trusted root" "with a trusted root"; do
+  for answer in "accepted" "refused" "out of reach"; do
+    setup
+    options=()
+    if [ "$form" = "with a trusted root" ]; then
+      echo "trusted root (test fixture)" > "$SB/trusted_root.json"
+      options=(--trusted-root "$SB/trusted_root.json")
+    fi
+    SYFT_SIGNER="$KYVERNO_SIGNER" SYFT_STATEMENT="$KYVERNO_STATEMENT" stand_in_bundle_cosign "" old
+    serve "$KYVERNO_URL" "kyverno (test fixture)"
+    X=$(served_sha256 "$KYVERNO_URL")
+    serve "$KYVERNO_STATEMENT" "$X  ${KYVERNO_URL##*/}"
+    serve "$KYVERNO_STATEMENT.sigstore.json" "bundle (test fixture)"
+    case "$answer" in
+      refused) cosign_answers "none of the expected identities matched what was in the certificate" ;;
+      "out of reach") cosign_answers "$UNREACHABLE" ;;
+    esac
+    run ${options[@]+"${options[@]}"} kyverno "$KYVERNO_VERSION"
+
+    name="older bundle, $form, $answer"
+    case "$answer" in
+      accepted)
+        assert_eq "$name: exit code" "$RC" 0
+        signed=$(grep 'signature holds' <<<"$OUT")
+        if [[ "$signed" == *"checksums.txt"*"$KYVERNO_SIGNER"*"$SYFT_ISSUER"* ]]; then pass "$name: what is signed and by whom"
+        else fail "$name: what is signed and by whom" "got '$signed', expected 'signature holds' with checksums.txt, $KYVERNO_SIGNER and $SYFT_ISSUER" "$(context_of_run)"; fi
+        assert_eq "$name: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "KYVERNO_SHA256=\"$X\""
+        ;;
+      refused)
+        assert_eq "$name: exit code" "$RC" 1
+        error=$(grep '^::error::check-pin: ' <<<"$ERR")
+        if [[ "$error" == *"$X"*"$LAST"* ]]; then pass "$name: the error names the sha256"
+        else fail "$name: the error names the sha256" "got '$error', expected '::error::check-pin: ' with $X and '$LAST'" "$(context_of_run)"; fi
+        ;;
+      *)
+        assert_eq "$name: exit code" "$RC" 2
+        said=$(grep '^signature: not checked' <<<"$OUT")
+        if [[ "$said" == *"$LAST"* ]]; then pass "$name: a line says it was not checked"
+        else fail "$name: a line says it was not checked" "got '$said', expected 'signature: not checked' with '$LAST'" "$(context_of_run)"; fi
+        ;;
+    esac
+    [ "$answer" = accepted ] || assert_eq "$name: no line to record on stdout" "$(grep 'KYVERNO_SHA256=' <<<"$OUT")" ""
+  done
+done
+
+# (c) kind's publisher states a checksum and signs nothing: the person is told
+# what the agreement does not show.
+setup
+KIND_VERSION=0.30.0
+KIND_URL=$(INSTALL_TOOL_ARCH=x86_64 "$HERE/install-tool.sh" --url kind "$KIND_VERSION")
+serve "$KIND_URL" "kind (test fixture)"
+X=$(served_sha256 "$KIND_URL")
+serve "$KIND_URL.sha256sum" "$X  ${KIND_URL##*/}"
+run kind "$KIND_VERSION"
+
+assert_eq "signs nothing: exit code" "$RC" 0
+assert_eq "signs nothing: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "KIND_SHA256=\"$X\""
+name="signs nothing: one line says so, and what the agreement shows"
+said=$(grep 'signs nothing' <<<"$OUT")
+if [[ $(grep -c 'signs nothing' <<<"$OUT") == 1 && "$said" == *"whole download"*"not who published it"* ]]; then pass "$name"
+else fail "$name" "got '$said', expected one line with 'signs nothing', 'whole download' and 'not who published it'" "stdout: $OUT"; fi
+assert_eq "signs nothing: nothing is called verified" "$(grep -i 'verified' <<<"$OUT"$'\n'"$ERR")" ""
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
