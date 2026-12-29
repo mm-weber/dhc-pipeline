@@ -16,7 +16,8 @@ set -euo pipefail
 
 # The publishers, one row per tool: the tool, the script that installs it, the
 # variable that holds its pin there, and the name of the checksum statement
-# that stands beside the file. <asset> is the file's own name.
+# that stands beside the file. <asset> is the file's own name. "-" as the
+# statement means the publisher states no checksum.
 # Measured 2026-12-29.
 PUBLISHERS='
 helm  install-tool.sh  HELM_SHA256  <asset>.sha256sum
@@ -50,6 +51,12 @@ fi
 got=$(sha256sum "$work/file" | cut -d' ' -f1)
 printf '%s\n' "$url"
 printf 'sha256 %s\n' "$got"
+
+# Nothing to compare with: no line to record (Req 7.34).
+if [ "$statement" = "-" ]; then
+  echo "publisher states no checksum and no signature; not verified"
+  exit 0
+fi
 
 unread() {
   printf 'published checksum: not read: %s\n' "$1"
