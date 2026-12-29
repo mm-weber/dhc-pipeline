@@ -511,6 +511,9 @@ jobs:
       - name: statement-images unit tests (the images a pull request's added statements name; Req 6.73)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/statement-images_test.sh
+      - name: pr-change unit tests (a pull request's own change, as a record that survives a rebase; Req 7.29)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/pr-change_test.sh
       - name: image-manifests unit tests (the platform manifests of those images; Req 6.73; stub crane)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/image-manifests_test.sh
