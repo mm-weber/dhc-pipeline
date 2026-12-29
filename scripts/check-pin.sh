@@ -1,11 +1,58 @@
 #!/usr/bin/env bash
 # check-pin.sh <tool> <version>
 #
-# Prints the sha256 of a pinned tool's file at that version, compares it with
-# the checksum its publisher states, and ends with the line to record
-# (Req 7.32; task 34.5). It changes no file.
+# Prints the sha256 of a pinned tool's file at that version, beside the
+# checksum its publisher states, and ends with the line to record
+# (Req 7.32; task 34.5). It changes no file: the download goes to a temporary
+# directory that is removed at the end.
 #
-# Stub: nothing is implemented yet.
+# The file's address comes from the tool's install script (--url), so an
+# address has one home. A file or a statement that cannot be read after the
+# retries of read_origin exits 2.
 set -euo pipefail
 
-exit 0
+# The publishers, one row per tool: the tool, the script that installs it, the
+# variable that holds its pin there, and the name of the checksum statement
+# that stands beside the file. <asset> is the file's own name.
+# Measured 2026-12-29.
+PUBLISHERS='
+helm  install-tool.sh  HELM_SHA256  <asset>.sha256sum
+'
+
+here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=definition-lib.sh
+source "$here/definition-lib.sh"
+
+err() { printf '::error::check-pin: %s\n' "$1" >&2; }
+
+tool="$1"
+version="$2"
+read -r _ installer pin statement < <(awk -v t="$tool" '$1 == t' <<<"$PUBLISHERS")
+
+url=$("$here/$installer" --url "$tool" "$version")
+asset="${url##*/}"
+statement_url="${url%/*}/${statement//<asset>/"$asset"}"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# To a file, never a variable: the shell drops the zero bytes of a binary.
+# read_origin puts its reason where the body would have been.
+if ! read_origin "$url" --max-time 300 > "$work/file"; then
+  err "$(cat "$work/file")"
+  exit 2
+fi
+if ! stated=$(read_origin "$statement_url"); then
+  err "$stated"
+  exit 2
+fi
+
+got=$(sha256sum "$work/file" | cut -d' ' -f1)
+# sha256sum(1) format, matched on the whole file name.
+published=$(awk -v a="$asset" '$2 == a || $2 == "*" a { print $1; exit }' <<<"$stated")
+
+printf '%s\n' "$url"
+printf 'sha256 %s\n' "$got"
+printf 'published %s at %s\n' "$published" "$statement_url"
+echo "the statement comes from the same origin as the file: it shows a whole download, not who published it"
+printf '%s="%s"\n' "$pin" "$got"
