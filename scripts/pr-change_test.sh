@@ -59,6 +59,59 @@ label="one modified file, three line pairs: exit 0, one header line and the six 
 [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ] && pass "$label" \
   || fail "$label" "want rc=0, stdout:" "$want" "got rc=$RC, stdout:" "${OUT:-(nothing)}" "stderr: $ERR"
 
+# 2: --compare <record file> <record file> (Req 7.29). The commit changes one
+#    line in each of two files. (a) Control: rebased onto a base where another
+#    file and a distant line of the first file changed, its record is the one it
+#    was, and the comparison says nothing. (b) Then the base changes the line
+#    next to the commit's line in the first file, and the conflict is resolved
+#    by hand with another added line: the comparison names that file alone.
+fresh
+rebase() { # <args...>: git rebase in the repository, quiet and unsigned
+  GIT_EDITOR=true git -C "$REPO" -c commit.gpgsign=false rebase "$@" >/dev/null 2>&1
+}
+app() { # <image> <replicas> <log level> -> a file with the last line far from the first two
+  printf 'image: %s\nreplicas: %s\nkeep: 1\nkeep: 2\nkeep: 3\nkeep: 4\nlog: %s\n' "$@"
+}
+record() { # <branch> <file>: the branch's record against main, written outside the repository
+  run main "$1"; printf '%s\n' "$OUT" > "$2"
+}
+app app:1 1 info > "$REPO/app.yaml"
+printf 'tool: 1\n' > "$REPO/tool.yaml"
+printf 'before\n' > "$REPO/other.txt"
+commit "the merge base"
+git -C "$REPO" checkout -q -b feature
+app app:2 1 info > "$REPO/app.yaml"
+printf 'tool: 2\n' > "$REPO/tool.yaml"
+commit "one line in each of two files"
+record feature "$SB/before"
+git -C "$REPO" checkout -q main
+app app:1 1 debug > "$REPO/app.yaml"
+printf 'after\n' > "$REPO/other.txt"
+commit "another file and a distant line"
+git -C "$REPO" checkout -q -b control feature
+rebase main
+record control "$SB/control"
+run --compare "$SB/before" "$SB/control"
+label="compare, a rebase that changes nothing: the records are identical, exit 0, nothing on stdout"
+cmp -s "$SB/before" "$SB/control" && [ "$RC" -eq 0 ] && [ -z "$OUT" ] && pass "$label" \
+  || fail "$label" "want identical records, rc=0, stdout: (nothing)" \
+    "got rc=$RC, stdout:" "${OUT:-(nothing)}" "stderr: $ERR" "records:" "$(diff "$SB/before" "$SB/control")"
+git -C "$REPO" checkout -q main
+app app:1 2 debug > "$REPO/app.yaml"
+commit "the neighbouring line"
+git -C "$REPO" checkout -q -b resolved feature
+rebase main # stops at the conflict in app.yaml
+app app:3 2 debug > "$REPO/app.yaml"
+git -C "$REPO" add app.yaml
+rebase --continue
+record resolved "$SB/resolved"
+run --compare "$SB/before" "$SB/resolved"
+label="compare, an added line resolved differently by hand: exit 1, one line naming app.yaml only"
+[ "$RC" -eq 1 ] && [ "$(printf '%s\n' "$OUT" | wc -l)" -eq 1 ] \
+  && [[ $OUT == *app.yaml* ]] && [[ $OUT != *tool.yaml* ]] && pass "$label" \
+  || fail "$label" "want rc=1, stdout: one line naming app.yaml" \
+    "got rc=$RC, stdout:" "${OUT:-(nothing)}" "stderr: $ERR"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all pr-change tests passed"
