@@ -526,8 +526,8 @@ for how in "by a key of KEYS" "by a key that is not in KEYS" "over other bytes";
     assert_eq "PGP, $how: exit code" "$RC" 0
     name="PGP, $how: a line says the signature holds, who signed with which key, and where the keys come from"
     signed=$(grep 'signature holds' <<<"$OUT")
-    if [[ "$signed" == *"$HELM_SIGNER"* && "$signed" == *"$fingerprint"* && "$signed" == *"$HELM_KEYS"* ]]; then pass "$name"
-    else fail "$name" "got '$signed', expected 'signature holds' with $HELM_SIGNER, $fingerprint and $HELM_KEYS" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR")"; fi
+    if [[ "$signed" == *"signed by $HELM_SIGNER"* && "$signed" == *"$fingerprint"* && "$signed" == *"$HELM_KEYS"* ]]; then pass "$name"
+    else fail "$name" "got '$signed', expected 'signature holds' with 'signed by $HELM_SIGNER', $fingerprint and $HELM_KEYS" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR")"; fi
     assert_eq "PGP, $how: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "HELM_SHA256=\"$X\""
   else
     assert_eq "PGP, $how: exit code" "$RC" 1
@@ -544,18 +544,20 @@ done
 # (b) crane's publisher signs a build record that names the file and its sha256
 # (Req 7.32). The stand-in accepts the one call that cosign 2.6.6 and 3.1.2 both
 # accepted for crane 0.22.1 on 2026-12-29, and refuses every option it does not
-# know.
+# know. The signer is a generator that many repositories share, so the call also
+# has to name the repository the file was built in.
 
 CRANE_URL="https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz"
 CRANE_ASSET="${CRANE_URL##*/}"
 CRANE_BUNDLE="${CRANE_URL%/*}/multiple.intoto.jsonl"
 CRANE_SIGNER="https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@refs/tags/v2.1.0"
 CRANE_ISSUER="https://token.actions.githubusercontent.com"
-stand_in_record_cosign() { # after setup: the verifier of a build record comes first on PATH
+CRANE_REPOSITORY="google/go-containerregistry"
+stand_in_record_cosign() { # the repository the certificate names; after setup: the verifier of a build record comes first on PATH
   : > "$SB/cosign-calls"
   cat > "$SB/bin/cosign" <<COSIGN
 #!/usr/bin/env bash
-signer="$CRANE_SIGNER" issuer="$CRANE_ISSUER"
+signer="$CRANE_SIGNER" issuer="$CRANE_ISSUER" built_in="$1"
 served="$SB/origin/${CRANE_URL#*://}" record="$SB/origin/${CRANE_BUNDLE#*://}" calls="$SB/cosign-calls"
 COSIGN
   cat >> "$SB/bin/cosign" <<'COSIGN'
@@ -563,7 +565,7 @@ set -u
 printf '%s\n' "$*" >> "$calls"
 refuse() { echo "refused: $1" >> "$calls"; echo "Error: $1" >&2; exit 1; }
 [ "${1:-}" = verify-blob-attestation ] || refuse "not verify-blob-attestation"
-file="${!#}" identity="" vouched="" bundle="" type="" new_format=""
+file="${!#}" identity="" vouched="" repository="" bundle="" type="" new_format=""
 shift
 while [ $# -gt 1 ]; do
   option="$1" value=""
@@ -576,6 +578,7 @@ while [ $# -gt 1 ]; do
     --new-bundle-format) new_format=yes ;;
     --certificate-identity) identity="$value" ;;
     --certificate-oidc-issuer) vouched="$value" ;;
+    --certificate-github-workflow-repository) repository="$value" ;;
     --bundle) bundle="$value" ;;
     --type) type="$value" ;;
     *) refuse "unexpected option $option" ;;
@@ -586,6 +589,8 @@ done
 [ "$type" = slsaprovenance ] || refuse "expected type slsaprovenance, got '$type'"
 [ "$identity" = "$signer" ] || refuse "expected identity $signer, got '$identity'"
 [ "$vouched" = "$issuer" ] || refuse "expected issuer $issuer, got '$vouched'"
+[ -n "$repository" ] || refuse "no --certificate-github-workflow-repository"
+[ "$repository" = "$built_in" ] || refuse "expected GithubWorkflowRepository to be \"$repository\", got \"$built_in\""
 cmp -s "$bundle" "$record" || refuse "not the served bundle: '$bundle'"
 cmp -s "$file" "$served" || refuse "not the served file: '$file'"
 echo accepted >> "$calls"
@@ -594,20 +599,24 @@ COSIGN
   chmod +x "$SB/bin/cosign"
 }
 
+serve_signed_crane() { # after setup: the file, its build record and an agreeing statement -> X
+  serve "$CRANE_URL" "crane 0.22.1 (test fixture)"
+  X=$(served_sha256 "$CRANE_URL")
+  serve "${CRANE_URL%/*}/checksums.txt" "$X  $CRANE_ASSET"
+  serve "$CRANE_BUNDLE" "bundle (test fixture)"
+}
+
 setup
-stand_in_record_cosign
-serve "$CRANE_URL" "crane 0.22.1 (test fixture)"
-X=$(served_sha256 "$CRANE_URL")
-serve "${CRANE_URL%/*}/checksums.txt" "$X  $CRANE_ASSET"
-serve "$CRANE_BUNDLE" "bundle (test fixture)"
+stand_in_record_cosign "$CRANE_REPOSITORY"
+serve_signed_crane
 run crane 0.22.1
 
 context=$(printf '%s\n' "stdout: $OUT" "stderr: $ERR" "cosign calls: $(cat "$SB/cosign-calls")")
 assert_eq "build record: exit code" "$RC" 0
-name="build record: a line says the signature holds, over a build record naming the file, who signed and who vouches for it"
+name="build record: a line says the signature holds, over a build record naming the file, the repository it was built in, who signed and who vouches for it"
 signed=$(grep 'signature holds' <<<"$OUT")
-if [[ "$signed" == *"build record"* && "$signed" == *"$CRANE_ASSET"* && "$signed" == *"$CRANE_SIGNER"* && "$signed" == *"$CRANE_ISSUER"* ]]; then pass "$name"
-else fail "$name" "got '$signed', expected 'signature holds' with 'build record', $CRANE_ASSET, $CRANE_SIGNER and $CRANE_ISSUER" "$context"; fi
+if [[ "$signed" == *"build record"* && "$signed" == *"$CRANE_ASSET"* && "$signed" == *"$CRANE_REPOSITORY"* && "$signed" == *"$CRANE_SIGNER"* && "$signed" == *"$CRANE_ISSUER"* ]]; then pass "$name"
+else fail "$name" "got '$signed', expected 'signature holds' with 'build record', $CRANE_ASSET, $CRANE_REPOSITORY, $CRANE_SIGNER and $CRANE_ISSUER" "$context"; fi
 assert_eq "build record: the verifier accepted the file" "$(tail -n 1 "$SB/cosign-calls")" "accepted"
 assert_eq "build record: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "CRANE_SHA256=\"$X\""
 
@@ -629,6 +638,91 @@ name="missing trusted root: the error names the file"
 error=$(grep '^::error::check-pin: ' <<<"$ERR")
 if [[ "$error" == *"$missing"* ]]; then pass "$name"
 else fail "$name" "got '$error', expected '::error::check-pin: ' with $missing" "stdout: $OUT"; fi
+
+# --- 9: another repository's record, the pinned tools, and what is refused ---
+# (a) The shared generator signed a build record for another repository (Req
+# 7.33). Everything else about the record holds, so the repository alone stops
+# the run.
+
+setup
+stand_in_record_cosign "evil/repo"
+serve_signed_crane
+run crane 0.22.1
+
+context=$(printf '%s\n' "stdout: $OUT" "stderr: $ERR" "cosign calls: $(cat "$SB/cosign-calls")")
+assert_eq "another repository's record: exit code" "$RC" 1
+name="another repository's record: the error names the file's sha256, the repository expected and the one found"
+error=$(grep '^::error::check-pin: ' <<<"$ERR")
+if [[ "$error" == *"$X"* && "$error" == *"$CRANE_REPOSITORY"* && "$error" == *"evil/repo"* ]]; then pass "$name"
+else fail "$name" "got '$error', expected '::error::check-pin: ' with $X, $CRANE_REPOSITORY and evil/repo" "$context"; fi
+assert_eq "another repository's record: no line to record on stdout" "$(grep 'CRANE_SHA256=' <<<"$OUT")" ""
+
+# (b) Every tool the two install scripts pin has a complete row (Req 7.32). A
+# pin is a *_SHA256= variable with a value. With nothing served, a complete row
+# is one that leads the command to ask for the address the install script
+# prints; an incomplete one stops it before that.
+
+pins() { # after setup: "<installer> <variable> <tool>" for each pin of the scratch copy
+  local installer variable
+  for installer in install-tool.sh install-scanners.sh; do
+    sed -nE 's/^([A-Z0-9_]+_SHA256)="[^"]+".*$/\1/p' "$SB/repo/scripts/$installer" | while read -r variable; do
+      printf '%s %s %s\n' "$installer" "$variable" "$(tr '[:upper:]' '[:lower:]' <<<"${variable%_SHA256}")"
+    done
+  done
+}
+pins_without_a_row() { # after setup -> a line for each pinned tool whose row does not serve, and why
+  local installer variable tool version row address
+  while read -r installer variable tool; do
+    row=$(sed -n "/^PUBLISHERS='/,/^'/p" "$SB/repo/scripts/check-pin.sh" | awk -v t="$tool" '$1 == t { print $2, $3 }')
+    if [ -z "$row" ]; then echo "$tool: no row"; continue; fi
+    if [ "$row" != "$installer $variable" ]; then echo "$tool: its row names '$row', not '$installer $variable'"; continue; fi
+    version=$(sed -nE "s/^${variable%_SHA256}_VERSION=\"([^\"]+)\".*$/\1/p" "$SB/repo/scripts/$installer")
+    address=$(env -u INSTALL_TOOL_BASE_URL -u INSTALL_SCANNERS_BASE_URL INSTALL_TOOL_ARCH=x86_64 INSTALL_SCANNERS_ARCH=x86_64 \
+      "$SB/repo/scripts/$installer" --url "$tool" "$version" 2>&1) \
+      || { echo "$tool: $installer --url prints no address: $address"; continue; }
+    : > "$SB/calls"
+    run "$tool" "$version"
+    if [ "$(head -n 1 "$SB/calls")" != "$address" ]; then echo "$tool: $address was not asked for: $ERR"; fi
+  done < <(pins)
+}
+
+setup
+KNOWN=$(pins | cut -d' ' -f3)
+assert_eq "pinned tools: the install scripts pin eleven" "$(grep -c . <<<"$KNOWN")" 11
+assert_eq "pinned tools: each has a complete row" "$(pins_without_a_row)" ""
+
+setup
+printf '%s\n' 'TWELFTH_VERSION="1.0.0"' "TWELFTH_SHA256=\"$X\"" >> "$SB/repo/scripts/install-tool.sh"
+assert_eq "pinned tools: a twelfth pin without a row is named" "$(pins_without_a_row | grep '^twelfth: ')" "twelfth: no row"
+
+# (c) Words the command cannot work with (Req 7.34). It says so itself, once,
+# before it asks for anything.
+
+refuses() { # case, args...
+  local name="$1"
+  shift
+  setup
+  run "$@"
+  assert_eq "refused, $name: exit code" "$RC" 2
+  assert_eq "refused, $name: one error on stderr, by check-pin" \
+    "$(grep -c '^::error' <<<"$ERR") $(grep -c '^::error::check-pin: ' <<<"$ERR")" "1 1"
+  assert_eq "refused, $name: nothing was downloaded" "$(cat "$SB/calls")" ""
+  assert_eq "refused, $name: no message of bash itself" "$(grep 'unbound variable' <<<"$ERR")" ""
+}
+
+refuses "an unknown tool" no-such-tool 1.2.3
+unlisted=""
+for tool in $KNOWN; do
+  grep '^::error::check-pin: ' <<<"$ERR" | grep -qw -- "$tool" || unlisted="$unlisted $tool"
+done
+assert_eq "refused, an unknown tool: the known tools the error leaves out" "$unlisted" ""
+for version in "" "latest" "../1" "1.2 3"; do
+  refuses "the version '$version'" helm "$version"
+done
+refuses "no argument"
+refuses "one argument" helm
+refuses "a third argument" helm 4.3.3 4.3.4
+refuses "--trusted-root without a file" --trusted-root
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
