@@ -321,14 +321,23 @@
 #
 # - No token is given, GH_TOKEN absent or empty: none of the reads with the
 #   token is sent, and no request carries an `Authorization` header.
-# - GitHub answers otherwise than awaited and the answer carries
+# - GitHub answers with a status of the redirects' class, 300 to 399; a 301,
+#   302, 303, 307 or 308 names another address in its `Location` header. No
+#   redirect is followed, on no read, with or without the token: nothing is
+#   sent to the address named, and the read is not sent again. The line says
+#   `GitHub answered <status> and no redirect is followed`, whatever the
+#   headers say, the permission header too, and nothing of the body's
+#   `message` stands behind it. A 300, a 304, a 305 and such an answer
+#   without `Location` are worded the same.
+# - GitHub answers with any other status than awaited and the answer carries
 #   `X-Accepted-GitHub-Permissions`: the status and the header's value as
 #   answered. The status decides, never a header: the awaited answer is 200,
 #   and for the alerts 204 or 404; GitHub sends that header on answers that
 #   are fine too, so alone it says nothing.
-# - GitHub answers otherwise than awaited without that header: the status,
-#   and in parentheses the `message` of the body where the body is a JSON
-#   object that holds one as a text; any other body gives the status alone.
+# - GitHub answers with any other status than awaited without that header:
+#   the status, and in parentheses the `message` of the body where the body
+#   is a JSON object that holds one as a text; any other body gives the
+#   status alone.
 # - No answer, the connection refused, closed or timed out: Python's text
 #   of the error in parentheses. The read is not sent again.
 # - GitHub answers with the awaited status and the answer does not hold what
@@ -346,6 +355,8 @@
 #
 #   not read  secret DHI_TOKEN (renovate.yml, build.yml): no token given
 #             (GH_TOKEN) and GitHub asks for one here
+#   not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 301
+#             and no redirect is followed
 #   not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 403
 #             and asks for the permission secrets=read
 #   not read  deploy keys (ruleset status-data-writer; Req 6.71, register row
@@ -432,12 +443,25 @@
 # and are not sent without one. The others it answers to anyone for a public
 # repository, so they carry none, whether or not the run has one. The token
 # is never printed. GitHub shows names and never values, so the command
-# cannot say whether a credential works. The governance script sends its own
-# reads, all without a token; its header says which. `release-policy.sh`
-# sends none: it reads the policy file. Both scripts are run with the
-# command's environment less GH_TOKEN and GITHUB_TOKEN: they get no token,
-# so the reads they send stay without one, whatever such a script does one
-# day with a token it finds.
+# cannot say whether a credential works.
+#
+# What stands against the token reaching another address. No answer decides
+# where a request goes: all requests are sent in one place, through one
+# opener that hands every answer back as it is, whatever its status, each to
+# the address DHC_GITHUB_API names, on a path the command builds itself.
+# Python's `urllib` would otherwise act on a redirect by sending the request
+# again, its `Authorization` header with it, to the address in `Location`;
+# here nothing of `urllib` acts on a status, and the status is judged by the
+# command (see `not read`). A proxy the environment names (`http_proxy`,
+# `https_proxy`) is still used as `urllib` uses one: where DHC_GITHUB_API is
+# a plain http address, the requests go to that proxy, the token on them. The
+# governance script sends its own reads, all without a token; its header says
+# which. It follows a redirect on those reads: that is that script's own, and
+# no token goes along, for both scripts are run with the command's
+# environment less GH_TOKEN and GITHUB_TOKEN. They get no token, so the reads
+# they send stay without one, whatever such a script does one day with a
+# token it finds. `release-policy.sh` sends no request: it reads the policy
+# file.
 #
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com). The
 # scripts get the rest of the environment as it is, so the same address
@@ -452,7 +476,7 @@ MAX_WAIT="${DHC_GOVERNANCE_MAX_WAIT:-3900}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 python3 - "$REPO" "$ROOT" "$API" "$HERE" "$MAX_WAIT" <<'PY'
-import glob, http.client, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import glob, http.client, json, os, subprocess, sys, tempfile, time, urllib.request
 import yaml
 
 repo, root, api, here = sys.argv[1:5]
@@ -542,10 +566,28 @@ def parsed(answer):
     except (ValueError, RecursionError):
         return NO_JSON
 
+class AsAnswered(urllib.request.HTTPErrorProcessor):
+    """In place of urllib's own processor of answers. That one passes every
+    answer outside 2xx on to handlers, and one of them follows a redirect: it
+    sends a new request, with the headers of the first, the token among them,
+    to the address the answer names. This one hands every answer back as it
+    is, whatever its status: no handler acts on any, nothing is sent to an
+    address an answer names, and the status is judged in ask()."""
+
+    def http_response(self, request, response):
+        return response
+
+    https_response = http_response
+
+# The one opener of the command: read() is the only place that sends a
+# request, and it sends through this one.
+opener = urllib.request.build_opener(AsAnswered())
+
 def read(path, token=None):
     """One read: the answer's status, its headers and its body parsed, NO_JSON
-    where it does not parse. An answer with an error status is handed back the
-    same way. A token goes along only where one is handed in."""
+    where it does not parse, whatever the status: the opener hands every
+    answer back as it is and follows no redirect. A token goes along only
+    where one is handed in."""
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -554,11 +596,8 @@ def read(path, token=None):
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(f"{api}/{path}", headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return r.status, r.headers, parsed(r)
-    except urllib.error.HTTPError as e:
-        return e.code, e.headers, parsed(e)
+    with opener.open(req, timeout=60) as r:
+        return r.status, r.headers, parsed(r)
 
 def spent(status, headers):
     """Whether an answer says GitHub's rate limit is spent: a 403 or 429 with
@@ -583,7 +622,9 @@ def ask(path, awaited, token=None):
     where GitHub answered otherwise or not at all, the Part holds why the
     lines this read serves are not read. The status decides first: the
     permission header alone says nothing, answers that are fine carry it too,
-    and the shape of a body is judged only behind an awaited status. An
+    and the shape of a body is judged only behind an awaited status. A status
+    of the redirects' class, 300 to 399, is a failed read with words of its
+    own, before the permission header and without the body's message. An
     answer that says the rate limit is spent is waited out before the
     permission header is looked at: a line on standard error, the external
     command `sleep`, the same read again, and that answer counts. A read is
@@ -617,6 +658,8 @@ def ask(path, awaited, token=None):
             return status, Part(unread=f"GitHub's rate limit is spent and the wait for its reset failed ({failed})")
     if status in awaited:
         return status, Part(body)
+    if 300 <= status < 400:
+        return status, Part(unread=f"GitHub answered {status} and no redirect is followed")
     permission = headers.get("X-Accepted-GitHub-Permissions")
     if permission:
         return status, Part(unread=f"GitHub answered {status} and asks for the permission {permission}")

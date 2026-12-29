@@ -2836,5 +2836,123 @@ expect_objection "a copy that also sends a HEAD: run objects and names the reque
 doctored GET repos/acme/cat/issues no-version
 expect_objection "a copy that also sends a GET without the version header: run objects, as it did before this case" "GET /repos/acme/cat/issues auth=present headers=bad"
 
+# 44: no redirect is followed. An answer 301, 302, 303, 307 or 308 names
+# another address in its Location header. The command does not go there: a
+# request that followed would carry what the first carried, the token too,
+# to an address the answer picked. Such an answer is a failed read, and the
+# lines the read serves say so, with the status as answered and nothing of
+# the body's message behind it:
+#   not read  secret DHI_TOKEN (renovate.yml, build.yml): GitHub answered 301 and no redirect is followed
+# The status decides before the permission header, as everywhere. Each read
+# is sent once, nothing is sent to the address named, with or without a
+# token, and each thing keeps its one line; the result is 2.
+# The address named is in every run on 127.0.0.1: another path of the
+# stand-in, whose log shows a request to it, or another port, where a
+# second listener of this case's own notes what reaches it. That listener
+# is the stand-in's program once more, with a directory of answers and a
+# log of its own; it is started here and ended with the case. All answers
+# are made up: no redirect was measured. The body is the kind GitHub sends
+# with one, a message and the address.
+# Run 1: the secrets read, with the token, moved for good (301) to another
+# path of the stand-in, where the secrets are on file: a command that
+# follows prints them as held and says nothing of the detour.
+# Run 2: the same read moved to the second listener, which holds the
+# secrets too. Nothing reaches it.
+# Run 3: the five reads with the token, each with another status, each
+# pointing to the second listener: the secrets 302, the environment's
+# secrets 307, the page 308, Dependabot alerts 301, whose awaited answers
+# are 204 and 404 and which is not read here, neither on nor off, and the
+# deploy keys 303 with the header x-accepted-github-permissions beside it:
+# the line carries the redirect's words, not the permission's.
+# Run 4: the two reads without a token, the repository and the environments,
+# moved for good to other paths of the stand-in that hold their answers;
+# the environments' Location names a path and no host. The eight lines that
+# hang on them are not read, and nothing is sent to either address.
+NOT_FOLLOWED="and no redirect is followed"
+moved() { # path anon|token status address ["Header: value" ...]: from here on that read is answered with that redirect status and a Location that names the address; the body, made up, is GitHub's kind for a redirect
+  local path=$1 cred=$2 status=$3 to=$4 word; shift 4
+  case "$status" in 301) word="Moved Permanently" ;; 302) word="Found" ;; 303) word="See Other" ;; 307) word="Temporary Redirect" ;; *) word="Permanent Redirect" ;; esac
+  answer "$path" "$cred" "$status" "$(jq -cn --arg word "$word" --arg to "$to" '{message: $word, url: $to, documentation_url: "https://docs.github.com/rest/guides/best-practices-for-using-the-rest-api#follow-redirects"}')" \
+    "Location: $to" 'content-type: application/json; charset=utf-8' "$@"
+}
+expect_nothing_elsewhere() { # label: the second listener noted no request since its log was last emptied
+  [ ! -s "$SB/elsewhere/log" ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "the second listener noted, a line for each request, auth=present where the token came along:" "$(cat "$SB/elsewhere/log")"
+}
+begin "44 no redirect is followed"
+mkdir -p "$SB/elsewhere/github"
+: > "$SB/elsewhere/log"
+python3 "$SB/server.py" "$SB/elsewhere/github" "$SB/elsewhere/log" "$SB/elsewhere/port" "$TOKEN" >"$SB/elsewhere/server.log" 2>&1 &
+ELSEWHERE=$!
+trap 'kill "$SERVER" "$ELSEWHERE" 2>/dev/null; rm -rf "$SB"' EXIT
+for _ in $(seq 50); do [ -s "$SB/elsewhere/port" ] && break; sleep 0.1; done
+[ -s "$SB/elsewhere/port" ] || die "case 44: the second listener did not start: $(cat "$SB/elsewhere/server.log")"
+OTHER="http://127.0.0.1:$(cat "$SB/elsewhere/port")"
+curl -s -o /dev/null --max-time 10 "$OTHER/probe"
+GOT=$(cat "$SB/elsewhere/log")
+[ "$GOT" = "GET /probe auth=none headers=bad" ] && [ "$OTHER" != "$API" ] \
+  && pass "$CASE: footing: a second listener, on another port of 127.0.0.1, notes what reaches it" \
+  || fail "$CASE: footing: a second listener, on another port of 127.0.0.1, notes what reaches it" "the stand-in: $API, the second listener: $OTHER" "wanted it to note one request, GET /probe auth=none headers=bad; it noted:" "${GOT:-(nothing)}"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_went_on "the base state, which every run here is held against" 0
+RUN="a read with the token moved to another path"
+answer repositories/1296269/actions/secrets token 200 "$(jq -c '.body' "$DATA/secrets.token.json")"
+moved "$SECRETS" token 301 "$API/repositories/1296269/actions/secrets?per_page=100"
+run
+expect_these_unread "$RUN" "secret DHI_USERNAME" "GitHub answered 301 $NOT_FOLLOWED" "secret DHI_TOKEN" "GitHub answered 301 $NOT_FOLLOWED" "secret RENOVATE_TOKEN" "GitHub answered 301 $NOT_FOLLOWED"
+expect_no_read "$RUN: no request to the address the answer names, with or without the token" "repositories/1296269/actions/secrets"
+expect_read "$RUN: the read sent once, with the token" "$SECRETS?per_page=100" present
+base
+RUN="a read with the token moved to another port"
+write_answer "$SB/elsewhere/github/$(key repositories/1296269/actions/secrets).token.json" repositories/1296269/actions/secrets 200 "$(jq -c '.body' "$DATA/secrets.token.json")"
+moved "$SECRETS" token 301 "$OTHER/repositories/1296269/actions/secrets?per_page=100"
+: > "$SB/elsewhere/log"
+run
+expect_these_unread "$RUN" "secret DHI_USERNAME" "GitHub answered 301 $NOT_FOLLOWED" "secret DHI_TOKEN" "GitHub answered 301 $NOT_FOLLOWED" "secret RENOVATE_TOKEN" "GitHub answered 301 $NOT_FOLLOWED"
+expect_nothing_elsewhere "$RUN: nothing reaches the address the answer names"
+expect_read "$RUN: the read sent once, with the token" "$SECRETS?per_page=100" present
+base
+RUN="each redirect status, on the five reads with the token"
+moved "$SECRETS" token 302 "$OTHER/repositories/1296269/actions/secrets?per_page=100"
+moved "$STATUS_SECRETS" token 307 "$OTHER/repositories/1296269/environments/status-data/secrets?per_page=100"
+moved repos/acme/cat/keys token 303 "$OTHER/repositories/1296269/keys?per_page=100" 'x-accepted-github-permissions: administration=read'
+moved "$PAGES" token 308 "$OTHER/repositories/1296269/pages"
+moved "$ALERTS" token 301 "$OTHER/repositories/1296269/vulnerability-alerts"
+: > "$SB/elsewhere/log"
+run
+expect_these_unread "$RUN" \
+  "secret DHI_USERNAME" "GitHub answered 302 $NOT_FOLLOWED" "secret DHI_TOKEN" "GitHub answered 302 $NOT_FOLLOWED" "secret RENOVATE_TOKEN" "GitHub answered 302 $NOT_FOLLOWED" \
+  "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "GitHub answered 307 $NOT_FOLLOWED" \
+  "deploy keys" "GitHub answered 303 $NOT_FOLLOWED" \
+  "the page's source" "GitHub answered 308 $NOT_FOLLOWED" \
+  "Dependabot alerts" "GitHub answered 301 $NOT_FOLLOWED"
+expect_nothing_elsewhere "$RUN: nothing reaches any of the addresses named"
+expect_read "$RUN: the secrets read sent once, with the token" "$SECRETS?per_page=100" present
+expect_read "$RUN: the environment's secrets read sent once, with the token" "$STATUS_SECRETS?per_page=100" present
+expect_read "$RUN: the keys read sent once, with the token" "repos/acme/cat/keys?per_page=100" present
+expect_read "$RUN: the page read sent once, with the token" "$PAGES" present
+expect_read "$RUN: the alerts read sent once, with the token" "$ALERTS" present
+base
+RUN="the reads without a token moved"
+answer repositories/1296269 anon 200 "$(jq -c '.body' "$DATA/repo.anon.json")"
+answer repositories/1296269/environments anon 200 "$(jq -c '.body' "$DATA/environments.anon.json")"
+moved repos/acme/cat anon 301 "$API/repositories/1296269"
+moved repos/acme/cat/environments anon 301 "/repositories/1296269/environments?per_page=100"
+run
+expect_these_unread "$RUN" \
+  "environment github-pages" "GitHub answered 301 $NOT_FOLLOWED" "rules of environment github-pages" "GitHub answered 301 $NOT_FOLLOWED" \
+  "environment status-data" "GitHub answered 301 $NOT_FOLLOWED" "rules of environment status-data" "GitHub answered 301 $NOT_FOLLOWED" \
+  "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "GitHub answered 301 $NOT_FOLLOWED" \
+  "public" "GitHub answered 301 $NOT_FOLLOWED" "issues" "GitHub answered 301 $NOT_FOLLOWED" "the page's source" "GitHub answered 301 $NOT_FOLLOWED"
+expect_no_read "$RUN: no request to the address the repository's answer names" "repositories/1296269"
+expect_no_read "$RUN: no request to the path the environments' answer names" "repositories/1296269/environments"
+expect_read "$RUN: the repository read sent once, without a token" "repos/acme/cat" none
+expect_read "$RUN: the environments read sent once, without a token" "repos/acme/cat/environments?per_page=100" none
+kill "$ELSEWHERE" 2>/dev/null; wait "$ELSEWHERE" 2>/dev/null
+kill -0 "$ELSEWHERE" 2>/dev/null && fail "$CASE: the second listener has ended with the case" "it still runs, as process $ELSEWHERE" \
+  || pass "$CASE: the second listener has ended with the case"
+trap 'kill "$SERVER" 2>/dev/null; rm -rf "$SB"' EXIT
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

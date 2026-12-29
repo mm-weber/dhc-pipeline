@@ -157,6 +157,14 @@ only header is the content type the description names.
   `rulesets` as an object, with an entry that is ok while its `live_id` is
   null, and with a `live_only` entry named old. The `::warning::` line the
   stand-in prints is worded as the real script words its own.
+- An answer that points elsewhere: no redirect was measured. Case 44 of
+  the suite writes them itself: a 301, 302, 303, 307 and 308 with a
+  `Location` on 127.0.0.1 (another path of the stand-in, or the port of a
+  second listener the case starts and ends), one with a `Location` that
+  names a path and no host, and one that also carries
+  `x-accepted-github-permissions`. The body, a `message`, the address as
+  `url` and a `documentation_url`, is made up after the kind GitHub sends
+  with a redirect; the paths under `repositories/1296269` are made up too.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
