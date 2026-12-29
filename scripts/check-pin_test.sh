@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Tests for scripts/check-pin.sh: self-contained sandbox, no network.
+#
+#   scripts/check-pin.sh <tool> <version>
+#
+#   The command prints a file's sha256 beside the one its publisher states, so
+#   that a person can record it (Req 7.32; task 34.5). It changes no file.
+#
+#   A stand-in for curl comes first on PATH. It serves the file that lies under
+#   $SB/origin at the address without its scheme, answers 404 for any other
+#   address, and writes each address it was asked for to $SB/calls. The script
+#   runs from a scratch repository holding a copy of scripts/, with TMPDIR
+#   inside the sandbox, so whatever it leaves behind is seen.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+FAILURES=0
+SB=""
+trap 'rm -rf "$SB"' EXIT
+
+pass() { echo "ok   $1"; }
+fail() { # name, why, [context]
+  local name="$1" why="$2" ctx="${3:-}"
+  echo "FAIL $name: $why"
+  if [ -n "$ctx" ]; then printf '%s\n' "$ctx" | sed 's/^/    /'; fi
+  FAILURES=$((FAILURES+1))
+}
+assert_eq() { # name, actual, expected
+  if [ "$2" = "$3" ]; then pass "$1"
+  else fail "$1" "got '$2', expected '$3'" "stderr: $ERR"; fi
+}
+
+setup() { # a fresh sandbox: the curl stand-in, an empty origin, a scratch repository
+  rm -rf "$SB"
+  SB=$(mktemp -d)
+  mkdir -p "$SB/bin" "$SB/origin" "$SB/tmp" "$SB/repo"
+  : > "$SB/calls"
+  cat > "$SB/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+# Honours -o, -D, -w and -f as curl does; other options change nothing here.
+set -u
+out="" headers="" format="" url="" fail_on_error=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o | --output) out="$2"; shift ;;
+    -D | --dump-header) headers="$2"; shift ;;
+    -w | --write-out) format="$2"; shift ;;
+    -H | --header | -m | --max-time | --connect-timeout | --retry | --retry-delay | --retry-max-time) shift ;;
+    --fail) fail_on_error=yes ;;
+    --*) ;;
+    -*) case "$1" in *f*) fail_on_error=yes ;; esac ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+printf '%s\n' "$url" >> "$CURL_SANDBOX/calls"
+served="$CURL_SANDBOX/origin/${url#*://}"
+code=200
+if [ ! -f "$served" ]; then code=404; served=/dev/null; fi
+if [ -n "$headers" ]; then printf 'HTTP/1.1 %s\r\n\r\n' "$code" > "$headers"; fi
+rc=0
+if [ "$code" != 200 ] && [ -n "$fail_on_error" ]; then
+  echo "curl: (22) The requested URL returned error: $code" >&2
+  rc=22
+elif [ -n "$out" ]; then cat "$served" > "$out"
+else cat "$served"; fi
+if [ -n "$format" ]; then printf '%b' "${format//'%{http_code}'/$code}"; fi
+exit "$rc"
+CURL
+  chmod +x "$SB/bin/curl"
+  cp -R "$HERE" "$SB/repo/scripts"
+  git -C "$SB/repo" init -q
+  git -C "$SB/repo" add -A
+  git -C "$SB/repo" -c user.name=test -c user.email=test@example.invalid \
+    -c commit.gpgsign=false commit -q -m "scratch copy"
+}
+serve() { # address, content
+  local path="$SB/origin/${1#*://}"
+  mkdir -p "${path%/*}"
+  printf '%s\n' "$2" > "$path"
+}
+served_sha256() { sha256sum "$SB/origin/${1#*://}" | cut -d' ' -f1; } # address
+run() { # args... -> RC, OUT (stdout alone), ERR
+  OUT=$(cd "$SB/repo" && env -u INSTALL_TOOL_BASE_URL INSTALL_TOOL_ARCH=x86_64 \
+    CURL_SANDBOX="$SB" TMPDIR="$SB/tmp" PATH="$SB/bin:$PATH" \
+    scripts/check-pin.sh "$@" 2> "$SB/stderr")
+  RC=$?
+  ERR=$(cat "$SB/stderr")
+}
+line() { sed -n "${1}p" <<<"$OUT"; } # number
+
+# --- 1: the publisher's statement agrees (Req 7.32) -------------------------
+# The person gets the address, the sha256 of the bytes, where the publisher
+# states the same one, what that proves, and the line to record. Nothing is
+# left behind in the repository or in the download directory.
+
+setup
+HELM_URL="https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz"
+serve "$HELM_URL" "helm 4.3.3 (test fixture)"
+X=$(served_sha256 "$HELM_URL")
+serve "$HELM_URL.sha256sum" "$X  helm-v4.3.3-linux-amd64.tar.gz"
+before=$(git -C "$SB/repo" status --porcelain)
+run helm 4.3.3
+after=$(git -C "$SB/repo" status --porcelain)
+
+assert_eq "agreed: exit code" "$RC" 0
+assert_eq "agreed: line 1 is the file's address" "$(line 1)" "$HELM_URL"
+assert_eq "agreed: line 2 is the sha256 of the served bytes" "$(line 2)" "sha256 $X"
+assert_eq "agreed: line 3 is the published sha256 and its address" "$(line 3)" "published $X at $HELM_URL.sha256sum"
+name="agreed: line 4 says what a statement from the same origin shows"
+case "$(line 4)" in
+  *"same origin"*"whole download"*"not who published it"*) pass "$name" ;;
+  *) fail "$name" "got '$(line 4)', expected 'same origin', 'whole download' and 'not who published it' in that order" "stderr: $ERR" ;;
+esac
+assert_eq "agreed: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "HELM_SHA256=\"$X\""
+assert_eq "agreed: five lines on stdout" "$(grep -c . <<<"$OUT")" 5
+assert_eq "agreed: the file and its statement were both fetched" \
+  "$(sort -u "$SB/calls")" "$(printf '%s\n' "$HELM_URL" "$HELM_URL.sha256sum")"
+assert_eq "agreed: the repository is unchanged" "$after" "$before"
+assert_eq "agreed: the download directory is gone" "$(find "$SB/tmp" -mindepth 1)" ""
+
+echo
+if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
+exit $((FAILURES > 0))
