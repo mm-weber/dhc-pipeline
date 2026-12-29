@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/check-pin.sh: self-contained sandbox, no network.
 #
-#   scripts/check-pin.sh <tool> <version>
+#   scripts/check-pin.sh [--trusted-root <file>] <tool> <version>
 #
 #   The command prints a file's sha256 beside the one its publisher states, so
 #   that a person can record it (Req 7.32; task 34.5). It changes no file.
@@ -370,6 +370,93 @@ for missing in "the signature's files" "the signer" "the issuer"; do
   if [[ "$error" == *cosign* ]]; then pass "$name"
   else fail "$name" "got '$error', expected '::error::check-pin: ' with 'cosign'" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR")"; fi
   assert_nothing_to_record "incomplete row, without $missing"
+done
+
+# --- 7: the signature is over the checksums file (Req 7.32) ------------------
+# syft's publisher signs its checksums file, with a Sigstore bundle: one file
+# that holds the certificate, the signature and the log entry. The person gets
+# which file was signed, by whom, and who vouches for that identity. The run is
+# done twice: without --trusted-root, and with it, for a machine that does not
+# reach Sigstore's update service.
+
+SYFT_URL="https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz"
+SYFT_CHECKSUMS="syft_1.58.0_checksums.txt"
+SYFT_STATEMENT="${SYFT_URL%/*}/$SYFT_CHECKSUMS"
+SYFT_SIGNER="https://github.com/anchore/syft/.github/workflows/release.yaml@refs/heads/main"
+SYFT_ISSUER="https://token.actions.githubusercontent.com"
+# The bundle form needs other options than group 5's two files, so it has its
+# own stand-in. It refuses every option it does not know, and a trusted root
+# other than the expected one; with none expected it refuses any.
+stand_in_bundle_cosign() { # after setup: the trusted root to expect, or ""
+  : > "$SB/cosign-calls"
+  cat > "$SB/bin/cosign" <<COSIGN
+#!/usr/bin/env bash
+signer="$SYFT_SIGNER" issuer="$SYFT_ISSUER" root="$1"
+served="$SB/origin/${SYFT_STATEMENT#*://}" calls="$SB/cosign-calls"
+COSIGN
+  cat >> "$SB/bin/cosign" <<'COSIGN'
+set -u
+printf '%s\n' "$*" >> "$calls"
+refuse() { echo "refused: $1" >> "$calls"; echo "Error: $1" >&2; exit 1; }
+[ "${1:-}" = verify-blob ] || refuse "not verify-blob"
+file="${!#}" identity="" vouched="" bundle="" trusted="" new_format=""
+shift
+while [ $# -gt 1 ]; do
+  option="$1" value=""
+  case "$option" in # --option=value and --option value are the same to cosign
+    --new-bundle-format | --new-bundle-format=true) option=--new-bundle-format ;;
+    --*=*) value="${option#*=}"; option="${option%%=*}" ;;
+    *) value="$2"; shift ;;
+  esac
+  case "$option" in
+    --new-bundle-format) new_format=yes ;;
+    --certificate-identity) identity="$value" ;;
+    --certificate-oidc-issuer) vouched="$value" ;;
+    --bundle) bundle="$value" ;;
+    --trusted-root) trusted="$value" ;;
+    *) refuse "unexpected option $option" ;;
+  esac
+  shift
+done
+[ -n "$new_format" ] || refuse "no --new-bundle-format"
+[ "$identity" = "$signer" ] || refuse "expected identity $signer, got '$identity'"
+[ "$vouched" = "$issuer" ] || refuse "expected issuer $issuer, got '$vouched'"
+[ "$trusted" = "$root" ] || refuse "expected trusted root '$root', got '$trusted'"
+cmp -s "$bundle" "$served.sigstore.json" || refuse "not the served bundle: '$bundle'"
+cmp -s "$file" "$served" || refuse "not the served checksums file: '$file'"
+echo accepted >> "$calls"
+echo "Verified OK" >&2
+COSIGN
+  chmod +x "$SB/bin/cosign"
+}
+
+for form in "without a trusted root" "with a trusted root"; do
+  setup
+  root="" options=()
+  if [ "$form" = "with a trusted root" ]; then
+    root="$SB/trusted_root.json"
+    echo "trusted root (test fixture)" > "$root"
+    options=(--trusted-root "$root")
+  fi
+  stand_in_bundle_cosign "$root"
+  serve "$SYFT_URL" "syft 1.58.0 (test fixture)"
+  X=$(served_sha256 "$SYFT_URL")
+  Y=$(sha256sum <<<"another file" | cut -d' ' -f1)
+  serve "$SYFT_STATEMENT" "$(printf '%s\n' "$Y  syft_1.58.0_darwin_amd64.tar.gz" \
+    "$X  syft_1.58.0_linux_amd64.tar.gz" "$Y  syft_1.58.0_linux_arm64.tar.gz")"
+  serve "$SYFT_STATEMENT.sigstore.json" "bundle (test fixture)"
+  run ${options[@]+"${options[@]}"} syft 1.58.0
+
+  context=$(printf '%s\n' "stdout: $OUT" "stderr: $ERR" "cosign calls: $(cat "$SB/cosign-calls")")
+  assert_eq "signed checksums, $form: exit code" "$RC" 0
+  name="signed checksums, $form: a line says the signature holds, over which file, who signed and who vouches for it"
+  signed=$(grep 'signature holds' <<<"$OUT")
+  if [[ "$signed" == *"$SYFT_CHECKSUMS"* && "$signed" == *"$SYFT_SIGNER"* && "$signed" == *"$SYFT_ISSUER"* ]]; then pass "$name"
+  else fail "$name" "got '$signed', expected 'signature holds' with $SYFT_CHECKSUMS, $SYFT_SIGNER and $SYFT_ISSUER" "$context"; fi
+  assert_eq "signed checksums, $form: the verifier accepted the checksums file" "$(tail -n 1 "$SB/cosign-calls")" "accepted"
+  # Fetched once, so the bytes that were compared are the bytes that are signed.
+  assert_eq "signed checksums, $form: the checksums file was fetched once" "$(grep -cxF "$SYFT_STATEMENT" "$SB/calls")" 1
+  assert_eq "signed checksums, $form: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "SYFT_SHA256=\"$X\""
 done
 
 echo
