@@ -9,10 +9,14 @@
 # (-H @-), never as an argument. A read that fails is tried again, resting as
 # definition-lib.sh sets it (DHC_RETRY_RESTS).
 #
+# A 403 or 429 with x-ratelimit-remaining: 0 or a Retry-After header is named
+# as GitHub's rate limit.
+#
 # Exit codes: 0 each of those rulesets answers "never"; 1 a ruleset answers
 # something else, so the identity can bypass it; 2 something could not be read
 # or is not there: a failed read, no ruleset on the branch, or an answer without
-# current_user_can_bypass. Every ruleset is read before deciding, so that each
+# current_user_can_bypass; also usage (no repository argument, or
+# RENOVATE_TOKEN unset or empty; no request is made). Every ruleset is read before deciding, so that each
 # one at fault is named.
 set -uo pipefail
 
@@ -22,16 +26,25 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 err() { printf '::error::check-no-bypass: %s\n' "$1" >&2; }
 
+if [ $# -ne 1 ] || [ -z "$1" ]; then
+  err "usage: check-no-bypass.sh <owner/repo>, the repository is missing or there is more than one argument"
+  exit 2
+fi
 REPO="$1"
+if [ -z "${RENOVATE_TOKEN:-}" ]; then
+  err "RENOVATE_TOKEN is unset or empty; no identity to check"
+  exit 2
+fi
+
 WORK=$(mktemp -d) || { err "a temporary directory could not be created"; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 
 api_get() { # <url> -> the body in $WORK/body; exit 1 when no attempt got a 200
-  local url="$1" attempt=1 total code reason after rest
+  local url="$1" attempt=1 total code reason after remaining rest
   total=$(retry_total)
   while :; do
     rm -f "$WORK/body" "$WORK/headers"
-    after=""
+    after="" remaining=""
     if ! code=$(printf 'Authorization: Bearer %s\n' "$RENOVATE_TOKEN" \
         | curl -q -sS --max-time 60 -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' \
             -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
@@ -41,7 +54,14 @@ api_get() { # <url> -> the body in $WORK/body; exit 1 when no attempt got a 200
     else
       [ "$code" != 200 ] || return 0
       reason="HTTP ${code}"
-      [ ! -f "$WORK/headers" ] || after=$(header_value retry-after "$WORK/headers")
+      if [ -f "$WORK/headers" ]; then
+        after=$(header_value retry-after "$WORK/headers")
+        remaining=$(header_value x-ratelimit-remaining "$WORK/headers")
+      fi
+      case "$code" in
+        403 | 429)
+          if [ -n "$after" ] || [ "$remaining" = 0 ]; then reason="${reason}, GitHub's rate limit"; fi ;;
+      esac
     fi
     if ! rest=$(retry_rest "$attempt" "$after"); then
       err "${url}: ${reason}, after ${attempt} attempts"
