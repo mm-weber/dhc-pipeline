@@ -18,9 +18,9 @@
 # U+2029) is printed as one space each, so no text from an answer or from
 # the policy file ends a line early and starts one of its own. A lone
 # surrogate, one half of a pair, which no output can hold, is printed as
-# one `?`. Every thing the command judges from an answer of GitHub has
-# exactly one line in every run; what comes from the governance script's
-# record is the exception (see the results).
+# one `?`. Every thing the command judges from an answer of GitHub or from
+# the governance script's record has exactly one line in every run that
+# reaches the closing line; the results say which runs do not.
 #
 # The secrets of the repository, declared under `workflows.<file>.secrets`:
 # one line per distinct name, in the order of first appearance, with the
@@ -133,33 +133,44 @@
 # and takes `reporting.enabled` from the record that script writes to that
 # file. The file lies in a temporary directory, removed when the record is
 # read. The record decides, not that script's result (it ends with a failure
-# when reporting is off), and its own lines are not printed, on neither
-# stream. `ok` when the record says `true`; `missing` when it says `false`,
-# and then the line ends with the place where a person switches it on; a
-# record that says neither has no line yet (each is one line, wrapped here):
+# when reporting is off). Of the script's own lines, one on its standard
+# output that starts with `::warning::` (it prints one before it waits out a
+# rate limit of its own) is written to the command's standard error as it
+# comes, while the script still runs; its other lines are printed nowhere, on
+# neither stream. `ok` when the record says `true`; `missing` when it says
+# `false`, and then the line ends with the place where a person switches it
+# on; `not read` when it says null, which is how the script begins its record
+# and leaves it where its read of reporting fails (each is one line, wrapped
+# here):
 #
 #   ok        private vulnerability reporting (Req 9.2, register row M15):
 #             it is on
 #   missing   private vulnerability reporting (Req 9.2, register row M15):
 #             it is off; switch it on at <web>/settings/security_analysis
+#   not read  private vulnerability reporting (Req 9.2, register row M15):
+#             scripts/check-governance.sh could not read it without a token;
+#             run it for the cause
 #
 # The committed rulesets, one line each in the order of the file names, from
 # the same record: its `rulesets` entry of the `name` the file holds. The
 # line names the ruleset by that name and the file by its path under the
 # root. `ok` when the entry is `ok`, has a `live_id` and no difference.
-# `missing` when the entry holds differences: the line counts them and names
-# each as the record holds it, `<path>: committed <value>, live <value>`,
-# joined with `; ` in the record's order, and ends with the place where a
-# person edits the ruleset. A value that is null prints `absent`, a text as
-# it is, a list of required checks (not empty, each entry with a `context`)
-# as those contexts joined with `, `, which is how `check-governance.sh`
-# words it in its own lines, and anything else as compact JSON, an empty
-# list as `[]`. `missing` too when the entry is not `ok`, holds no difference
-# and has no `live_id`: no live ruleset carries the name, or several do. The
-# record has one entry for both, so the line names both states and both ways
-# out, importing the file or deleting all but one. An entry in any other
-# state (not `ok`, no difference, a `live_id`: found and not read), and a
-# file without an entry, has no line yet (each is one line, wrapped here):
+# `missing` when the entry is not `ok`, has a `live_id` and holds
+# differences: the line counts them and names each as the record holds it,
+# `<path>: committed <value>, live <value>`, joined with `; ` in the record's
+# order, and ends with the place where a person edits the ruleset. A value
+# that is null prints `absent`, a text as it is, a list of required checks
+# (not empty, each entry with a text as its `context`) as those contexts
+# joined with `, `, which is how `check-governance.sh` words it in its own
+# lines, and anything else as compact JSON, an empty list as `[]`. `missing`
+# too when the entry is not `ok`, holds no difference and has no `live_id`:
+# no live ruleset carries the name, or several do. The record has one entry
+# for both, so the line names both states and both ways out, importing the
+# file or deleting all but one. `not read` when the entry is not `ok`, has a
+# `live_id` and holds no difference: the script found the ruleset and could
+# not read its detail. `not read` too when the record has no entry of that
+# name: the script could not read the list of rulesets. Both carry the reason
+# that reporting's `not read` carries (each is one line, wrapped here):
 #
 #   ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
 #             register row M15): GitHub holds it as committed
@@ -173,6 +184,9 @@
 #             register row M15): GitHub holds none or several active rulesets
 #             of this name; import the file or delete all but one at
 #             <web>/settings/rules
+#   not read  ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
+#             register row M15): scripts/check-governance.sh could not read
+#             it without a token; run it for the cause
 #
 # Then the live rulesets without a committed file, one `missing` line for
 # each entry of the record's `live_only`, in the record's order, with its
@@ -182,6 +196,24 @@
 #   missing   ruleset old (live, id 19534405; Req 9.8, register row M15):
 #             .github/rulesets/ holds no file for it; commit its export or
 #             delete it at <web>/settings/rules
+#
+# No record that can be read. The whole record is judged before any of its
+# lines is printed. Where the script cannot be run or leaves no file, where
+# the file is no JSON, and where it has another shape than the script writes,
+# reporting and every committed ruleset are `not read` with a reason of their
+# own, and no line is printed for a live ruleset without a committed file.
+# Another shape is a part the command takes that is absent or of another
+# kind: `reporting.enabled` neither true, false nor null; `rulesets`,
+# `live_only` or an entry's `differences` no list; an entry of one of those
+# lists no object; a `name` or a difference's `path` no text; an `ok` neither
+# true nor false; a `live_id` neither a whole number nor null; the `id` of a
+# `live_only` entry no whole number. It is also the entry of a committed file
+# in none of the four states above, as one that is `ok` without a `live_id`
+# (one line, wrapped here):
+#
+#   not read  ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
+#             register row M15): scripts/check-governance.sh left no record
+#             that can be read; run it for the cause
 #
 # Public, only while `release.public` is true. The switch is asked of
 # `release-policy.sh`, the script beside the command, once, as
@@ -262,7 +294,8 @@
 # list of branches, which serves its rules line, the read of the
 # environments, which serves the lines of every environment, and the read of
 # the repository, which serves each environment's rules, public, issues and
-# the page's source. The reasons:
+# the page's source. What the governance script reads has its two reasons
+# with its lines above. The reasons of the command's own reads:
 #
 # - No token is given, GH_TOKEN absent or empty: none of the reads with the
 #   token is sent, and no request carries an `Authorization` header.
@@ -346,16 +379,17 @@
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
 # when none is `missing` and at least one is `not read`. No answer GitHub
-# gives to a read, whatever its status and its shape, and no read left
-# without an answer ends the run or drops a line: every thing judged from an
-# answer has its one line. The exception is what comes from the governance
-# script's record: private vulnerability reporting and a ruleset have no
-# line where the record says none of what is described above, and a record
-# that is absent or cannot be read ends the run with a Python error and
-# without a closing line. So does a policy file or a committed ruleset file
-# that cannot be read or lacks what the command takes from it, and the name
-# of a declared environment that is not ASCII: names go into the paths of
-# the reads as they are.
+# gives to a read, whatever its status and its shape, no read left without an
+# answer, and nothing the governance script does or leaves as its record ends
+# the run or drops a line: every thing judged from them has its one line.
+# What still ends the run with a Python error and without a closing line: a
+# policy file or a committed ruleset file that cannot be read or lacks what
+# the command takes from it, and the name of a declared environment that is
+# not ASCII: names go into the paths of the reads as they are. And one line
+# is still left out: where `release-policy.sh` prints neither `true` nor
+# `false` (it refuses a switch that is not exactly true or false, and its
+# `::error` line reaches standard error), public or the page's source has no
+# line and the run goes on.
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once, and once
 # more where the rate limit was waited out:
@@ -602,7 +636,7 @@ def worded(value):
         return "absent"
     if isinstance(value, str):
         return value
-    if isinstance(value, list) and value and all(isinstance(x, dict) and "context" in x for x in value):
+    if isinstance(value, list) and value and all(isinstance(x, dict) and isinstance(x.get("context"), str) for x in value):
         return ", ".join(x["context"] for x in value)
     return json.dumps(value, separators=(",", ":"))
 
@@ -761,43 +795,98 @@ if through:
         line("missing", thing, needs, f"GitHub holds {len(writing)} with write access, asked is one",
              f"delete all but one at {web}/settings/keys")
 
-# Private vulnerability reporting, from the record of check-governance.sh,
-# the script beside this one: it is run once and its own lines are dropped.
-with tempfile.TemporaryDirectory() as tmp:
-    record_file = os.path.join(tmp, "governance.json")
-    subprocess.run([os.path.join(here, "check-governance.sh"), os.path.join(root, ".github", "rulesets"),
-                    repo, record_file], env=scripts_env,
-                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    with open(record_file) as f:
-        record = json.load(f)
-thing, needs = "private vulnerability reporting", "Req 9.2, register row M15"
-if record["reporting"]["enabled"] is True:
-    line("ok", thing, needs, "it is on")
-elif record["reporting"]["enabled"] is False:
-    line("missing", thing, needs, "it is off", f"switch it on at {web}/settings/security_analysis")
+# What the record of check-governance.sh, the script beside this one, gives:
+# private vulnerability reporting, each committed ruleset and each live
+# ruleset without a committed file. The script is run once.
+BY_SCRIPT = "scripts/check-governance.sh could not read it without a token; run it for the cause"
+NO_RECORD = "scripts/check-governance.sh left no record that can be read; run it for the cause"
 
-# Each committed ruleset, from the same record: its entry there, by name.
-entries = {entry["name"]: entry for entry in record["rulesets"]}
-for path, ruleset in committed:
-    entry = entries.get(ruleset["name"])
-    thing, needs = f"ruleset {ruleset['name']}", f"{path}; Req 9.8, register row M15"
-    if entry and entry["ok"] is True and entry["live_id"] is not None and not entry["differences"]:
-        line("ok", thing, needs, "GitHub holds it as committed")
-    elif entry and entry["differences"]:
-        count = len(entry["differences"])
-        named = "; ".join(f"{d['path']}: committed {worded(d['committed'])}, live {worded(d['live'])}"
-                          for d in entry["differences"])
-        line("missing", thing, needs, f"GitHub holds it with {count} difference{'s' if count > 1 else ''}: {named}",
-             f"edit it at {web}/settings/rules")
-    elif entry and entry["ok"] is False and not entry["differences"] and entry["live_id"] is None:
-        # No live ruleset carries the name, or several do: none was compared.
-        line("missing", thing, needs, "GitHub holds none or several active rulesets of this name",
-             f"import the file or delete all but one at {web}/settings/rules")
+def governance_record():
+    """The record check-governance.sh writes, as a Part; one that is unread
+    where the script cannot be run or leaves no file. Of the script's own
+    lines, one on its standard output that starts with `::warning::` goes to
+    standard error as it comes, while the script runs; the others are dropped,
+    on both of its streams."""
+    with tempfile.TemporaryDirectory() as tmp:
+        record_file = os.path.join(tmp, "governance.json")
+        try:
+            script = subprocess.Popen([os.path.join(here, "check-governance.sh"),
+                                       os.path.join(root, ".github", "rulesets"), repo, record_file], env=scripts_env,
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:
+            return Part(unread=NO_RECORD)
+        with script:
+            for said in script.stdout:
+                if said.startswith(b"::warning::"):
+                    sys.stderr.buffer.write(said)
+                    sys.stderr.buffer.flush()
+        try:
+            with open(record_file) as f:
+                return Part(parsed(f))
+        except OSError:
+            return Part(unread=NO_RECORD)
 
-# Each live ruleset the record lists as having no committed file.
-for live in record["live_only"]:
-    line("missing", f"ruleset {live['name']}", f"live, id {live['id']}; Req 9.8, register row M15",
-         ".github/rulesets/ holds no file for it", f"commit its export or delete it at {web}/settings/rules")
+reporting = ("private vulnerability reporting", "Req 9.2, register row M15")
+rulesets = [(ruleset["name"], f"ruleset {ruleset['name']}", f"{path}; Req 9.8, register row M15")
+            for path, ruleset in committed]
+
+def governed(record):
+    """The lines the record gives, each as the arguments of `line`. The whole
+    record is judged here, before any of its lines is printed; Unread where it
+    is not there or has not the shape the script writes."""
+    lines = []
+    enabled = record.field("reporting.enabled").of(bool, None)
+    if enabled is True:
+        lines.append(("ok", *reporting, "it is on"))
+    elif enabled is False:
+        lines.append(("missing", *reporting, "it is off", f"switch it on at {web}/settings/security_analysis"))
+    elif enabled is None:
+        # As the script begins its record: it could not read reporting.
+        lines.append(("not read", *reporting, BY_SCRIPT))
+    # Each committed ruleset: its entry in the record, by name.
+    entries = {entry.field("name").of(str): entry for entry in record.field("rulesets").entries()}
+    for name, thing, needs in rulesets:
+        if name not in entries:
+            # The script could not read the list of rulesets.
+            lines.append(("not read", thing, needs, BY_SCRIPT))
+            continue
+        entry = entries[name]
+        ok = entry.field("ok").of(bool)
+        found = entry.field("live_id").of(int, None) is not None
+        differences = [(d.field("path").of(str), d.field("committed").value, d.field("live").value)
+                       for d in entry.field("differences").entries()]
+        if ok and found and not differences:
+            lines.append(("ok", thing, needs, "GitHub holds it as committed"))
+        elif not ok and found and differences:
+            count = len(differences)
+            named = "; ".join(f"{path}: committed {worded(committed_value)}, live {worded(live_value)}"
+                              for path, committed_value, live_value in differences)
+            lines.append(("missing", thing, needs,
+                          f"GitHub holds it with {count} difference{'s' if count > 1 else ''}: {named}",
+                          f"edit it at {web}/settings/rules"))
+        elif not ok and not found and not differences:
+            # No live ruleset carries the name, or several do: none was compared.
+            lines.append(("missing", thing, needs, "GitHub holds none or several active rulesets of this name",
+                          f"import the file or delete all but one at {web}/settings/rules"))
+        elif not ok and found and not differences:
+            # The script found the ruleset and could not read its detail.
+            lines.append(("not read", thing, needs, BY_SCRIPT))
+        else:
+            raise entry.off()  # none of the states the script writes
+    # Each live ruleset the record lists as having no committed file.
+    for live in record.field("live_only").entries():
+        lines.append(("missing", f"ruleset {live.field('name').of(str)}",
+                      f"live, id {live.field('id').of(int)}; Req 9.8, register row M15",
+                      ".github/rulesets/ holds no file for it",
+                      f"commit its export or delete it at {web}/settings/rules"))
+    return lines
+
+try:
+    lines = governed(governance_record())
+except Unread:
+    lines = [("not read", *reporting, NO_RECORD)] + [("not read", thing, needs, NO_RECORD) for _, thing, needs in rulesets]
+for args in lines:
+    line(*args)
 
 # Public, only while release.public is true; the repository is the read
 # sent above without a token. A 404 is what GitHub answers there for a

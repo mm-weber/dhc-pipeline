@@ -2524,5 +2524,166 @@ FAILED=$(sed -nE "s/$WAIT_FAILED/\1/p" <<<"$OUT" | head -1) # that reason as the
 expect_these_unread "$RUN" "Dependabot alerts" "${FAILED:-(the run printed no such reason)}"
 expect_read "$RUN: the read not sent again" "$ALERTS" present
 
+# 41: the governance script gives no usable answer. Reporting and the
+# committed rulesets are that script's to read, and the command takes them
+# from the record it writes. Where the record does not say what a line
+# needs, the line is `not read` for one of two reasons, and never left out:
+#   scripts/check-governance.sh could not read it without a token; run it for the cause
+#   scripts/check-governance.sh left no record that can be read; run it for the cause
+# The first stands on the one line whose part of a readable record says
+# that the script did not read it: reporting whose `enabled` is null, a
+# committed file whose name has no entry (the script could not read the
+# list of rulesets), and an entry that is not ok, has a `live_id` and names
+# no difference (the script could not read that ruleset's detail). The
+# second stands on reporting and on every committed ruleset together where
+# there is no record, where the record is no JSON, and where it has another
+# shape than the script writes; then no line is printed for a ruleset
+# without a committed file either. Every other line is as ever, each thing
+# keeps its one line in the base state's order, the closing line is last
+# with its tally, the result is 2, and no run ends in a traceback.
+# The script's lines that start with `::warning::` (it prints one before it
+# waits out a rate limit of its own) are written to the command's standard
+# error as they come, while the script still runs; its other lines, on
+# either of its streams, are printed nowhere.
+# Runs 1 and 2 are the real script against reads that fail, a made-up 500
+# as in case 38. Run 1: its reporting read and its read of the list; the
+# record is then as the script begins it, `enabled` null and no entry. Run
+# 2: the detail of one ruleset; that ruleset's line alone is not read.
+# From run 3 on a copy of the command stands beside a stand-in
+# check-governance.sh, as in case 17, which sends nothing and does what the
+# run lays out for it. Every record it writes is made up: the record the
+# real script wrote for the base state (the footing's), changed as the run
+# says. One line first holds that this copy, given that record unchanged,
+# prints the base state.
+# Run 3, a record with an entry for one committed file and none for the
+# other: the other's line alone is not read, for the first reason.
+# Runs 4 to 6, no record that is JSON: the script ends with 1 and writes
+# none; the script cannot be run (it is not executable); the record is the
+# base state's cut off after 40 bytes.
+# Runs 7 to 10, a record of another shape, each also naming a ruleset
+# without a committed file, which gets no line: no `reporting` part;
+# `reporting.enabled` the text "yes"; `rulesets` an object, its entries by
+# name; one entry ok with a `live_id` that is null, which is none of the
+# states the script writes.
+# Run 11, the script's own lines. The stand-in prints an `::error::` line
+# that holds `::warning::` in its middle and then a `::warning::` line, as
+# the real script words it, on its standard output, and one line on its
+# standard error. Then it waits, five seconds at most, until the command's
+# standard error holds the `::warning::` line, notes whether it came, and
+# only then writes a full record. The command's standard error is that one
+# line and nothing else, it stood there before the record was written, and
+# standard output is the base state's, result 0.
+BY_SCRIPT="scripts/check-governance.sh could not read it without a token; run it for the cause"
+NO_RECORD="scripts/check-governance.sh left no record that can be read; run it for the cause"
+GOVERNED="$SB/governed"
+mkdir -p "$GOVERNED"
+cp "$PREFLIGHT" "$HERE/release-policy.sh" "$GOVERNED/" || die "case 41: the copy of the command could not be laid out"
+cat > "$GOVERNED/check-governance.sh" <<SH
+#!/usr/bin/env bash
+# The stand-in of case 41. It sends nothing and does what the run laid out
+# beside it, in this order: the lines of the file says to standard output,
+# those of the file complains to standard error; where there is a file
+# awaits, it waits up to five seconds until the command's standard error
+# holds that file's line and notes in the file awaited whether it came;
+# then the file record, where there is one, is copied to where the third
+# argument says; it ends with the status in the file ends, else with 0.
+cd "$GOVERNED" || exit 9
+[ ! -f says ] || cat says
+[ ! -f complains ] || cat complains >&2
+if [ -f awaits ]; then
+  echo "it did not come" > awaited
+  for _ in \$(seq 50); do
+    if grep -qxF -f awaits "$SB/stderr"; then echo "it came" > awaited; break; fi
+    sleep 0.1
+  done
+fi
+[ ! -f record ] || cp record "\$3"
+[ ! -f ends ] || exit "\$(cat ends)"
+SH
+governed() { # [jq filter | -]: the base state again, and the run that follows is the copy's beside the stand-in, laid out anew: it can be run, has nothing to say, and writes the base state's record changed by the filter; with `-` it writes none
+  base
+  rm -f "$GOVERNED/says" "$GOVERNED/complains" "$GOVERNED/awaits" "$GOVERNED/awaited" "$GOVERNED/record" "$GOVERNED/ends"
+  chmod +x "$GOVERNED/check-governance.sh"
+  [ "${1:-.}" = - ] || jq "${1:-.}" "$SB/governance.json" > "$GOVERNED/record" || die "case 41: the record could not be laid out"
+  CMD="$GOVERNED/preflight.sh"
+}
+expect_no_record() { # run: reporting and both committed rulesets are not read because no record can be read; every other line and the run's end as expect_these_unread holds them
+  expect_these_unread "$1" "private vulnerability reporting" "$NO_RECORD" "ruleset main_sec" "$NO_RECORD" "ruleset status-data-writer" "$NO_RECORD"
+}
+begin "41 the governance script gives no usable answer"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_went_on "the base state, which every run here is held against" 0
+RUN="the script's reads of reporting and of the list fail"
+answer "$REPORTING" anon 500 '{"message": "Server Error"}'
+answer "$RULESETS" anon 500 '{"message": "Server Error"}'
+run
+expect_these_unread "$RUN" "private vulnerability reporting" "$BY_SCRIPT" "ruleset main_sec" "$BY_SCRIPT" "ruleset status-data-writer" "$BY_SCRIPT"
+base
+RUN="the script's read of one ruleset's detail fails"
+answer "$MAIN_SEC_DETAIL" anon 500 '{"message": "Server Error"}'
+run
+expect_these_unread "$RUN" "ruleset main_sec" "$BY_SCRIPT"
+governed
+run
+[ "$OUT" = "$BASE_OUT" ] && [ "$RC" -eq 0 ] \
+  && pass "$CASE: a copy beside the stand-in script, which writes the base state's record: standard output as in the base state, result 0" \
+  || fail "$CASE: a copy beside the stand-in script, which writes the base state's record: standard output as in the base state, result 0" "result: $RC" "wanted:" "$BASE_OUT" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+RUN="a record with no entry for one committed file"
+governed '.rulesets |= map(select(.name != "status-data-writer"))'
+run
+expect_these_unread "$RUN" "ruleset status-data-writer" "$BY_SCRIPT"
+RUN="the script ends without a record"
+governed -
+echo 1 > "$GOVERNED/ends"
+run
+expect_no_record "$RUN"
+RUN="the script cannot be run"
+governed -
+chmod -x "$GOVERNED/check-governance.sh"
+run
+expect_no_record "$RUN"
+RUN="a record that is no JSON"
+governed -
+head -c 40 "$SB/governance.json" > "$GOVERNED/record"
+run
+expect_no_record "$RUN"
+LIVE_ONLY='.live_only = [{"name": "old", "id": 19534405}]' # a ruleset without a committed file, in every record of another shape
+RUN="a record without its reporting part"
+governed "$LIVE_ONLY | del(.reporting)"
+run
+expect_no_record "$RUN"
+expect_no_line "$RUN: no line for the ruleset without a committed file" "ruleset old"
+RUN="a record whose reporting part says neither on nor off"
+governed "$LIVE_ONLY | .reporting.enabled = \"yes\""
+run
+expect_no_record "$RUN"
+expect_no_line "$RUN: no line for the ruleset without a committed file" "ruleset old"
+RUN="a record whose rulesets are no list"
+governed "$LIVE_ONLY | .rulesets |= (map({key: .name, value: .}) | from_entries)"
+run
+expect_no_record "$RUN"
+expect_no_line "$RUN: no line for the ruleset without a committed file" "ruleset old"
+RUN="a record with an entry in none of the states the script writes"
+governed "$LIVE_ONLY | (.rulesets[] | select(.name == \"main_sec\") | .live_id) = null"
+run
+expect_no_record "$RUN"
+expect_no_line "$RUN: no line for the ruleset without a committed file" "ruleset old"
+RUN="the script's own lines"
+WARNING="::warning::governance: $REPORTING: GitHub's anonymous rate limit is spent, waiting 12 seconds for its reset (Req 9.9)"
+governed ".rate_limit_waits = [{\"path\": \"$REPORTING\", \"seconds\": 12}]"
+printf '%s\n' "::error::private vulnerability reporting: made up for case 41, with ::warning:: in its middle" "$WARNING" > "$GOVERNED/says"
+echo "check-governance.sh: made up for case 41, on its standard error" > "$GOVERNED/complains"
+echo "$WARNING" > "$GOVERNED/awaits"
+run
+[ "$ERR" = "$WARNING" ] && pass "$CASE: $RUN: standard error holds its ::warning:: line and nothing else" \
+  || fail "$CASE: $RUN: standard error holds its ::warning:: line and nothing else" "wanted:" "$WARNING" "standard error:" "${ERR:-(nothing)}"
+GOT=$(cat "$GOVERNED/awaited" 2>/dev/null)
+[ "$GOT" = "it came" ] && pass "$CASE: $RUN: that line stood on standard error while the script still ran, before it wrote its record" \
+  || fail "$CASE: $RUN: that line stood on standard error while the script still ran, before it wrote its record" "the stand-in waited for it up to five seconds and noted: ${GOT:-(nothing, it was not run)}"
+[ "$OUT" = "$BASE_OUT" ] && pass "$CASE: $RUN: standard output as in the base state, none of the script's lines in it" \
+  || fail "$CASE: $RUN: standard output as in the base state, none of the script's lines in it" "wanted:" "$BASE_OUT" "standard output:" "${OUT:-(nothing)}"
+expect_rc "$RUN: result 0" 0
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

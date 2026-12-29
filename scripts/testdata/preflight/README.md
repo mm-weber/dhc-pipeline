@@ -148,6 +148,15 @@ only header is the content type the description names.
   `x-ratelimit-remaining: 0` with a reset 5000 seconds ahead, with no
   `x-ratelimit-reset` at all, and with the reset `soon`; and a 429 whose
   `retry-after` is a date, which HTTP allows in that header.
+- The governance script's record: none is on file, the footing of the suite
+  has the real script write one for the base state. Case 41 makes up the
+  rest: a 500 to that script's reporting read, to its read of the list of
+  rulesets and to one ruleset's detail, as in case 38; and, written by a
+  stand-in script, that record with one entry taken out, cut off after 40
+  bytes, without its `reporting` part, with `reporting.enabled` "yes", with
+  `rulesets` as an object, with an entry that is ok while its `live_id` is
+  null, and with a `live_only` entry named old. The `::warning::` line the
+  stand-in prints is worded as the real script words its own.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
