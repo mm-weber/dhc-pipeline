@@ -111,12 +111,12 @@
 # The deploy keys, only when a committed ruleset lets a deploy key through:
 # it has a bypass actor of `actor_type` `DeployKey`. The line names those
 # rulesets by the `name` their files hold, in the order of the file names,
-# joined with `, `. Asked is exactly one key with write access; a key with
-# `read_only` true does not count. `ok` when GitHub holds exactly one;
-# `missing` when it holds none, and then the line ends with the place where
-# a person adds it; `missing` too when it holds two or more, naming the
-# count, and then the line tells a person to delete all but one (each is one
-# line, wrapped here):
+# joined with `, `, a name once however many files hold it. Asked is exactly
+# one key with write access; a key with `read_only` true does not count. `ok`
+# when GitHub holds exactly one; `missing` when it holds none, and then the
+# line ends with the place where a person adds it; `missing` too when it
+# holds two or more, naming the count, and then the line tells a person to
+# delete all but one (each is one line, wrapped here):
 #
 #   ok        deploy keys (ruleset status-data-writer; Req 6.71, register
 #             row M36): GitHub holds one with write access
@@ -188,6 +188,27 @@
 #             register row M15): scripts/check-governance.sh could not read
 #             it without a token; run it for the cause
 #
+# Committed files that hold one `name`. The governance check keeps its
+# committed files by name, so of several files with one name it compares one,
+# and its record has one entry for them all, which does not say which file it
+# speaks of. So the line of each such file is `not read`, whatever the record
+# says of that name, never `ok` and never `missing`, and names the other
+# files of that name by their paths under the root, in the order of the file
+# names, joined with ` and `. This is a fact of the committed files, so it
+# stands for those files also where no record can be read. The gap is the
+# governance check's own, it compares one file for each name, and it is not
+# closed here: the command only says that it did not learn what GitHub holds
+# for these files (each is one line, wrapped here):
+#
+#   not read  ruleset main_sec (.github/rulesets/branch-rules.json; Req 9.8,
+#             register row M15): .github/rulesets/main_sec.json holds the
+#             same name, and the governance check compares one file for each
+#             name
+#   not read  ruleset status-data-writer (.github/rulesets/old-writer.json;
+#             Req 9.8, register row M15): .github/rulesets/spare-writer.json
+#             and .github/rulesets/status-data-writer.json hold the same
+#             name, and the governance check compares one file for each name
+#
 # Then the live rulesets without a committed file, one `missing` line for
 # each entry of the record's `live_only`, in the record's order, with its
 # name and id and the two ways out. The governance script lists there what
@@ -201,15 +222,16 @@
 # lines is printed. Where the script cannot be run or leaves no file, where
 # the file is no JSON, and where it has another shape than the script writes,
 # reporting and every committed ruleset are `not read` with a reason of their
-# own, and no line is printed for a live ruleset without a committed file.
-# Another shape is a part the command takes that is absent or of another
-# kind: `reporting.enabled` neither true, false nor null; `rulesets`,
-# `live_only` or an entry's `differences` no list; an entry of one of those
-# lists no object; a `name` or a difference's `path` no text; an `ok` neither
-# true nor false; a `live_id` neither a whole number nor null; the `id` of a
-# `live_only` entry no whole number. It is also the entry of a committed file
-# in none of the four states above, as one that is `ok` without a `live_id`
-# (one line, wrapped here):
+# own, a file whose name another holds too keeping the reason above, and no
+# line is printed for a live ruleset without a committed file. Another shape
+# is a part the command takes that is absent or of another kind:
+# `reporting.enabled` neither true, false nor null; `rulesets`, `live_only`
+# or an entry's `differences` no list; an entry of one of those lists no
+# object; a `name` or a difference's `path` no text; an `ok` neither true nor
+# false; a `live_id` neither a whole number nor null; the `id` of a
+# `live_only` entry no whole number. It is also the entry of a committed
+# file, one whose name is its alone, in none of the four states above, as one
+# that is `ok` without a `live_id` (one line, wrapped here):
 #
 #   not read  ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
 #             register row M15): scripts/check-governance.sh left no record
@@ -778,8 +800,9 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json")
 
 # The deploy keys, only when a committed ruleset lets a deploy key through:
 # asked is exactly one key with write access.
-through = [ruleset["name"] for _, ruleset in committed
-           if any(actor["actor_type"] == "DeployKey" for actor in ruleset.get("bypass_actors", []))]
+through = list(dict.fromkeys(  # each name once, however many files hold it
+    ruleset["name"] for _, ruleset in committed
+    if any(actor["actor_type"] == "DeployKey" for actor in ruleset.get("bypass_actors", []))))
 if through:
     answer = get_with_token(f"repos/{repo}/keys?per_page=100")
     writing, unread = taken(lambda: [key for key in answer.entries() if not key.field("read_only").of(bool)])
@@ -827,8 +850,16 @@ def governance_record():
             return Part(unread=NO_RECORD)
 
 reporting = ("private vulnerability reporting", "Req 9.2, register row M15")
-rulesets = [(ruleset["name"], f"ruleset {ruleset['name']}", f"{path}; Req 9.8, register row M15")
-            for path, ruleset in committed]
+# Each committed ruleset: its name, its thing, what needs it, and why it is
+# not read whatever the record says where other committed files hold its
+# name too: check-governance.sh keeps its committed files by name, so it
+# compares one file for each name, and its record does not say which.
+rulesets = []
+for path, ruleset in committed:
+    others = [other for other, twin in committed if twin["name"] == ruleset["name"] and other != path]
+    shared = (f"{' and '.join(others)} hold{'' if len(others) > 1 else 's'} the same name, "
+              "and the governance check compares one file for each name") if others else None
+    rulesets.append((ruleset["name"], f"ruleset {ruleset['name']}", f"{path}; Req 9.8, register row M15", shared))
 
 def governed(record):
     """The lines the record gives, each as the arguments of `line`. The whole
@@ -845,7 +876,10 @@ def governed(record):
         lines.append(("not read", *reporting, BY_SCRIPT))
     # Each committed ruleset: its entry in the record, by name.
     entries = {entry.field("name").of(str): entry for entry in record.field("rulesets").entries()}
-    for name, thing, needs in rulesets:
+    for name, thing, needs, shared in rulesets:
+        if shared:
+            lines.append(("not read", thing, needs, shared))
+            continue
         if name not in entries:
             # The script could not read the list of rulesets.
             lines.append(("not read", thing, needs, BY_SCRIPT))
@@ -884,7 +918,8 @@ def governed(record):
 try:
     lines = governed(governance_record())
 except Unread:
-    lines = [("not read", *reporting, NO_RECORD)] + [("not read", thing, needs, NO_RECORD) for _, thing, needs in rulesets]
+    lines = [("not read", *reporting, NO_RECORD)] + [("not read", thing, needs, shared or NO_RECORD)
+                                                     for _, thing, needs, shared in rulesets]
 for args in lines:
     line(*args)
 

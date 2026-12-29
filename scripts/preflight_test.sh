@@ -2685,5 +2685,91 @@ GOT=$(cat "$GOVERNED/awaited" 2>/dev/null)
   || fail "$CASE: $RUN: standard output as in the base state, none of the script's lines in it" "wanted:" "$BASE_OUT" "standard output:" "${OUT:-(nothing)}"
 expect_rc "$RUN: result 0" 0
 
+# 55: two committed files that hold the same ruleset name. check-governance.sh
+# keeps its committed files by name, taking them in the order of the file
+# names, so of several files with one name it compares the last, and its
+# record has one entry for them all. The record does not say which file
+# that entry speaks of, and of the others it says nothing. So the line of
+# each of these files is `not read`, whatever the entry says, and names the
+# other file by its path under the root (one line, wrapped here):
+#   not read  ruleset main_sec (.github/rulesets/branch-rules.json; Req 9.8,
+#             register row M15): .github/rulesets/main_sec.json holds the
+#             same name, and the governance check compares one file for
+#             each name
+# With three files of one name each line names the two others, in the order
+# of the file names, as `<path> and <path> hold the same name, and ...`.
+# The lines stand in the order of the file names, where the one line stood;
+# none calls the ruleset ok or missing; every other line is as in the base
+# state; the result is 2. All three runs are the real script against the
+# stand-in for GitHub, as in cases 18 to 22; the further files are the
+# sandbox's own, and no answer is new.
+# Run 1: branch-rules.json holds the name main_sec too and asks for two
+# approving reviews. GitHub holds the ruleset as main_sec.json says, the
+# last of the two, so the script's entry is ok, and nobody compared
+# branch-rules.json, which GitHub does not hold as committed.
+# Run 2: old-writer.json and spare-writer.json are copies of
+# status-data-writer.json, three files with one name. The deploy keys line,
+# which names the rulesets that let a deploy key through, still names this
+# one once.
+# Run 3: branch-rules.json is a copy of main_sec.json, and GitHub asks for
+# no approving review, the difference of case 20, in the file the script
+# compares. It does not come through: both lines stay not read, with this
+# reason, and the result stays 2.
+SAME_NAME="the same name, and the governance check compares one file for each name"
+expect_same_name() { # run name further: what every run of case 55 holds beside its own lines: no line calls that ruleset ok or missing; every line of the base run ($BASE_OUT) but that ruleset's stands in the output, once; the output has the base run's lines ($BASE_LINES) and one more for each further file; and the run went on to its end with the result 2
+  local run=$1 lost="" line
+  expect_no_line "$run: no line calls that ruleset ok" "ruleset $2" ok
+  expect_no_line "$run: no line calls it missing" "ruleset $2" missing
+  while IFS= read -r line; do
+    [ "$(things_of <<<"$line")" != "ruleset $2" ] || continue
+    [ "$(grep -cxF -- "$line" <<<"$OUT")" -eq 1 ] || lost+="$line"$'\n'
+  done < <(grep -v '^preflight: ' <<<"$BASE_OUT")
+  [ -z "$lost" ] && pass "$CASE: $run: every other line as in the base state" \
+    || fail "$CASE: $run: every other line as in the base state" "wanted each of these lines, once:" "${lost%$'\n'}" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+  [ "$(wc -l < "$SB/stdout")" -eq $(( BASE_LINES + $3 )) ] && pass "$CASE: $run: as many lines as the base state and one more for each further file" \
+    || fail "$CASE: $run: as many lines as the base state and one more for each further file" "wanted $BASE_LINES line(s) and $3 more, found $(wc -l < "$SB/stdout"):" "${OUT:-(nothing)}"
+  expect_went_on "$run" 2
+}
+begin "55 two committed files with one ruleset name"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_went_on "the base state, which every run here is held against" 0
+RUN="a second file with the name of the first"
+BRANCH_RULES="not read  ruleset main_sec (.github/rulesets/branch-rules.json; Req 9.8, register row M15): .github/rulesets/main_sec.json holds $SAME_NAME"
+MAIN_SEC_TWICE="not read  ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): .github/rulesets/branch-rules.json holds $SAME_NAME"
+jq --indent 1 '(.rules[] | select(.type == "pull_request")).parameters.required_approving_review_count = 2' "$ROOT/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/branch-rules.json" \
+  || die "case 55: the second file could not be laid out"
+run
+expect_line "$RUN: the file nobody compared is not read and names the other file" "$BRANCH_RULES"
+expect_line "$RUN: the file that was compared is not read either and names the first" "$MAIN_SEC_TWICE"
+expect_after "$RUN: the first of the two lines stands directly after the reporting line" "$REPORTING_LINE" "$BRANCH_RULES"
+expect_after "$RUN: the other follows directly, in the order of the file names" "$BRANCH_RULES" "$MAIN_SEC_TWICE"
+expect_after "$RUN: the next ruleset's line, still ok, follows directly" "$MAIN_SEC_TWICE" "$WRITER_LINE"
+expect_same_name "$RUN" main_sec 1
+base
+RUN="three files with one name"
+OLD_WRITER="not read  ruleset status-data-writer (.github/rulesets/old-writer.json; Req 9.8, register row M15): .github/rulesets/spare-writer.json and .github/rulesets/status-data-writer.json hold $SAME_NAME"
+SPARE_WRITER="not read  ruleset status-data-writer (.github/rulesets/spare-writer.json; Req 9.8, register row M15): .github/rulesets/old-writer.json and .github/rulesets/status-data-writer.json hold $SAME_NAME"
+WRITER_THRICE="not read  ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): .github/rulesets/old-writer.json and .github/rulesets/spare-writer.json hold $SAME_NAME"
+cp "$ROOT/.github/rulesets/status-data-writer.json" "$ROOT/.github/rulesets/old-writer.json" && cp "$ROOT/.github/rulesets/status-data-writer.json" "$ROOT/.github/rulesets/spare-writer.json" \
+  || die "case 55: the two further files could not be laid out"
+run
+expect_line "$RUN: the first file's line names the two others, joined with and" "$OLD_WRITER"
+expect_line "$RUN: the second file's line names the two others" "$SPARE_WRITER"
+expect_line "$RUN: the third file's line names the two others" "$WRITER_THRICE"
+expect_after "$RUN: the first of the three lines stands directly after the ruleset before them" "$MAIN_SEC_LINE" "$OLD_WRITER"
+expect_after "$RUN: the second follows directly, in the order of the file names" "$OLD_WRITER" "$SPARE_WRITER"
+expect_after "$RUN: the third follows directly" "$SPARE_WRITER" "$WRITER_THRICE"
+expect_line "$RUN: the deploy keys line names that ruleset once" "$KEYS_LINE"
+expect_same_name "$RUN" status-data-writer 2
+base
+RUN="a difference in the file that is compared"
+cp "$ROOT/.github/rulesets/main_sec.json" "$ROOT/.github/rulesets/branch-rules.json" || die "case 55: the second file could not be laid out"
+edit_answer "$MAIN_SEC_DETAIL" anon '(.rules[] | select(.type == "pull_request")).parameters.required_approving_review_count = 0'
+run
+expect_line "$RUN: the first file's line is not read, with the same reason" "$BRANCH_RULES"
+expect_line "$RUN: so is the line of the file that is compared" "$MAIN_SEC_TWICE"
+expect_same_name "$RUN" main_sec 1
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
