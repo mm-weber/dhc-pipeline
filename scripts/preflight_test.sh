@@ -39,7 +39,8 @@
 #                  `X-GitHub-Api-Version: 2022-11-28` or a User-Agent that
 #                  begins with `dhc-pipeline `; it is answered as usual
 #
-# `run` fails a case whose log holds `auth=other` or `headers=bad`.
+# `run` fails a case whose log holds a method other than GET (the command
+# changes nothing on GitHub, case 43), `auth=other` or `headers=bad`.
 #
 # The base state is "GitHub holds everything" for the repository acme/cat:
 # the answers of scripts/testdata/preflight/ (its README.md says where each
@@ -282,8 +283,9 @@ variant() { # name: the answer testdata holds as <read>.<anon|token>.<variant>.j
 }
 run() { # [VAR=value ...] [env -u VAR ...]: one run of $CMD with $ARGS, the token given as GH_TOKEN unless a VAR=value changes it or `env -u GH_TOKEN` takes the name out again; sets OUT, ERR and RC
   # It fails the case by itself on a run cut off, on the token's text in the
-  # output, on an Authorization header that is not the token's, and on a
-  # request without the three headers every request owes.
+  # output, on a request that is no GET, on an Authorization header that is
+  # not the token's, and on a request without the three headers every request
+  # owes.
   local lines
   : > "$LOG"
   env GH_TOKEN="$TOKEN" "$@" timeout 20 "$CMD" "${ARGS[@]}" >"$SB/stdout" 2>"$SB/stderr"; RC=$?
@@ -292,6 +294,8 @@ run() { # [VAR=value ...] [env -u VAR ...]: one run of $CMD with $ARGS, the toke
   if grep -qF -- "$TOKEN" "$SB/stdout" "$SB/stderr"; then
     fail "$CASE: the output holds the token's text" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
   fi
+  lines=$(grep -v '^GET ' "$LOG")
+  [ -z "$lines" ] || fail "$CASE: a request that is no read; the command may send nothing but GET" "$lines"
   lines=$(grep -E ' auth=other( |$)' "$LOG")
   [ -z "$lines" ] || fail "$CASE: a request carried an Authorization header that is not exactly 'Bearer <the token>'" "$lines"
   lines=$(grep ' headers=bad$' "$LOG")
@@ -2770,6 +2774,67 @@ run
 expect_line "$RUN: the first file's line is not read, with the same reason" "$BRANCH_RULES"
 expect_line "$RUN: so is the line of the file that is compared" "$MAIN_SEC_TWICE"
 expect_same_name "$RUN" main_sec 1
+
+# 43: the guard. The command changes nothing on GitHub, so every request it
+# sends is a GET. No case above could tell: the stand-in answers another
+# method with 405 and a command that sent one would print what it prints
+# anyway. So `run` itself objects. After every run, a request in the
+# stand-in's log whose method is not GET fails the case the run stands in,
+# with the request as logged. `run_waiting` and the runs of a copy beside a
+# stand-in script go through `run`, so the check holds for them too.
+# This case holds that the check is there and what it says. It calls `run`
+# inside a command substitution: what `run` objects is then caught as text
+# and counts for nothing in the suite, and the case judges that text. The
+# runs are copies of the command, each doctored by one line after its
+# first: a curl that sends one request more to the stand-in, with the token
+# and the three headers every request owes, to an address a command that
+# writes would use (all made up). The copies stand beside the stand-in
+# check-governance.sh of case 17, which sends nothing.
+#   POST    repos/acme/cat/issues                      file an issue
+#   PUT     repos/acme/cat/actions/secrets/DHI_TOKEN   set a secret
+#   PATCH   repos/acme/cat                             change the repository
+#   DELETE  repos/acme/cat/keys/1                      delete a deploy key
+#   HEAD    repos/acme/cat                             no write, and no GET
+# For each of them `run` objects once, in this case's name, and names the
+# request as logged, its method and its path; `run_waiting` does the same.
+# On the copy that is not doctored, the base state, `run` says nothing,
+# though the stand-in logged its requests. And a copy whose one request
+# more is a GET without the X-GitHub-Api-Version header: `run` objected to
+# such a request before this case, and still does.
+doctored() { # method path [no-version]: CMD is from here on a copy of the command, beside the stand-in script of case 17, that sends one request more: that method to that path of the stand-in, with the token and the three headers every request owes, or without the version header
+  local how version="-H 'X-GitHub-Api-Version: 2022-11-28'" file="$SB/beside/doctored-$1${3:+-$3}.sh"
+  case "$1" in GET) how="" ;; HEAD) how="-I" ;; *) how="-X $1" ;; esac
+  [ -z "${3:-}" ] || version=""
+  { sed -n '1p' "$PREFLIGHT"
+    printf '%s\n' "curl -s -o /dev/null --max-time 10 $how -H 'Accept: application/vnd.github+json' $version -H 'User-Agent: dhc-pipeline doctored' -H \"Authorization: Bearer \$GH_TOKEN\" '$API/$2' || true"
+    sed '1d' "$PREFLIGHT"; } > "$file" && chmod +x "$file" || die "case 43: the doctored copy could not be laid out"
+  CMD=$file
+}
+expect_objection() { # label request [runner]: run (or that runner), called so that what it objects is caught and does not count, objects once to the run of the copy CMD names: one FAIL line in this case's name and under it that request as logged, and nothing else
+  local said; said=$("${3:-run}")
+  [ "$(wc -l <<<"$said")" -eq 2 ] && [[ "$(sed -n '1p' <<<"$said")" == "FAIL $CASE: "* ]] && [ "$(sed -n '2p' <<<"$said")" = "    $2" ] \
+    && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted ${3:-run} to say two lines, one that begins 'FAIL $CASE: ' and under it, behind four spaces:" "$2" "it said:" "${said:-(nothing)}" "the requests of that run:" "$(logged)"
+}
+begin "43 the guard: a request that is no read fails the case"
+CMD="$SB/beside/preflight.sh"
+SAID=$(run)
+[ -z "$SAID" ] && [ -s "$LOG" ] && ! grep -qv '^GET ' "$LOG" \
+  && pass "$CASE: the copy that is not doctored, the base state: run says nothing, and every request the stand-in logged is a GET" \
+  || fail "$CASE: the copy that is not doctored, the base state: run says nothing, and every request the stand-in logged is a GET" "run said:" "${SAID:-(nothing)}" "the requests of that run:" "$(logged)"
+doctored POST repos/acme/cat/issues
+expect_objection "a copy that also sends a POST: run objects and names the request" "POST /repos/acme/cat/issues auth=present"
+expect_objection "the same copy through run_waiting: it objects too" "POST /repos/acme/cat/issues auth=present" run_waiting
+doctored PUT repos/acme/cat/actions/secrets/DHI_TOKEN
+expect_objection "a copy that also sends a PUT: run objects and names the request" "PUT /repos/acme/cat/actions/secrets/DHI_TOKEN auth=present"
+doctored PATCH repos/acme/cat
+expect_objection "a copy that also sends a PATCH: run objects and names the request" "PATCH /repos/acme/cat auth=present"
+doctored DELETE repos/acme/cat/keys/1
+expect_objection "a copy that also sends a DELETE: run objects and names the request" "DELETE /repos/acme/cat/keys/1 auth=present"
+doctored HEAD repos/acme/cat
+expect_objection "a copy that also sends a HEAD: run objects and names the request" "HEAD /repos/acme/cat auth=present"
+doctored GET repos/acme/cat/issues no-version
+expect_objection "a copy that also sends a GET without the version header: run objects, as it did before this case" "GET /repos/acme/cat/issues auth=present headers=bad"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
