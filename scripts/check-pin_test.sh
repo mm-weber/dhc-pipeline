@@ -118,6 +118,25 @@ assert_eq "agreed: the file and its statement were both fetched" \
 assert_eq "agreed: the repository is unchanged" "$after" "$before"
 assert_eq "agreed: the download directory is gone" "$(find "$SB/tmp" -mindepth 1)" ""
 
+# --- 2: the publisher's statement holds another sha256 (Req 7.33) -----------
+# The person gets both values and where the other one is stated, and no line
+# to record.
+
+setup
+serve "$HELM_URL" "helm 4.3.3 (test fixture)"
+X=$(served_sha256 "$HELM_URL")
+Y=$(sha256sum <<<"another file" | cut -d' ' -f1)
+serve "$HELM_URL.sha256sum" "$Y  helm-v4.3.3-linux-amd64.tar.gz"
+run helm 4.3.3
+
+assert_eq "disagreed: exit code" "$RC" 1
+assert_eq "disagreed: one error on stderr" "$(grep -c '^::error' <<<"$ERR")" 1
+name="disagreed: the error names the computed sha256, the published one and its address"
+error=$(grep '^::error::check-pin: ' <<<"$ERR")
+if [[ "$error" == *"$X"* && "$error" == *"$Y"* && "$error" == *"$HELM_URL.sha256sum"* ]]; then pass "$name"
+else fail "$name" "got '$error', expected '::error::check-pin: ' with $X, $Y and $HELM_URL.sha256sum" "stderr: $ERR"; fi
+assert_eq "disagreed: no line to record on stdout" "$(grep 'HELM_SHA256=' <<<"$OUT")" ""
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
