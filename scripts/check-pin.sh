@@ -18,8 +18,8 @@
 # gpg refuses the signature (Req 7.33). Exit 2: the file, the statement, the
 # signature or the signers' keys could not be read after the retries of
 # read_origin, the statement holds no entry for the file, or the signature could
-# not be checked (Req 7.34); or the tool's row below is incomplete, or
-# --trusted-root names no file.
+# not be checked (Req 7.34); or the tool's row below is incomplete, or the
+# arguments are not a known tool and a version, or --trusted-root names no file.
 set -euo pipefail
 
 # The publishers, one row per tool: the tool, the script that installs it, the
@@ -31,8 +31,13 @@ set -euo pipefail
 #                  signature
 #   bundle:<name>  over the checksum statement; <name> is a Sigstore bundle, one
 #                  file with the certificate, the signature and the log entry
-#   record:<name>  over a build record, a signed note of which build made which
-#                  files, each with its sha256; <name> is a Sigstore bundle
+#   old-bundle:<name>  the same in cosign's own older format, which cosign does
+#                  not check with --trusted-root
+#   record:<name>@<owner/repo>  over a build record, a signed note of which build
+#                  made which files, each with its sha256; <name> is a Sigstore
+#                  bundle. The signer is a generator that many repositories
+#                  share, so the certificate also has to name <owner/repo> as
+#                  the repository of the build
 #   pgp:<address>  over the file; <address> is the PGP signature. The issuer
 #                  column is the address of the signers' public keys, and
 #                  "any-key" as the signer means that each key there is accepted
@@ -41,10 +46,17 @@ set -euo pipefail
 # "-" in the three signature columns means it signs nothing. An empty column
 # says neither, so the row is refused. Measured 2026-12-29.
 PUBLISHERS='
-helm    install-tool.sh  HELM_SHA256    <asset>.sha256sum             pgp:https://github.com/helm/helm/releases/download/v<version>/<asset>.asc  any-key                                                                                                                 https://raw.githubusercontent.com/helm/helm/main/KEYS
-cosign  install-tool.sh  COSIGN_SHA256  cosign_checksums.txt          cert:<asset>-keyless                                                       keyless@projectsigstore.iam.gserviceaccount.com                                                                         https://accounts.google.com
-crane   install-tool.sh  CRANE_SHA256   checksums.txt                 record:multiple.intoto.jsonl                                               https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@refs/tags/v2.1.0  https://token.actions.githubusercontent.com
-syft    install-tool.sh  SYFT_SHA256    syft_<version>_checksums.txt  bundle:<statement>.sigstore.json                                           https://github.com/anchore/syft/.github/workflows/release.yaml@refs/heads/main                                          https://token.actions.githubusercontent.com
+kind     install-tool.sh      KIND_SHA256     <asset>.sha256sum              -                                                                          -                                                                                                                       -
+kyverno  install-tool.sh      KYVERNO_SHA256  checksums.txt                  old-bundle:<statement>.sigstore.json                                       https://github.com/kyverno/kyverno/.github/workflows/release-publish.yaml@refs/tags/v<version>                          https://token.actions.githubusercontent.com
+helm     install-tool.sh      HELM_SHA256     <asset>.sha256sum              pgp:https://github.com/helm/helm/releases/download/v<version>/<asset>.asc  any-key                                                                                                                 https://raw.githubusercontent.com/helm/helm/main/KEYS
+ct       install-tool.sh      CT_SHA256       checksums.txt                  bundle:<statement>.sigstore.json                                           https://github.com/helm/chart-testing/.github/workflows/release.yaml@refs/heads/main                                    https://token.actions.githubusercontent.com
+syft     install-tool.sh      SYFT_SHA256     syft_<version>_checksums.txt   bundle:<statement>.sigstore.json                                           https://github.com/anchore/syft/.github/workflows/release.yaml@refs/heads/main                                          https://token.actions.githubusercontent.com
+crane    install-tool.sh      CRANE_SHA256    checksums.txt                  record:multiple.intoto.jsonl@google/go-containerregistry                   https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@refs/tags/v2.1.0  https://token.actions.githubusercontent.com
+vexctl   install-tool.sh      VEXCTL_SHA256   vexctl_checksums.txt           bundle:<statement>.sigstore.json                                           https://github.com/openvex/vexctl/.github/workflows/release.yaml@refs/tags/v<version>                                   https://token.actions.githubusercontent.com
+cosign   install-tool.sh      COSIGN_SHA256   cosign_checksums.txt           cert:<asset>-keyless                                                       keyless@projectsigstore.iam.gserviceaccount.com                                                                         https://accounts.google.com
+lychee   install-tool.sh      LYCHEE_SHA256   <asset>.sha256                 -                                                                          -                                                                                                                       -
+trivy    install-scanners.sh  TRIVY_SHA256    trivy_<version>_checksums.txt  bundle:<statement>.sigstore.json                                           https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v<version>                      https://token.actions.githubusercontent.com
+grype    install-scanners.sh  GRYPE_SHA256    grype_<version>_checksums.txt  bundle:<statement>.sigstore.json                                           https://github.com/anchore/grype/.github/workflows/release.yaml@refs/heads/main                                         https://token.actions.githubusercontent.com
 '
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -55,17 +67,30 @@ err() { printf '::error::check-pin: %s\n' "$1" >&2; }
 
 trusted=()
 if [ "${1:-}" = "--trusted-root" ]; then
-  if [ ! -f "$2" ]; then
-    err "--trusted-root names $2, which is not a file; nothing was downloaded (Req 7.34)"
+  if [ ! -f "${2:-}" ]; then
+    err "--trusted-root names '${2:-}', which is not a file; nothing was downloaded (Req 7.34)"
     exit 2
   fi
   trusted=(--trusted-root "$2")
   shift 2
 fi
+if [ $# -ne 2 ]; then
+  err "usage: check-pin.sh [--trusted-root <file>] <tool> <version>, got $# argument(s) for the tool and the version (Req 7.34)"
+  exit 2
+fi
 tool="$1"
 version="$2"
-# Without a row read finds nothing and fails; the test below says so.
-read -r _ installer pin statement signature signer issuer < <(awk -v t="$tool" '$1 == t' <<<"$PUBLISHERS") || true
+# Without a row read finds nothing and fails; the tests below say so.
+read -r known installer pin statement signature signer issuer < <(awk -v t="$tool" '$1 == t' <<<"$PUBLISHERS") || true
+if [ -z "$known" ]; then
+  err "'$tool' is not a known tool; the known ones: $(awk 'NF { print $1 }' <<<"$PUBLISHERS" | paste -sd ' ') (Req 7.34)"
+  exit 2
+fi
+# As the install scripts' pins are: digits and dots, with an optional suffix.
+if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.]+)?$ ]]; then
+  err "'$version' is not a version; give it as the install scripts do, for example 1.2.3 (Req 7.34)"
+  exit 2
+fi
 # The issuer is the last column: with it empty, one of the row is missing.
 if [ -z "$issuer" ]; then
   err "the publishers' table has no complete row for $tool; fill every column, with - for what the publisher does not state (Req 7.34)"
@@ -157,17 +182,30 @@ bundle_signature() { # name
   signed="$statement" signed_file="$work/statement"
   evidence=(verify-blob --new-bundle-format --bundle "$work/bundle")
 }
-record_signature() { # name
+old_bundle_signature() { # name
   fetch_signature "${url%/*}/$1" "$work/bundle"
-  signed="a build record naming $asset" signed_file="$work/file"
-  evidence=(verify-blob-attestation --new-bundle-format --type slsaprovenance --bundle "$work/bundle")
+  signed="$statement" signed_file="$work/statement"
+  evidence=(verify-blob --bundle "$work/bundle")
+  # cosign refuses this format together with a trusted root, whoever signed.
+  if [ ${#trusted[@]} -gt 0 ]; then
+    trusted=()
+    unhelped="; --trusted-root does not help here: cosign cannot use that file with the older bundle format of $1"
+  fi
 }
-check_with_cosign() { # after one of the three above
+record_signature() { # name@owner/repo
+  local repository="${1##*@}"
+  fetch_signature "${url%/*}/${1%@*}" "$work/bundle"
+  signed="a build record of $repository naming $asset" signed_file="$work/file"
+  evidence=(verify-blob-attestation --new-bundle-format --type slsaprovenance --bundle "$work/bundle"
+    --certificate-github-workflow-repository "$repository")
+}
+unhelped="" # why --trusted-root was not used, where it was given
+check_with_cosign() { # after one of the four above
   if ! cosign "${evidence[@]}" ${trusted[@]+"${trusted[@]}"} \
     --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$signed_file" \
     > "$work/answer" 2>&1; then
     answer=$(tail -n 1 "$work/answer")
-    if out_of_reach "$answer"; then undecided "signature: not checked: $answer"; fi
+    if out_of_reach "$answer"; then undecided "signature: not checked: $answer$unhelped"; fi
     refused "cosign refuses the signature over $signed: $answer"
   fi
   printf 'signature holds: over %s, signed by %s, an identity vouched for by %s\n' "$signed" "$signer" "$issuer"
@@ -209,6 +247,7 @@ case "$signature" in
     case "$signature" in
       cert:*) cert_signature "${signature#*:}" ;;
       bundle:*) bundle_signature "${signature#*:}" ;;
+      old-bundle:*) old_bundle_signature "${signature#*:}" ;;
       record:*) record_signature "${signature#*:}" ;;
     esac
     check_with_cosign
