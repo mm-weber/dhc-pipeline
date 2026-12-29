@@ -24,10 +24,10 @@ CASE=0  # one directory per case
 fresh() { # a scratch tree with the real workflows, go.mod files and scripts
   CASE=$((CASE+1)); SB="$ROOT/$CASE/repo"
   mkdir -p "$SB/.github" "$SB/test" "$SB/triage/rescan"
-  cp -r "$HERE/../.github/workflows" "$SB/.github/"
+  cp -R "$HERE/../.github/workflows" "$SB/.github/"
   cp "$HERE/../test/go.mod" "$SB/test/"
   cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
-  cp -r "$HERE" "$SB/scripts"
+  cp -R "$HERE" "$SB/scripts"
 }
 commit_tree() { # the state the run starts from, so git diff shows what the run changed
   {
@@ -56,6 +56,7 @@ sed -i -E "s/^go .*/go $WANTS/" "$SB/test/go.mod"
 commit_tree
 listing=$(listed test/go.mod)
 moved=$(cut -f2 <<<"$listing"); stays=$(listed triage/rescan/go.mod | cut -f2)
+# shellcheck disable=SC2001 # one anchored pattern per line, which sed says plainest
 if [ "$(cut -f3,4 <<<"$listing" | sort -u)" != "$HAS"$'\t'"$WANTS" ] || [ -z "$stays" ] \
   || [ "$(sed 's/:[0-9]*$//' <<<"$moved" | sort)" != $'.github/workflows/e2e.yml\n.github/workflows/validate.yml' ]; then
   fail "case 1 fixture: the listing does not name one line of e2e.yml and one of validate.yml with has $HAS, wants $WANTS, and lines of triage/rescan/go.mod" "$listing"
@@ -77,6 +78,103 @@ else
   done <<<"$moved"
   if [ "${#problems[@]}" -eq 0 ]; then pass "$NAME"; else fail "$NAME" "${problems[@]}"; fi
 fi
+
+shipped() { sed -nE 's/^go ([0-9.]+)$/\1/p' "$SB/test/go.mod"; } # the go line of test/go.mod
+raise() { # sets HAS and WANTS and writes WANTS into test/go.mod, as case 1 does
+  HAS=$(shipped); WANTS=1.26.7; [ "$HAS" = "$WANTS" ] && WANTS=1.26.8
+  sed -i -E "s/^go .*/go $WANTS/" "$SB/test/go.mod"
+}
+run_sync() { # [argument]: runs the copy of the script; sets out, err and rc
+  out=$(cd "$SB" && scripts/sync-go-version.sh "$@" 2>"$ROOT/$CASE/stderr"); rc=$?
+  err=$(cat "$ROOT/$CASE/stderr")
+}
+unchanged() { # adds a problem for every file the run changed
+  local changed
+  changed=$(git -C "$SB" status --porcelain)
+  [ -z "$changed" ] || problems+=("${1:-}files, expected none changed, actual:" "$changed")
+}
+verdict() { if [ "${#problems[@]}" -eq 0 ]; then pass "$NAME"; else fail "$NAME" "${problems[@]}"; fi; }
+
+# 2: nothing to do: both lines of test/go.mod already have its go line. No file
+#    changes, one line on stdout says so, exit 0 (Req 3.20)
+NAME="nothing to do: no file changes and one line says the 2 lines already equal the go line"
+fresh
+HAS=$(shipped)
+commit_tree
+run_sync test
+problems=()
+[ "$rc" -eq 0 ] || problems+=("exit $rc, expected 0; stderr: $err")
+unchanged
+[ "$(grep -c . <<<"$out")" -eq 1 ] && grep -qE "(^|[^0-9.])2 lines .*already equal.* ${HAS//./\\.}([^0-9]|$)" <<<"$out" \
+  || problems+=("stdout, expected one line saying 2 lines already equal $HAS, actual:" "$out")
+verdict
+
+# 3: the pin check refuses a raised go line and accepts the tree after the run
+#    (Req 3.20). The pin check reads far more than `fresh` copies, so this tree
+#    is every file of the working tree that git does not ignore.
+NAME="the pin check exits 1 with two go-version errors before the run and 0 after it"
+CASE=$((CASE+1)); SB="$ROOT/$CASE/repo"
+mkdir -p "$SB"
+(cd "$HERE/.." && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) | tar -xf - -C "$SB" \
+  || { echo "the working tree cannot be copied"; exit 1; }
+raise
+commit_tree
+before=$("$SB/scripts/lint-pins.sh" "$SB" 2>&1); before_rc=$?
+run_sync test
+after=$("$SB/scripts/lint-pins.sh" "$SB" 2>&1); after_rc=$?
+problems=()
+[ "$before_rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$before")" -eq 2 ] \
+  && [ "$(grep -c "^::error.*with go-version ${HAS//./\\.}, not go-version ${WANTS//./\\.}" <<<"$before")" -eq 2 ] \
+  || problems+=("before the run, expected exit 1 and two errors 'with go-version $HAS, not go-version $WANTS', actual exit $before_rc:" "$before")
+[ "$rc" -eq 0 ] || problems+=("the run, exit $rc, expected 0; stderr: $err")
+[ "$after_rc" -eq 0 ] || problems+=("after the run, expected the pin check to exit 0, actual exit $after_rc:" "$after")
+verdict
+
+# 4: one of the two go-version values is an expression (made up), in
+#    validate.yml, so the line of e2e.yml comes before it in the listing. The
+#    run exits 1 with one error naming file and line and writes neither line
+#    (Req 3.20)
+NAME="a go-version that is an expression: exit 1, one error naming file and line, no file changed"
+fresh
+raise
+at=$(listed test/go.mod | cut -f2 | grep '^\.github/workflows/validate\.yml:')
+sed -i -E "${at##*:}s/(go-version:[[:space:]]*).*/\1\${{ env.GO }}/" "$SB/${at%:*}"
+commit_tree
+# shellcheck disable=SC2016 # the expression is meant as text
+if [ "$(listed test/go.mod | grep -cF "$at"$'\t''${{ env.GO }}')" -ne 1 ]; then
+  fail "case 4 fixture: the listing does not name $at with the expression" "$(listed test/go.mod)"
+else
+  run_sync test
+  problems=()
+  [ "$rc" -eq 1 ] || problems+=("exit $rc, expected 1")
+  said=$(printf '%s\n%s\n' "$out" "$err" | grep .)
+  [ "$(grep -c . <<<"$said")" -eq 1 ] && grep -qE "(^|[^[:alnum:]_./-])${at//./\\.}([^0-9]|$)" <<<"$said" \
+    || problems+=("output, expected one error naming $at, actual:" "$said")
+  unchanged
+  verdict
+fi
+
+# 5: what the script cannot work from is refused: exit 2, a usage line, nothing
+#    changed (Req 3.20)
+NAME="refusals (no argument, no go.mod, no go line): exit 2, a usage line, nothing changed"
+problems=()
+refused() { # <label> [argument]
+  local label="$1: "; shift
+  run_sync "$@"
+  [ "$rc" -eq 2 ] || problems+=("${label}exit $rc, expected 2")
+  grep -qi '^usage: .*sync-go-version\.sh <module-dir>' <<<"$err" \
+    || problems+=("${label}stderr, expected a usage line, actual '$err'; stdout '$out'")
+  unchanged "$label"
+}
+fresh
+commit_tree
+refused "no argument"
+refused "a directory without go.mod" triage
+fresh
+sed -i '/^go /d' "$SB/test/go.mod"
+commit_tree
+refused "a go.mod without a go line" test
+verdict
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
