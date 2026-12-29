@@ -7,8 +7,11 @@
 # directory that is removed at the end.
 #
 # The file's address comes from the tool's install script (--url), so an
-# address has one home. A file or a statement that cannot be read after the
-# retries of read_origin exits 2.
+# address has one home.
+#
+# Exit 0: the file agrees with the statement. Exit 1: it does not (Req 7.33).
+# Exit 2: the file or the statement could not be read after the retries of
+# read_origin, or the statement holds no entry for the file (Req 7.34).
 set -euo pipefail
 
 # The publishers, one row per tool: the tool, the script that installs it, the
@@ -42,17 +45,23 @@ if ! read_origin "$url" --max-time 300 > "$work/file"; then
   err "$(cat "$work/file")"
   exit 2
 fi
-if ! stated=$(read_origin "$statement_url"); then
-  err "$stated"
-  exit 2
-fi
 
+# The lines about the file come first: they hold whatever the statement says.
 got=$(sha256sum "$work/file" | cut -d' ' -f1)
-# sha256sum(1) format, matched on the whole file name.
-published=$(awk -v a="$asset" '$2 == a || $2 == "*" a { print $1; exit }' <<<"$stated")
-
 printf '%s\n' "$url"
 printf 'sha256 %s\n' "$got"
+
+unread() {
+  printf 'published checksum: not read: %s\n' "$1"
+  exit 2
+}
+if ! stated=$(read_origin "$statement_url"); then
+  unread "$stated"
+fi
+# sha256sum(1) format, matched on the whole file name.
+published=$(awk -v a="$asset" '$2 == a || $2 == "*" a { print $1; exit }' <<<"$stated")
+[ -n "$published" ] || unread "$statement_url holds no entry for $asset"
+
 printf 'published %s at %s\n' "$published" "$statement_url"
 echo "the statement comes from the same origin as the file: it shows a whole download, not who published it"
 
