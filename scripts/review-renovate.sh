@@ -8,12 +8,15 @@
 # The verdict file: {"verdict": "approve" or "not-admitted", "head": "<commit>",
 # "reasons": [{"file", "line", "reason"}]}.
 #
-# Built so far: the verdict "approve" for the pull request's head commit writes
-# one review on that commit, or none when the approval already stands there
-# (Req 3.18). Every other case ends without a write, exit 2.
+# Built so far: "approve" for the pull request's head commit writes one review on
+# that commit, or none when the approval already stands there (Req 3.18). A head
+# that is not the verdict's commit gets no write, exit 2. "not-admitted" prints
+# every reason and dismisses each standing approval by APPROVE_LOGIN, on any
+# commit; a person's approval is left alone (Req 3.19). A refused write or a
+# verdict file that cannot be read ends with exit 2.
 #
 # The token goes to curl on stdin (-H @-), never as an argument. A read is tried
-# again as definition-lib.sh sets it; the write is sent once, because a second
+# again as definition-lib.sh sets it; a write is sent once, because a second
 # POST could write a second review.
 set -uo pipefail
 
@@ -26,8 +29,9 @@ die() { printf '::error::review-renovate: %s\n' "$1" >&2; exit 2; }
 [ $# -eq 3 ] || die "usage: review-renovate.sh <owner/repo> <number> <verdict file>"
 REPO="$1" NUMBER="$2" VERDICT="$3"
 [ -n "${APPROVE_TOKEN:-}" ] && [ -n "${APPROVE_LOGIN:-}" ] || die "APPROVE_TOKEN or APPROVE_LOGIN is unset or empty"
-head=$(jq -er 'select(.verdict == "approve") | .head | strings' "$VERDICT") \
-  || die "$VERDICT: no verdict \"approve\" with a head commit"
+bad="$VERDICT: no verdict \"approve\" or \"not-admitted\" with a head commit"
+verdict=$(jq -er '.verdict | select(. == "approve" or . == "not-admitted")' "$VERDICT") || die "$bad"
+head=$(jq -er '.head | strings' "$VERDICT") || die "$bad"
 
 WORK=$(mktemp -d) || die "a temporary directory could not be created"
 trap 'rm -rf "$WORK"' EXIT
@@ -55,23 +59,47 @@ read_github() { # <url> -> the answer in $WORK/body, or exit 2
   done
 }
 
-read_github "$API"
-now=$(jq -er '.head.sha' "$WORK/body") || die "$API: no head commit in the answer"
-[ "$now" = "$head" ] || die "pull request ${NUMBER}: the head is ${now}, the verdict is for ${head}"
+# An approval too few does no harm, so "not-admitted" holds for any head.
+if [ "$verdict" = approve ]; then
+  read_github "$API"
+  now=$(jq -er '.head.sha' "$WORK/body") || die "$API: no head commit in the answer"
+  [ "$now" = "$head" ] || die "pull request ${NUMBER}: the head is ${now}, the verdict is for ${head}"
+fi
 
-page=1
+# Every page is read before anything is written: the standing approvals of
+# APPROVE_LOGIN, one "<id> <commit>" a line.
+page=1 own=""
 while :; do
   read_github "$API/reviews?per_page=100&page=${page}"
   count=$(jq -er 'arrays | length' "$WORK/body") || die "$API/reviews: the answer is no list"
-  if jq -e --arg l "$APPROVE_LOGIN" --arg h "$head" \
-      'any(.[]; .user.login == $l and .state == "APPROVED" and .commit_id == $h)' "$WORK/body" >/dev/null; then
-    echo "review-renovate: pull request ${NUMBER} is already approved on ${head}"
-    exit 0
-  fi
+  own+=$(jq -r --arg l "$APPROVE_LOGIN" \
+    '.[] | select(.user.login == $l and .state == "APPROVED") | "\(.id) \(.commit_id)"' "$WORK/body")$'\n'
   [ "$count" -eq 100 ] || break
   page=$((page + 1))
 done
 
-code=$(github "$API/reviews" -X POST -d "$(jq -cn --arg h "$head" '{event: "APPROVE", commit_id: $h}')") \
-  && [ "$code" = 200 ] || die "pull request ${NUMBER}: the review was not written: HTTP ${code}"
-echo "review-renovate: pull request ${NUMBER} approved on ${head}"
+if [ "$verdict" = approve ]; then
+  if grep -q " ${head}\$" <<<"$own"; then
+    echo "review-renovate: pull request ${NUMBER} is already approved on ${head}"
+    exit 0
+  fi
+  code=$(github "$API/reviews" -X POST -d "$(jq -cn --arg h "$head" '{event: "APPROVE", commit_id: $h}')") \
+    && [ "$code" = 200 ] || die "pull request ${NUMBER}: the review was not written: HTTP ${code}"
+  echo "review-renovate: pull request ${NUMBER} approved on ${head}"
+  exit 0
+fi
+
+jq -r '.reasons[] | "review-renovate: not admitted: \(.file) line \(.line): \(.reason)"' "$VERDICT" \
+  || die "$VERDICT: the reasons cannot be read"
+message=$(jq -c '{message: (.reasons[0] | "not admitted: \(.file) line \(.line): \(.reason)")}' "$VERDICT")
+failed=0
+while read -r id _; do
+  [ -n "$id" ] || continue
+  if code=$(github "$API/reviews/${id}/dismissals" -X PUT -d "$message") && [ "$code" = 200 ]; then
+    echo "review-renovate: pull request ${NUMBER}: approval ${id} dismissed"
+  else
+    printf '::error::review-renovate: pull request %s: approval %s still stands: HTTP %s\n' "$NUMBER" "$id" "$code" >&2
+    failed=2
+  fi
+done <<<"$own"
+exit "$failed"
