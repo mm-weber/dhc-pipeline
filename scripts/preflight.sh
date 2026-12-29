@@ -447,6 +447,10 @@
 # before `check-governance.sh` is started, in this order, and the first state
 # that holds ends the run:
 #
+# - Python's `yaml` module (PyYAML) is not there for `python3`: the policy
+#   file cannot be read without it. Only the module's own absence is this
+#   state; any other error while it is imported is an error of the command's
+#   own (below).
 # - The arguments are not one or two: the usage line.
 # - The name is no `<owner>/<repository>`: exactly one slash, both parts of
 #   the letters a to z in either case, digits, `.`, `_` and `-`, neither
@@ -490,6 +494,9 @@
 #
 # (each is one line, wrapped here)
 #
+#   preflight: Python's yaml module (PyYAML) is not installed for python3, and
+#   the policy file cannot be read without it; install it, for example with
+#   pip install pyyaml
 #   preflight: usage: preflight.sh <owner>/<repository> [root]
 #   preflight: 'acme/my cat' is no <owner>/<repository>
 #   preflight: DHC_GOVERNANCE_MAX_WAIT is 'soon', which is no whole number of
@@ -523,7 +530,7 @@
 # lines, Python itself ends the run, with its `BrokenPipeError` message and
 # the result 120 (one line, wrapped here):
 #
-#   preflight: stopped by an error of its own (ValueError, line 171 of its
+#   preflight: stopped by an error of its own (ValueError, line 170 of its
 #   Python part); its text is withheld, since it could hold the token, and no
 #   line above is a verdict
 #
@@ -611,7 +618,6 @@ def last_resort(kind, error, trace):
     os._exit(3)
 
 sys.excepthook = last_resort
-import yaml
 
 # The address, the bound, the repository the command sits in and the
 # command's arguments as given; whether the command can start with them is
@@ -957,6 +963,16 @@ def ruleset_in(file):
 # Whether the command can start, judged before anything is sent and before
 # check-governance.sh is started, in this order: the arguments, the name, the
 # bound, the address, the policy file, both switches, the committed rulesets.
+# Before them all: the module the policy file is read with. Only its own
+# absence is a state of its own; any other error while it is imported is
+# the last resort's.
+try:
+    import yaml
+except ModuleNotFoundError as absent:
+    if absent.name != "yaml":
+        raise
+    cannot_start("Python's yaml module (PyYAML) is not installed for python3, and the policy file cannot be read "
+                 "without it; install it, for example with pip install pyyaml")
 if len(arguments) not in (1, 2):
     cannot_start("usage: preflight.sh <owner>/<repository> [root]")
 repo = arguments[0]

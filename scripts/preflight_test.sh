@@ -3662,5 +3662,76 @@ expect_no_text "$RUN: standard error holds no line of an error of its own" err '
 [ "${LEFT:-1}" = 0 ] && pass "$CASE: $RUN: no process of the run was left behind" \
   || fail "$CASE: $RUN: no process of the run was left behind" "the launcher says (state, result, processes left): ${GOT:-(nothing)}; it killed what was left"
 
+# 61: Python's yaml module is not there. The command reads the policy file
+# with PyYAML, and a person's own machine may lack it. That is a state in
+# which the command cannot start, with a line of its own as in case 45: one
+# line on standard error, nothing on standard output, no request, the
+# result 3. The line names the module, which the line of case 60 withholds:
+#   preflight: Python's yaml module (PyYAML) is not installed for python3,
+#   and the policy file cannot be read without it; install it, for example
+#   with pip install pyyaml
+# (one line). Only the module's absence is this state; any other error
+# while it is imported stays the error of case 60.
+#   Run 1, the module absent. A stand-in for python3 stands first on PATH:
+#   the real one started with `-S`, so without its site-packages and with
+#   the standard library alone, which is what a machine without PyYAML has.
+#   The import then fails by Python's own search and in Python's own words;
+#   nothing imitates the error. The case asks that python3 first and stops
+#   the suite unless it answers `No module named 'yaml'`.
+#   Run 2, a guard: a yaml module that is there and fails otherwise. A
+#   directory put first on PYTHONPATH holds a `yaml.py` that raises a
+#   RuntimeError with a made-up text. Wanted is the line of case 60 with
+#   that kind, the text nowhere, the result 3.
+#   Both runs go through a copy of the command beside two stand-in scripts,
+#   written in sh, which need no Python: each only notes that it was
+#   started. The command stops where it imports the module, before it runs
+#   either, and the case holds that neither was started.
+NO_YAML="$SB/no-yaml"
+mkdir -p "$NO_YAML/bin" "$NO_YAML/broken"
+cp "$PREFLIGHT" "$NO_YAML/" || die "case 61: the copy of the command could not be laid out"
+for SCRIPT in check-governance.sh release-policy.sh; do
+  cat > "$NO_YAML/$SCRIPT" <<SH
+#!/bin/sh
+# The stand-in: it needs no Python, notes that it was started and gives
+# nothing.
+echo "$SCRIPT" >> "$NO_YAML/started"
+exit 1
+SH
+  chmod +x "$NO_YAML/$SCRIPT"
+done
+REAL_PYTHON=$(type -P python3) || die "case 61: no python3 on PATH"
+cat > "$NO_YAML/bin/python3" <<SH
+#!/bin/sh
+# The stand-in for python3 of the run without the yaml module: the real one
+# without its site-packages, so with the standard library alone.
+exec "$REAL_PYTHON" -S "\$@"
+SH
+chmod +x "$NO_YAML/bin/python3"
+echo 'raise RuntimeError("boom-made-up")' > "$NO_YAML/broken/yaml.py"
+expect_scripts_unstarted() { # run: neither stand-in script beside the copy of the command was started since the note was last emptied
+  [ ! -s "$NO_YAML/started" ] && pass "$CASE: $1: no script beside the copy was started" \
+    || fail "$CASE: $1: no script beside the copy was started" "started, a line each:" "$(cat "$NO_YAML/started")"
+}
+begin "61 Python's yaml module is not there"
+GOT=$(env PATH="$NO_YAML/bin:$PATH" python3 -c '
+try:
+    import yaml
+    print("it finds one")
+except ModuleNotFoundError as e:
+    print(e)' 2>&1)
+[ "$GOT" = "No module named 'yaml'" ] || die "case 61: python3 without its site-packages does not answer that it has no yaml module, so the run would not stand for its absence: $GOT"
+CMD="$NO_YAML/preflight.sh"
+RUN="the module absent"
+: > "$NO_YAML/started"
+run PATH="$NO_YAML/bin:$PATH"
+expect_no_start "$RUN" "preflight: Python's yaml module (PyYAML) is not installed for python3, and the policy file cannot be read without it; install it, for example with pip install pyyaml"
+expect_scripts_unstarted "$RUN"
+RUN="a yaml module that fails otherwise while it is imported"
+: > "$NO_YAML/started"
+run PYTHONPATH="$NO_YAML/broken${PYTHONPATH:+:$PYTHONPATH}"
+expect_stopped "$RUN" RuntimeError 'boom-made-up'
+expect_scripts_unstarted "$RUN"
+CMD=$PREFLIGHT
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
