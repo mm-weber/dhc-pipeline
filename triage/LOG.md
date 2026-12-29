@@ -7969,3 +7969,5 @@ stops the job before any step runs, for example `timeout-minutes`.
 
 **Until the owner adds the check to the live ruleset** (register row M28), a red
 copy does not block a merge, and the daily rescan reports the difference.
+Done the same day at 22:50 UTC, after the merge of #634 (9850bfd6): the live
+ruleset was read afterwards and equals the committed file.
