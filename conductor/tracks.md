@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] one-image_20261229: A catalogue of one image passes every check and suite
+
+**Description:** A new catalogue starts with one image switched on (the owner, 2026-12-28), and an adopter removes the example images. Neither tree passes validation today. Measured on main 0eaa8993: with the other six definitions switched off, the suites of lint-policy-schema and lint-probes and the Renovate rule test fail; with them removed, the suite of lint-pins, the Go test of the probe registry and validate's list of four charts fail too. All 27 repository checks pass on both. The six places are to stop depending on the example images, and a job on each pull request is to run validation's checks and suites on both copies (Req 7.24 to 7.26 new; task group 33). Four open questions put to the owner, each drafted to its recommendation
+**Priority:** medium (no clock; task 12.1, the successor's cut, starts from such a tree)
+**Folder:** [./tracks/one-image_20261229/](./tracks/one-image_20261229/)
+
+---
+
 ### [~] preflight_20261226: What a copy needs outside its files, declared and checked before its first run
 
 **Description:** A copy of this repository needs things GitHub keeps and no file holds: three secrets of the repository, two environments, one secret of an environment, one deploy key, three rulesets and five settings. Today they stand in prose in the manual and in four register rows, nothing holds that prose to the workflows, and a missing one shows when a run fails on it (rescan run 41748083578 of 2026-11-04, 19 minutes in). The secrets and the environments are to be declared in `catalogue-policy.yaml`'s `workflows` map and held to the workflow files by `scripts/lint-workflow-policy.sh`; one command, run on a person's machine before a copy's first push, is to read what GitHub holds and change nothing, with one line per thing: held, missing, or not read with the permission GitHub's answer names (Req 7.21 to 7.23 new, 7.7 and 7.10 amended; task group 32; step 7 of RFC 0003's proposal)

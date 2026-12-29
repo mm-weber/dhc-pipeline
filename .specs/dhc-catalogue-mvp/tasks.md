@@ -757,6 +757,14 @@
   - [ ] 32.3 The preflight command, test-first: one read-only run that says for each declared secret, each declared environment and each setting whether GitHub holds it, fails naming each missing one, and reports a refused read as not read with the permission GitHub's answer names; the manual's "Operator setup" as one numbered list; one run against this repository and one from a scratch copy that declares an environment GitHub does not hold
     - _Requirements: Req 7.21, Req 7.22, Req 7.23, Req 7.11_
 
+- [ ] 33. A catalogue of one image passes every check and suite (the owner's go of 2026-12-29; task 12.1's successor starts with the small Go service switched on alone, the owner's decision of 2026-12-28). On copies of main 0eaa8993 the 27 repository checks pass, and six places in the suites and in `validate.yml` fail because they name an example image or count seven. Conductor track one-image_20261229, three pull requests
+  - [ ] 33.1 The track: its spec and its plan; Req 7.24, 7.25 and 7.26 added with their note; design.md's paragraph and one error-handling row; this group; ledger rows 7.24 to 7.26, awaiting the pull requests below; four open questions put to the owner, each drafted to its recommendation (a check on every pull request; both copies; a probe no chart declares is logged; cases about a shipped example run where it is)
+    - _Requirements: Req 7.24, Req 7.25, Req 7.26_
+  - [ ] 33.2 The six places, each seen failing on a copy first: the suites of `lint-policy-schema.sh`, `lint-probes.sh` and `lint-pins.sh`, `test/renovate/managers.test.mjs`, `TestProbeDeclarations` in `test/e2e`, and the chart step of `validate.yml`
+    - _Requirements: Req 7.24_
+  - [ ] 33.3 `scripts/one-image-copy.sh` and one job of `validate.yml` per copy, test-first; the job a required check; a drill pull request whose suite names an example, never merged
+    - _Requirements: Req 7.25, Req 7.26, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -767,7 +775,7 @@
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.9, 27.1 to 27.4, 30.1 to 30.4 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3, 33.1, 33.2, 33.3 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1, 31.1, 31.2 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -800,6 +808,8 @@ Task group 30 (two texts a program outside reads) adds 6.77 and rewords 6.75 and
 Task group 31 (the positions a new catalogue starts with) adds no criterion and rewords none: 7.7 already has every declared value in the policy file, 2.28 and 9.19 already say what the mode `required` demands and what may be claimed under it, and 9.12 and 9.13 already ask for the portability block and the smoke test whose suites it makes independent of the live gating switch.
 
 Task group 32 (what a copy needs outside its files) adds 7.21, 7.22 and 7.23 and adds a job's secrets and a job's named environment to 7.7 and 7.10; all are specified with its first task and built by tasks 32.2 and 32.3.
+
+Task group 33 (a catalogue of one image) adds 7.24, 7.25 and 7.26 with its first task and rewords none: 1.13 to 1.19 already say what a definition outside the active set means, and the new three hold validation itself to a tree that has one.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
