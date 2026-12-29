@@ -417,6 +417,10 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/definition-lib_test.sh
 
+      - name: sync-go-version unit tests (postUpgradeTask, Req 3.20)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/sync-go-version_test.sh
+
       - name: pin-linter unit tests
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-pins_test.sh

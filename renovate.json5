@@ -632,7 +632,8 @@
     },
     {
       // The go.mod toolchain lines and the workflows' GOTOOLCHAIN move as one
-      // PR, since lint-pins.sh requires them equal (review F30).
+      // PR, since lint-pins.sh requires them equal (review F30). The go line
+      // is another value, moved by the gomod rule above (Req 3.20).
       matchManagers: ["gomod"],
       matchDepTypes: ["toolchain"],
       groupName: "go toolchain",

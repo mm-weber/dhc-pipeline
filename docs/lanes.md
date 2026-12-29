@@ -102,6 +102,7 @@ flowchart TB
     XO["Class is cross-origin-checksum, and the<br/>versions API sha256 equals the sidecar,<br/>per architecture · Req 3.8 · Decision 8"]
     W2["Rebuild the url; rewrite versions, tags,<br/>both checksums; stamp the evidence · Req 3.2, 3.8"]
     NOTASK["No task: tool and CI Python pins<br/>keep their old hash on purpose · Req 7.5;<br/>Actions and every pin outside image/ · review F12"]
+    SYNC["sync-go-version.sh, after a gomod update<br/>the workflows' go-version follows the go line · Req 3.20"]
     PR(["Pull request opened, into the gate"])
     REF1(["Refused by name, nothing written; Renovate still<br/>opens the pull request with its version edit alone,<br/>a failed renovate/artifacts status and an<br/>Artifact update problem comment; validate's<br/>coherence lint (lint-pins.sh) fails it · Req 3.8"])
     REF2(["Refused by name, nothing written; Renovate still<br/>opens the pull request with its version edit alone,<br/>a failed renovate/artifacts status and an<br/>Artifact update problem comment; validate's<br/>coherence lint (lint-pins.sh) fails it · Req 3.8"])
@@ -111,6 +112,7 @@ flowchart TB
     C1 -->|signed-commit| VC --> W1
     W1 --> PR
     K -->|grafana| GRA --> SRV --> XO --> W2 --> PR
+    K -->|a Go module| SYNC --> PR
     K -->|any other pin| NOTASK --> PR
     DEF -.->|the tag does not resolve| REF1
     C1 -.->|none, missing, unknown,<br/>or cross-origin-checksum| REF1
@@ -123,9 +125,10 @@ flowchart TB
 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
-| Which pin moved | `renovate.json5`, the two `postUpgradeTasks` rules: one keyed on the github-tags datasource and files under `image/` (review F12: the github-actions manager resolves every `uses:` through github-tags too, so before the file match an `actions/checkout` bump ran `refresh-definition.sh .github/workflows`, which exits 1, and opened as #441 with a failed renovate/artifacts status), one on the name `grafana/grafana`; both commands allowlisted in `renovate.yml` (`RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS`) | [Renovate managers](user-manual.md#renovate-managers) | Decision 2: the two definition archetypes, compile-from-source and tarball-repackage |
+| Which pin moved | `renovate.json5`, the three `postUpgradeTasks` rules: one keyed on the github-tags datasource and files under `image/` (review F12: the github-actions manager resolves every `uses:` through github-tags too, so before the file match an `actions/checkout` bump ran `refresh-definition.sh .github/workflows`, which exits 1, and opened as #441 with a failed renovate/artifacts status), one on the name `grafana/grafana`, one on the manager `gomod`; all three commands allowlisted in `renovate.yml` (`RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS`) | [Renovate managers](user-manual.md#renovate-managers) | Decision 2: the two definition archetypes, compile-from-source and tarball-repackage |
 | From-source refresh | [`refresh-definition.sh`](../scripts/refresh-definition.sh), inside the Renovate run; its tests: `validate.yml`, step "refresh-definition unit tests (postUpgradeTask, Req 3.2)" | [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.2, 3.8; Decision 8 (b) |
 | Grafana refresh | [`refresh-grafana.sh`](../scripts/refresh-grafana.sh), inside the Renovate run; its tests: `validate.yml`, step "refresh-grafana unit tests (postUpgradeTask, ADR 0002)" | [handling Renovate PRs](user-manual.md#handling-renovate-prs) (with the corner case of a build id no index carries yet, register M11) | Req 3.2, 3.8; ADR 0002 and its amendments of 2026-08-07, 2026-08-11 and 2026-08-25 |
+| Go version sync | [`sync-go-version.sh`](../scripts/sync-go-version.sh), inside the Renovate run after a `gomod` update; its tests: `validate.yml`, step "sync-go-version unit tests (postUpgradeTask, Req 3.20)" | [handling Renovate PRs](user-manual.md#handling-renovate-prs) | Req 3.20: a module's `go` line and the workflow versions held equal to it move in one pull request |
 | No task | the pin-script, Python and workflow-pin managers in `renovate.json5` | [handling Renovate PRs](user-manual.md#handling-renovate-prs): completing a tool-pin bump (register M1) | Req 7.5: a checksum that updates itself verifies nothing |
 
 ### Merged by a machine, or by the owner

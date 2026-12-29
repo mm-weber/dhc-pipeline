@@ -606,6 +606,11 @@ publish stays complete and verifiable. Reactivation is adding the line back
   postUpgradeTask that refuses still leaves Renovate free to open the PR
   carrying the manager's partial edit, and grafana 13.1.3 (#36) is what that
   costs when nothing checks. Check: `scripts/lint-pins.sh`.
+- A module's `go` line and the workflow `go-version` values held equal to it
+  move in one pull request: after a `gomod` update Renovate runs
+  `scripts/sync-go-version.sh`, which takes the lines from the pin check
+  (Req 3.20). Check: `scripts/lint-pins.sh`;
+  Check: `scripts/sync-go-version_test.sh`.
 - What automerges, exactly (Req 3.5, 3.12): patch and digest updates of a
   compile-from-source upstream, and digest-only updates of the catalogue's own
   image pins under `chart/`, both behind green required checks. Repackage bumps
