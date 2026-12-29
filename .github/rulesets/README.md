@@ -3,11 +3,11 @@
 `main_sec.json` is the intended branch ruleset for `main`, in GitHub's
 export format (Settings, Rules, the ruleset's "Export"), importable the same
 way. It requires the build gate and the e2e gate (with the lint battery, the
-two Go modules, the render and policy gate and `PR body`), one approving
+two Go modules, the one image gate, the render and policy gate and `PR body`), one approving
 review, linear history, signed commits and squash merges.
 
 What the export must keep requiring is declared under `governance:` in
-`catalogue-policy.yaml`: the seven check names (each a job `name:` in a
+`catalogue-policy.yaml`: the eight check names (each a job `name:` in a
 workflow), the seven rule types and, implied, two settings: the strict
 up-to-date one and `dismiss_stale_reviews_on_push`, so that an approval ends
 with the diff it was given for (Req 3.19).

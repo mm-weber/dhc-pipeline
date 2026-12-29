@@ -168,7 +168,7 @@ flowchart TB
     B["build.yml<br/>one build and scan per affected definition<br/>Req 1.14, 6.1 · Decision 5"]
     C["chart.yml<br/>every chart rendered and checked by Kyverno<br/>Req 4.6 · Decision 4"]
     E["e2e.yml<br/>one kind cluster per affected chart<br/>Req 5.2 · Decision 11"]
-    REQ{"All six required checks green?<br/>the three validate jobs, build gate,<br/>render + policy gate, e2e gate · Req 9.8"}
+    REQ{"All eight required checks green?<br/>the three validate jobs, one image gate,<br/>build gate, render + policy gate, e2e gate,<br/>PR body · Req 9.8"}
     OK(["Mergeable once also approved, threads<br/>resolved, commits signed, branch up to date,<br/>CodeQL clean; the merge starts the release"])
     RED(["Blocked; the red check names its cause<br/>Req 7.4"])
     PR --> V & B & C & E
@@ -180,7 +180,7 @@ flowchart TB
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | The four workflows | [`validate.yml`](../.github/workflows/validate.yml), [`build.yml`](../.github/workflows/build.yml), [`chart.yml`](../.github/workflows/chart.yml), [`e2e.yml`](../.github/workflows/e2e.yml), each `on: pull_request` | [the six workflows](user-manual.md#the-six-workflows) | Req 7.2, 7.4 |
-| The required checks | [`.github/rulesets/main_sec.json`](../.github/rulesets/main_sec.json), `required_status_checks`: the job names "yamllint, pin lint, policy tests", "go module (e2e)", "go module (rescan tool)", "build gate", "render + policy gate", "e2e gate" | [branch protection](user-manual.md#branch-protection) | Req 9.8: a matrix leg has a name per image, so only the fan-in jobs can be required. The same ruleset also holds `required_approving_review_count: 1`, `required_review_thread_resolution`, `required_signatures`, `strict_required_status_checks_policy` (up to date with `main`) and `code_scanning` (CodeQL); its bypass for the repository admin role is stated in [SECURITY.md, governance](../SECURITY.md#governance-one-maintainer-the-bypass-kept-in-force) |
+| The required checks | [`.github/rulesets/main_sec.json`](../.github/rulesets/main_sec.json), `required_status_checks`: the job names "yamllint, pin lint, policy tests", "go module (e2e)", "go module (rescan tool)", "one image gate", "build gate", "render + policy gate", "e2e gate", "PR body" | [branch protection](user-manual.md#branch-protection) | Req 9.8: a matrix leg has a name per image, so only the fan-in jobs can be required. The same ruleset also holds `required_approving_review_count: 1`, `required_review_thread_resolution`, `required_signatures`, `strict_required_status_checks_policy` (up to date with `main`) and `code_scanning` (CodeQL); its bypass for the repository admin role is stated in [SECURITY.md, governance](../SECURITY.md#governance-one-maintainer-the-bypass-kept-in-force) |
 
 ### validate: the declared values
 
@@ -247,7 +247,7 @@ flowchart LR
 
 ### validate: conventions and suites
 
-The rest of `validate` reads no policy value. It runs in three jobs, and each is one required check. In the first, a failed step does not stop the steps after it, so one run reports every failure; the job is red all the same (Req 7.17).
+The rest of `validate` reads no policy value. It runs in three jobs, and each is one required check. A fourth job repeats their steps on two copies of the tree that hold one image, and its gate is a required check too. In the first, a failed step does not stop the steps after it, so one run reports every failure; the job is red all the same (Req 7.17).
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 340}}}%%
@@ -269,14 +269,18 @@ flowchart TB
     GO["gofmt, go mod tidy, go vet, go build, go test<br/>for the e2e suite<br/>Req 5.1, 5.5"]
     J3["job: go module (rescan tool)<br/>a required check · Req 9.8"]
     GR["gofmt, go mod tidy, go vet, go test<br/>for the rescan tool<br/>task 7.2"]
-    GREEN(["Three required checks green"])
+    J4["job: one image, once per copy: the other<br/>images switched off, the other images removed;<br/>one image gate is the required check · Req 7.25"]
+    OI["The steps of the three jobs, read from<br/>validate.yml, run on the copy;<br/>each failing step named with its copy<br/>Req 7.24, 7.26"]
+    GREEN(["Four required checks green"])
     FAIL(["The job fails, the step naming the<br/>file, line or convention · Req 7.4"])
     PR --> J1 --> Y --> CP --> PL --> AC --> KT --> VX --> RC --> TM --> SL --> UT --> RN --> GREEN
     PR --> J2 --> GO --> GREEN
     PR --> J3 --> GR --> GREEN
+    PR --> J4 --> OI --> GREEN
     J1 -.->|any step fails| FAIL
     J2 -.->|any step fails| FAIL
     J3 -.->|any step fails| FAIL
+    J4 -.->|any step fails| FAIL
 ```
 
 The boxes group the job's steps by subject; in the workflow they run in a slightly different order, the declared-value checks above among them.
@@ -297,6 +301,7 @@ The boxes group the job's steps by subject; in the workflow they run in a slight
 | Renovate fixtures | `validate.yml`, step "renovate config + manager fixtures" | [Renovate managers](user-manual.md#renovate-managers) | Req 3.2; Decision 2 |
 | Go module, e2e | `validate.yml`, job "go module (e2e)": steps "gofmt", "go.mod and go.sum are what go mod tidy would write", "go vet", "go build (compiles suite + helpers)", "helper unit tests" | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 5.1; Req 5.5 and 5.8 through `TestProbeDeclarations`, every declared probe registered |
 | Go module, rescan tool | `validate.yml`, job "go module (rescan tool)": steps "rescan tool gofmt", "rescan tool go.mod is what go mod tidy would write", "rescan tool go vet", "rescan tool go test", "hand-written Go advisories name functions their modules have (Req 6.69)" | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Task 7.2: the reporter the daily rescan drives to open issues; its own job because each job runs one `GOTOOLCHAIN` (review F30) |
+| One image | `validate.yml`, job "one image", once per copy, then job "one image gate"; [`one-image-copy.sh`](../scripts/one-image-copy.sh) writes the copy, [`one-image-checks.sh`](../scripts/one-image-checks.sh) runs the steps of the three jobs on it | [validate, the lint battery](user-manual.md#validate--the-lint-battery) | Req 7.24 to 7.26: a new catalogue starts with one image switched on, and an adopter removes the examples; a suite that names an example fails here and not at the adopter's. The step that compares with a base is left out, by name |
 
 ### build: which definitions
 
@@ -1098,7 +1103,7 @@ The two reads do not depend on each other: a failed or disabled first read does 
 | Step | Runs in | Explained in | Rests on |
 |---|---|---|---|
 | The trigger | [`rescan.yml`](../.github/workflows/rescan.yml), step "posture invariants (Req 9.3, 9.7, 9.9)", `if: always()` | [the daily rescan and triage](#the-daily-rescan-and-triage) | Decision 6, the D1 correction: placed last so it never starves the issues and status |
-| The committed export | [`.github/rulesets/main_sec.json`](../.github/rulesets/main_sec.json), GitHub's own export format; held to the `governance:` declaration of [`catalogue-policy.yaml`](../catalogue-policy.yaml) (the seven required checks, each a job name in a workflow, the seven rule types, the strict up-to-date setting and `dismiss_stale_reviews_on_push`) by [`validate.yml`](../.github/workflows/validate.yml), step "ruleset export keeps the declared gates (Req 9.8)", [`lint-governance-policy.sh`](../scripts/lint-governance-policy.sh); this step's daily comparison keeps the live ruleset equal to the export. Example: deleting `build gate` from `main_sec.json` turns validate red with `main_sec.json does not require "build gate"` | [branch protection](user-manual.md#branch-protection) | Req 9.8; Decision 10; finding F32 |
+| The committed export | [`.github/rulesets/main_sec.json`](../.github/rulesets/main_sec.json), GitHub's own export format; held to the `governance:` declaration of [`catalogue-policy.yaml`](../catalogue-policy.yaml) (the eight required checks, each a job name in a workflow, the seven rule types, the strict up-to-date setting and `dismiss_stale_reviews_on_push`) by [`validate.yml`](../.github/workflows/validate.yml), step "ruleset export keeps the declared gates (Req 9.8)", [`lint-governance-policy.sh`](../scripts/lint-governance-policy.sh); this step's daily comparison keeps the live ruleset equal to the export. Example: deleting `build gate` from `main_sec.json` turns validate red with `main_sec.json does not require "build gate"` | [branch protection](user-manual.md#branch-protection) | Req 9.8; Decision 10; finding F32 |
 | Private reporting | the same step; [`check-governance.sh`](../scripts/check-governance.sh), the read of `private-vulnerability-reporting` | [SECURITY.md, reporting a vulnerability](../SECURITY.md#reporting-a-vulnerability) | Req 9.2, 9.3; Decision 10 |
 | Live rulesets and the comparison | the same step and script, the reads of `rulesets` and of each matched ruleset by id; its tests: [`validate.yml`](../.github/workflows/validate.yml), step "check-governance unit tests (Req 9.3, 9.9)" | [branch protection](user-manual.md#branch-protection), [SECURITY.md, governance](../SECURITY.md#governance-one-maintainer-the-bypass-kept-in-force) | Req 9.9; Decision 10: bypass actors are carried by the export and stated in SECURITY.md instead |
 | The rate-limit wait | the same script, `DHC_GOVERNANCE_MAX_WAIT` (3900 seconds by default) | [branch protection](user-manual.md#branch-protection) | Req 9.9 says "through anonymous reads", so the token is not used as a fallback; on such a day the rescan can take about an hour longer |
