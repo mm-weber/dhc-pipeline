@@ -191,6 +191,78 @@ assert_eq "stated nothing: the address, the sha256 and that it is not verified" 
 assert_eq "stated nothing: no line to record on stdout" "$(grep 'HELM_SHA256=' <<<"$OUT")" ""
 assert_eq "stated nothing: only the file was fetched" "$(sort -u "$SB/calls")" "$HELM_URL"
 
+# --- 5: the publisher's signature holds (Req 7.32) ---------------------------
+# The person also gets who signed the file and who vouches for that identity.
+# The stand-in for cosign accepts one call alone: verify-blob with that signer,
+# that issuer, and the served certificate, signature and file, byte for byte.
+# It writes each call and its answer to $SB/cosign-calls.
+
+COSIGN_URL="https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64"
+COSIGN_STATEMENT="${COSIGN_URL%/*}/cosign_checksums.txt"
+COSIGN_SIGNER="keyless@projectsigstore.iam.gserviceaccount.com"
+COSIGN_ISSUER="https://accounts.google.com"
+stand_in_cosign() { # after setup: the verifier comes first on PATH
+  : > "$SB/cosign-calls"
+  cat > "$SB/bin/cosign" <<COSIGN
+#!/usr/bin/env bash
+signer="$COSIGN_SIGNER" issuer="$COSIGN_ISSUER"
+served="$SB/origin/${COSIGN_URL#*://}" calls="$SB/cosign-calls"
+COSIGN
+  cat >> "$SB/bin/cosign" <<'COSIGN'
+set -u
+printf '%s\n' "$*" >> "$calls"
+refuse() { echo "refused: $1" >> "$calls"; echo "Error: $1" >&2; exit 1; }
+[ "${1:-}" = verify-blob ] || refuse "not verify-blob"
+file="${!#}" identity="" vouched="" certificate="" signature=""
+shift
+while [ $# -gt 1 ]; do
+  option="$1"
+  case "$option" in # --option=value and --option value are the same to cosign
+    --certificate-identity=* | --certificate-oidc-issuer=* | --certificate=* | --signature=*)
+      value="${option#*=}"; option="${option%%=*}" ;;
+    --certificate-identity | --certificate-oidc-issuer | --certificate | --signature)
+      value="$2"; shift ;;
+    --insecure-*) refuse "$option skips a part of the check" ;;
+  esac
+  case "$option" in
+    --certificate-identity) identity="$value" ;;
+    --certificate-oidc-issuer) vouched="$value" ;;
+    --certificate) certificate="$value" ;;
+    --signature) signature="$value" ;;
+  esac
+  shift
+done
+[ "$identity" = "$signer" ] || refuse "expected identity $signer, got '$identity'"
+[ "$vouched" = "$issuer" ] || refuse "expected issuer $issuer, got '$vouched'"
+cmp -s "$certificate" "$served-keyless.pem" || refuse "not the served certificate: '$certificate'"
+cmp -s "$signature" "$served-keyless.sig" || refuse "not the served signature: '$signature'"
+cmp -s "$file" "$served" || refuse "not the served file: '$file'"
+echo accepted >> "$calls"
+echo "Verified OK" >&2
+COSIGN
+  chmod +x "$SB/bin/cosign"
+}
+
+setup
+stand_in_cosign
+serve "$COSIGN_URL" "cosign 2.6.6 (test fixture)"
+serve "$COSIGN_URL-keyless.pem" "certificate (test fixture)"
+serve "$COSIGN_URL-keyless.sig" "signature (test fixture)"
+X=$(served_sha256 "$COSIGN_URL")
+Y=$(sha256sum <<<"another file" | cut -d' ' -f1)
+serve "$COSIGN_STATEMENT" "$(printf '%s\n' "$Y  cosign-linux-amd64-keyless.pem" \
+  "$Y  cosign-linux-amd64-keyless.sig" "$X  cosign-linux-amd64" "$Y  cosign-linux-arm64")"
+run cosign 2.6.6
+
+assert_eq "signed: exit code" "$RC" 0
+name="signed: after the published line, one says the signature holds, who signed and who vouches for it"
+after_published=$(awk -v p="published $X at $COSIGN_STATEMENT" 'seen; $0 == p { seen = 1 }' <<<"$OUT")
+signed=$(grep 'signature holds' <<<"$after_published")
+if [[ "$signed" == *"$COSIGN_SIGNER"* && "$signed" == *"$COSIGN_ISSUER"* ]]; then pass "$name"
+else fail "$name" "got '$signed', expected 'signature holds' with $COSIGN_SIGNER and $COSIGN_ISSUER, after 'published $X at $COSIGN_STATEMENT'" "$(printf '%s\n' "stdout: $OUT" "stderr: $ERR" "cosign calls: $(cat "$SB/cosign-calls")")"; fi
+assert_eq "signed: the verifier accepted the file" "$(tail -n 1 "$SB/cosign-calls")" "accepted"
+assert_eq "signed: the last line is the one to record" "$(tail -n 1 <<<"$OUT")" "COSIGN_SHA256=\"$X\""
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-pin tests passed"; else echo "$FAILURES failing assertion(s)"; fi
 exit $((FAILURES > 0))
