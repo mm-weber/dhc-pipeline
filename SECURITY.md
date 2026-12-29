@@ -177,14 +177,14 @@ verifies.
 
 ## Governance: one maintainer, the bypass kept in force
 
-One maintainer. The ruleset on `main` requires seven status checks (the lint
+One maintainer. The ruleset on `main` requires eight status checks (the lint
 battery `yamllint, pin lint, policy tests`, `go module (e2e)`,
-`go module (rescan tool)`, `render + policy gate`, `build gate`,
-`e2e gate` and `PR body`) and one approving review, and grants the
+`go module (rescan tool)`, `one image gate`, `render + policy gate`,
+`build gate`, `e2e gate` and `PR body`) and one approving review, and grants the
 repository administrator an always-on bypass (measured 2026-09-07, when the
 two Go modules were one check and `PR body` did not exist; the Go check split
 in two on 2026-12-03, review F30, and `PR body` was added the same day,
-review F28). Every merge is therefore a
+review F28; `one image gate` was added with task 33.3). Every merge is therefore a
 recorded bypass of the one-review rule. The bypass is kept deliberately: with
 one person, a review nobody else can give would be theatre, and a protected
 release environment with required reviewers would put a human approval point
