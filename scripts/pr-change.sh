@@ -6,7 +6,35 @@
 # "<status> <old mode> <new mode> <path>", then its removed and added lines in
 # order, without line numbers and context, so a rebase that changes nothing
 # leaves the record as it was.
+#
+# pr-change.sh --compare <record file> <record file>
+#
+# Compares two such records file by file, header included (Req 7.29). Equal
+# records print nothing and exit 0. Each file whose record differs, or that
+# stands in one record only, is named on a line of its own, and the exit is 1.
+# A record file that cannot be read exits 2.
 set -euo pipefail
+
+if [ "${1-}" = --compare ]; then
+  one=$(cat -- "${2-}") || exit 2
+  two=$(cat -- "${3-}") || exit 2
+  # A line that begins with neither - nor + is the header of the next file.
+  awk '
+    /^$/ { next }
+    !/^[-+]/ {
+      path = $0
+      sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", path)
+      if (!(path in seen)) { seen[path]; paths[++n] = path }
+    }
+    { side = FILENAME == ARGV[1]; record[side, path] = record[side, path] $0 "\n" }
+    END {
+      for (i = 1; i <= n; i++)
+        if (record[0, paths[i]] != record[1, paths[i]]) { print paths[i]; differs = 1 }
+      exit differs
+    }
+  ' <(printf '%s\n' "$one") <(printf '%s\n' "$two")
+  exit
+fi
 
 base=${1:?usage: pr-change.sh <base ref> <head ref>}
 head=${2:?usage: pr-change.sh <base ref> <head ref>}
