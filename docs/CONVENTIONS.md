@@ -1044,6 +1044,14 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   update type, a vulnerability fix included; and a body the pinned Renovate
   cut for GitHub's size limit passes it too, so a later Renovate that words
   its note differently fails in the pull request that bumps it).
+- A pull request's own change is, for the commits between the merge base with
+  the default branch and the head, each file's status (added, deleted,
+  modified), old and new mode, and removed and added lines in order without
+  line numbers and context (a binary file has its blob ids instead; a rename
+  is one deletion and one addition) (Req 7.29). Two changes are equal when the
+  sets of files are equal and each file's record is equal. No command uses
+  `scripts/pr-change.sh` yet: the merge command (Req 7.29, task 34.16) will.
+  Check: `scripts/pr-change.sh`.
 - Green checks required: the `main_sec` ruleset requires them before merge.
   No pull request check reads the ruleset, so a pull request never fails on
   this rule: the daily rescan detects drift, comparing the ruleset's required
