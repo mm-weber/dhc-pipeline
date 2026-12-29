@@ -3522,5 +3522,145 @@ expect_rc "no token at all: result 2" 2
 run GITHUB_TOKEN="73916 04825"
 expect_output_of "a good GH_TOKEN beside a GITHUB_TOKEN that cannot be sent: the base state's output, result 0" "$BASE_OUT" 0
 
+# 60: an error the command did not foresee. A Python error that is caught
+# nowhere must not end the run with a traceback and the result 1: the
+# result 1 says that something is missing, and the text of an error can
+# hold the token or the credentials of a proxy. The run ends with one line
+# on standard error,
+#   preflight: stopped by an error of its own (<the error's kind>, line <n>
+#   of its Python part); its text is withheld, since it could hold the
+#   token, and no line above is a verdict
+# (one line), with no traceback, the error's text nowhere, and the result
+# 3. Lines printed before the error stay printed, and no closing line
+# follows them. The line number is held as a whole number, whichever it is.
+#   Run 1, a proxy setting urllib cannot use: `https_proxy` is
+#   `http:/u:pw-made-up@127.0.0.1:1`, one slash and a made-up password, and
+#   the address is `https://127.0.0.1:1`. urllib raises a ValueError whose
+#   text holds the setting, at the first read, before a line is printed.
+#   Nothing of this run can leave this machine: the address asked and the
+#   proxy named are both 127.0.0.1, port 1, where nothing listens, whatever
+#   urllib makes of the setting, and the run goes through the copy of case
+#   45 beside the stand-in check-governance.sh, which sends nothing.
+#   Run 2, an environment's name that is one half of a surrogate pair,
+#   declared so (the YAML escape `\ud83d`) and held so by GitHub's list (the
+#   same escape in the answer's JSON): the name cannot be encoded for the
+#   path of a read, a UnicodeEncodeError where the path is built. Six lines
+#   are printed by then: the base run's lines down to that environment's,
+#   and its own, the name printed as `?`. They stay, and nothing follows.
+#   Run 3, a guard: an interrupt by the person stays an interrupt. The
+#   first read is answered once with a 429 that says to retry after 30
+#   seconds, so the command calls `sleep`; a stand-in for sleep notes the
+#   call and waits. A launcher starts the command in a session of its own,
+#   hearing SIGINT as a person's shell starts it, sends SIGINT to every
+#   process of that session once the note is there, as Ctrl-C does, and
+#   waits for the end. Wanted: the run ends by the signal or with the result
+#   130, not 3, and without the line of an error of its own. Whatever
+#   happens, the launcher ends by killing what is left of that session, and
+#   the case holds that nothing was left before it did.
+expect_stopped() { # run kind text: the last run was stopped by an error of that kind and said so: standard error is the one line, with the kind and a line number; it holds no traceback; no line of either stream matches the extended regular expression, which is the error's text; the result is 3; four assertions
+  local said="preflight: stopped by an error of its own \\($2, line [0-9]+ of its Python part\\); its text is withheld, since it could hold the token, and no line above is a verdict" found
+  [ "$(wc -l < "$SB/stderr")" -eq 1 ] && grep -qxE -- "$said" "$SB/stderr" \
+    && pass "$CASE: $1: standard error is the one line that says so, with the error's kind and a line number" \
+    || fail "$CASE: $1: standard error is the one line that says so, with the error's kind and a line number" "wanted as its one line, <n> a whole number:" "preflight: stopped by an error of its own ($2, line <n> of its Python part); its text is withheld, since it could hold the token, and no line above is a verdict" "standard error:" "${ERR:-(nothing)}"
+  expect_no_text "$1: no traceback on standard error" err 'Traceback'
+  found=$(grep -hE -- "$3" "$SB/stdout" "$SB/stderr")
+  [ -z "$found" ] && pass "$CASE: $1: the error's text stands nowhere in the output" \
+    || fail "$CASE: $1: the error's text stands nowhere in the output" "wanted no line that matches: $3" "found:" "$found"
+  expect_rc "$1: result 3" 3
+}
+begin "60 an error the command did not foresee"
+run
+BASE_OUT=$OUT
+[ -x "$SB/unstarted/preflight.sh" ] && [ -x "$SB/unstarted/check-governance.sh" ] || die "case 60: the copy of case 45 beside the stand-in check-governance.sh is not there"
+RUN="a proxy setting urllib cannot use"
+BAD_PROXY="http:/u:pw-made-up@127.0.0.1:1"
+CMD="$SB/unstarted/preflight.sh"
+run DHC_GITHUB_API=https://127.0.0.1:1 https_proxy="$BAD_PROXY" HTTPS_PROXY="$BAD_PROXY" no_proxy= NO_PROXY=
+CMD=$PREFLIGHT
+expect_stopped "$RUN" ValueError 'pw-made-up|http:/u|no authority'
+[ -z "$OUT" ] && pass "$CASE: $RUN: standard output is empty: no line stood above and no closing line follows" \
+  || fail "$CASE: $RUN: standard output is empty: no line stood above and no closing line follows" "standard output:" "$OUT"
+RUN="an environment's name that is one half of a surrogate pair"
+base
+sed 's/^        environment: status-data$/        environment: "\\ud83d"/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
+grep -qxF '        environment: "\ud83d"' "$ROOT/catalogue-policy.yaml" || die "case 60: the policy file could not be changed to declare the half of a surrogate pair"
+HELD=$(jq -c '.body' "$SB/github/$(key "repos/acme/cat/environments").anon.json" | sed 's/"name":"status-data"/"name":"\\ud83d"/')
+case "$HELD" in *'"name":"\ud83d"'*) ;; *) die "case 60: the list of environments could not be changed to hold the half of a surrogate pair" ;; esac
+answer_text "repos/acme/cat/environments" anon 200 "$HELD" 'content-type: application/json; charset=utf-8'
+grep -qF '\\ud83d' "$SB/github/$(key "repos/acme/cat/environments").anon.json" || die "case 60: the answer on file does not hold the surrogate as its six characters"
+run
+expect_stopped "$RUN" UnicodeEncodeError 'surrogates not allowed|codec|ud83d'
+ABOVE=$(sed -n '/^ok        environment status-data (/q;p' <<<"$BASE_OUT")
+[ -n "$ABOVE" ] || die "case 60: the base run printed no line above the one of the environment status-data"
+KEPT="$ABOVE"$'\n'"ok        environment ? (rescan.yml job status-data): GitHub holds it"
+[ "$OUT" = "$KEPT" ] && pass "$CASE: $RUN: the lines printed before the error stay, and nothing stands below them" \
+  || fail "$CASE: $RUN: the lines printed before the error stay, and nothing stands below them" "wanted on standard output:" "$KEPT" "standard output:" "${OUT:-(nothing)}"
+expect_no_text "$RUN: no closing line follows" out '^preflight: '
+RUN="an interrupt by the person"
+base
+[ -n "${SLOWED:-}" ] || die "case 60: the made-up body of a 429 of case 39 is not there"
+queue "$SECRETS" token 429 "$SLOWED" 'content-type: application/json; charset=utf-8' 'retry-after: 30'
+REAL_SLEEP=$(type -P sleep) || die "case 60: no sleep on PATH for the stand-in to wait with"
+mkdir -p "$SB/interrupt/bin"
+cat > "$SB/interrupt/bin/sleep" <<SH
+#!/bin/sh
+# The stand-in for sleep of the interrupt run: it notes that it was called
+# and then waits for the interrupt, 30 seconds at most.
+echo "\$*" >> "$SB/interrupt/called"
+exec "$REAL_SLEEP" 30
+SH
+chmod +x "$SB/interrupt/bin/sleep"
+cat > "$SB/interrupt/launch.py" <<'PY'
+import os, signal, subprocess, sys, time
+note, out, err, *command = sys.argv[1:]
+
+def hearing_the_interrupt():
+    # A shell without job control starts what it puts in the background deaf
+    # to SIGINT, and the deafness is inherited; a person's shell does not.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+run = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=open(out, "wb"), stderr=open(err, "wb"),
+                       start_new_session=True, preexec_fn=hearing_the_interrupt)
+state, result, left = "never-waited", "none", 1
+try:
+    for _ in range(100):  # up to ten seconds for the command to reach its wait
+        if os.path.getsize(note) or run.poll() is not None:
+            break
+        time.sleep(0.1)
+    if os.path.getsize(note) and run.poll() is None:
+        try:
+            os.killpg(run.pid, signal.SIGINT)  # what Ctrl-C sends: the signal to every process of the run
+            result = run.wait(timeout=10)
+            state = "interrupted"
+        except ProcessLookupError:
+            state = "gone-before-the-interrupt"
+        except subprocess.TimeoutExpired:
+            state = "not-ended"
+    for _ in range(20):  # up to two seconds for the rest of the session to be gone
+        try:
+            os.killpg(run.pid, 0)
+        except ProcessLookupError:
+            left = 0
+            break
+        time.sleep(0.1)
+finally:
+    try:
+        os.killpg(run.pid, signal.SIGKILL)  # whatever is left of the run, in every case
+    except ProcessLookupError:
+        pass
+    run.wait()
+print(state, result, left)
+PY
+: > "$SB/interrupt/called"; : > "$LOG"
+GOT=$(env GH_TOKEN="$TOKEN" PATH="$SB/interrupt/bin:$PATH" python3 "$SB/interrupt/launch.py" "$SB/interrupt/called" "$SB/stdout" "$SB/stderr" "$PREFLIGHT" "${ARGS[@]}" 2>&1)
+OUT=$(cat "$SB/stdout"); ERR=$(cat "$SB/stderr")
+read -r STATE RESULT LEFT <<<"$GOT"
+[ "$STATE" = interrupted ] && { [ "$RESULT" = -2 ] || [ "$RESULT" = 130 ]; } \
+  && pass "$CASE: $RUN: the run ends as interrupted, by the signal or with the result 130, not 3" \
+  || fail "$CASE: $RUN: the run ends as interrupted, by the signal or with the result 130, not 3" "the launcher says (state, result, processes left): ${GOT:-(nothing)}" "sleep was called with: $(cat "$SB/interrupt/called")" "standard error:" "${ERR:-(nothing)}"
+expect_no_text "$RUN: standard error holds no line of an error of its own" err 'stopped by an error of its own'
+[ "${LEFT:-1}" = 0 ] && pass "$CASE: $RUN: no process of the run was left behind" \
+  || fail "$CASE: $RUN: no process of the run was left behind" "the launcher says (state, result, processes left): ${GOT:-(nothing)}; it killed what was left"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

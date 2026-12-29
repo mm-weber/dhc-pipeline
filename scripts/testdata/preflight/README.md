@@ -185,6 +185,15 @@ only header is the content type the description names.
   environment under each of these names, and answers under the other encoded
   names, is shown by no answer on file. The address `https://a..b` of that
   case's last run is no answer either: no request can be built for it.
+- An environment whose name is one half of a surrogate pair: none was
+  measured, and whether GitHub can hold such a name is not known here. Run 2
+  of case 60 of the suite makes it up from the list of environments on
+  file: the entry `status-data` renamed to the JSON escape `\ud83d`, the
+  body given as text so that the escape reaches the command as its six
+  characters. Run 3 of that case answers the read of the repository's
+  secrets once with the made-up 429 of case 39 and a `retry-after` of 30
+  seconds, which was not measured either. The proxy setting and the address
+  of its run 1 are no answers: nothing is sent in that run.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one

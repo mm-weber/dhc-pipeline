@@ -390,8 +390,8 @@
 #             GitHub's answer has not the awaited shape (has_issues is null)
 #
 # The closing line, last: the lines above it counted by their state. A run
-# that a Python error ends (see below, after the results) has no closing
-# line:
+# that an error of the command's own ends (see below, after the results) has
+# no closing line:
 #
 #   preflight: 16 ok, 0 missing, 0 not read
 #
@@ -432,15 +432,12 @@
 # A later spent answer of the same read is judged as the first.
 #
 # Results: 0 when every line is `ok`, 1 when at least one is `missing`, 2
-# when none is `missing` and at least one is `not read`, 3 when the command
-# cannot start (see below). No answer GitHub gives to a read, whatever its
-# status and its shape, no read left without an answer, and nothing the
-# governance script does or leaves as its record ends the run or drops a
-# line: every thing judged from them has its one line. What still ends a run
-# with a Python error and without a closing line: a proxy variable of the
-# environment that is no address, as `https_proxy=http:/x`; and a declared
-# environment whose name holds one half of a surrogate pair, where GitHub's
-# answer holds the same name.
+# when none is `missing` and at least one is `not read`, 3 when there is no
+# verdict: the command could not start, or it stopped on an error of its own
+# (both below). No answer GitHub gives to a read, whatever its status and its
+# shape, no read left without an answer, and nothing the governance script
+# does or leaves as its record ends the run or drops a line: every thing
+# judged from them has its one line.
 #
 # The command cannot start: where it is not told a repository it can ask for,
 # or cannot take from its own files what it would ask about, it gives no
@@ -510,6 +507,26 @@
 #   end, a space or a character outside ASCII), so nothing was sent; give it
 #   as one line of plain characters
 #
+# An error of the command's own. A Python error that is caught nowhere ends
+# the run in one place, the last resort of the whole Python part: one line on
+# standard error with the error's kind, its class name alone, and the line
+# where it arose, counted from the first line of the Python part, the
+# innermost one of that part; the result is 3. No traceback is printed and
+# nothing of the error's text: it could hold the token or what a proxy
+# setting holds. Lines already printed stay printed and no closing line
+# follows, so none of them is a verdict. An interrupt by the person stays an
+# interrupt, ended as Python ends on one. Known ways in: a proxy setting
+# `urllib` cannot use, as `https_proxy=http:/x`, and a declared environment
+# whose name is one half of a surrogate pair where GitHub's answer holds the
+# same name. Where a stream is closed nothing is said on it; and where the
+# reader of standard output is gone before a run without an error writes its
+# lines, Python itself ends the run, with its `BrokenPipeError` message and
+# the result 120 (one line, wrapped here):
+#
+#   preflight: stopped by an error of its own (ValueError, line 171 of its
+#   Python part); its text is withheld, since it could hold the token, and no
+#   line above is a verdict
+#
 # The reads, under `repos/<owner>/<repository>`, each sent once, and once
 # more where the rate limit was waited out: `actions/secrets?per_page=100`,
 # the repository itself (its `default_branch`, `private`, `has_issues` and
@@ -567,7 +584,33 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SITS_IN="$(cd "$(dirname "$0")/.." && pwd)"
 
 python3 - "$API" "$HERE" "$MAX_WAIT" "$SITS_IN" "$@" <<'PY'
-import glob, http.client, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import glob, http.client, json, os, re, subprocess, sys, tempfile, time, traceback, urllib.parse, urllib.request
+
+def last_resort(kind, error, trace):
+    """The one last resort of the whole Python part, for an error that is
+    caught nowhere: one line on standard error with the error's kind and the
+    line of this part where it arose, the innermost one, and the result 3.
+    No traceback and nothing of the error's text: it could hold the token or
+    what a proxy setting holds. The lines printed so far stay printed, and no
+    closing line follows. An interrupt by the person stays an interrupt, as
+    Python ends on one."""
+    if issubclass(kind, KeyboardInterrupt):
+        return sys.__excepthook__(kind, error, trace)
+    here_at = [number for frame, number in traceback.walk_tb(trace) if frame.f_code.co_filename == "<stdin>"]
+    said = (f"preflight: stopped by an error of its own ({kind.__name__}, line {here_at[-1] if here_at else 0} of its "
+            "Python part); its text is withheld, since it could hold the token, and no line above is a verdict\n")
+    # First what standard output still holds, then the line. A stream that is
+    # closed takes nothing, and this function must not fail over it: Python
+    # would print the error it was called for, text and all.
+    for stream, text in ((sys.stdout, ""), (sys.stderr, said)):
+        try:
+            stream.write(text)
+            stream.flush()
+        except Exception:
+            pass
+    os._exit(3)
+
+sys.excepthook = last_resort
 import yaml
 
 # The address, the bound, the repository the command sits in and the
