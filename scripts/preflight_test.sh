@@ -482,6 +482,7 @@ WRITER_LINE="ok        ruleset status-data-writer (.github/rulesets/status-data-
 MAIN_SEC_DETAIL=$(jq -r '.path' "$DATA/ruleset-main_sec.anon.json") # GitHub's own answer for the one ruleset, by its id
 PUBLIC_LINE="ok        public (release.public: true; Req 2.21): the repository is public"
 ISSUES_LINE="ok        issues (Req 6.3: the rescan files each finding as an issue): they are on"
+UNSHOWN="GitHub shows no repository acme/cat without a token, so it is private or the name is wrong" # what a 404 of the repository read or of the environments read means, the reason of the lines that hang on it (cases 24, 42 and 58)
 PAGES="repos/acme/cat/pages"
 PAGE_LINE="ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions"
 ALERTS="repos/acme/cat/vulnerability-alerts"
@@ -1828,9 +1829,10 @@ expect_went_on "$RUN" 1
 # Run 2, the read answered 404, which is what GitHub answers without a token
 # when it shows no such repository: a failed read, never an absence. The
 # body has the shape of the measured 404 on file (pages.anon.json), with
-# this read's documentation address. The five lines say `GitHub answered 404
-# (Not Found)`, and no line says that GitHub holds no environment of this
-# name.
+# this read's documentation address. The five lines say what that 404 means,
+# `GitHub shows no repository acme/cat without a token, so it is private or
+# the name is wrong` (case 58), and no line says that GitHub holds no
+# environment of this name.
 # Run 3, no answer: the five lines say `no answer from GitHub (...)`, all
 # with one and the same text in the parentheses, which is Python's and is
 # not pinned.
@@ -1873,7 +1875,7 @@ base
 RUN="a 404"
 answer repos/acme/cat/environments anon 404 '{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/deployments/environments#list-environments", "status": "404"}' 'content-type: application/json; charset=utf-8'
 run
-expect_environments_unread "$RUN" "GitHub answered 404 (Not Found)"
+expect_environments_unread "$RUN" "$UNSHOWN"
 expect_no_text "$RUN: no line says that GitHub holds no environment of this name" out 'GitHub holds no environment of this name'
 base
 RUN="no answer"
@@ -1898,7 +1900,9 @@ expect_environments_unread "$RUN" "${UNANSWERED:-(the run printed no such reason
 # a traceback, and every other line is judged as ever.
 # Run 1, the read answered 404, which is what GitHub answers without a token
 # for a repository it does not show: public is `missing`, with the place,
-# and the result is 1. No 404 of this read was measured; the body is the
+# and the result is 1. The four lines say what that 404 means, `GitHub shows
+# no repository acme/cat without a token, so it is private or the name is
+# wrong` (case 58). No 404 of this read was measured; the body is the
 # basic error GitHub's description names for it, in the shape of the
 # measured 404 on file (pages.anon.json), with this read's documentation
 # address.
@@ -1955,7 +1959,7 @@ answer repos/acme/cat anon 404 "$NOT_SHOWN" 'content-type: application/json; cha
 run
 expect_line "$RUN: public is missing, GitHub shows no such repository without a token, with the place" "$NOT_PUBLIC"
 expect_no_line "$RUN: no ok line for public" "public" ok
-expect_repository_unread "$RUN" "GitHub answered 404 (Not Found)" 1 "$NOT_PUBLIC"
+expect_repository_unread "$RUN" "$UNSHOWN" 1 "$NOT_PUBLIC"
 for STILL in "ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it" \
   "$STATUS_SECRET_LINE" "$KEYS_LINE" "$REPORTING_LINE" "$MAIN_SEC_LINE" "$WRITER_LINE" "$ALERTS_LINE"; do
   THING=${STILL#ok        }
@@ -1986,7 +1990,7 @@ sed 's/^  public: true$/  public: false/' "$SB/base/root/catalogue-policy.yaml" 
 grep -qx '  public: false' "$ROOT/catalogue-policy.yaml" || die "case 24: the policy file's public switch could not be turned"
 answer repos/acme/cat anon 404 "$NOT_SHOWN" 'content-type: application/json; charset=utf-8'
 run
-expect_repository_unread "$RUN" "GitHub answered 404 (Not Found)" 2
+expect_repository_unread "$RUN" "$UNSHOWN" 2
 base
 RUN="a 200 that says private"
 SAID_PRIVATE="missing   public (release.public: true; Req 2.21): GitHub says the repository is private; change it at https://github.com/acme/cat/settings"
@@ -3732,6 +3736,91 @@ run PYTHONPATH="$NO_YAML/broken${PYTHONPATH:+:$PYTHONPATH}"
 expect_stopped "$RUN" RuntimeError 'boom-made-up'
 expect_scripts_unstarted "$RUN"
 CMD=$PREFLIGHT
+
+# 58: a repository GitHub does not show without a token. The repository
+# read and the environments read are sent without a token, and for a
+# private repository, or for a name that is wrong, GitHub answers both with
+# 404. `GitHub answered 404 (Not Found)` on the lines that hang on them
+# reads as "my environments are not found", so those lines say what such a
+# 404 means:
+#   not read  <thing> (<what needs it>): GitHub shows no repository
+#   acme/cat without a token, so it is private or the name is wrong
+# (one line). The public line stays `missing` with its place, as case 24
+# holds it. Any other status on these two reads keeps its words, and so
+# does a 404 on any other read. Cases 24 and 42 hold each of the two reads
+# alone with these words; this case holds both at once, as a person meets
+# them, and the limits of the rule.
+#   Run 1, a private repository as a person with a token meets it: the
+#   repository read and the environments read answered 404, and so are the
+#   two reads of check-governance.sh, which go without a token too; the
+#   reads with the token are answered as on file. The seven lines that hang
+#   on the two reads (both environments, their rules, the environment's
+#   secret, issues, the page's source) say the new words; public is
+#   missing; reporting and both rulesets are not read, in the words for a
+#   read the governance script could not make; the five lines of the reads
+#   with the token are ok; no line says `GitHub answered 404`; the result
+#   is 1.
+#   Run 2, the environments read alone answered 404: the five lines of the
+#   environments say the new words, every other line is the base run's.
+#   Run 3, a guard: both reads answered 500 keep `GitHub answered 500
+#   (Server Error)`, and no line says the new words.
+#   Run 4, a guard: a 404 on an environment's list of branches keeps
+#   `GitHub answered 404 (Not Found)` on that environment's rules line, and
+#   no line says the new words.
+unread_line() { # ok-line reason: that line of the base state as its `not read` line with the reason
+  local head=${1#ok        }
+  printf 'not read  %s): %s' "${head%%"): "*}" "$2"
+}
+[ -n "${NOT_SHOWN:-}" ] && [ -n "${NOT_PUBLIC:-}" ] && [ -n "${BY_SCRIPT:-}" ] || die "case 58: the 404 of case 24, its public line or the governance script's words of case 41 are not there"
+begin "58 a repository GitHub does not show without a token"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+RUN="a private repository, met with a token"
+AS_JSON='content-type: application/json; charset=utf-8'
+NO_ENVIRONMENTS='{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/deployments/environments#list-environments", "status": "404"}'
+NOT_FOUND='{"message": "Not Found", "documentation_url": "https://docs.github.com/rest", "status": "404"}'
+answer repos/acme/cat anon 404 "$NOT_SHOWN" "$AS_JSON"
+answer repos/acme/cat/environments anon 404 "$NO_ENVIRONMENTS" "$AS_JSON"
+answer "$REPORTING" anon 404 "$NOT_FOUND" "$AS_JSON"
+answer "$RULESETS" anon 404 "$NOT_FOUND" "$AS_JSON"
+run
+for WAS in "$PAGES_LINE" "$PAGES_RULES_LINE" "$STATUS_LINE" "$STATUS_RULES_LINE" "$STATUS_SECRET_LINE" "$ISSUES_LINE" "$PAGE_LINE"; do
+  THING=${WAS#ok        }
+  expect_line "$RUN: not read, GitHub shows no such repository without a token: ${THING%% (*}" "$(unread_line "$WAS" "$UNSHOWN")"
+done
+expect_line "$RUN: public is missing, with its place, as case 24 holds it" "$NOT_PUBLIC"
+for WAS in "$REPORTING_LINE" "$MAIN_SEC_LINE" "$WRITER_LINE"; do
+  THING=${WAS#ok        }
+  expect_line "$RUN: not read, the governance script could not read it: ${THING%% (*}" "$(unread_line "$WAS" "$BY_SCRIPT")"
+done
+for STILL in "ok        secret DHI_USERNAME (renovate.yml, build.yml): GitHub holds it" "ok        secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds it" "ok        secret RENOVATE_TOKEN (renovate.yml): GitHub holds it" \
+  "$KEYS_LINE" "$ALERTS_LINE"; do
+  THING=${STILL#ok        }
+  expect_line "$RUN: still ok, read with the token: ${THING%% (*}" "$STILL"
+done
+expect_no_text "$RUN: no line says that GitHub answered 404" out 'GitHub answered 404'
+[ "$(things_of <<<"$OUT")" = "$(things_of <<<"$BASE_OUT")" ] && pass "$CASE: $RUN: each thing has one line, in the base state's order" \
+  || fail "$CASE: $RUN: each thing has one line, in the base state's order" "wanted these things, a line each:" "$(things_of <<<"$BASE_OUT")" "found:" "$(things_of <<<"$OUT")"
+expect_went_on "$RUN" 1
+base
+RUN="the environments read alone answered 404"
+answer repos/acme/cat/environments anon 404 "$NO_ENVIRONMENTS" "$AS_JSON"
+run
+expect_these_unread "$RUN" "environment github-pages" "$UNSHOWN" "rules of environment github-pages" "$UNSHOWN" "environment status-data" "$UNSHOWN" "rules of environment status-data" "$UNSHOWN" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "$UNSHOWN"
+base
+RUN="both reads answered 500"
+answer repos/acme/cat anon 500 '{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository", "status": "500"}' "$AS_JSON"
+answer repos/acme/cat/environments anon 500 '{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/deployments/environments#list-environments", "status": "500"}' "$AS_JSON"
+run
+expect_line "$RUN: an environment's line keeps the status and its message" "$(unread_line "$PAGES_LINE" "GitHub answered 500 (Server Error)")"
+expect_line "$RUN: the issues line keeps the status and its message" "$(unread_line "$ISSUES_LINE" "GitHub answered 500 (Server Error)")"
+expect_no_text "$RUN: no line says that GitHub shows no repository" out 'shows no repository'
+base
+RUN="a 404 on an environment's list of branches"
+answer "$STATUS_BRANCHES" anon 404 "$NOT_FOUND" "$AS_JSON"
+run
+expect_line "$RUN: that environment's rules keep the status and its message" "$(unread_line "$STATUS_RULES_LINE" "GitHub answered 404 (Not Found)")"
+expect_no_text "$RUN: no line says that GitHub shows no repository" out 'shows no repository'
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

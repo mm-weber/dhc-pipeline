@@ -73,12 +73,14 @@
 # below), nothing is known about any of them: every declared environment's
 # line, its rules line and the line of each secret its jobs declare are
 # `not read` with that read's reason, and no list of branches and no
-# environment's secrets are read. A 404 there is such a failed read, never
-# an absence: GitHub answers it without a token when it shows no such
-# repository (one line, wrapped here):
+# environment's secrets are read. A 404 there is such a failed read, never an
+# absence: GitHub answers it without a token when it shows no such
+# repository, and the reason says so in plain words, in place of the status
+# (one line, wrapped here):
 #
 #   not read  rules of environment github-pages (register rows M23 and M36):
-#             GitHub answered 404 (Not Found)
+#             GitHub shows no repository <owner>/<repository> without a
+#             token, so it is private or the name is wrong
 #
 # The rules of each environment, directly after that environment's line; of
 # one GitHub holds they are judged. Asked (register rows M23 and M36): it
@@ -278,13 +280,16 @@
 # the awaited 200, or no answer; see `not read` below), those lines are
 # `not read` with that read's reason, each in its own place, and neither a
 # list of branches nor the page is read. Public is `not read` with them,
-# except on the 404, which is its verdict. An environment's own line and the
-# lines of its secrets do not need this read and stay as they are. Each line
-# takes its own field of the answer, so a field that is off (see `not read`)
-# hits the lines that take it and no other (one line, wrapped here):
+# except on the 404, which is its verdict; the other lines say on a 404 what
+# public says, that GitHub shows no such repository without a token, in place
+# of the status. An environment's own line and the lines of its secrets do
+# not need this read and stay as they are. Each line takes its own field of
+# the answer, so a field that is off (see `not read`) hits the lines that
+# take it and no other (one line, wrapped here):
 #
 #   not read  issues (Req 6.3: the rescan files each finding as an issue):
-#             GitHub answered 404 (Not Found)
+#             GitHub shows no repository <owner>/<repository> without a
+#             token, so it is private or the name is wrong
 #
 # Issues, always, whatever the switches say, from `has_issues` of the same
 # read of the repository: `ok` when it is true; `missing` when it is false,
@@ -356,7 +361,9 @@
 # - GitHub answers with any other status than awaited without that header:
 #   the status, and in parentheses the `message` of the body where the body
 #   is a JSON object that holds one as a text; any other body gives the
-#   status alone.
+#   status alone. On the two reads sent without a token, the repository and
+#   the list of its environments, a 404 says in place of this that GitHub
+#   shows no such repository without a token (see there).
 # - No answer: the connection refused, closed or timed out, or a request
 #   Python cannot build at all, as for a host it cannot encode
 #   (`https://a..b`). Python's text of the error stands in parentheses. The
@@ -835,6 +842,14 @@ def ask(path, awaited, token=None):
         return status, Part(unread=f"GitHub answered {status} ({message})")
     return status, Part(unread=f"GitHub answered {status}")
 
+def ask_as_anyone(path):
+    """One of the two reads that go without a token, the repository and the
+    list of its environments, as `ask` hands it back. GitHub answers them
+    with a 404 for a repository it does not show, a private one or a name
+    that is wrong, so on a 404 the reason says that in plain words."""
+    status, part = ask(path, (200,))
+    return status, Part(unread=not_shown) if status == 404 else part
+
 def read_with_token(path, awaited):
     """One read with the token, in the one place that sends such a read, and
     what it gave, as `ask` hands it back. The token is taken once, where the
@@ -980,6 +995,7 @@ root = arguments[1] if len(arguments) == 2 else sits_in  # no root given: the re
 if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
     cannot_start(f"'{repo}' is no <owner>/<repository>")
 web = f"https://github.com/{repo}"
+not_shown = f"GitHub shows no repository {repo} without a token, so it is private or the name is wrong"
 if not re.fullmatch(r"[0-9]+", bound):
     cannot_start(f"DHC_GOVERNANCE_MAX_WAIT is '{bound}', which is no whole number of seconds")
 max_wait = int(bound)  # the bound of one wait for the rate limit, in seconds
@@ -1036,13 +1052,13 @@ for name, files in declared.items():
 # When it gives no repository its reason is theirs, and neither a list of
 # branches nor the page is read; public alone has a verdict on a 404. Each
 # line takes its own field, so a field that is off hits that line alone.
-shown, repository = ask(f"repos/{repo}", (200,))
+shown, repository = ask_as_anyone(f"repos/{repo}")
 # Which environments GitHub holds is known from one read. When it gives no
 # verdict nothing is known about any of them: its reason is every
 # environment's, on its own line, its rules line and the lines of its
 # secrets, and nothing more is read for any of them. A 404 here is such a
 # failed read, never an absence.
-_, answer = ask(f"repos/{repo}/environments?per_page=100", (200,))
+_, answer = ask_as_anyone(f"repos/{repo}/environments?per_page=100")
 there, unknown = taken(lambda: {folded(held): (held, e) for e in answer.field("environments").entries()
                                 for held in [e.field("name").of(str)]})
 # What an environment GitHub does not hold gives: its own line, its rules
@@ -1256,9 +1272,7 @@ if public:
     thing, needs = "public", "release.public: true; Req 2.21"
     private, unread = taken(lambda: repository.field("private").of(bool))
     if shown == 404:
-        line("missing", thing, needs,
-             f"GitHub shows no repository {repo} without a token, so it is private or the name is wrong",
-             f"change it at {web}/settings")
+        line("missing", thing, needs, not_shown, f"change it at {web}/settings")
     elif unread:
         line("not read", thing, needs, unread)
     elif private is False:

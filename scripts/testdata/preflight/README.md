@@ -194,6 +194,17 @@ only header is the content type the description names.
   secrets once with the made-up 429 of case 39 and a `retry-after` of 30
   seconds, which was not measured either. The proxy setting and the address
   of its run 1 are no answers: nothing is sent in that run.
+- A private repository met with a token: none was measured, the repository
+  on file is public. Run 1 of case 58 of the suite puts it together from
+  made-up answers: the 404 of the repository read of case 24, the 404 of the
+  environments read of case 42, and a 404 to each of the two reads of
+  `check-governance.sh` (reporting, the list of rulesets) with the body's
+  shape of the measured 404 on file and `https://docs.github.com/rest` as
+  its `documentation_url`, which is made up for these two; the reads with
+  the token are answered as on file. That GitHub answers these reads
+  with 404 for a repository it does not show is the brief's word. The 500s
+  of its run 3 are those of cases 24 and 42, and the 404 of an environment's
+  list of branches in run 4 has that same made-up body.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
