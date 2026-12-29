@@ -624,6 +624,9 @@ jobs:
       - name: status issue publish unit tests (review of PR B, finding 3; F72; Req 6.47, 6.66, 6.67; stub gh)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/status-publish_test.sh
+      - name: Renovate approving review unit tests (task 34.10; Req 3.18; stub curl)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/review-renovate_test.sh
       - name: status branch fetch and commit unit tests (task 26.1; Req 6.47, 6.67; local git remote)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/status-branch_test.sh
