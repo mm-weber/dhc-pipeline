@@ -545,6 +545,45 @@ header_value() { # <name> <headers file> -> the last response's value for that h
   grep -i "^${1}:" "$2" | tail -n 1 | cut -d: -f2- | tr -d ' \r\n'
 }
 
+# github_attempt <url> <dir> -> one GET of GitHub's REST API as
+# RENOVATE_TOKEN, no retry: the caller decides what is tried again. The token
+# reaches curl on stdin (-H @-), written by printf, a shell builtin, so it is
+# in no argument list. The body goes to <dir>/body, the headers to
+# <dir>/headers. Sets:
+#   GH_CODE    the HTTP status; empty when curl failed
+#   GH_REASON  "HTTP <status>", with ", GitHub's rate limit" when it is one;
+#              curl's last error line when curl failed
+#   GH_AFTER   the Retry-After header's value, else empty
+#   GH_LIMITED 1 for a 403 or 429 with x-ratelimit-remaining: 0 or a
+#              Retry-After header, else empty
+github_attempt() { # url, directory
+  local url="$1" dir="$2" remaining=""
+  GH_CODE="" GH_REASON="" GH_AFTER="" GH_LIMITED=""
+  rm -f "$dir/body" "$dir/headers"
+  if ! GH_CODE=$(printf 'Authorization: Bearer %s\n' "$RENOVATE_TOKEN" \
+      | curl -q -sS --max-time 60 -o "$dir/body" -D "$dir/headers" -w '%{http_code}' \
+          -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+          -H @- "$url" 2>"$dir/err"); then
+    GH_CODE=""
+    GH_REASON=$(tr -d '\r' < "$dir/err" | grep . | tail -n 1)
+    GH_REASON="${GH_REASON:-curl failed without a message}"
+    return 0
+  fi
+  GH_REASON="HTTP ${GH_CODE}"
+  if [ -f "$dir/headers" ]; then
+    GH_AFTER=$(header_value retry-after "$dir/headers")
+    remaining=$(header_value x-ratelimit-remaining "$dir/headers")
+  fi
+  case "$GH_CODE" in
+    403 | 429)
+      if [ -n "$GH_AFTER" ] || [ "$remaining" = 0 ]; then
+        # shellcheck disable=SC2034  # read by the caller, check-alert-read.sh
+        GH_LIMITED=1
+        GH_REASON="${GH_REASON}, GitHub's rate limit"
+      fi ;;
+  esac
+}
+
 # read_origin <url> [curl args...] -> the body on stdout, exit 0, when the
 # origin answered 200 (or a file:// url, the tests' seam, could be opened);
 # otherwise exit 1 with one line on stdout naming the url and what happened,

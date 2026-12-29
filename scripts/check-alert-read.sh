@@ -57,22 +57,11 @@ trap 'rm -rf "$WORK"' EXIT
 url="https://api.github.com/repos/${REPO}/dependabot/alerts?per_page=1"
 attempt=1; total=$(retry_total)
 while :; do
-  rm -f "$WORK/body" "$WORK/headers"
-  after="" remaining=""
-  if ! code=$(printf 'Authorization: Bearer %s\n' "$RENOVATE_TOKEN" \
-      | curl -q -sS --max-time 60 -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' \
-          -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
-          -H @- "$url" 2>"$WORK/err"); then
-    reason=$(tr -d '\r' < "$WORK/err" | grep . | tail -n 1)
-    reason="${reason:-curl failed without a message}"
-  else
-    if [ -f "$WORK/headers" ]; then
-      after=$(header_value retry-after "$WORK/headers")
-      remaining=$(header_value x-ratelimit-remaining "$WORK/headers")
-    fi
-    case "$code" in
-      200)
-        if count=$(python3 -c '
+  github_attempt "$url" "$WORK"
+  reason="$GH_REASON"
+  case "$GH_CODE" in
+    200)
+      if count=$(python3 -c '
 import json, sys
 try:
     with open(sys.argv[1], "rb") as f:
@@ -82,27 +71,17 @@ except (OSError, ValueError, RecursionError):
 if not isinstance(doc, list):
     sys.exit(1)
 print(len(doc))' "$WORK/body"); then
-          echo "check-alert-read: RENOVATE_TOKEN can read the Dependabot alerts of ${REPO} (${count} on the first page of one)"
-          exit 0
-        fi
-        reason="HTTP 200 whose body is not a JSON list" ;;
-      403 | 429)
-        if [ -n "$after" ] || [ "$remaining" = 0 ]; then
-          reason="HTTP ${code}, GitHub's rate limit"
-        elif [ "$code" = 403 ]; then
-          err "${REPO}: GitHub answered HTTP 403 to the Dependabot alerts request: RENOVATE_TOKEN lacks 'Dependabot alerts: read', so Renovate opens no security fix pull request (Req 3.14)"
-          exit 1
-        else
-          reason="HTTP 429"
-        fi ;;
-      401 | 404)
-        err "${REPO}: GitHub answered HTTP ${code} to the Dependabot alerts request: RENOVATE_TOKEN lacks 'Dependabot alerts: read', so Renovate opens no security fix pull request (Req 3.14)"
-        exit 1 ;;
-      *)
-        reason="HTTP ${code}" ;;
-    esac
-  fi
-  if ! rest=$(retry_rest "$attempt" "$after"); then
+        echo "check-alert-read: RENOVATE_TOKEN can read the Dependabot alerts of ${REPO} (${count} on the first page of one)"
+        exit 0
+      fi
+      reason="HTTP 200 whose body is not a JSON list" ;;
+    401 | 403 | 404)
+      if [ -z "$GH_LIMITED" ]; then
+        err "${REPO}: GitHub answered HTTP ${GH_CODE} to the Dependabot alerts request: RENOVATE_TOKEN lacks 'Dependabot alerts: read', so Renovate opens no security fix pull request (Req 3.14)"
+        exit 1
+      fi ;;
+  esac
+  if ! rest=$(retry_rest "$attempt" "$GH_AFTER"); then
     err "${REPO}: the Dependabot alerts request got no usable answer: ${reason}, after ${attempt} attempts"
     exit 1
   fi
