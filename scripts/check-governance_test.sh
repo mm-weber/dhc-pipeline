@@ -370,5 +370,45 @@ rl_readable "no rate limit"
 rl_waits "no rate limit" "$RL_LIST"
 rl_reads "no rate limit" "$RL_LIST" 1
 
+# 12: a rulesets folder whose path holds characters a file search reads as a
+# pattern (review of pull request #633). The committed files are looked up
+# with a search for `*.json` under the folder's path, and in that search
+# `[1]` stands for the one character `1`. For the folder $SB/copy[1]/rulesets
+# the search therefore looks into $SB/copy1/rulesets: with no such folder it
+# finds nothing, no committed ruleset is compared, and the live one is
+# reported as having no committed file. Asked: the files of such a folder
+# are found and compared as those of a plain folder are.
+# The fixture is case 1's. It is run from the plain folder first; then the
+# same committed file lies in $SB/copy[1]/rulesets, and the exit code, the
+# closing line and the record are the plain run's. Then once more with the
+# folder $SB/copy1/rulesets beside it, which holds the file of another
+# ruleset: nothing is taken from there, so the three are still the plain
+# run's.
+reset; reporting true
+ruleset "$SB/committed/main_sec.json" 1 main_sec active branch 1 "build gate,e2e gate" committed
+ruleset "$API/rulesets/20716271" 20716271 main_sec active branch 1 "build gate,e2e gate" live shuffle
+live_list; rm -f "$SB/out.json"; run
+PLAIN_RC=$RC; PLAIN_LAST=$(tail -n 1 <<<"$OUT"); PLAIN_RECORD=$(cat "$SB/out.json" 2>&1)
+BRACKETED="$SB/copy[1]/rulesets"
+mkdir -p "$BRACKETED"; cp "$SB/committed/main_sec.json" "$BRACKETED/main_sec.json"
+run_from() { # folder: as run, the committed rulesets read from that folder; the record of the run before is taken away first, so only this run's can be compared
+  rm -f "$SB/out.json"; OUT=$("$CHECK" "$1" acme/cat "$SB/out.json" 2>&1); RC=$?
+}
+as_plain() { # label: exit code, closing line and record are those of the run from the plain folder, which are case 1's
+  local record; record=$(cat "$SB/out.json" 2>&1)
+  [ "$PLAIN_RC" -eq 0 ] && [ "$RC" -eq 0 ] && pass "$1: exit 0, as from the plain folder" \
+    || fail "$1: wanted exit 0 as from the plain folder (rc=$PLAIN_RC there), got rc=$RC" "$OUT"
+  grep -qF "1 committed ruleset(s) compared, 0 difference(s), 0 live-only" <<<"$PLAIN_LAST" && [ "$(tail -n 1 <<<"$OUT")" = "$PLAIN_LAST" ] && pass "$1: the closing line is the plain folder's" \
+    || fail "$1: the closing line is the plain folder's" "wanted: $PLAIN_LAST" "actual output:" "$OUT"
+  jq -e '(.rulesets | length) == 1 and .rulesets[0].name == "main_sec" and .rulesets[0].ok == true and (.live_only | length) == 0' <<<"$PLAIN_RECORD" >/dev/null 2>&1 && [ "$record" = "$PLAIN_RECORD" ] && pass "$1: the record is the plain folder's" \
+    || fail "$1: the record is the plain folder's" "wanted:" "$PLAIN_RECORD" "actual:" "$record"
+}
+run_from "$BRACKETED"
+as_plain "bracketed folder"
+mkdir -p "$SB/copy1/rulesets"
+ruleset "$SB/copy1/rulesets/stray.json" 2 stray active branch 0 "" committed
+run_from "$BRACKETED"
+as_plain "bracketed folder, another folder the pattern matches beside it"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all check-governance tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

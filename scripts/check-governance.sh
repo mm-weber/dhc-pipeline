@@ -149,9 +149,10 @@ except Exception as e:  # noqa: BLE001
     error(f"private vulnerability reporting: unreadable ({e})")
     reporting_word = "unreadable"
 
-# Req 9.9: committed against live, by name, both directions.
+# Req 9.9: committed against live, by name, both directions. The folder's
+# path is taken as it is written: `[`, `]`, `*` and `?` in it are no pattern.
 committed = {}
-for path in sorted(glob.glob(os.path.join(rulesets_dir, "*.json"))):
+for path in sorted(glob.glob(os.path.join(glob.escape(rulesets_dir), "*.json"))):
     with open(path) as f:
         doc = json.load(f)
     committed[doc["name"]] = doc
