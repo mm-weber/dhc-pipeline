@@ -1237,6 +1237,66 @@ check(
   }
 }
 
+// --- a Go module update moves its workflow versions (Req 3.20; task 34.2) ---
+// A gomod update can raise the go line of its go.mod, and lint-pins.sh holds
+// each workflow go-version equal to that line. So the update's own branch runs
+// scripts/sync-go-version.sh on the module's directory and commits the workflow
+// files it changed. The mode has to be "update": in the pinned Renovate a
+// "branch" task runs once, with the first upgrade's fields only
+// (workers/repository/updates/generate.js spreads upgrades[0] into the branch,
+// update/branch/execute-post-upgrade-commands.js fills the template from it).
+// Example: a group that touches test/go.mod and triage/rescan/go.mod would sync
+// one of the two. With "update" the command runs for every upgrade in the group.
+{
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const template = require("renovate/dist/util/template/index.js");
+  const { regEx } = require("renovate/dist/util/regex.js");
+  const { parseSingleYaml } = require("renovate/dist/util/yaml.js");
+  const tasksFor = async (update) =>
+    (await applyPackageRules({ packageRules: config.packageRules, packageName: update.depName, ...update })).postUpgradeTasks;
+
+  const gomod = await tasksFor({ depName: "github.com/onsi/gomega", manager: "gomod", datasource: "go", depType: "require", packageFile: "test/go.mod", updateType: "minor" });
+  const wanted = { commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"], fileFilters: [".github/workflows/*.yml"], executionMode: "update" };
+  check(
+    "go version sync: a gomod update of test/go.mod (github.com/onsi/gomega, minor) runs sync-go-version.sh on its directory (Req 3.20)",
+    Object.entries(wanted).every(([k, v]) => JSON.stringify(gomod?.[k]) === JSON.stringify(v)),
+    `expected ${JSON.stringify(wanted)}, got ${JSON.stringify(gomod)}`,
+  );
+  const source = await tasksFor({ depName: "mm-weber/hardened-app", manager: "custom.regex", datasource: "github-tags", packageFile: "image/hardened-app/image.yaml", updateType: "patch" });
+  check(
+    "go version sync: an update of image/hardened-app/image.yaml runs refresh-definition.sh and no sync (Req 3.20)",
+    JSON.stringify(source?.commands) === JSON.stringify(["scripts/refresh-definition.sh {{{packageFileDir}}}"]),
+    JSON.stringify(source),
+  );
+
+  // Renovate runs a task command only when the filled-in command matches a
+  // pattern of RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS. Every command anywhere
+  // in renovate.json5 is held to that, so one added later without its pattern
+  // fails here by name.
+  const commandsIn = (node) =>
+    node === null || typeof node !== "object"
+      ? []
+      : Object.entries(node).flatMap(([k, v]) => (k === "postUpgradeTasks" ? (v?.commands ?? []) : commandsIn(v)));
+  const steps = parseSingleYaml(read(".github/workflows/renovate.yml")).jobs.renovate.steps;
+  const allowed = JSON.parse(steps.find((s) => s.env?.RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS)?.env.RENOVATE_ALLOWED_POST_UPGRADE_COMMANDS ?? "[]");
+  const refused = (cfg) =>
+    commandsIn(cfg)
+      .map((c) => template.compile(c, { packageFileDir: "some/dir" }))
+      .filter((c) => !allowed.some((p) => regEx(p).test(c)));
+  check(
+    "go version sync: every postUpgradeTasks command matches an allowed pattern in renovate.yml (Req 3.20)",
+    commandsIn(config).length > 0 && refused(config).length === 0,
+    `${commandsIn(config).length} commands, not allowed: ${refused(config).join("; ")}`,
+  );
+  // The check can fail: a changed copy with one command no pattern allows.
+  const copy = { ...config, packageRules: [...config.packageRules, { postUpgradeTasks: { commands: ["scripts/not-allowed.sh {{{packageFileDir}}}"] } }] };
+  check(
+    "go version sync: a command without its pattern is named (Req 3.20)",
+    refused(copy).includes("scripts/not-allowed.sh some/dir"),
+    JSON.stringify(refused(copy)),
+  );
+}
+
 // --- every pin has a Renovate rule (review F29, F30; owner 2026-11-28) -----
 // The pins F29 and F30 added move only when Renovate moves them, so each one
 // is read here the way the pinned Renovate reads it: its own regex manager
