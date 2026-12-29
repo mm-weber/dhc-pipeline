@@ -752,7 +752,8 @@ publish stays complete and verifiable. Reactivation is adding the line back
   (Req 5.5). validate fails an active definition whose chart names no probe,
   unless the policy file declares a none proof for it with a reason
   (Req 5.8 to 5.10; the active-set section above); a Go unit test holds
-  declared names and registrations equal both ways. There is no
+  every declared name to a registration, and one no chart declares is only
+  logged (Req 7.24). There is no
   placeholder: a chart with nothing to prove declares no probe, and its
   definitions stay inactive or declare their gap.
   Check: `scripts/lint-probes.sh`; Check: `test/e2e/probes_registry_test.go`;

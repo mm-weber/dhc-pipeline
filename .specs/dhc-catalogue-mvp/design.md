@@ -1500,8 +1500,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      per-component probe field is gone. Keying by name is what lets a YAML-only
      lint answer Req 5.8 (every active definition is deployed by a chart naming
      a probe) without parsing Go, while a cluster-free Go unit test
-     (TestProbeDeclarations) holds declared names and registrations equal in
-     both directions, the Renovate-fixture discipline. The four reference
+     (TestProbeDeclarations) holds every declared name to a registration; one no
+     chart declares is only logged (Req 7.24, task 33.2). The four reference
      registrations are today's probes: certificate-issuance, http-health,
      http-200, set-get. A shared registration executes once per install for
      every definition its chart deploys (cert-manager's three, the valkey pair,

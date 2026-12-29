@@ -31,7 +31,7 @@ type probeFunc func(ctx context.Context, r *resources.Resources, c harness.Compo
 // (Req 5.5): the three cert-manager images are proved by one Certificate
 // issuance, the valkey pair by one SET and GET. The four reference
 // registrations are today's probes; a fork adds a line here and names it in
-// its chart. TestProbeDeclarations holds the two sides equal both ways, and
+// its chart. TestProbeDeclarations holds every declared name to a line here, and
 // scripts/lint-probes.sh fails validate for an active definition whose chart
 // names no probe (Req 5.8). There is no no-op registration on purpose.
 var probes = map[string]probeFunc{

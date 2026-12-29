@@ -812,8 +812,9 @@ definitions.
   chart deploys. validate fails an active definition whose chart declares no
   probe, unless the policy file declares a proof of kind none for it with a
   reason of one line, printed by name on every run (`scripts/lint-probes.sh`, Req 5.8 to
-  5.10); a Go unit test holds every declared name to a registration and
-  every registration to a chart.
+  5.10); a Go unit test holds every declared name to a registration.
+  A registration no chart declares is allowed (Req 7.24), so removing a chart
+  needs no change to the Go code.
 - **Upgrade path on bumps** (Req 5.6): two bump shapes are detected, a
   chart-version bump (`chart/<c>/chart.yaml` `upstream.version` changed vs the
   base branch) and an image/values bump (the deployed values file changed; the

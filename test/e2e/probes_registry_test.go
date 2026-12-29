@@ -8,11 +8,11 @@ import (
 	"github.com/mm-weber/dhc-pipeline/test/install"
 )
 
-// TestProbeDeclarations holds the chart declarations and the probes registry
-// equal in both directions (task 14.3, Req 5.5, 5.8), the same discipline the
-// Renovate manager fixtures follow: every probe a chart declares has a
-// registration, so the suite can never skip a declared probe by name, and
-// every registration is declared by some chart, so no probe rots unused.
+// TestProbeDeclarations holds the chart declarations to the probes registry
+// (task 14.3, Req 5.5, 5.8): every probe a chart declares has a registration,
+// so the suite can never skip a declared probe by name. A registration no
+// chart declares is only logged (Req 7.24): it is unused test code and touches
+// no image, and a catalogue that removes an example chart keeps its probe.
 // Runs cluster-free (plain testing, no Ginkgo), in validate's go job.
 func TestProbeDeclarations(t *testing.T) {
 	charts, err := filepath.Glob(filepath.Join(repoRoot(), "chart", "*", "chart.yaml"))
@@ -46,7 +46,7 @@ func TestProbeDeclarations(t *testing.T) {
 	}
 	for name := range probes {
 		if len(declared[name]) == 0 {
-			t.Errorf("probe %q is registered in test/e2e but no chart/*/chart.yaml declares it", name)
+			t.Logf("probe %q is registered in test/e2e but no chart/*/chart.yaml declares it", name)
 		}
 	}
 }
