@@ -568,7 +568,7 @@
 # lines, Python itself ends the run, with its `BrokenPipeError` message and
 # the result 120 (one line, wrapped here):
 #
-#   preflight: stopped by an error of its own (ValueError, line 170 of its
+#   preflight: stopped by an error of its own (ValueError, line 180 of its
 #   Python part); its text is withheld, since it could hold the token, and no
 #   line above is a verdict
 #
@@ -618,6 +618,27 @@
 # without one, whatever such a script does one day with a token it finds.
 # `release-policy.sh` sends no request: it reads the policy file.
 #
+# Nothing in the folder the command is called from is run. Python looks a
+# module up first in the folder it is started from where its program comes on
+# standard input, and so come the Python part of this command and those of
+# the two scripts beside it: a `json.py` lying in that folder would be run in
+# the module's place, in the command's own part with the token in its
+# environment. The command takes that folder off its module search path
+# before it imports anything but `sys`, which is part of the interpreter and
+# looked up in no folder. `release-policy.sh` and `check-governance.sh` it
+# starts from `/`, the root folder, where only the system's owner can put a
+# file; its own `scripts/` directory is not taken, since Python files of the
+# repository lie there and one named as a module would be imported. Each path
+# it hands them is made absolute first, the caller's folder put in front and
+# nothing of the path resolved, so it names the same file from there. A
+# relative path in a setting of the environment that the scripts read, as
+# `SSL_CERT_FILE`, a relative entry of `PATH` too, is read by them from `/`.
+# What stays open: called directly, the two scripts look modules up in the
+# folder they are called from. And a `PYTHONPATH` in the caller's environment
+# is read by Python itself, before the first line of the command's Python
+# part runs: an entry of it that is empty or relative names the folder Python
+# is started in, and the command does not undo that.
+#
 # Seam for the tests: DHC_GITHUB_API (default https://api.github.com); which
 # addresses are taken is said where the command cannot start. The scripts get
 # the rest of the environment as it is, so the same address reaches the
@@ -629,7 +650,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SITS_IN="$(cd "$(dirname "$0")/.." && pwd)"
 
 python3 - "$API" "$HERE" "$MAX_WAIT" "$SITS_IN" "$@" <<'PY'
-import glob, http.client, json, os, re, subprocess, sys, tempfile, time, traceback, urllib.parse, urllib.request
+import sys
+# Nothing in the folder the command is called from is imported. Python puts
+# that folder on its module search path, first and as the empty text, where
+# its program comes on standard input, as this part does. It is taken off
+# before anything but `sys` is imported, and `sys` is part of the interpreter
+# itself: Python looks it up in no folder.
+sys.path[:] = [folder for folder in sys.path if folder != ""]
+import glob, http.client, json, os, re, subprocess, tempfile, time, traceback, urllib.parse, urllib.request
 
 def last_resort(kind, error, trace):
     """The one last resort of the whole Python part, for an error that is
@@ -667,6 +695,9 @@ states = []  # the state of every line printed, in order
 # never one built anew: everything else must reach them, DHC_GITHUB_API
 # first of all, or the governance script would read from its default address.
 scripts_env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+# The folder the two scripts beside this one are started in: the root folder,
+# where only the system's owner can put a file (see `from_anywhere`).
+scripts_folder = "/"
 
 class Unread(Exception):
     """Why the lines an answer serves are not read; its text is the reason on
@@ -925,14 +956,25 @@ def worded(value):
         return ", ".join(x["context"] for x in value)
     return json.dumps(value, separators=(",", ":"))
 
+def from_anywhere(path):
+    """A path as a script beside this one is handed it. Both scripts have a
+    Python part that looks modules up in the folder it is started from, so
+    they are started from `scripts_folder`, never from the folder the command
+    is called from, and not from the command's own `scripts/` either, where
+    Python files of the repository come to lie. A path written from the
+    caller's folder gets that folder in front, and nothing of the path is
+    resolved or shortened: it names the very file the command opens under
+    `path`."""
+    return path if os.path.isabs(path) else os.path.join(os.getcwd(), path)
+
 def switch(name):
     """A release switch, true or false, as release-policy.sh beside this script
     prints it; the key is never read here. Where the script cannot be run or
     prints neither word, the command cannot start. The script's own line on
     its standard error is dropped: the command's line says to run it."""
     try:
-        said = subprocess.run([os.path.join(here, "release-policy.sh"), root, name], env=scripts_env,
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        said = subprocess.run([os.path.join(here, "release-policy.sh"), from_anywhere(root), name],
+                              env=scripts_env, cwd=scripts_folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL).stdout.strip()
     except OSError:
         said = None
@@ -1213,7 +1255,8 @@ def governance_record():
         record_file = os.path.join(tmp, "governance.json")
         try:
             script = subprocess.Popen([os.path.join(here, "check-governance.sh"),
-                                       os.path.join(root, ".github", "rulesets"), repo, record_file], env=scripts_env,
+                                       from_anywhere(os.path.join(root, ".github", "rulesets")), repo,
+                                       from_anywhere(record_file)], env=scripts_env, cwd=scripts_folder,
                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError:
             return Part(unread=NO_RECORD)

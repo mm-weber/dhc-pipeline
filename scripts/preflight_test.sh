@@ -3205,10 +3205,10 @@ expect_no_auth "both empty: no request of the run carries an Authorization heade
 # for three is case 45's.
 run_from() { # directory [what run takes]: one run as `run` makes it, started with that directory as the working directory
   local was=$PWD
-  cd "$1" || die "case 47: the working directory $1 could not be entered"
+  cd "$1" || die "run_from: the working directory $1 could not be entered"
   shift
   run "$@"
-  cd "$was" || die "case 47: the suite's own working directory could not be entered again"
+  cd "$was" || die "run_from: the suite's own working directory could not be entered again"
 }
 begin "47 without a root the command reads the repository it sits in"
 run
@@ -4004,6 +4004,111 @@ for OFF in '"Tag"' 'null' '5'; do
   run
   expect_these_unread "$RUN" "rules of environment status-data" "$SHAPE (branch_policies[0].type is $OFF)"
 done
+
+# 67: nothing in the folder the command is called from runs inside it
+# (review of pull request #633). The command's Python part comes to python3
+# on its standard input, and Python then looks modules up in the caller's
+# working folder first. A file there that is named as a module the part
+# imports (`glob.py`, `json.py`, `yaml.py`) is run in that module's place,
+# with the token in its environment. The two scripts the command starts
+# have each a Python part of their own, started the same way and from the
+# same folder, without the token. Asked: called from such a folder, the
+# command gives the output and the result it gives from any other folder,
+# and no file of that folder is run.
+#   The planted modules, $SB/planted/glob.py, json.py and yaml.py (made up,
+#   all three the same text): each notes in the file `imported` beside it
+#   that it was imported, a line with its name, whether the process holds a
+#   token (never the token), and the arguments of the Python part that
+#   imported it. Then it hands over to the real module of its name, found
+#   without its own folder, so the run goes on as ever and its lines can be
+#   compared. Before the runs the case shows that a Python part started in
+#   that folder does import all three and that they hand over.
+#   Run 1, the command's own Python part alone: a copy of the command
+#   beside two stand-ins that are no Python, one that writes the record of
+#   check-governance.sh for the base state and one that prints what the
+#   real release-policy.sh says of the base state's root. Called from the
+#   suite's own folder it gives the base state's output; called from the
+#   folder with the planted modules it gives the same, and nothing was
+#   noted.
+#   Run 2, the two scripts the command starts: the real command beside the
+#   real scripts, called from that folder with the root written as a person
+#   standing there writes it, `../root`. Standard output and the result are
+#   the base state's, so a path handed to a script still means the same
+#   folder wherever that script is started from, and no Python part that
+#   runs without the token noted an import.
+[ -f "$SB/governance.json" ] || die "case 67: the record of check-governance.sh for the base state is not there"
+begin "67 nothing in the folder the command is called from runs inside it"
+PLANTED="$SB/planted"; ALONE="$SB/alone"; NOTED="$PLANTED/imported"
+mkdir -p "$PLANTED" "$ALONE" || die "case 67: the folders could not be laid out"
+for MODULE in glob json yaml; do
+  cat > "$PLANTED/$MODULE.py" <<'PY'
+# Planted by case 67 of preflight_test.sh: it notes that it was imported and
+# hands over to the real module of its name.
+import os, sys  # both are loaded before any script runs, so neither is looked up in this folder
+planted_here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(planted_here, "imported"), "a") as planted_note:
+    planted_note.write("%s token=%s args=%s\n" % (
+        __name__, "present" if os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") else "absent",
+        " ".join(sys.argv[1:])))
+planted_path = sys.path[:]
+sys.path[:] = [p for p in planted_path if os.path.abspath(p or os.getcwd()) != planted_here]
+del sys.modules[__name__]
+try:
+    __import__(__name__)  # the real one, found without this folder; it takes this module's place
+finally:
+    sys.path[:] = planted_path
+PY
+done
+HANDED_OVER=$(cd "$PLANTED" && python3 - 2>&1 <<'PY'
+import glob, json, yaml
+print(json.dumps(yaml.safe_load("a: 1")), glob.escape("["))
+PY
+)
+[ "$HANDED_OVER" = '{"a": 1} [[]' ] || die "case 67: the planted modules do not hand over to the real ones: $HANDED_OVER"
+[ "$(cut -d' ' -f1 "$NOTED" 2>/dev/null | tr '\n' ' ')" = "glob json yaml " ] \
+  || die "case 67: a Python part started in $PLANTED does not import the planted modules, so the case would hold nothing; noted: $(cat "$NOTED" 2>&1)"
+cp "$PREFLIGHT" "$ALONE/" || die "case 67: the copy of the command could not be laid out"
+for SWITCH in public page; do
+  "$HERE/release-policy.sh" "$ROOT" "$SWITCH" > "$ALONE/says-$SWITCH" 2>/dev/null
+  grep -qxE 'true|false' "$ALONE/says-$SWITCH" || die "case 67: the real release-policy.sh says neither true nor false for the switch $SWITCH of the base state's root"
+done
+cat > "$ALONE/check-governance.sh" <<SH
+#!/bin/sh
+# The stand-in, no Python: it writes the record the real script wrote for
+# the base state. It sends nothing.
+cp "$SB/governance.json" "\$3"
+SH
+cat > "$ALONE/release-policy.sh" <<SH
+#!/bin/sh
+# The stand-in, no Python: what the real script said of the base state's
+# root, switch by switch.
+cat "$ALONE/says-\$2"
+SH
+chmod +x "$ALONE/check-governance.sh" "$ALONE/release-policy.sh" || die "case 67: the stand-ins could not be made runnable"
+run
+BASE_OUT=$OUT
+expect_rc "the base state, called from the suite's own folder: result 0" 0
+CMD="$ALONE/preflight.sh"
+run
+expect_output_of "the copy beside stand-ins that are no Python, called from the suite's own folder: the base state's output, result 0" "$BASE_OUT" 0
+RUN="the command's own Python part, called from the folder with the planted modules"
+rm -f "$NOTED"
+run_from "$PLANTED"
+expect_output_of "$RUN: standard output and the result as from another folder" "$BASE_OUT" 0
+expect_no_text "$RUN: nothing on standard error" err '.'
+[ ! -e "$NOTED" ] && pass "$CASE: $RUN: no planted module was imported" \
+  || fail "$CASE: $RUN: no planted module was imported" "noted by the planted modules, a line for each import (its name, a token present or absent, the arguments of the Python part):" "$(cat "$NOTED")"
+CMD=$PREFLIGHT; ARGS=(acme/cat ../root)
+RUN="the scripts the command starts, called from that folder with the root as ../root"
+[ "$(cd "$PLANTED/../root" 2>/dev/null && pwd -P)" = "$(cd "$ROOT" && pwd -P)" ] || die "case 67: ../root, seen from $PLANTED, is not the base state's root"
+rm -f "$NOTED"
+run_from "$PLANTED"
+expect_output_of "$RUN: standard output and the result as from another folder" "$BASE_OUT" 0
+expect_no_text "$RUN: nothing on standard error" err '.'
+BY_SCRIPTS=$(grep ' token=absent ' "$NOTED" 2>/dev/null)
+[ -z "$BY_SCRIPTS" ] && pass "$CASE: $RUN: no planted module was imported by a Python part that runs without the token" \
+  || fail "$CASE: $RUN: no planted module was imported by a Python part that runs without the token" "noted by such parts, a line for each import (its name, the arguments of the Python part):" "$BY_SCRIPTS" "everything noted in this run:" "$(cat "$NOTED")"
+ARGS=(acme/cat "$ROOT")
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
