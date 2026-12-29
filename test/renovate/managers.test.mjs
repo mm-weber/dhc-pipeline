@@ -1813,14 +1813,16 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
   }
 }
 
-// --- the test libraries travel as one pull request (Req 3.21) ---
 // Which group a dependency lands in is asked of the pinned renovate's own
-// packageRules engine, with the update as the gomod manager reports it.
+// packageRules engine, with the update as its manager reports it. Both
+// "groups:" blocks below ask through this one helper.
+const resolveUpdate = (dep) =>
+  require("renovate/dist/util/package-rules/index.js").applyPackageRules({ packageRules: config.packageRules, ...dep });
+
+// --- the test libraries travel as one pull request (Req 3.21) ---
 {
-  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
   const testLibrary = (depName, currentValue, newValue, updateType) =>
-    applyPackageRules({
-      packageRules: config.packageRules,
+    resolveUpdate({
       manager: "gomod",
       packageFile: "test/go.mod",
       depType: "require",
@@ -1846,13 +1848,13 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
 }
 
 // --- the catalogue's image versions under chart/ travel as one pull request (Req 3.21) ---
-// valkey's pin as the custom.regex manager reports it. The digest update of
-// the same pin, the toolchain line and triage/rescan are the controls.
+// valkey's and cert-manager's pins as the custom.regex manager reports them.
+// The digest updates, the toolchain line, triage/rescan and the dependencies
+// kept out of both groups are the controls. New versions are made up where
+// none was offered.
 {
-  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
-  const resolve = (dep) => applyPackageRules({ packageRules: config.packageRules, ...dep });
   const valkeyPin = (newValue, updateType) =>
-    resolve({
+    resolveUpdate({
       manager: "custom.regex",
       packageFile: "chart/valkey/config/values-hardened.yaml",
       datasource: "docker",
@@ -1867,10 +1869,40 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
 
   const digest = await valkeyPin("9.1.3-alpine3.23", "digest");
   check("groups: a digest update of valkey's pin is not in \"chart image versions\" and automerges (Req 3.12)", digest.groupName !== "chart image versions" && digest.automerge === true, `expected another group and automerge true, got ${JSON.stringify({ groupName: digest.groupName, automerge: digest.automerge })}`);
-  const toolchain = await resolve({ manager: "gomod", packageFile: "test/go.mod", depType: "toolchain", datasource: "golang-version", depName: "go", packageName: "go", updateType: "patch" });
+  const toolchain = await resolveUpdate({ manager: "gomod", packageFile: "test/go.mod", depType: "toolchain", datasource: "golang-version", depName: "go", packageName: "go", updateType: "patch" });
   check("groups: the toolchain line of test/go.mod stays in \"go toolchain\" (Req 3.21)", toolchain.groupName === "go toolchain", `expected "go toolchain", got ${JSON.stringify(toolchain.groupName)}`);
-  const rescan = await resolve({ manager: "gomod", packageFile: "triage/rescan/go.mod", depType: "require", datasource: "go", depName: "github.com/onsi/gomega", packageName: "github.com/onsi/gomega", updateType: "minor" });
+  const rescan = await resolveUpdate({ manager: "gomod", packageFile: "triage/rescan/go.mod", depType: "require", datasource: "go", depName: "github.com/onsi/gomega", packageName: "github.com/onsi/gomega", updateType: "minor" });
   check("groups: a minor in triage/rescan/go.mod is not in \"e2e test libraries\" (Req 3.21)", rescan.groupName !== "e2e test libraries", `expected any group but "e2e test libraries", got ${JSON.stringify(rescan.groupName)}`);
+
+  const certManagerPin = (newValue, updateType) =>
+    resolveUpdate({
+      manager: "custom.regex",
+      packageFile: "chart/cert-manager/config/values-hardened.yaml",
+      datasource: "docker",
+      depName: "ghcr.io/mm-weber/dhc/cert-manager-controller",
+      packageName: "ghcr.io/mm-weber/dhc/cert-manager-controller",
+      currentValue: "1.21.3-alpine3.23",
+      newValue,
+      updateType,
+    });
+  const certMinor = await certManagerPin("1.22.0-alpine3.23", "minor");
+  check("groups: a minor of a cert-manager chart image pin lands in \"chart image versions\" (Req 3.21)", certMinor.groupName === "chart image versions", `expected "chart image versions", got ${JSON.stringify(certMinor.groupName)}`);
+  const certDigest = await certManagerPin("1.21.3-alpine3.23", "digest");
+  check("groups: a digest update of a cert-manager chart pin stays in \"cert-manager chart pins\" (Req 3.12)", certDigest.groupName === "cert-manager chart pins", `expected "cert-manager chart pins", got ${JSON.stringify(certDigest.groupName)}`);
+
+  // Kept out of both groups, each under the group it had before (Req 3.21,
+  // 3.22): undefined is a pull request of its own.
+  const keptOut = async (what, want, dep) => {
+    const got = (await resolveUpdate({ manager: "custom.regex", packageName: dep.depName, updateType: "minor", ...dep })).groupName;
+    check(`groups: ${what} is in neither new group (Req 3.21)`, got === want, `expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
+  };
+  await keptOut("a minor of cert-manager/cert-manager in image/", "cert-manager monorepo", { packageFile: "image/cert-manager-controller/image.yaml", datasource: "github-tags", depName: "cert-manager/cert-manager" });
+  await keptOut("a minor of aquasecurity/trivy", undefined, { packageFile: "scripts/install-scanners.sh", datasource: "github-releases", depName: "aquasecurity/trivy" });
+  await keptOut("a minor of golang.org/x/vuln in build.yml", undefined, { packageFile: ".github/workflows/build.yml", datasource: "go", depName: "golang.org/x/vuln" });
+  await keptOut("a minor of helm/helm", undefined, { packageFile: "scripts/install-tool.sh", datasource: "github-releases", depName: "helm/helm" });
+  await keptOut("a minor of dhi.io/build", "dhi.io build layer", { packageFile: "image/hardened-app/image.yaml", datasource: "docker", depName: "dhi.io/build" });
+  const valkeyMajor = await valkeyPin("10.0.0-alpine3.23", "major");
+  check("groups: a major of valkey's image pin under chart/ is not in \"chart image versions\" (Req 3.22)", valkeyMajor.groupName !== "chart image versions", `expected any group but "chart image versions", got ${JSON.stringify(valkeyMajor.groupName)}`);
 }
 
 if (failures > 0) {
