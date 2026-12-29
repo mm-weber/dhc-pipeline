@@ -732,6 +732,10 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-alert-read_test.sh
 
+      - name: ruleset bypass check unit tests (Req 3.17; stub curl)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/check-no-bypass_test.sh
+
       - name: actions alert report unit tests (F14; Req 3.14)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/actions-alerts_test.sh
