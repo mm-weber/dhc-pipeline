@@ -234,6 +234,15 @@ only header is the content type the description names.
   (`alerts.token.refused.json`, a 403) and on the page's 200. Case 74 of the
   suite makes it up: the 404 of case 33 with that refusal's header,
   `administration=read`.
+- A rate-limited answer that names its wait twice, and one whose reset is
+  gone: none was measured. Case 75 of the suite makes both up from the two
+  answers of case 39: its 429 with `retry-after: 7` and on it an
+  `x-ratelimit-reset` 300 seconds ahead, and its 403 with
+  `x-ratelimit-remaining: 0` and a reset 100 seconds in the past.
+- An answer that breaks off: none was measured. Case 76 of the suite makes
+  it up: the keys answer on file (`keys.token.json`) under a
+  `content-length` of 100000, which the stand-in sends in place of the
+  body's own length before it closes the connection.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one

@@ -8,6 +8,13 @@
 # run at the stand-in, and GH_TOKEN and GITHUB_TOKEN of the caller are
 # dropped before anything runs.
 #
+# The suite takes nothing else from whoever runs it that would change a
+# run: a proxy the caller's environment names (`http_proxy`, `https_proxy`,
+# `all_proxy`, `no_proxy`, in small letters or capitals) would take the
+# requests away from the stand-in, and a bound of the caller's
+# (DHC_GOVERNANCE_MAX_WAIT) would cut the waits short. They are dropped with
+# the two tokens; a case that needs one sets it for its own run.
+#
 # The stand-in answers from files, read anew for each request:
 #
 #   $SB/github/<path, / as __>.anon.json    the answer to a request without
@@ -22,6 +29,9 @@
 # body at all. A "text" beside them is a body sent as it stands, no JSON
 # (`answer_text`). A status of 0 is no answer at all: the stand-in takes the
 # request, logs it and closes the connection without a word (`no_answer`).
+# An answer whose headers name a `content-length` goes out with that one in
+# place of the body's own length: where it is greater, the answer breaks off
+# before its end (case 76).
 # The path is matched without its query. A path with no answer on file for
 # that credential gets 404 {"message": "Not Found"}; any method other than
 # GET gets 405.
@@ -55,6 +65,7 @@ PREFLIGHT="$HERE/preflight.sh"
 DATA="$HERE/testdata/preflight"
 TOKEN="tok-preflight-suite-0000" # made up; `run` fails a case whose output holds it
 unset GH_TOKEN GITHUB_TOKEN
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy no_proxy NO_PROXY DHC_GOVERNANCE_MAX_WAIT
 FAILURES=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
@@ -114,7 +125,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header(k, str(v))
         if data and not any(k.lower() == "content-type" for k in headers):
             self.send_header("Content-Type", "application/json" if text is None else "text/html")
-        if status != 204:
+        if status != 204 and not any(k.lower() == "content-length" for k in headers):
             self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -4349,6 +4360,111 @@ expect_line "$RUN: reporting is not read for that reason too" "not read  private
 expect_no_line "$RUN: no line calls the ruleset ok" "ruleset main_sec" ok
 expect_no_line "$RUN: no line calls it missing" "ruleset main_sec" missing
 expect_went_on "$RUN" 2
+
+# 75: the seconds of a wait, where the answer names them twice or names a
+# time that is gone. The seconds are those of `retry-after` plus 5 where the
+# answer has one, else `x-ratelimit-reset` less the clock's seconds, plus 5
+# (case 39). Two things no case held:
+#   Run 1, an answer that carries both. The keys read is answered once with
+#   the 429 of case 39, `retry-after: 7`, and on it a reset 300 seconds
+#   ahead: `retry-after` counts, the wait is 12 seconds and not about 305.
+#   Run 2, a reset that lies in the past. The alerts read is answered once
+#   with the 403 of case 39, `x-ratelimit-remaining: 0`, its reset 100
+#   seconds ago and no `retry-after`: the wait is 5 seconds, never a
+#   negative number and never less than the 5.
+# Each is waited out once as in case 39, through its stand-in for `sleep`,
+# which notes the seconds it is handed: the line on standard error and
+# `sleep` carry those seconds, the read is sent again and counts, standard
+# output is the base state's and the result is 0. Both answers are made up.
+begin "75 the seconds of a wait"
+[ -x "$SB/waits/bin/sleep" ] && [ -n "${SLOWED:-}" ] && [ -n "${SPENT:-}" ] || die "case 75: the stand-in for sleep of case 39 and its two made-up bodies are not there"
+run_waiting
+BASE_OUT=$OUT
+expect_no_wait "the base state, which both runs are held against: sleep never called"
+RUN="an answer with retry-after and with a reset far ahead"
+AHEAD=$(( $(date -u +%s) + 300 ))
+queue repos/acme/cat/keys token 429 "$SLOWED" 'content-type: application/json; charset=utf-8' 'x-ratelimit-limit: 5000' 'x-ratelimit-remaining: 41' "x-ratelimit-reset: $AHEAD" 'retry-after: 7'
+run_waiting
+expect_one_wait "$RUN" "repos/acme/cat/keys?per_page=100" 12 12 present
+base
+RUN="a reset that lies in the past"
+GONE=$(( $(date -u +%s) - 100 ))
+queue "$ALERTS" token 403 "$SPENT" 'content-type: application/json; charset=utf-8' 'x-ratelimit-limit: 5000' 'x-ratelimit-remaining: 0' 'x-ratelimit-used: 5000' "x-ratelimit-reset: $GONE" 'x-ratelimit-resource: core'
+run_waiting
+expect_one_wait "$RUN" "$ALERTS" 5 5 present
+
+# 76: an answer that breaks off. The answer's head names a length and the
+# connection ends before that many bytes of the body came. Python raises
+# that where the body is read, as `http.client.IncompleteRead`, an error of
+# another family than a connection that fails. It is a read that failed
+# like any other (case 38): the lines it serves are `not read`, with
+#   no answer from GitHub (<the error's text>)
+# as their reason, the read is not sent again, every other line is as in the
+# base state, the run goes on to its closing line and the result is 2. It
+# is no error of the command's own (case 60).
+#   One run: the keys read, with the token, answered 200 with the body on
+#   file and a `content-length` of 100000, far more than the body has; the
+#   stand-in sends the body and closes the connection. The answer is made
+#   up. A line first holds that the stand-in sends it so: curl ends on it
+#   with 18, its result for a transfer that ends before its length.
+begin "76 an answer that breaks off"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+RUN="a body shorter than the length its answer names"
+BROKEN_OFF='^not read  deploy keys \(ruleset status-data-writer; Req 6\.71, register row M36\): (no answer from GitHub \(IncompleteRead\(.+\)\))$'
+answer repos/acme/cat/keys token 200 "$(jq -c '.body' "$DATA/keys.token.json")" 'content-type: application/json; charset=utf-8' 'content-length: 100000'
+GOT=$(probe "${BEARER[@]}" "$API/repos/acme/cat/keys?per_page=100"; echo "/$?")
+[ "$GOT" = "200/18" ] && pass "$CASE: the stand-in sends an answer whose headers name a content-length with that length, and closes the connection where its body ends" \
+  || fail "$CASE: the stand-in sends an answer whose headers name a content-length with that length, and closes the connection where its body ends" "wanted of curl the status 200 and the result 18; got: $GOT"
+run
+expect_line_like "$RUN: the deploy keys are not read, with the error's text in parentheses" "$BROKEN_OFF"
+REASON=$(sed -nE "s/$BROKEN_OFF/\1/p" <<<"$OUT" | head -1) # the reason as the run printed it
+expect_these_unread "$RUN" "deploy keys" "${REASON:-(the run printed no such line)}"
+expect_read "$RUN: the keys read sent once, with the token, and not again" "repos/acme/cat/keys?per_page=100" present
+expect_no_text "$RUN: no line of an error of the command's own" err 'stopped by an error of its own'
+
+# 78: the last resort where a stream is closed. A person may start the
+# command with standard output or standard error closed (`>&-`, `2>&-`).
+# The last resort (case 60) writes to both; where it failed over a closed
+# one, Python would print the error it was called for, text and all, and
+# end with 1. So it minds neither: the error's text stands nowhere and the
+# result is 3.
+#   Both runs stop as run 1 of case 60 does, on a proxy setting urllib
+#   cannot use, whose text the error holds (`pw-made-up`), at the first
+#   read and before a line is printed. They go through the copy of case 45
+#   beside its stand-in script, started by a wrapper of one line that
+#   closes the one stream and hands over, so `run` still starts them and
+#   judges them; nothing of them can leave this machine, as in case 60. A
+#   line first holds that each wrapper closes its stream: a shell told to
+#   write there fails behind it.
+#   Run 1, standard output closed: standard error is the one line of case
+#   60, with the error's kind and no text of it, and the result is 3.
+#   Run 2, standard error closed: nothing is written anywhere, and the
+#   result is 3.
+begin "78 the last resort where a stream is closed"
+[ -x "$SB/unstarted/preflight.sh" ] && [ -x "$SB/unstarted/check-governance.sh" ] || die "case 78: the copy of case 45 beside the stand-in check-governance.sh is not there"
+BAD_PROXY="http:/u:pw-made-up@127.0.0.1:1"
+mkdir -p "$SB/closed"
+printf '%s\n' '#!/bin/sh' '# What it is handed, started with standard output closed.' 'exec "$@" >&-' > "$SB/closed/out.sh"
+printf '%s\n' '#!/bin/sh' '# What it is handed, started with standard error closed.' 'exec "$@" 2>&-' > "$SB/closed/err.sh"
+chmod +x "$SB/closed/out.sh" "$SB/closed/err.sh" || die "case 78: the two wrappers could not be laid out"
+"$SB/closed/out.sh" sh -c 'echo x' >/dev/null 2>&1; NO_OUT=$?
+"$SB/closed/err.sh" sh -c 'echo x >&2' >/dev/null 2>&1; NO_ERR=$?
+sh -c 'echo x; echo x >&2' >/dev/null 2>&1; BOTH_OPEN=$?
+[ "$NO_OUT" -ne 0 ] && [ "$NO_ERR" -ne 0 ] && [ "$BOTH_OPEN" -eq 0 ] && pass "$CASE: each wrapper closes its stream: a shell that writes there fails behind it, and ends with 0 where both are open" \
+  || fail "$CASE: each wrapper closes its stream: a shell that writes there fails behind it, and ends with 0 where both are open" "results: standard output closed $NO_OUT, standard error closed $NO_ERR, both open $BOTH_OPEN"
+ARGS=("$SB/unstarted/preflight.sh" acme/cat "$ROOT")
+RUN="standard output closed"
+CMD="$SB/closed/out.sh"
+run DHC_GITHUB_API=https://127.0.0.1:1 https_proxy="$BAD_PROXY" HTTPS_PROXY="$BAD_PROXY" no_proxy= NO_PROXY=
+expect_stopped "$RUN" ValueError 'pw-made-up|http:/u|no authority'
+RUN="standard error closed"
+CMD="$SB/closed/err.sh"
+run DHC_GITHUB_API=https://127.0.0.1:1 https_proxy="$BAD_PROXY" HTTPS_PROXY="$BAD_PROXY" no_proxy= NO_PROXY=
+CMD=$PREFLIGHT; ARGS=(acme/cat "$ROOT")
+[ ! -s "$SB/stdout" ] && [ ! -s "$SB/stderr" ] && pass "$CASE: $RUN: nothing is written anywhere, so the error's text stands nowhere" \
+  || fail "$CASE: $RUN: nothing is written anywhere, so the error's text stands nowhere" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+expect_rc "$RUN: result 3" 3
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
