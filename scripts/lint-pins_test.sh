@@ -2714,5 +2714,43 @@ chart_refused "chart directories: chart/cert-manager/.helmignore fails" "chart/c
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"; real_charts
 run_case "ldflags stamp, annotations and chart directories: the shipped tree passes" 0
 
+# 249: --go-versions <root> lists what the pin check holds equal, one
+#      tab-separated line per setup-go step that gives go-version (its go.mod,
+#      the workflow and line of the go-version key, the version it has, the go
+#      line it wants), and exits 0 with nothing else printed, also where the
+#      two differ (Req 3.20). The real workflows are listed against a
+#      test/go.mod whose go line was raised (1.26.7, as pull request #508 did;
+#      1.26.8 once 1.26.7 is the shipped one, so the two always differ).
+#      The expected lines are read from the workflow files: the steps that key
+#      their cache on test/go.sum are test/go.mod's, the others belong to
+#      triage/rescan/go.mod. Compared sorted, no order is promised.
+fresh; mkdir -p "$SB/.github" "$SB/test" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
+go_line_of() { sed -nE 's/^[[:space:]]*go[[:space:]]+([0-9]+(\.[0-9]+)+)[[:space:]]*$/\1/p' "$1"; }
+TEST_HAS=$(go_line_of "$SB/test/go.mod"); RESCAN_HAS=$(go_line_of "$SB/triage/rescan/go.mod")
+TEST_WANTS=1.26.7; [ "$TEST_HAS" = "$TEST_WANTS" ] && TEST_WANTS=1.26.8
+sed -i -E "s/^go .*/go $TEST_WANTS/" "$SB/test/go.mod"
+want_list=$(cd "$SB" && for f in .github/workflows/*.yml; do
+  awk -v f="$f" -v th="$TEST_HAS" -v tw="$TEST_WANTS" -v r="$RESCAN_HAS" '
+    at && /cache-dependency-path: test\/go\.sum/ { printf "test/go.mod\t%s:%d\t%s\t%s\n", f, at, th, tw; at = 0; next }
+    at { printf "triage/rescan/go.mod\t%s:%d\t%s\t%s\n", f, at, r, r; at = 0 }
+    /^ *go-version:/ { at = FNR }' "$f"
+done | sort)
+if [ -z "$TEST_HAS" ] || [ -z "$RESCAN_HAS" ] || [ "$(go_line_of "$SB/test/go.mod")" != "$TEST_WANTS" ] \
+  || [ "$(grep -c '^test/go.mod' <<<"$want_list")" != 2 ] || [ "$(grep -c '^triage/rescan/go.mod' <<<"$want_list")" != 4 ]; then
+  echo "FAIL case 249 fixture: not two setup-go steps for test/go.mod and four for triage/rescan/go.mod, or a go line not read"; echo "$want_list" | sed 's/^/    /'
+  FAILURES=$((FAILURES+1))
+else
+  got_list=$("$LINT" --go-versions "$SB" 2>&1); got_rc=$?
+  got_list=$(sort <<<"$got_list")
+  if [ "$got_rc" -ne 0 ] || [ "$got_list" != "$want_list" ]; then
+    echo "FAIL go versions listed: --go-versions names each setup-go step's go.mod, line, has and wants: exit $got_rc, expected 0; expected (<) and actual (>) lines:"
+    diff <(echo "$want_list") <(echo "$got_list") | sed 's/^/    /'
+    FAILURES=$((FAILURES+1))
+  else
+    echo "ok   go versions listed: --go-versions names each setup-go step's go.mod, line, has and wants"
+  fi
+fi
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"
