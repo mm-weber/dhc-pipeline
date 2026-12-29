@@ -1845,6 +1845,34 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
   check("groups: a major of ginkgo in test/go.mod is not in \"e2e test libraries\" (Req 3.22)", major.groupName !== "e2e test libraries", `expected any group but "e2e test libraries", got ${JSON.stringify(major.groupName)}`);
 }
 
+// --- the catalogue's image versions under chart/ travel as one pull request (Req 3.21) ---
+// valkey's pin as the custom.regex manager reports it. The digest update of
+// the same pin, the toolchain line and triage/rescan are the controls.
+{
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const resolve = (dep) => applyPackageRules({ packageRules: config.packageRules, ...dep });
+  const valkeyPin = (newValue, updateType) =>
+    resolve({
+      manager: "custom.regex",
+      packageFile: "chart/valkey/config/values-hardened.yaml",
+      datasource: "docker",
+      depName: "ghcr.io/mm-weber/dhc/valkey",
+      packageName: "ghcr.io/mm-weber/dhc/valkey",
+      currentValue: "9.1.3-alpine3.23",
+      newValue,
+      updateType,
+    });
+  const version = await valkeyPin("9.2.2-alpine3.23", "minor");
+  check("groups: a minor of valkey's image pin under chart/ lands in \"chart image versions\" (Req 3.21)", version.groupName === "chart image versions", `expected "chart image versions", got ${JSON.stringify(version.groupName)}`);
+
+  const digest = await valkeyPin("9.1.3-alpine3.23", "digest");
+  check("groups: a digest update of valkey's pin is not in \"chart image versions\" and automerges (Req 3.12)", digest.groupName !== "chart image versions" && digest.automerge === true, `expected another group and automerge true, got ${JSON.stringify({ groupName: digest.groupName, automerge: digest.automerge })}`);
+  const toolchain = await resolve({ manager: "gomod", packageFile: "test/go.mod", depType: "toolchain", datasource: "golang-version", depName: "go", packageName: "go", updateType: "patch" });
+  check("groups: the toolchain line of test/go.mod stays in \"go toolchain\" (Req 3.21)", toolchain.groupName === "go toolchain", `expected "go toolchain", got ${JSON.stringify(toolchain.groupName)}`);
+  const rescan = await resolve({ manager: "gomod", packageFile: "triage/rescan/go.mod", depType: "require", datasource: "go", depName: "github.com/onsi/gomega", packageName: "github.com/onsi/gomega", updateType: "minor" });
+  check("groups: a minor in triage/rescan/go.mod is not in \"e2e test libraries\" (Req 3.21)", rescan.groupName !== "e2e test libraries", `expected any group but "e2e test libraries", got ${JSON.stringify(rescan.groupName)}`);
+}
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);
