@@ -627,6 +627,18 @@
       groupName: "e2e test libraries",
     },
     {
+      // Req 3.21: version updates of the catalogue's image pins under chart/
+      // move as one pull request. Patches and minors only: a major waits
+      // behind the dashboard (Req 3.4), a digest keeps its own pull request
+      // and its automerge (Req 3.12). Stands after the cert-manager chart
+      // pins rule, so this group name wins for their version updates.
+      matchDatasources: ["docker"],
+      matchPackageNames: ["ghcr.io/mm-weber/dhc/**"],
+      matchFileNames: ["chart/**"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "chart image versions",
+    },
+    {
       // The go.mod toolchain lines and the workflows' GOTOOLCHAIN move as one
       // PR, since lint-pins.sh requires them equal (review F30).
       matchManagers: ["gomod"],
