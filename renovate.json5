@@ -617,10 +617,13 @@
       groupName: "renovate bot and validator",
     },
     {
-      // Req 3.21: the e2e test libraries move as one pull request.
+      // Req 3.21: the e2e test libraries move as one pull request. Patches and
+      // minors only: a major waits behind the dashboard (Req 3.4) and must
+      // not hold the group (Req 3.22).
       matchManagers: ["gomod"],
       matchFileNames: ["test/go.mod"],
       matchDepTypes: ["require"],
+      matchUpdateTypes: ["minor", "patch"],
       groupName: "e2e test libraries",
     },
     {
