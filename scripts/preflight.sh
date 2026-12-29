@@ -437,12 +437,10 @@
 # status and its shape, no read left without an answer, and nothing the
 # governance script does or leaves as its record ends the run or drops a
 # line: every thing judged from them has its one line. What still ends a run
-# with a Python error and without a closing line: a token that holds a
-# carriage return or a line break, which Python refuses as the value of a
-# header, and its error names that value on standard error, the token with
-# it; a proxy variable of the environment that is no address, as
-# `https_proxy=http:/x`; and a declared environment whose name holds one half
-# of a surrogate pair, where GitHub's answer holds the same name.
+# with a Python error and without a closing line: a proxy variable of the
+# environment that is no address, as `https_proxy=http:/x`; and a declared
+# environment whose name holds one half of a surrogate pair, where GitHub's
+# answer holds the same name.
 #
 # The command cannot start: where it is not told a repository it can ask for,
 # or cannot take from its own files what it would ask about, it gives no
@@ -483,6 +481,15 @@
 #   and what is off there. Taken are `name`, a text, and `bypass_actors`,
 #   which may be absent: a list of objects, each with an `actor_type` that is
 #   a text.
+# - The token holds a character no token holds: any outside U+0021 to U+007E,
+#   as a carriage return that a file with Windows line ends left at its end,
+#   a line feed, a space, a tab or a letter outside ASCII. Python refuses
+#   such a text as the value of a header, and its error names the value.
+#   Judged is the variable the token is taken from alone, GH_TOKEN where it
+#   is not empty, else GITHUB_TOKEN: the other is not looked at, and a
+#   GH_TOKEN that cannot be sent does not fall back to it. The line names
+#   that variable and nothing of its value, no piece of it, not its length
+#   and not the character's place. No token at all still starts.
 #
 # (each is one line, wrapped here)
 #
@@ -499,6 +506,9 @@
 #   release.public; run it for the cause
 #   preflight: .github/rulesets/main_sec.json has not the awaited shape (name
 #   is absent)
+#   preflight: the token in GH_TOKEN holds a character no token holds (a line
+#   end, a space or a character outside ASCII), so nothing was sent; give it
+#   as one line of plain characters
 #
 # The reads, under `repos/<owner>/<repository>`, each sent once, and once
 # more where the rate limit was waited out: `actions/secrets?per_page=100`,
@@ -778,10 +788,8 @@ def ask(path, awaited, token=None):
 
 def read_with_token(path, awaited):
     """One read with the token, in the one place that sends such a read, and
-    what it gave, as `ask` hands it back. The token is that of GH_TOKEN, and
-    where that name is absent or empty that of GITHUB_TOKEN; both absent or
-    empty is none, and then no request is sent."""
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    what it gave, as `ask` hands it back. The token is taken once, where the
+    command starts; where there is none, no request is sent."""
     if not token:
         return None, Part(unread="no token given (GH_TOKEN or GITHUB_TOKEN) and GitHub asks for one here")
     return ask(path, awaited, token)
@@ -940,6 +948,16 @@ try:
     committed = [ruleset_in(file) for file in sorted(glob.glob(os.path.join(root, ".github", "rulesets", "*.json")))]
 except Unread as why:
     cannot_start(str(why))
+# The token, judged last: that of GH_TOKEN, and where that name is absent or
+# empty that of GITHUB_TOKEN; both absent or empty is none. Only the variable
+# taken is judged. Every character of a token lies in U+0021 to U+007E; one
+# that holds another cannot go into a header, and what Python says of that
+# holds the token, so the line names the variable and nothing of its value.
+token_from = next((name for name in ("GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(name)), None)
+token = os.environ[token_from] if token_from else None
+if token and not all(0x21 <= ord(c) <= 0x7E for c in token):
+    cannot_start(f"the token in {token_from} holds a character no token holds (a line end, a space or a character "
+                 "outside ASCII), so nothing was sent; give it as one line of plain characters")
 
 # Each secret of the repository: one read of the names GitHub holds.
 answer = get_with_token(f"repos/{repo}/actions/secrets?per_page=100")

@@ -3452,5 +3452,75 @@ for NAMED in ".." "."; do
   expect_no_start "$RUN" "preflight: $ROOT/catalogue-policy.yaml has not the awaited shape (workflows.rescan.yml.jobs.status-data.environment is \"$NAMED\")"
 done
 
+# 59: a token that cannot be sent. Every character of a token is printable
+# ASCII without the space (U+0021 to U+007E). A token that holds any other
+# character, a carriage return that a file with Windows line ends left at
+# its end, a space, a tab, a line feed, a letter outside ASCII, cannot go
+# into a header as it is, and what Python says about that holds the token
+# or names one of its characters and its place. So the command does not
+# start with it, as in the states of case 45: one line on standard error,
+# nothing on standard output, no request, the result 3. The line names the
+# variable the token was taken from and nothing of its value:
+#   preflight: the token in GH_TOKEN holds a character no token holds (a
+#   line end, a space or a character outside ASCII), so nothing was sent;
+#   give it as one line of plain characters
+# It is one line, with `GITHUB_TOKEN` where the token was taken from there.
+# The token is judged after the other states in which the command cannot
+# start, before any request and before check-governance.sh is started.
+# Every token of this case is made up.
+#   Runs 1 and 2, a carriage return at the end: the suite's token with one
+#   behind it, in GH_TOKEN, and in GITHUB_TOKEN with GH_TOKEN absent, where
+#   the line names GITHUB_TOKEN.
+#   Runs 3 to 6, each in GH_TOKEN: a space inside, a tab inside, a letter
+#   outside ASCII inside (a Cyrillic a, the bytes D0 B0), a line feed inside.
+#   That nothing of the token stands in the output is held three times. The
+#   one line is taken whole, so nothing stands beside its words. `run` fails
+#   the case wherever the suite's token stands in the output, and that is
+#   the token of runs 1 and 2 less its last character. And the tokens of
+#   runs 3 to 6 are digits alone around the character that is refused,
+#   while no stream of any of the six runs may hold a digit: so none holds a
+#   piece of such a token, its length or the place of the character.
+#   Guards, which pass before the rule is built and must go on passing.
+#   Run 7, such a token beside a committed ruleset file that is no JSON: the
+#   file's line as in case 45, for the token is judged last. Run 8, an empty
+#   GH_TOKEN beside a good GITHUB_TOKEN: the base state's output, as case 46
+#   has it. Run 9, no token at all: a read that needs one is not read and
+#   the result is 2, as case 36 has it. Run 10, a good GH_TOKEN beside a
+#   GITHUB_TOKEN that cannot be sent: the base state's output, for the token
+#   is the one of GH_TOKEN and the other is not looked at.
+expect_token_refused() { # state variable: the last run did not start because of the token taken from that variable, held as expect_no_start holds a state, and neither stream of the run holds a digit
+  expect_no_start "$1" "preflight: the token in $2 holds a character no token holds (a line end, a space or a character outside ASCII), so nothing was sent; give it as one line of plain characters"
+  grep -q '[0-9]' "$SB/stdout" "$SB/stderr" \
+    && fail "$CASE: $1: no digit in the output, so no piece of a token of digits, not its length and not the character's place" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}" \
+    || pass "$CASE: $1: no digit in the output, so no piece of a token of digits, not its length and not the character's place"
+}
+begin "59 a token that cannot be sent"
+run
+BASE_OUT=$OUT
+CR_TOKEN="$TOKEN"$'\r'
+run GH_TOKEN="$CR_TOKEN"
+expect_token_refused "a carriage return at the end, in GH_TOKEN" GH_TOKEN
+run env -u GH_TOKEN GITHUB_TOKEN="$CR_TOKEN"
+expect_token_refused "a carriage return at the end, in GITHUB_TOKEN with GH_TOKEN absent" GITHUB_TOKEN
+run GH_TOKEN="73916 04825"
+expect_token_refused "a space inside" GH_TOKEN
+run GH_TOKEN=$'73916\t04825'
+expect_token_refused "a tab inside" GH_TOKEN
+run GH_TOKEN="$(printf '73916\320\26004825')"
+expect_token_refused "a letter outside ASCII inside" GH_TOKEN
+run GH_TOKEN=$'73916\n04825'
+expect_token_refused "a line feed inside" GH_TOKEN
+echo '{"name": "main_sec",' > "$ROOT/.github/rulesets/main_sec.json"
+run GH_TOKEN="$CR_TOKEN"
+expect_no_start "such a token beside a committed ruleset file that is no JSON, which is judged first" "preflight: .github/rulesets/main_sec.json has not the awaited shape (it is no JSON)"
+base
+run GH_TOKEN= GITHUB_TOKEN="$TOKEN"
+expect_output_of "an empty GH_TOKEN beside a good GITHUB_TOKEN: the base state's output, result 0" "$BASE_OUT" 0
+run env -u GH_TOKEN -u GITHUB_TOKEN
+expect_line "no token at all: a read that needs one is not read, no token given" "$ALERTS_UNREAD"
+expect_rc "no token at all: result 2" 2
+run GITHUB_TOKEN="73916 04825"
+expect_output_of "a good GH_TOKEN beside a GITHUB_TOKEN that cannot be sent: the base state's output, result 0" "$BASE_OUT" 0
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
