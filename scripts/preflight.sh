@@ -2,9 +2,14 @@
 # preflight.sh <owner>/<repository> [root]
 #
 # One read-only run that asks GitHub whether it holds what a copy of this
-# repository needs outside its files (task 32.3, Req 7.21, 7.22). It is built
-# slice by slice, and this comment says what it does today, not what is
-# planned.
+# repository needs outside its files (task 32.3). It serves three criteria.
+# Req 7.21: one run that changes nothing at GitHub prints one line for each
+# thing, saying whether GitHub holds it as this repository asks. Req 7.22: a
+# thing GitHub does not hold so is `missing` and fails the run, its line
+# naming it, what GitHub holds instead and where a person sets it. Req 7.23:
+# where GitHub refuses or fails a read, each line that read serves is
+# `not read`, none of them counted as held, and a run that nothing else fails
+# ends with a result of its own.
 #
 # Without a root it reads the repository it sits in: the directory above its
 # own `scripts/` directory, as the other scripts here find theirs, no link
