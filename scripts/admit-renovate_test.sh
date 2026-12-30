@@ -189,6 +189,60 @@ label="the tag changes with its digest: exit 0, not-admitted naming file, line a
   || fail "$label" "want rc=0, verdict not-admitted, head $head, one reason, also on stdout, no crane call:" \
     "$VALUES line 5: $reason" "$(got)"
 
+# 4: a made-up change: the bot's commit also sets replicas from 1 to 2 beside a
+#    digest update that is right in itself. The file is admitted, that line is
+#    not (Req 3.19): one reason names it, and the right digest line gets none.
+fresh
+mkdir -p "$REPO/chart/valkey/config"
+TAG=9.1.3-alpine3.23-compat
+digest=b97a59f74c71011407a4fdc7ea6aef142f48506ad2d967905cccbecf97791a44
+{ valkey d98475002e53bfe49ba976f7c49e3b21c1294bdcc5f7f7be706460e54ce78d07; echo "replicas: 1"; } > "$REPO/$VALUES"
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+{ valkey "$digest"; echo "replicas: 2"; } > "$REPO/$VALUES"
+commit "the digest and the replicas" "$BOT"
+git -C "$REPO" checkout -q main
+states "$NS/valkey:$TAG" "$digest"
+head=$(git -C "$REPO" rev-parse renovate)
+run "$(git -C "$REPO" rev-parse main)" "$head"
+label="another line beside a right digest line: exit 0, not-admitted naming that line alone, the registry not asked"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" --arg f "$VALUES" '.verdict == "not-admitted" and .head == $h
+    and [.reasons[] | [.file, .line]] == [[$f, 9]] and (.reasons[0].reason | strings != "")' <<<"$VERDICT" >/dev/null 2>&1 \
+  && grep -qE "$VALUES[^0-9]+9[^0-9]" <<<"$OUT" \
+  && [ ! -s "$SB/crane.log" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict not-admitted, head $head, one reason, also on stdout, no crane call:" \
+    "$VALUES line 9" "$(got)"
+
+# 5: #412's shape: the bot raises a version in scripts/install-tool.sh, a file no
+#    chart-pin manager reads. The file as a whole is refused (Req 3.19): one
+#    reason with the file and no line, and stdout names the file without a "null"
+#    in the line's place.
+fresh
+mkdir "$REPO/scripts"
+helm() { # <version> -> the script with this version
+  printf '#!/usr/bin/env bash\n# renovate: datasource=github-releases depName=helm/helm\nHELM_VERSION="%s"\n' "$1"
+}
+helm 4.3.2 > "$REPO/scripts/install-tool.sh"
+chmod +x "$REPO/scripts/install-tool.sh"
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+helm 4.3.3 > "$REPO/scripts/install-tool.sh"
+commit "a tool's version raised" "$BOT"
+git -C "$REPO" checkout -q main
+head=$(git -C "$REPO" rev-parse renovate)
+run "$(git -C "$REPO" rev-parse main)" "$head"
+reason="3.12 admits a chart's values file alone"
+label="a file that is no chart's values file: exit 0, not-admitted naming the file without a line, the registry not asked"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" --arg r "$reason" \
+    '. == {verdict: "not-admitted", head: $h, reasons: [{file: "scripts/install-tool.sh", line: null, reason: $r}]}' \
+    <<<"$VERDICT" >/dev/null 2>&1 \
+  && grep -F "$reason" <<<"$OUT" | grep -qF scripts/install-tool.sh && [[ $OUT != *null* ]] \
+  && [ ! -s "$SB/crane.log" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict not-admitted, head $head, one reason with line null, no crane call, on stdout without null:" \
+    "scripts/install-tool.sh: $reason" "$(got)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all admit-renovate tests passed"

@@ -19,10 +19,11 @@
 # blocks renovate.json5 reads is approved: the lines repository, tag and digest,
 # or registry, repository and tag with the digest on the tag (Req 3.18).
 # Everything else ends "not-admitted". A changed line that is refused is named
-# with file and line, a changed tag also with its own reason (Req 3.19); every
-# other refusal is one reason for the whole change, with file and line null.
-# The registry is asked once for each line, without a retry, and only when no
-# line is refused.
+# with file and line, a changed tag also with its own reason; a modified file
+# that is no chart's values file is named with line null (Req 3.19). Every other
+# refusal, a binary file or a changed mode among them, is one reason for the
+# whole change, with file and line null. The registry is asked once for each
+# line, without a retry, and only when nothing is refused.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -104,13 +105,19 @@ if not isinstance(namespace, str) or not namespace:
 # A path that holds a line break could pass for a second header, so a path
 # named twice, or one without a changed line, is refused below. Printable ASCII
 # alone, so a path stays on its line in the log.
-headers = [l for l in open(f"{work}/record", "rb").read().split(b"\n") if l and l[:1] not in b"+-"]
+record = open(f"{work}/record", "rb").read().split(b"\n")
 paths = []
-for header in headers:
-    m = re.fullmatch(rb"modified (100[0-7]{3}) \1 (chart/[ -~]+/(?:config/values-hardened|values)\.yaml)", header)
-    need(m)
-    paths.append(m[2].decode())
-need(paths and len(set(paths)) == len(paths))
+for i, header in enumerate(record):
+    if not header or header[:1] in b"+-":
+        continue
+    m = re.fullmatch(rb"modified (100[0-7]{3}) \1 ([ -~]+)", header)
+    need(m and not re.fullmatch(rb"-binary [0-9a-f]{40}", record[i + 1]))
+    path = m[2].decode()
+    if re.fullmatch(r"chart/.+/(config/values-hardened|values)\.yaml", path):
+        paths.append(path)
+    else:
+        refuse(path, None, "3.12 admits a chart's values file alone")
+need((paths or reasons) and len(set(paths)) == len(paths))
 
 # The blobs are compared, not the record: a line keeps its place in the file.
 part = rb"[a-z0-9]+(?:[._-]+[a-z0-9]+)*"  # no "..", which could leave the namespace
