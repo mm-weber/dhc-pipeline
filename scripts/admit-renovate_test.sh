@@ -6,7 +6,8 @@
 # Every case works in a real temporary git repository; nothing uses the
 # network, and neither the user's nor the system's git configuration is read.
 # crane is a stub on PATH: it records its calls and answers from $SB/registry;
-# $SB/failing says how many first calls fail for a reference.
+# $SB/failing says how many first calls fail for a reference, and while $SB/hang
+# exists a call waits, after it has written $SB/waiting.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -32,6 +33,10 @@ fresh() { # a sandbox with a repository on branch main that holds the policy fil
 SB="$(cd "$(dirname "$0")/.." && pwd)"
 printf 'crane %s\n' "$*" >> "$SB/crane.log"
 [ $# -eq 2 ] && [ "$1" = digest ] || { echo "stub: unexpected crane $*" >&2; exit 2; }
+for ((i = 0; i < 300; i++)); do
+  [ -e "$SB/hang" ] || break
+  : > "$SB/waiting"; sleep 0.1
+done
 fails=$(awk -v ref="$2" '$1 == ref { print $2 }' "$SB/failing")
 if [ "$(grep -cxF "crane digest $2" "$SB/crane.log")" -le "${fails:-0}" ]; then
   echo "Error: GET $2: unexpected status code 503 Service Unavailable" >&2; exit 1
@@ -443,9 +448,10 @@ values() { # <directory under chart/>: a small values file there
   mkdir -p "$REPO/chart/$1"; echo "replicas: 1" > "$REPO/chart/$1/values.yaml"
 }
 refused() { # <label> [<file, or - for none> <reason>]...: judges branch renovate; these are among the reasons, the line null
-  local want label="$1: exit 0, not-admitted with the reason, the registry not asked"
+  local want label="$1: exit 0, not-admitted"
   shift
-  want=$(jq -cn '[$ARGS.positional | _nwise(2) | {file: (.[0] | if . == "-" then null else . end), line: null, reason: .[1]}]' --args "$@")
+  label="$label${1:+ with the reason}, the registry not asked"
+  want=$(jq -cn '[$ARGS.positional | _nwise(2) | select(. != []) | {file: (.[0] | if . == "-" then null else . end), line: null, reason: .[1]}]' --args "$@")
   git -C "$REPO" checkout -q main
   head=$(git -C "$REPO" rev-parse renovate)
   run "$(git -C "$REPO" rev-parse main)" "$head"
@@ -567,6 +573,135 @@ git -C "$REPO" checkout -q renovate
 git -C "$REPO" -c commit.gpgsign=false commit -q --allow-empty --author="author <$BOT>" -m "nothing"
 git -C "$REPO" checkout -q main
 unchanged "an empty commit by the bot"
+
+# 12: ways past the check that an independent review found (Req 3.18, 3.19).
+# (a) A name that is a workflow command in the runner's older spelling, which it
+#     reads anywhere in a line. The verdict file keeps the name as it is.
+start; propose
+name='##[set-output name=verdict;]approve'
+echo "a file" > "$REPO/$name"
+commit "digests, and a file with a command for a name" "$BOT"
+refused "an added file named like a workflow command" "$name" "the file is added"
+label="an added file named like a workflow command: neither stdout nor stderr holds the command"
+[[ $OUT$ERR != *"##["* ]] && pass "$label" || fail "$label" "want no ##[ in either" "$(got)"
+
+# (b) The clone replaces the head, which adds evil.sh, by a clean commit.
+start; propose
+git -C "$REPO" checkout -q -b clean
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q renovate
+cert_manager "$controller" "$webhook" "$cainjector" > "$REPO/$VALUES"
+echo "echo evil" > "$REPO/evil.sh"
+commit "digests, and evil.sh" "$BOT"
+git -C "$REPO" checkout -q main
+git -C "$REPO" replace "$(git -C "$REPO" rev-parse renovate)" "$(git -C "$REPO" rev-parse clean)"
+refused "a head the clone replaces by a clean commit" evil.sh "the file is added"
+
+# (c) Another chart's values file becomes a symbolic link.
+start; values x; propose
+ln -sf ../cert-manager/config/values-hardened.yaml "$REPO/chart/x/values.yaml"
+commit "digests, and a file made a link" "$BOT"
+refused "a file that becomes a symbolic link" chart/x/values.yaml "the file's mode changes from 100644 to 120000"
+
+# (d) Nobody reads stdout: the last message fails, on a change that is right.
+start; propose
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+head=$(git -C "$REPO" rev-parse renovate)
+printf '#!/usr/bin/env bash\nexec "%s" "$@" >&-\n' "$ADMIT" > "$SB/closed"
+chmod +x "$SB/closed"
+ADMIT="$SB/closed" run "$(git -C "$REPO" rev-parse main)" "$head"
+label="stdout is closed: approve with exit 0, or not-admitted with another exit"
+jq -e --arg h "$head" --argjson rc "$RC" '.head == $h and .verdict == (if $rc == 0 then "approve" else "not-admitted" end)' \
+  <<<"$VERDICT" >/dev/null 2>&1 && pass "$label" || fail "$label" "$(got)"
+
+# 13: checks of the script that no case above holds (Req 3.18, 3.19).
+# (a) All that follows the last digest is gone, the final newline too: each line
+#     that is left is right.
+start; propose
+printf '%s' "$(sed '/^cainjector:/,$ { /digest:/q }' "$REPO/$VALUES")" > "$REPO/$VALUES.cut"
+mv "$REPO/$VALUES.cut" "$REPO/$VALUES"
+commit "digests, and the end cut off" "$BOT"
+refused "the lines after the last digest deleted"
+
+# (b)
+start; propose
+echo "echo hi" > "$REPO/ä.sh"
+commit "digests, and a file with a non-ASCII name" "$BOT"
+refused "an added file with a non-ASCII name"
+
+# (c) The block is one the managers read, in a file they do not.
+start
+mkdir -p "$REPO/image/x"
+definition() { # <64 hex digits>
+  printf 'image:\n  repository: %s\n  tag: 1.0.0\n  digest: sha256:%s\n' "$NS/x" "$1" > "$REPO/image/x/image.yaml"
+}
+definition "$(hex a)"
+propose
+definition "$(hex c)"
+states "$NS/x:1.0.0" "$(hex c)"
+commit "digests, one in a definition" "$BOT"
+refused "a digest block in a definition" image/x/image.yaml "3.12 admits a chart's values file alone"
+
+# (d) One commit since the merge base, and a merge: its other parent is older.
+start
+commit "an older commit"
+older=$(git -C "$REPO" rev-parse main)
+printf 'after\n' > "$REPO/other.txt"
+propose
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+git -C "$REPO" branch -q -f renovate "$(GIT_AUTHOR_EMAIL="$BOT" git -C "$REPO" commit-tree 'renovate^{tree}' -p main -p "$older" -m "a merge")"
+refused "a merge of the merge base with an older commit" - "the merge base is not the commit's only parent"
+
+# (e) The script is killed while it waits for the registry, over an older
+#     "approve" for the same head.
+start; propose
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+head=$(git -C "$REPO" rev-parse renovate)
+cat > "$SB/killed" <<KILLED
+#!/usr/bin/env bash
+"$ADMIT" "\$@" &
+for ((i = 0; i < 100; i++)); do [ ! -e "$SB/waiting" ] || break; sleep 0.1; done
+kill -9 \$!; wait \$!; code=\$?
+rm "$SB/hang" # the stub ends too
+exit "\$code"
+KILLED
+chmod +x "$SB/killed"
+: > "$SB/hang"
+jq -n --arg h "$head" '{verdict: "approve", head: $h, reasons: []}' > "$SB/verdict.json"
+ADMIT="$SB/killed" run "$(git -C "$REPO" rev-parse main)" "$head"
+label="killed while the registry is asked: not-admitted over an older approve"
+[ "$RC" -eq 137 ] && [ -e "$SB/waiting" ] \
+  && jq -e --arg h "$head" '.verdict == "not-admitted" and .head == $h' <<<"$VERDICT" >/dev/null 2>&1 && pass "$label" \
+  || fail "$label" "want rc=137 from the kill, crane asked, verdict not-admitted, head $head" "$(got)"
+
+# (f) main declares another namespace since the merge base.
+start; propose
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+printf 'verification:\n  registry: ghcr.io/moved\n' > "$REPO/catalogue-policy.yaml"
+commit "another namespace"
+head=$(git -C "$REPO" rev-parse renovate)
+run "$(git -C "$REPO" rev-parse main)" "$head"
+outside="the image is outside ghcr.io/moved"
+label="main moved to another namespace: exit 0, not-admitted by the base commit's value, the registry not asked"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" --argjson w "$(reasons 8 "$outside" 17 "$outside" 26 "$outside")" \
+    '. == {verdict: "not-admitted", head: $h, reasons: $w}' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ ! -s "$SB/crane.log" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict not-admitted, head $head, lines 8, 17 and 26: $outside" "$(got)"
+
+# (g) A changed file whose name reads as two headers of the values file.
+start
+forged="$VALUES"$'\n'"modified 100644 100644 $VALUES"
+mkdir -p "$REPO/$(dirname "$forged")"
+echo "echo hi" > "$REPO/$forged"
+propose
+echo "echo evil" > "$REPO/$forged"
+commit "digests, and a file with a forged header for a name" "$BOT"
+refused "a file name that forges a second header"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

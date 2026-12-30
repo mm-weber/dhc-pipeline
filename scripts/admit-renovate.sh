@@ -43,6 +43,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
   exit 2
 }
 CLONE="$1" BASE="$2" HEAD="$3" VERDICT="$4"
+# A replace ref in the clone would show git another commit under the head's id,
+# and the approval would stand on one that nobody looked at.
+export GIT_NO_REPLACE_OBJECTS=1
+
+defused() { # stdin -> the same text; the runner reads "##[" as a command anywhere in a line
+  LC_ALL=C sed 's/##\[/## [/g'
+}
 
 write_verdict() { # <verdict>, the list of reasons as JSON on stdin -> the verdict file
   jq -e --arg v "$1" --arg h "$HEAD" '{verdict: $v, head: $h, reasons: .}' > "$VERDICT" ||
@@ -54,7 +61,7 @@ whole_change() { # <reason> -> a list with this one reason, without file and lin
 refuse() { # the list of reasons as JSON on stdin -> "not-admitted", one line for each reason, exit 0
   write_verdict not-admitted
   jq -r '.reasons[] | "admit-renovate: not admitted: "
-    + (if .file then .file + (if .line then " line \(.line)" else "" end) + ": " else "" end) + .reason' "$VERDICT"
+    + (if .file then .file + (if .line then " line \(.line)" else "" end) + ": " else "" end) + .reason' "$VERDICT" | defused
   exit 0
 }
 fail() { # <exit code>, the list of reasons as JSON on stdin -> "not-admitted", one ::error for each reason
@@ -64,7 +71,7 @@ fail() { # <exit code>, the list of reasons as JSON on stdin -> "not-admitted", 
     def property: text | gsub(":"; "%3A") | gsub(","; "%2C");
     .reasons[] | "::error"
     + (if .file then " file=" + (.file | property) + (if .line then ",line=\(.line)" else "" end) else "" end)
-    + "::admit-renovate: " + (.reason | text) + " (Req 3.19)"' "$VERDICT" >&2
+    + "::admit-renovate: " + (.reason | text) + " (Req 3.19)"' "$VERDICT" | defused >&2
   exit "$1"
 }
 stop() { # <exit code> <reason> -> "not-admitted" with the reason, and the end
@@ -90,7 +97,7 @@ stated_digest() { # <image>:<tag> -> the digest the registry states, exit 1 when
     fi
     rest=$(retry_rest "$attempt") || return 1
     attempt=$((attempt + 1))
-    echo "retrying $1 in ${rest%%|*}s${rest#*|} (attempt $attempt of $(retry_total)): $cause" >&2
+    echo "retrying $1 in ${rest%%|*}s${rest#*|} (attempt $attempt of $(retry_total)): $cause" | defused >&2
     sleep "${rest%%|*}"
   done
 }
@@ -121,7 +128,6 @@ author=$(git -C "$CLONE" show -s --format=%ae "$HEAD") || stop 2 "$HEAD: the aut
 parents=$(git -C "$CLONE" rev-list --parents -n 1 "$HEAD") || stop 2 "$HEAD cannot be read"
 [ "$parents" = "$HEAD $from" ] || stop 0 "the merge base is not the commit's only parent"
 
-(cd "$CLONE" && "$HERE/pr-change.sh" "$from" "$HEAD") > "$WORK/record" || stop 2 "the change cannot be read"
 # The namespace is the base commit's: a pull request cannot widen it for itself.
 git -C "$CLONE" cat-file blob "$BASE:catalogue-policy.yaml" > "$WORK/policy" ||
   stop 2 "catalogue-policy.yaml cannot be read in $BASE"
@@ -129,9 +135,9 @@ git -C "$CLONE" cat-file blob "$BASE:catalogue-policy.yaml" > "$WORK/policy" ||
 # Prints "<image>:<tag> <digest> <line> <file>" for each changed line; exit 3
 # when any part of the change is refused, the reasons as JSON in $WORK/reasons.
 # -I: no module is loaded from the working directory.
-python3 -I - "$CLONE" "$from" "$HEAD" "$WORK" > "$WORK/pins" <<'PY'
+python3 -I - "$CLONE" "$from" "$HEAD" "$WORK" "$HERE/pr-change.sh" > "$WORK/pins" 2> "$WORK/err" <<'PY'
 import json, re, subprocess, sys, yaml
-clone, base, head, work = sys.argv[1:]
+clone, base, head, work, pr_change = sys.argv[1:]
 UNKNOWN = "the change is not digest lines of the catalogue's own images alone"
 reasons = []
 def refuse(file, line, reason):
@@ -146,41 +152,45 @@ def need(held): # what the whole change must hold
     if not held:
         refuse(None, None, UNKNOWN)
         finish()
+def output(*command): # what a command prints, run in the clone
+    return subprocess.run(command, cwd=clone, check=True, stdout=subprocess.PIPE).stdout
 def lines(commit, path):
-    blob = subprocess.run(["git", "-C", clone, "cat-file", "blob", f"{commit}:{path}"],
-                          check=True, stdout=subprocess.PIPE).stdout
-    return blob.split(b"\n")
+    return output("git", "cat-file", "blob", f"{commit}:{path}").split(b"\n")
 namespace = yaml.safe_load(open(f"{work}/policy", "rb"))["verification"]["registry"]
 if not isinstance(namespace, str) or not namespace:
     sys.exit("catalogue-policy.yaml: verification.registry is no text")
 
-# A path that holds a line break could pass for a second header of the record,
-# so with one no header is read.
-names = subprocess.run(["git", "-C", clone, "diff-tree", "-r", "-z", "--name-only", "--no-renames",
-                        "--ignore-submodules=none", base, head], check=True, stdout=subprocess.PIPE).stdout
-need(names and b"\n" not in names)
-record = open(f"{work}/record", "rb").read().split(b"\n")
+# git's own listing, NUL-separated: ":<old mode> <new mode> <blob> <blob> <status>", <path>.
+listing = output("git", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none",
+                 base, head).split(b"\0")
+files = [(*entry[1:].split(b" "), path) for entry, path in zip(listing[0::2], listing[1::2])]
+# A path that holds a line break could pass for a second header of the record.
+need(files and not any(b"\n" in path for *_, path in files))
+# pr-change.sh has no record for a file that becomes a link or the like. Such a
+# change is refused below in any case, so it goes without the binary marks.
+record = None
+if not any(status == b"T" for *_, status, _ in files):
+    record = output(pr_change, base, head).split(b"\n")
+KINDS = {b"A": "added", b"D": "deleted", b"M": "modified", b"T": "modified"}
 paths = []
-for i, header in enumerate(record):
-    if not header or header[:1] in b"+-":
-        continue
+for old_mode, new_mode, _, _, letter, path in files:
     # Printable ASCII alone, so a path stays on its line in the log.
-    m = re.fullmatch(rb"(added|deleted|modified) ([0-7]{6}) ([0-7]{6}) ([ -~]+)", header)
-    if not m:
+    if not re.fullmatch(rb"[ -~]+", path) or letter not in KINDS:
         refuse(None, None, UNKNOWN)
         continue
-    status, old_mode, new_mode, path = (text.decode() for text in m.groups())
+    status, old_mode, new_mode, path = KINDS[letter], old_mode.decode(), new_mode.decode(), path.decode()
     if status != "modified":
         refuse(path, None, f"the file is {status}")
         continue
     if old_mode != new_mode:
         refuse(path, None, f"the file's mode changes from {old_mode} to {new_mode}")
-    binary = re.fullmatch(rb"-binary [0-9a-f]{40}", record[i + 1])
+    binary = record and re.fullmatch(rb"-binary [0-9a-f]{40}", record[
+        record.index(f"modified {old_mode} {new_mode} {path}".encode()) + 1])
     if binary:
         refuse(path, None, "the file is binary")
     if not re.fullmatch(r"chart/.+/(config/values-hardened|values)\.yaml", path):
         refuse(path, None, "3.12 admits a chart's values file alone")
-    elif binary:
+    elif binary or letter == b"T": # no lines to compare
         continue
     elif not new_mode.startswith("100"): # a symbolic link
         refuse(path, None, UNKNOWN)
@@ -236,7 +246,9 @@ for path, mode_changes in paths:
             refuse(path, n + 1, UNKNOWN)
 finish()
 PY
-case $? in
+code=$?
+defused < "$WORK/err" >&2
+case $code in
   0) [ -s "$WORK/pins" ] || stop 2 "the changed lines cannot be read" ;;
   3) refuse < "$WORK/reasons" ;;
   *) stop 2 "the changed lines cannot be read" ;;
@@ -260,5 +272,6 @@ done < "$WORK/pins" > "$WORK/answers"
 
 # Counted, so a loop that did not run cannot end in "approve".
 [ "$right" -eq "$(wc -l < "$WORK/pins")" ] || stop 2 "not every changed line was compared with the registry"
-write_verdict approve <<< "[]"
+# The message first: when it fails, the verdict and the exit still agree.
 echo "admit-renovate: $HEAD is admitted"
+write_verdict approve <<< "[]"
