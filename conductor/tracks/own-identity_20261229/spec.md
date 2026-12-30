@@ -196,7 +196,7 @@ THE Renovate Automation SHALL write no checksum of a pinned tool or Python packa
 
 **Acceptance criteria:**
 
-- [ ] A test holds that no manager of `renovate.json5` captures a `_SHA256=` line of `scripts/install-tool.sh` or `scripts/install-scanners.sh` or a `--hash` line of `.github/requirements-ci.txt`, and that no task runs on their branches. Seen failing first against a manager that does capture one
+- [x] A test holds that no manager of `renovate.json5` captures a `_SHA256=` line of `scripts/install-tool.sh` or `scripts/install-scanners.sh` or a `--hash` line of `.github/requirements-ci.txt`, and that no task runs on their branches. Seen failing first against a manager that does capture one
 
 ### FR-8: The twenty open pull requests are accounted for
 

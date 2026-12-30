@@ -16,7 +16,7 @@ Every behaviour below is one slice of `conductor/workflow.md`: a RED agent write
 | 34.1 | this spec | all sixteen | now | none | done here |
 | 34.2 | a module's `go` line and its workflow versions move together | 3.20 | built, #624 | none | hard |
 | 34.3 | two groups: the test libraries, the image versions under `chart/` | 3.21, 3.22 | built, #624 | none (34.2 first makes the Go group green) | simple |
-| 34.4 | a test holds that Renovate writes no checksum | 7.35 | **now** | none | simple |
+| 34.4 | a test holds that Renovate writes no checksum | 7.35 | built, #639 | none | simple |
 | 34.5 | the checksum command, for the 11 pinned tools | 7.32, 7.33, 7.34 | built, #624 | none | hard |
 | 34.6 | the checksum command, for the 4 Python packages | 7.32, 7.33, 7.34 | **now** | 34.5 | simple |
 | 34.7 | the check that an identity bypasses nothing (the script) | 3.17 | built, #624 | none | simple |
@@ -363,3 +363,4 @@ For each building pull request: its own suite, `validate.yml`'s checks, and the 
 | 2026-12-29 | 34.2, 34.3, 34.5, 34.7, 34.10 to 34.12 | The seven parts are in pull request #624 with the spec, not in seven pull requests of their own | The owner asked on 2026-12-29 to put them into one | #625 (34.3), #626 (34.11), #627 (34.7), #628 (34.12), #629 (34.10), #630 (34.2) and #631 (34.5) closed as superseded by #624. The other eight parts follow as pull requests of their own |
 | 2026-12-29 | 34.5 | For crane the command demands more than who signed: the build record also has to name the repository google/go-containerregistry | crane's signer is a build service shared by many repositories | `scripts/check-pin.sh` refuses a record of another repository |
 | 2026-12-29 | 34.5 | kyverno's and cosign's signatures cannot be checked where Sigstore's service is out of reach, as in the devcontainer | The check needs keys from that service | The command says the signature is not checked, ends with exit 2 and prints no line to record |
+| 2026-12-30 | 34.4 | One session wrote the test and its wrong config; no separate RED and GREEN agents | The task changes no production code: `renovate.json5` met the rule already, so there was nothing for a GREEN agent to write | The test was seen red on four broken copies of `renovate.json5`, one change at a time, and green on the unbroken one (#639) |
