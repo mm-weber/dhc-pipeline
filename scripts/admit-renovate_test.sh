@@ -398,7 +398,8 @@ check "the registry states another digest for two of three: exit 1, two reasons 
 #    (Req 3.19). (a) Every attempt fails: one question and three retries, then
 #    exit 2 with the line named; the two others are asked once. (b) Two attempts
 #    fail and the third states the digest: approved. (c) The controller's digest
-#    differs as well: exit 1, and both reasons are given.
+#    differs as well: exit 1, and both reasons are given. (d) crane exits 0 and
+#    answers nothing, or a text that is no digest: that counts as not read.
 unread="origin not read: $NS/cert-manager-webhook:$TAG, after 4 attempts"
 answers "$controller" "$webhook" "$cainjector"
 echo "$NS/cert-manager-webhook:$TAG 99" > "$SB/failing"
@@ -412,6 +413,99 @@ echo "$NS/cert-manager-webhook:$TAG 99" > "$SB/failing"
 check "one digest differs and one cannot be read: exit 1, both reasons" 1 not-admitted \
   "$(reasons 8 "the change writes sha256:$controller, the registry states sha256:$(hex d) for $NS/cert-manager-controller:$TAG" \
     17 "$unread")" "$(asked 1 4 1)"
+
+answers "$controller" "$webhook" "$cainjector"
+sed -i '/cert-manager-webhook/s/ .*//' "$SB/registry"
+check "crane exits 0 with an empty answer: exit 2, not-admitted, asked four times" 2 not-admitted \
+  "$(reasons 17 "$unread")" "$(asked 1 4 1)"
+answers "$controller" "$webhook" "$cainjector"
+sed -i '/cert-manager-webhook/s/ .*/ not-a-digest/' "$SB/registry"
+check "crane exits 0 with a text that is no digest: exit 2, not-admitted, asked four times" 2 not-admitted \
+  "$(reasons 17 "$unread")" "$(asked 1 4 1)"
+
+# 9: a change that no changed line gives away (Req 3.19). Each stands beside
+#    case 1's three right digest lines, which the registry states, so it is the
+#    sole ground for the refusal. Each is named, the line null; the registry is
+#    not asked.
+start() { # a repository whose values file holds other digests; what the case adds before "propose" is the base's too
+  fresh
+  mkdir -p "$REPO/chart/cert-manager/config"
+  cert_manager "$(hex a)" "$(hex a)" "$(hex a)" > "$REPO/$VALUES"
+  answers "$controller" "$webhook" "$cainjector"
+}
+propose() { # commits the merge base and writes the right digests on branch renovate, not committed yet
+  commit "the merge base"
+  git -C "$REPO" checkout -q -b renovate
+  cert_manager "$controller" "$webhook" "$cainjector" > "$REPO/$VALUES"
+}
+values() { # <directory under chart/>: a small values file there
+  mkdir -p "$REPO/chart/$1"; echo "replicas: 1" > "$REPO/chart/$1/values.yaml"
+}
+refused() { # <label> [<file, or - for none> <reason>]...: judges branch renovate; these are among the reasons, the line null
+  local want label="$1: exit 0, not-admitted with the reason, the registry not asked"
+  shift
+  want=$(jq -cn '[$ARGS.positional | _nwise(2) | {file: (.[0] | if . == "-" then null else . end), line: null, reason: .[1]}]' --args "$@")
+  git -C "$REPO" checkout -q main
+  head=$(git -C "$REPO" rev-parse renovate)
+  run "$(git -C "$REPO" rev-parse main)" "$head"
+  [ "$RC" -eq 0 ] \
+    && jq -e --arg h "$head" --argjson w "$want" \
+      '.verdict == "not-admitted" and .head == $h and ($w - .reasons) == []' <<<"$VERDICT" >/dev/null 2>&1 \
+    && [ ! -s "$SB/crane.log" ] && pass "$label" \
+    || fail "$label" "want rc=0, verdict not-admitted, head $head, no crane call, among the reasons:" "$want" "$(got)"
+}
+start; propose
+values x
+commit "digests, and a file added" "$BOT"
+refused "an added file" chart/x/values.yaml "the file is added"
+
+start; values x; propose
+rm "$REPO/chart/x/values.yaml"
+commit "digests, and a file deleted" "$BOT"
+refused "a deleted file" chart/x/values.yaml "the file is deleted"
+
+start; values x; propose
+mkdir "$REPO/chart/y"
+git -C "$REPO" mv chart/x/values.yaml chart/y/values.yaml
+commit "digests, and a file renamed" "$BOT"
+refused "a renamed file" chart/x/values.yaml "the file is deleted" chart/y/values.yaml "the file is added"
+
+start; propose
+chmod +x "$REPO/$VALUES"
+commit "digests, and the mode" "$BOT"
+refused "a changed mode" "$VALUES" "the file's mode changes from 100644 to 100755"
+
+start
+echo "$VALUES binary" > "$REPO/.gitattributes"
+propose
+commit "digests in a file git holds for binary" "$BOT"
+refused "a binary file" "$VALUES" "the file is binary"
+
+start; propose
+cert_manager "$controller" "$(hex a)" "$(hex a)" > "$REPO/$VALUES"
+commit "one digest" "$BOT"
+cert_manager "$controller" "$webhook" "$cainjector" > "$REPO/$VALUES"
+commit "two digests" "$BOT"
+refused "two commits by the bot" - "the change is 2 commits; one by Renovate is admitted"
+
+# #563's shape: the owner merged main into Renovate's branch.
+start; propose
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+printf 'after\n' > "$REPO/other.txt"
+commit "a later commit on the base branch"
+git -C "$REPO" checkout -q renovate
+git -C "$REPO" -c commit.gpgsign=false merge -q --no-ff -m "main merged by the owner" main
+refused "Renovate's commit and a merge commit by the owner" - "the change is 2 commits; one by Renovate is admitted"
+
+start; propose
+commit "three digests replaced" someone@example.invalid
+refused "one commit by another author" - "the commit is by another author than Renovate"
+
+start; propose
+values x; values y
+commit "digests, and two files added" "$BOT"
+refused "two added files" chart/x/values.yaml "the file is added" chart/y/values.yaml "the file is added"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

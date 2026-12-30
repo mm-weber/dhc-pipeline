@@ -6,28 +6,31 @@
 # for its tag (Req 3.18, 3.19; task 34.8). RENOVATE_AUTHOR is the e-mail address
 # Renovate's commits carry as author.
 #
+# Admitted: one commit by Renovate that changes digests alone, 64 hex digits
+# each, in chart/**/values.yaml or chart/**/config/values-hardened.yaml. Each
+# closes one of the two blocks renovate.json5 reads: the lines repository, tag
+# and digest, or registry, repository and tag with the digest on the tag. The
+# image lies in the namespace catalogue-policy.yaml declares in the base commit.
+#
+# Refused, each by a reason of its own: a second commit, another author; a file
+# that is added, deleted, binary, of a changed mode or no chart's values file; a
+# line that changes a tag or names an image outside the namespace. Anything else
+# is refused by one general reason. Every file and line is looked at before the
+# end. Only when nothing is refused is the registry asked, for every line, and a
+# read that fails is tried again as definition-lib.sh sets it.
+#
 # The verdict file: {"verdict": "approve" or "not-admitted", "head": "<commit>",
-# "reasons": [{"file", "line", "reason"}]}. "not-admitted" is written before
-# anything is read and "approve" last, so a crash never leaves an approval.
-# Exit 0 with either verdict, 1 when the registry states another digest, 2 when
-# something could not be read.
+# "reasons": [{"file", "line", "reason"}]}. The line is the head's; it is null for
+# a file as a whole, and so is the file for the change as a whole. "not-admitted"
+# is written before anything is read and "approve" last, so a crash never leaves
+# an approval.
+#
+# Exit 0 with either verdict; 1 when the registry states another digest, also
+# when another read failed; 2 when something could not be read. 1 and 2 leave
+# "not-admitted" and one ::error for each reason.
 #
 # The clone holds both commits as data: blobs are read from git, never from the
 # checkout, and no file of it is run.
-#
-# Built so far: one commit by RENOVATE_AUTHOR that replaces digests in the two
-# blocks renovate.json5 reads is approved: the lines repository, tag and digest,
-# or registry, repository and tag with the digest on the tag (Req 3.18).
-# Everything else ends "not-admitted". A changed line that is refused is named
-# with file and line, a changed tag and an image outside the catalogue's
-# namespace also with a reason of their own; a modified file
-# that is no chart's values file is named with line null (Req 3.19). Every other
-# refusal, a binary file or a changed mode among them, is one reason for the
-# whole change, with file and line null. The registry is asked for each line, and
-# only when nothing is refused. A read that fails is tried again as
-# definition-lib.sh sets it. Every line is asked before the end: each digest that
-# differs is named with file and line, exit 1, also when another read failed; a
-# read that failed on every attempt is named the same way, alone exit 2 (Req 3.19).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -101,10 +104,13 @@ WORK=$(mktemp -d) || stop 2 "a temporary directory could not be created"
 trap 'rm -rf "$WORK"' EXIT
 
 from=$(git -C "$CLONE" merge-base "$BASE" "$HEAD") || stop 2 "the merge base of $BASE and $HEAD cannot be read"
-commits=$(git -C "$CLONE" rev-list --parents -n 1 "$HEAD") || stop 2 "$HEAD cannot be read"
+commits=$(git -C "$CLONE" rev-list --count "$from..$HEAD") || stop 2 "the commits up to $HEAD cannot be read"
+[ "$commits" = 1 ] || stop 0 "the change is $commits commits; one by Renovate is admitted"
 author=$(git -C "$CLONE" show -s --format=%ae "$HEAD") || stop 2 "$HEAD: the author cannot be read"
-[ "$commits" = "$HEAD $from" ] && [ "$author" = "$RENOVATE_AUTHOR" ] ||
-  stop 0 "the change is not one commit by $RENOVATE_AUTHOR"
+[ "$author" = "$RENOVATE_AUTHOR" ] || stop 0 "the commit is by another author than Renovate"
+# One commit can still be a merge, of the merge base and an older commit.
+parents=$(git -C "$CLONE" rev-list --parents -n 1 "$HEAD") || stop 2 "$HEAD cannot be read"
+[ "$parents" = "$HEAD $from" ] || stop 0 "the merge base is not the commit's only parent"
 
 (cd "$CLONE" && "$HERE/pr-change.sh" "$from" "$HEAD") > "$WORK/record" || stop 2 "the change cannot be read"
 # The namespace is the base commit's: a pull request cannot widen it for itself.
@@ -139,22 +145,39 @@ namespace = yaml.safe_load(open(f"{work}/policy", "rb"))["verification"]["regist
 if not isinstance(namespace, str) or not namespace:
     sys.exit("catalogue-policy.yaml: verification.registry is no text")
 
-# A path that holds a line break could pass for a second header, so a path
-# named twice, or one without a changed line, is refused below. Printable ASCII
-# alone, so a path stays on its line in the log.
+# A path that holds a line break could pass for a second header of the record,
+# so with one no header is read.
+names = subprocess.run(["git", "-C", clone, "diff-tree", "-r", "-z", "--name-only", "--no-renames",
+                        "--ignore-submodules=none", base, head], check=True, stdout=subprocess.PIPE).stdout
+need(names and b"\n" not in names)
 record = open(f"{work}/record", "rb").read().split(b"\n")
 paths = []
 for i, header in enumerate(record):
     if not header or header[:1] in b"+-":
         continue
-    m = re.fullmatch(rb"modified (100[0-7]{3}) \1 ([ -~]+)", header)
-    need(m and not re.fullmatch(rb"-binary [0-9a-f]{40}", record[i + 1]))
-    path = m[2].decode()
-    if re.fullmatch(r"chart/.+/(config/values-hardened|values)\.yaml", path):
-        paths.append(path)
-    else:
+    # Printable ASCII alone, so a path stays on its line in the log.
+    m = re.fullmatch(rb"(added|deleted|modified) ([0-7]{6}) ([0-7]{6}) ([ -~]+)", header)
+    if not m:
+        refuse(None, None, UNKNOWN)
+        continue
+    status, old_mode, new_mode, path = (text.decode() for text in m.groups())
+    if status != "modified":
+        refuse(path, None, f"the file is {status}")
+        continue
+    if old_mode != new_mode:
+        refuse(path, None, f"the file's mode changes from {old_mode} to {new_mode}")
+    binary = re.fullmatch(rb"-binary [0-9a-f]{40}", record[i + 1])
+    if binary:
+        refuse(path, None, "the file is binary")
+    if not re.fullmatch(r"chart/.+/(config/values-hardened|values)\.yaml", path):
         refuse(path, None, "3.12 admits a chart's values file alone")
-need((paths or reasons) and len(set(paths)) == len(paths))
+    elif binary:
+        continue
+    elif not new_mode.startswith("100"): # a symbolic link
+        refuse(path, None, UNKNOWN)
+    else:
+        paths.append((path, old_mode != new_mode))
+need(paths or reasons)
 
 # The blobs are compared, not the record: a line keeps its place in the file.
 part = rb"[a-z0-9]+(?:[._-]+[a-z0-9]+)*"  # no "..", which could leave the namespace
@@ -178,11 +201,13 @@ def image_of(m):
 def around_hex(m):
     return m.string[:m.start("hex")], m.string[m.end("hex"):]
 
-for path in paths:
+for path, mode_changes in paths:
     old, new = lines(base, path), lines(head, path)
-    need(len(old) == len(new))
-    changed = [n for n in range(len(new)) if old[n] != new[n]]
-    need(changed)
+    changed = [n for n in range(len(new)) if old[n:n + 1] != new[n:n + 1]]
+    # Lines added or removed leave no pairs to compare.
+    if len(old) != len(new) or not (changed or mode_changes):
+        refuse(path, None, UNKNOWN)
+        continue
     for n in changed:
         before, after = at(old, n), at(new, n)
         if before and after and around_hex(before) == around_hex(after):
