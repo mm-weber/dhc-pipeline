@@ -17,19 +17,24 @@
 #
 # A patch of a definition: image/<name>/image.yaml, of the kind
 # compile-from-source in the base commit's catalogue-policy.yaml. The version of
-# its source rises in the patch part alone, and the file is byte for byte what
-# this checkout's refresh-definition.sh writes for that version. The refresh is
-# replayed offline on made-up statements, so it proves how the lines follow from
-# the version, the commit and the date, and nothing about a signature. That is
-# asked of this checkout's check-authenticity.sh afterwards.
+# its source rises in the patch part alone, or stays while the commit changes;
+# the date of its stamp is a day up to today (DHC_TODAY, else the clock's UTC
+# day); and the file is byte for byte what this checkout's refresh-definition.sh
+# writes for that version, commit and date. The refresh is replayed offline on
+# made-up statements, so it proves how the lines follow from the three, and
+# nothing about a signature. That is asked of this checkout's
+# check-authenticity.sh afterwards.
 #
 # Refused, each by a reason of its own: no change at all; a second commit,
 # another author; a file that is added, deleted, binary, of a changed mode or of
 # neither shape; both shapes in one change; a line that changes a chart's tag or
-# names an image outside the namespace. Anything else is refused by the general
-# reason of its shape. Every file is looked at before the end. Only when nothing
-# is refused is the registry asked for every line, or the origin for every
-# definition, and a read that fails is tried again as definition-lib.sh sets it.
+# names an image outside the namespace; a definition of another kind, from
+# another repository, whose version rises further or falls, that changes neither
+# version nor commit, or whose date is no such day; the first line that differs
+# from the replay. Anything else is refused by the general reason of its shape.
+# Every file is looked at before the end. Only when nothing is refused is the
+# registry asked for every line, or the origin for every definition, and a read
+# that fails is tried again as definition-lib.sh sets it.
 #
 # The verdict file: {"verdict": "approve" or "not-admitted", "head": "<commit>",
 # "reasons": [{"file", "line", "reason"}]}. The line is the head's; it is null for
@@ -144,12 +149,12 @@ git -C "$CLONE" cat-file blob "$BASE:catalogue-policy.yaml" > "$WORK/policy" ||
   stop 2 "catalogue-policy.yaml cannot be read in $BASE"
 
 # Prints "<image>:<tag> <digest> <line> <file>" for each changed line of a chart,
-# or "<name> <line of the commit> <file>" for each definition, which it also puts
-# into $WORK/tree as the head has it; exit 3 when any part of the change is
+# or "<name> <commit> <line> <file>" for each definition, which it also puts into
+# $WORK/tree as the head has it; exit 3 when any part of the change is
 # refused, the reasons as JSON in $WORK/reasons.
 # -I: no module is loaded from the working directory.
 python3 -I - "$CLONE" "$from" "$HEAD" "$WORK" "$HERE" > "$WORK/pins" 2> "$WORK/err" <<'PY'
-import json, os, re, subprocess, sys, yaml
+import datetime, json, os, re, subprocess, sys, yaml
 clone, base, head, work, here = sys.argv[1:]
 UNKNOWN = "the change is not digest lines of the catalogue's own images alone"
 NO_PATCH = "the change is not a patch as scripts/refresh-definition.sh writes it"
@@ -211,8 +216,8 @@ for old_mode, new_mode, _, _, letter, path in files:
         refuse(path, None, "the file is binary")
     definition = re.fullmatch(r"image/([a-z0-9][a-z0-9-]*)/image\.yaml", path)
     if definition and definition[1] not in from_source:
-        definition = None
-    if not definition and not re.fullmatch(r"chart/.+/(config/values-hardened|values)\.yaml", path):
+        refuse(path, None, "no compile-from-source definition")
+    elif not definition and not re.fullmatch(r"chart/.+/(config/values-hardened|values)\.yaml", path):
         refuse(path, None, "3.12 admits a chart's values file alone")
     elif binary or letter == b"T": # no lines to compare
         continue
@@ -276,7 +281,7 @@ def digest_lines(): # the first shape: each changed line is a digest alone
 
 # The first line of each kind is the one the refresh and the check read.
 source = (rb".*git\+https://", rb" *- url: git\+https://github\.com/(?P<repository>[\w-]+/[\w-]+)\.git#"
-          rb"(?P<tag>(?P<minor>v?\d+\.\d+)\.(?P<patch>0|[1-9]\d*))")
+          rb"(?P<tag>(?P<v>v?)(?P<version>(?:(?:0|[1-9]\d*)\.){2}(?:0|[1-9]\d*)))")
 checksum = (rb"\s*checksum:", rb" *checksum: (?P<commit>[0-9a-f]{40})")
 stamp = (rb"\s*#\s*authenticity:", rb" *# authenticity: .*, (?P<date>\d{4}-\d{2}-\d{2})")
 def first(side, kind): # the index of the first line of this kind, and its match when it is written strictly
@@ -299,19 +304,47 @@ def replayed(name, old, n, was, tag, commit, date): # the base's file as the ref
         "REFRESH_SHA_OVERRIDE": commit, "REFRESH_TAG_SHA_OVERRIDE": commit})
     with open(f"{work}/replay/{name}/image.yaml", "rb") as result:
         return result.read().split(b"\n")
+today = datetime.date.fromisoformat(os.environ.get("DHC_TODAY") or f"{datetime.datetime.now(datetime.timezone.utc):%F}")
+def is_day(text): # a day of the calendar, today at the latest
+    try:
+        return datetime.date.fromisoformat(text) <= today
+    except ValueError:
+        return False
+def patch(name, path): # one definition: refused by the first reason that holds, or printed and put into the tree
+    old, new = lines(base, path), lines(head, path)
+    (n, was), (at_source, now) = first(old, source), first(new, source)
+    (_, old_pin), (at_pin, pin) = first(old, checksum), first(new, checksum)
+    at_stamp, stamped = first(new, stamp)
+    if not (was and now):
+        return refuse(path, None, NO_PATCH)
+    if was["repository"] != now["repository"]:
+        return refuse(path, at_source + 1, "the source is another repository")
+    before, after = ([int(number) for number in m["version"].split(b".")] for m in (was, now))
+    if was["v"] != now["v"]:
+        return refuse(path, None, NO_PATCH)
+    if after < before:
+        return refuse(path, at_source + 1, "the version falls; 3.5 admits a patch")
+    for old_number, new_number, which in zip(before, after, ("major", "minor")):
+        if new_number != old_number:
+            return refuse(path, at_source + 1, f"the version rises in its {which} part; 3.5 admits a patch")
+    if not (old_pin and pin) or at_stamp is None:
+        return refuse(path, None, NO_PATCH)
+    commit = pin["commit"].decode()
+    if after == before and old_pin["commit"] == pin["commit"]:
+        return refuse(path, None, "neither the version nor the commit changes")
+    if not (stamped and is_day(stamped["date"].decode())):
+        return refuse(path, at_stamp + 1, "the date is no day up to today")
+    want = replayed(name, old, n, was, now["tag"], commit, stamped["date"].decode())
+    if want != new:
+        differs = next((i for i, (a, b) in enumerate(zip(want, new)) if a != b), min(len(want), len(new)))
+        # Where the end is cut off, the last line there is; what follows the final line break is none.
+        last = len(new) - (new[-1] == b"")
+        return refuse(path, min(differs + 1, last), "the line is not what scripts/refresh-definition.sh writes")
+    put(f"tree/{path}", b"\n".join(new))
+    print(f"{name} {commit} {at_pin + 1} {path}")
 def patches(): # the second shape: each definition is what the refresh writes for a patch
     for name, path in definitions:
-        old, new = lines(base, path), lines(head, path)
-        (n, was), (_, now) = first(old, source), first(new, source)
-        (line, pin), (_, stamped) = first(new, checksum), first(new, stamp)
-        # The replay holds the base's address, so another one in the head differs from it.
-        if (was and now and pin and stamped and was["minor"] == now["minor"]
-                and int(was["patch"]) < int(now["patch"])
-                and replayed(name, old, n, was, now["tag"], pin["commit"].decode(), stamped["date"].decode()) == new):
-            put(f"tree/{path}", b"\n".join(new))
-            print(f"{name} {line + 1} {path}")
-        else:
-            refuse(path, None, NO_PATCH)
+        patch(name, path)
     # These definitions alone, so no other origin is asked.
     if definitions:
         put("tree/catalogue-policy.yaml", json.dumps({"active_set": [name for name, _ in definitions]}).encode())
@@ -344,18 +377,20 @@ ask_registry() { # each changed line of a chart against the registry -> the reas
   done < "$WORK/pins"
 }
 ask_origins() { # each definition by check-authenticity.sh -> the reasons
-  local name line path record code want=0
+  local name written line path record code want=0
   # From $WORK: neither git nor python reads a file of the caller's directory.
   # Its stdout is left out: the ::error lines there are written here.
   (cd "$WORK" && "$HERE/check-authenticity.sh" "$WORK/tree" "$WORK/records" 2> "$WORK/err" > /dev/null); code=$?
   defused < "$WORK/err" >&2
-  while read -r name line path; do
+  while read -r name written line path; do
     # One record, or none that counts.
     record=$(jq -cs --arg d "$name" 'map(select(.definition == $d)) | if length == 1 then .[0]
       else {ok: null, detail: "\(length) records by check-authenticity.sh for \($d)"} end' "$WORK/records") || record=""
     case "$(jq -r .ok <<< "$record")" in
       true) right=$((right + 1)) ;;
-      false) differs=1; line_reason "$path" "$line" "$(jq -r .detail <<< "$record")" ;;
+      false)
+        differs=1
+        line_reason "$path" "$line" "the change writes $written; check-authenticity: $(jq -r .detail <<< "$record")" ;;
       *) unread=1; line_reason "$path" "$line" "origin not read: $(jq -r .detail <<< "$record")" ;;
     esac
   done < "$WORK/pins"
