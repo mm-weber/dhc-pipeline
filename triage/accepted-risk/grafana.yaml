@@ -15,31 +15,91 @@
 # most the policy ceiling for the finding's tier from it (Req 6.11, 6.50).
 # The sixteen entries of 2026-10-13 and 2026-11-10 were retired on 2026-12-10:
 # grafana 13.1.11 fixes every finding they covered (triage/LOG.md 2026-12-10).
-# The entry below was decided on 2026-12-11.
+# The openfga entry of 2026-12-11 was retired on 2026-12-29: grafana 13.1.13
+# carries openfga v1.23.0. The five entries below were decided on 2026-12-29.
 vulnerabilities:
   # ---------------------------------------------------------------------------
-  # 2026-12-11: CVE-2026-137181 (#460), openfga v1.18.3 in the server binary
-  # of 13.1.11, fixed in openfga v1.23.0. Measured on the 13.1.11 amd64 release
-  # tarball with go tool nm: every function the fix (openfga 9b420733) changes
-  # is present, and the experimental zanzana toggle, off by default, runs them
-  # when an operator enables it. triage/LOG.md 2026-12-11 holds the list.
-  # Exit: the Renovate pull request of a 13.1.x release carrying openfga
-  # v1.23.0 or later drops this entry.
-  - id: CVE-2026-137181
-    purls: ["pkg:golang/github.com/openfga/openfga"]
-    paths: ["usr/share/grafana/bin/grafana"]
+  # 2026-12-29: the bundled zipkin plugin of 13.1.13, go1.27.3 and x/net v0.62.0
+  # on amd64 and arm64 (go version -m on both release tarballs). The server
+  # (go1.26.12, x/net v0.65.0) and the elasticsearch plugin (go1.27.5, x/net
+  # v0.64.0) are past all five findings. The plugin's main is on go 1.27.5
+  # since 2026-12-24 (grafana/grafana-zipkin-datasource#156); its newest
+  # release, v12.4.13 of 2026-11-10, is not. #94, the tracker of the earlier
+  # rounds, is closed, so the entries name grafana/grafana#131863, which is
+  # open and about exactly this: bundled plugins built with an older Go.
+  # Avoidance is available and declined, as on 2026-10-13: dropping
+  # plugins-bundled/zipkin removes the datasource.
+  # Exit: the Renovate pull request of a 13.1.x release that bundles a zipkin
+  # build on Go 1.27.5 or later drops all five.
+  - id: CVE-2026-97044
+    purls: ["pkg:golang/stdlib", "pkg:golang/golang.org/x/net"]
+    paths: ["usr/share/grafana/data/plugins-bundled/zipkin/*"]
     treatment: transfer
     owner: mm-weber
-    issue: "https://github.com/grafana/grafana/issues/140218"
-    ref: "LOG.md#2026-12-11-cve-2026-137181-openfga-in-grafanas-server-transferred-to-grafana-460"
-    blocked: "avoidance would remove Grafana's server from the Grafana image.
-              Remediation is closed to us: the definition repackages the
-              official release tarball, so no fetch-phase bump reaches
-              bin/grafana. All seventeen functions the fix changes are in the
-              symbol table and run when an operator enables the zanzana
-              toggle, so not_affected is forbidden (Req 6.14). Fixed upstream
-              on main only (openfga v1.23.0, grafana/grafana#139301, milestone
-              13.4.x); no 13.1.x release carries it"
-    statement: "transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218)"
-    decided_at: 2026-12-11
-    expired_at: 2027-02-08
+    issue: "https://github.com/grafana/grafana/issues/131863"
+    ref: "LOG.md#2026-12-29-grafana-13113-one-plugin-left-behind-five-findings-transferred-the-openfga-exception-retired"
+    blocked: "avoidance would remove the Zipkin datasource from the image,
+              declined as on 2026-10-13. Remediation is closed to us: the
+              definition repackages the official release tarball, and no
+              plugin release carries the fixed Go. Functions the advisory
+              lists, in net/http and golang.org/x/net, are compiled in, so not_affected is
+              forbidden (Req 6.14)"
+    statement: "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later and x/net v0.64.0 or later (grafana/grafana#131863)"
+    decided_at: 2026-12-29
+    expired_at: 2027-02-26
+
+  - id: CVE-2026-97048
+    purls: ["pkg:golang/stdlib"]
+    paths: ["usr/share/grafana/data/plugins-bundled/zipkin/*"]
+    treatment: transfer
+    owner: mm-weber
+    issue: "https://github.com/grafana/grafana/issues/131863"
+    ref: "LOG.md#2026-12-29-grafana-13113-one-plugin-left-behind-five-findings-transferred-the-openfga-exception-retired"
+    blocked: "as CVE-2026-97044 for this binary: avoidance declined,
+              remediation closed. Functions the advisory lists, in
+              net/http and mime/multipart, are compiled in (Req 6.14)"
+    statement: "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863)"
+    decided_at: 2026-12-29
+    expired_at: 2027-02-26
+
+  - id: CVE-2026-97049
+    purls: ["pkg:golang/stdlib"]
+    paths: ["usr/share/grafana/data/plugins-bundled/zipkin/*"]
+    treatment: transfer
+    owner: mm-weber
+    issue: "https://github.com/grafana/grafana/issues/131863"
+    ref: "LOG.md#2026-12-29-grafana-13113-one-plugin-left-behind-five-findings-transferred-the-openfga-exception-retired"
+    blocked: "as CVE-2026-97044 for this binary: avoidance declined,
+              remediation closed. Functions the advisory lists, in
+              mime/multipart, are compiled in (Req 6.14)"
+    statement: "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863)"
+    decided_at: 2026-12-29
+    expired_at: 2027-02-26
+
+  - id: CVE-2026-97050
+    purls: ["pkg:golang/stdlib"]
+    paths: ["usr/share/grafana/data/plugins-bundled/zipkin/*"]
+    treatment: transfer
+    owner: mm-weber
+    issue: "https://github.com/grafana/grafana/issues/131863"
+    ref: "LOG.md#2026-12-29-grafana-13113-one-plugin-left-behind-five-findings-transferred-the-openfga-exception-retired"
+    blocked: "as CVE-2026-97044 for this binary: avoidance declined,
+              remediation closed. Functions the advisory lists, in
+              encoding/json, are compiled in (Req 6.14)"
+    statement: "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863)"
+    decided_at: 2026-12-29
+    expired_at: 2027-02-26
+
+  - id: CVE-2026-97053
+    purls: ["pkg:golang/stdlib"]
+    paths: ["usr/share/grafana/data/plugins-bundled/zipkin/*"]
+    treatment: transfer
+    owner: mm-weber
+    issue: "https://github.com/grafana/grafana/issues/131863"
+    ref: "LOG.md#2026-12-29-grafana-13113-one-plugin-left-behind-five-findings-transferred-the-openfga-exception-retired"
+    blocked: "as CVE-2026-97044 for this binary: avoidance declined,
+              remediation closed. Functions the advisory lists, in
+              net/http, are compiled in (Req 6.14)"
+    statement: "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863)"
+    decided_at: 2026-12-29
+    expired_at: 2027-02-26

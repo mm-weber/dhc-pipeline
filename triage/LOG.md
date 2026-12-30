@@ -7971,3 +7971,57 @@ stops the job before any step runs, for example `timeout-minutes`.
 copy does not block a merge, and the daily rescan reports the difference.
 Done the same day at 22:50 UTC, after the merge of #634 (9850bfd6): the live
 ruleset was read afterwards and equals the committed file.
+
+## 2026-12-29: grafana 13.1.13, one plugin left behind, five findings transferred, the openfga exception retired
+
+**The owner's call of 2026-12-29:** 13.1.13 (Renovate's #397) with a transfer
+for the bundled zipkin plugin until 2027-02-26, the server's fixes taken now.
+
+**Measured on 2026-12-29, on both release tarballs of 13.1.13.** Their sha256
+are the two values the definition pins, `42861230e223…` (amd64) and
+`fa7d35bde2c9…` (arm64). Read with `go version -m`, the same on both:
+
+| Binary | Go | `golang.org/x/net` | The five findings |
+|---|---|---|---|
+| `bin/grafana` | go1.26.12 | v0.65.0 | none reported |
+| `data/plugins-bundled/elasticsearch/gpx_…` | go1.27.5 | v0.64.0 | none reported |
+| `data/plugins-bundled/zipkin/gpx_…` | go1.27.3 | v0.62.0 | all five |
+
+Trivy 0.77.0 (the pin), database of 2026-12-29, severity HIGH and CRITICAL, on
+the extracted binaries of both platforms: six rows on the zipkin plugin
+(CVE-2026-97044 on two packages), the two tempo rows on `bin/grafana`, nothing
+else. With this entry's exceptions only the two tempo rows stay, which the
+`fixed` statements below cover.
+
+The findings are CVE-2026-97044 (#546), CVE-2026-97048 (#548), CVE-2026-97049
+(#549), CVE-2026-97050 (#554) and CVE-2026-97053 (#550). The build of #397
+names the versions go1.27.3 and v0.62.0 for each of them, which only the zipkin
+plugin carries, and its function notice on the amd64 plugin reads "listed
+functions present" for all five, so not_affected is forbidden (Req 6.14).
+
+**Where the fix is.** grafana/grafana-zipkin-datasource#156 moved the plugin's
+main to go 1.27.5 on 2026-12-24. Its newest release is v12.4.13 of 2026-11-10,
+so no Grafana release can bundle the fix yet. #94 there, the tracker of the
+earlier rounds, was closed on 2026-11-27; the entries name
+grafana/grafana#131863, open, on bundled plugins built with an older Go.
+
+**The decision.** Five entries in `triage/accepted-risk/grafana.yaml` on
+`plugins-bundled/zipkin/*` alone, treatment `transfer`, decided 2026-12-29,
+`expired_at` 2027-02-26. They are published as `affected` (Req 6.8). Exit: a
+13.1.x release that bundles a zipkin build on Go 1.27.5 or later. The other
+choice, leaving the plugin out, is declined as on 2026-10-13: the image would
+no longer replace Grafana's own.
+
+**The openfga exception, retired as fixed.** CVE-2026-137181 (#460) waited on
+openfga v1.23.0 in a 13.1.x release. `bin/grafana` of 13.1.13 carries v1.23.0.
+
+**The two tempo statements, carried.** `bin/grafana` of 13.1.13 carries
+`github.com/grafana/tempo` at `v1.5.1-0.20260427112133-525d1bab07e0`, with no
+replacement, the commit 13.1.11 pinned. GitHub's compare, asked again on
+2026-12-29, puts it 337 commits ahead of CVE-2026-21728's fix (650eb198) and
+218 ahead of CVE-2026-28377's (bb8ca663), 0 behind either. Each of
+`vex/CVE-2026-21728.openvex.json` and `vex/CVE-2026-28377.openvex.json` gains
+one `fixed` claim at `13.1.13-alpine3.23`; the earlier claims stay (Req 6.22).
+
+**Not measured.** The zipkin plugin's functions on arm64: its versions and its
+scan are read, a function notice is not. Whether an attacker reaches the code in the plugin.
