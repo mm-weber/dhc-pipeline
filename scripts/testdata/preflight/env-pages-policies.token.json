@@ -1,0 +1,20 @@
+{
+ "path": "repos/acme/cat/environments/github-pages/deployment-branch-policies",
+ "status": 200,
+ "headers": {
+  "x-accepted-github-permissions": "actions=read",
+  "x-ratelimit-remaining": "4902",
+  "x-ratelimit-limit": "5000",
+  "content-type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "total_count": 1,
+  "branch_policies": [
+   {
+    "id": 59559865,
+    "name": "main",
+    "type": "branch"
+   }
+  ]
+ }
+}

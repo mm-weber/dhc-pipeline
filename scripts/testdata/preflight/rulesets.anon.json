@@ -1,0 +1,47 @@
+{
+ "path": "repos/acme/cat/rulesets",
+ "status": 200,
+ "headers": {
+  "x-ratelimit-remaining": "50",
+  "x-ratelimit-limit": "60",
+  "content-type": "application/json; charset=utf-8"
+ },
+ "body": [
+  {
+   "id": 20716271,
+   "name": "main_sec",
+   "target": "branch",
+   "source_type": "Repository",
+   "source": "acme/cat",
+   "enforcement": "active",
+   "_links": {
+    "self": {
+     "href": "https://api.github.com/repos/acme/cat/rulesets/20716271"
+    },
+    "html": {
+     "href": "https://github.com/acme/cat/rules/20716271"
+    }
+   },
+   "created_at": "2026-08-11T20:05:06.876Z",
+   "updated_at": "2026-12-03T13:16:48.237Z"
+  },
+  {
+   "id": 30314617,
+   "name": "status-data-writer",
+   "target": "branch",
+   "source_type": "Repository",
+   "source": "acme/cat",
+   "enforcement": "active",
+   "_links": {
+    "self": {
+     "href": "https://api.github.com/repos/acme/cat/rulesets/30314617"
+    },
+    "html": {
+     "href": "https://github.com/acme/cat/rules/30314617"
+    }
+   },
+   "created_at": "2026-12-23T11:09:02.496Z",
+   "updated_at": "2026-12-23T11:09:02.529Z"
+  }
+ ]
+}

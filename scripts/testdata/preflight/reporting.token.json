@@ -1,0 +1,13 @@
+{
+ "path": "repos/acme/cat/private-vulnerability-reporting",
+ "status": 200,
+ "headers": {
+  "x-accepted-github-permissions": "metadata=read",
+  "x-ratelimit-remaining": "4900",
+  "x-ratelimit-limit": "5000",
+  "content-type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "enabled": true
+ }
+}

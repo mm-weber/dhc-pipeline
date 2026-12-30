@@ -675,6 +675,9 @@ jobs:
       - name: check-governance unit tests (Req 9.3, 9.9)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-governance_test.sh
+      - name: preflight unit tests (Req 7.21 to 7.23)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/preflight_test.sh
       - name: check-revocations unit tests (Req 9.5 to 9.7)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/check-revocations_test.sh
