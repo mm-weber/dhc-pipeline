@@ -12,12 +12,13 @@
 # and digest, or registry, repository and tag with the digest on the tag. The
 # image lies in the namespace catalogue-policy.yaml declares in the base commit.
 #
-# Refused, each by a reason of its own: a second commit, another author; a file
-# that is added, deleted, binary, of a changed mode or no chart's values file; a
-# line that changes a tag or names an image outside the namespace. Anything else
-# is refused by one general reason. Every file and line is looked at before the
-# end. Only when nothing is refused is the registry asked, for every line, and a
-# read that fails is tried again as definition-lib.sh sets it.
+# Refused, each by a reason of its own: no change at all; a second commit,
+# another author; a file that is added, deleted, binary, of a changed mode or no
+# chart's values file; a line that changes a tag or names an image outside the
+# namespace. Anything else is refused by one general reason. Every file and line
+# is looked at before the end. Only when nothing is refused is the registry
+# asked, for every line, and a read that fails is tried again as
+# definition-lib.sh sets it.
 #
 # The verdict file: {"verdict": "approve" or "not-admitted", "head": "<commit>",
 # "reasons": [{"file", "line", "reason"}]}. The line is the head's; it is null for
@@ -104,6 +105,14 @@ WORK=$(mktemp -d) || stop 2 "a temporary directory could not be created"
 trap 'rm -rf "$WORK"' EXIT
 
 from=$(git -C "$CLONE" merge-base "$BASE" "$HEAD") || stop 2 "the merge base of $BASE and $HEAD cannot be read"
+tree_of() { # <commit> -> the id of its tree, exit 1 when the tree is not there to read
+  local tree
+  tree=$(git -C "$CLONE" rev-parse --verify --quiet "$1^{tree}") && git -C "$CLONE" cat-file -e "$tree" &&
+    printf '%s\n' "$tree"
+}
+old_tree=$(tree_of "$from") || stop 2 "the tree of $from cannot be read"
+new_tree=$(tree_of "$HEAD") || stop 2 "the tree of $HEAD cannot be read"
+[ "$old_tree" != "$new_tree" ] || stop 0 "no change"
 commits=$(git -C "$CLONE" rev-list --count "$from..$HEAD") || stop 2 "the commits up to $HEAD cannot be read"
 [ "$commits" = 1 ] || stop 0 "the change is $commits commits; one by Renovate is admitted"
 author=$(git -C "$CLONE" show -s --format=%ae "$HEAD") || stop 2 "$HEAD: the author cannot be read"

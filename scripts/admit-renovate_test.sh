@@ -14,7 +14,7 @@ ADMIT="$HERE/admit-renovate.sh"
 FAILURES=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE RENOVATE_AUTHOR
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 BOT=renovate-bot@example.invalid
 NS=ghcr.io/mm-weber/dhc
@@ -49,7 +49,8 @@ states() { # <image:tag> <64 hex digits>: the registry states that digest for th
   printf '%s sha256:%s\n' "$1" "$2" >> "$SB/registry"
 }
 run() { # <base> <head>: admit-renovate.sh on the clone, called from outside it; RC, OUT, ERR, VERDICT
-  OUT=$(cd "$SB" && PATH="$SB/bin:$PATH" DHC_RETRY_RESTS="0 0 0" RENOVATE_AUTHOR="$BOT" \
+  # An empty BOT leaves RENOVATE_AUTHOR unset.
+  OUT=$(cd "$SB" && PATH="$SB/bin:$PATH" DHC_RETRY_RESTS="0 0 0" env ${BOT:+"RENOVATE_AUTHOR=$BOT"} \
     "$ADMIT" "$REPO" "$1" "$2" "$SB/verdict.json" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
   VERDICT=$(cat "$SB/verdict.json" 2>/dev/null)
@@ -506,6 +507,66 @@ start; propose
 values x; values y
 commit "digests, and two files added" "$BOT"
 refused "two added files" chart/x/values.yaml "the file is added" chart/y/values.yaml "the file is added"
+
+# 10: the change cannot be read whole (Req 3.19): exit 2 with one error, and an
+#     older "approve" in the verdict file is overwritten. The change is case 1's
+#     each time, so it would be approved if it could be read.
+unread() { # <label> <base> <head>: judges the change with an older approval in the verdict file
+  local label="$1: exit 2, not-admitted over an older approve, one error, the registry not asked"
+  jq -n --arg h "$3" '{verdict: "approve", head: $h, reasons: []}' > "$SB/verdict.json"
+  run "$2" "$3"
+  [ "$RC" -eq 2 ] \
+    && jq -e --arg h "$3" '.verdict == "not-admitted" and .head == $h and (.reasons | length) == 1' <<<"$VERDICT" >/dev/null 2>&1 \
+    && [ "$(grep -c '^::error' <<<"$ERR")" -eq 1 ] \
+    && [ ! -s "$SB/crane.log" ] && pass "$label" \
+    || fail "$label" "want rc=2, verdict not-admitted, head $3, one reason, one ::error, no crane call" "$(got)"
+}
+start; propose
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+printf 'after\n' > "$REPO/other.txt"
+commit "a later commit on the base branch"
+main=$(git -C "$REPO" rev-parse main)
+head=$(git -C "$REPO" rev-parse renovate)
+missing=$(printf '1%.0s' {1..40})
+unread "the base commit is not in the clone" "$missing" "$head"
+unread "the head commit is not in the clone" "$main" "$missing"
+BOT="" unread "RENOVATE_AUTHOR is unset" "$main" "$head"
+# Both commits are there, and the commits between them are not.
+git clone -q --depth 1 --branch renovate "file://$REPO" "$SB/shallow"
+git -C "$SB/shallow" fetch -q --depth 1 origin main
+REPO="$SB/shallow" unread "a shallow clone without a merge base" "$main" "$head"
+
+start
+rm "$REPO/catalogue-policy.yaml"
+propose
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+unread "the base commit has no catalogue-policy.yaml" "$(git -C "$REPO" rev-parse main)" "$(git -C "$REPO" rev-parse renovate)"
+
+# 11: nothing changed (Req 3.19): the head's tree is the merge base's, while main
+#     moved on. Once the head is the merge base itself, once an empty commit by
+#     the bot stands on it.
+unchanged() { # <label>: judges branch renovate
+  local label="$1: exit 0, not-admitted, no change as the one reason, the registry not asked"
+  head=$(git -C "$REPO" rev-parse renovate)
+  run "$(git -C "$REPO" rev-parse main)" "$head"
+  [ "$RC" -eq 0 ] \
+    && jq -e --arg h "$head" '. == {verdict: "not-admitted", head: $h, reasons: [{file: null, line: null, reason: "no change"}]}' \
+      <<<"$VERDICT" >/dev/null 2>&1 \
+    && [ ! -s "$SB/crane.log" ] && pass "$label" \
+    || fail "$label" "want rc=0, verdict not-admitted, head $head, one reason: no change, no crane call" "$(got)"
+}
+start
+commit "the merge base"
+git -C "$REPO" branch renovate
+printf 'after\n' > "$REPO/other.txt"
+commit "a later commit on the base branch"
+unchanged "the head is the merge base"
+git -C "$REPO" checkout -q renovate
+git -C "$REPO" -c commit.gpgsign=false commit -q --allow-empty --author="author <$BOT>" -m "nothing"
+git -C "$REPO" checkout -q main
+unchanged "an empty commit by the bot"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
