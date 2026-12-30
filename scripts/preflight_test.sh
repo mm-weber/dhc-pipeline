@@ -52,6 +52,11 @@
 # `run` fails a case whose log holds a method other than GET (the command
 # changes nothing on GitHub, case 43), `auth=other` or `headers=bad`.
 #
+# The stand-in speaks plain http. Its program speaks TLS instead where it is
+# started with a certificate and that certificate's key as two arguments
+# more: case 79 starts such a listener of its own, with a certificate it
+# makes for 127.0.0.1 and keeps in the sandbox.
+#
 # The base state is "GitHub holds everything" for the repository acme/cat:
 # the answers of scripts/testdata/preflight/ (its README.md says where each
 # comes from) and a root with a small catalogue-policy.yaml and two committed
@@ -131,6 +136,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+if len(sys.argv) > 5:  # a certificate and its key: this listener speaks TLS
+    import ssl
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(sys.argv[5], sys.argv[6])
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
 with open(portfile, "w") as f:
     f.write(str(server.server_address[1]))
 server.serve_forever()
@@ -4465,6 +4475,108 @@ CMD=$PREFLIGHT; ARGS=(acme/cat "$ROOT")
 [ ! -s "$SB/stdout" ] && [ ! -s "$SB/stderr" ] && pass "$CASE: $RUN: nothing is written anywhere, so the error's text stands nowhere" \
   || fail "$CASE: $RUN: nothing is written anywhere, so the error's text stands nowhere" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
 expect_rc "$RUN: result 3" 3
+
+# 79: over https the command behaves as over http. GitHub is asked over
+# https, and every case above speaks plain http to the stand-in. Python's
+# urllib handles an answer in one place for each of the two schemes, so what
+# holds for one need not hold for the other. Over https too an answer is
+# handed back as it is: a redirect is not followed, and an answer outside
+# 200 to 299 is an answer with its status, not an error that reads as no
+# answer at all.
+#   The listener: the stand-in's program started once more, speaking TLS,
+#   over the same answers and with a log of its own, on another port of
+#   127.0.0.1; it is ended with the case. Its certificate the case makes
+#   with `openssl`: a key of its own, valid one day, for the address
+#   127.0.0.1 as the subject's alternative name, signed with that key. Key
+#   and certificate lie in the sandbox and go with it. The command is told
+#   to trust the certificate through SSL_CERT_FILE, given as an absolute
+#   path: the command starts check-governance.sh from `/`, and that script
+#   reads over the same address and must find the file too. Nothing here
+#   switches verification off. While the runs go over https, $LOG names the
+#   listener's log, so the helpers read that one; the plain listener's log
+#   must stay empty throughout.
+#   Footing: curl, trusting that certificate alone, gets through to the
+#   listener; without it curl ends with 60, its result for a certificate it
+#   cannot verify, and nothing reaches the listener.
+#   Run 1, the command without SSL_CERT_FILE: it does not trust the
+#   listener. The first secret's line is `not read` and names the failed
+#   verification, no line is ok or missing, no request is sent at all, and
+#   the result is 2.
+#   Run 2, the base state: standard output is the base state's over http,
+#   line for line, standard error is empty, the result is 0; the governance
+#   script's read of reporting came over TLS.
+#   Run 3, the secrets read, with the token, answered 301 with a Location
+#   on another path of the same listener, where the secrets are on file
+#   (run 1 of case 44): the three secrets are not read, in the redirect's
+#   words, and nothing is sent to the path named, with or without the token.
+#   Run 4, the alerts read answered 404 (case 33), the repository read 200:
+#   the alerts are missing, they are off, and no line says `no answer`.
+# Without `openssl` on the PATH no run is made and the case fails, by name.
+begin "79 over https as over http"
+if ! command -v openssl >/dev/null 2>&1; then
+  fail "$CASE: openssl is there to make the listener's certificate with" "no openssl on PATH; no run of this case was made"
+else
+  TLS_DIR="$SB/tls"; CERT="$TLS_DIR/cert.pem"; PLAIN_LOG=$LOG
+  mkdir -p "$TLS_DIR"
+  printf '%s\n' '[req]' 'distinguished_name = subject' 'x509_extensions = extensions' 'prompt = no' '[subject]' 'CN = 127.0.0.1' \
+    '[extensions]' 'subjectAltName = IP:127.0.0.1' 'basicConstraints = critical, CA:FALSE' 'keyUsage = critical, digitalSignature, keyEncipherment' \
+    'extendedKeyUsage = serverAuth' 'subjectKeyIdentifier = hash' > "$TLS_DIR/openssl.cnf"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config "$TLS_DIR/openssl.cnf" -keyout "$TLS_DIR/key.pem" -out "$CERT" >"$TLS_DIR/openssl.log" 2>&1 \
+    || die "case 79: openssl made no certificate: $(cat "$TLS_DIR/openssl.log")"
+  : > "$TLS_DIR/log"
+  python3 "$SB/server.py" "$SB/github" "$TLS_DIR/log" "$TLS_DIR/port" "$TOKEN" "$CERT" "$TLS_DIR/key.pem" >"$TLS_DIR/server.log" 2>&1 &
+  OVER_TLS=$!
+  trap 'kill "$SERVER" "$OVER_TLS" 2>/dev/null; rm -rf "$SB"' EXIT
+  for _ in $(seq 50); do [ -s "$TLS_DIR/port" ] && break; sleep 0.1; done
+  [ -s "$TLS_DIR/port" ] || die "case 79: the listener that speaks TLS did not start: $(cat "$TLS_DIR/server.log")"
+  HTTPS_API="https://127.0.0.1:$(cat "$TLS_DIR/port")"
+  run
+  BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+  expect_went_on "the base state over http, which every run here is held against" 0
+  LOG="$TLS_DIR/log"; : > "$PLAIN_LOG"
+  GOT="$(curl -s -o /dev/null --max-time 10 --cacert "$CERT" -w '%{http_code}' "$HTTPS_API/probe"; echo "/$?")"
+  NOTED=$(cat "$LOG")
+  GOT="$GOT $(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$HTTPS_API/probe"; echo "/$?") $(wc -l < "$LOG" | tr -d ' ')"
+  [ "$GOT" = "404/0 000/60 1" ] && [ "$NOTED" = "GET /probe auth=none headers=bad" ] && [ "$HTTPS_API" != "${API/http:/https:}" ] \
+    && pass "$CASE: footing: a listener that speaks TLS, on another port of 127.0.0.1, answers curl where curl trusts its certificate, and curl refuses it without" \
+    || fail "$CASE: footing: a listener that speaks TLS, on another port of 127.0.0.1, answers curl where curl trusts its certificate, and curl refuses it without" "the stand-in: $API, the listener: $HTTPS_API" "wanted of curl with the certificate the status 404 and the result 0, without it no status and the result 60, and one request noted in all; got: $GOT" "wanted it to note: GET /probe auth=none headers=bad; it noted:" "${NOTED:-(nothing)}"
+  RUN="the command without the certificate file"
+  run DHC_GITHUB_API="$HTTPS_API" env -u SSL_CERT_FILE
+  expect_line_like "$RUN: the first secret is not read, and the reason names the failed verification" '^not read  secret DHI_USERNAME \(renovate\.yml, build\.yml\): no answer from GitHub \(.*CERTIFICATE_VERIFY_FAILED.*\)$'
+  expect_no_text "$RUN: no line is ok or missing" out '^(ok|missing) '
+  [ ! -s "$LOG" ] && [ ! -s "$PLAIN_LOG" ] && pass "$CASE: $RUN: no request is sent, to either listener" \
+    || fail "$CASE: $RUN: no request is sent, to either listener" "the listener that speaks TLS noted:" "$(logged)" "the plain listener noted:" "$(cat "$PLAIN_LOG")"
+  expect_went_on "$RUN" 2
+  RUN="the base state"
+  run DHC_GITHUB_API="$HTTPS_API" SSL_CERT_FILE="$CERT"
+  expect_output_of "$RUN: standard output as over http, line for line, result 0" "$BASE_OUT" 0
+  [ -z "$ERR" ] && pass "$CASE: $RUN: standard error is empty" || fail "$CASE: $RUN: standard error is empty" "standard error:" "$ERR"
+  expect_read "$RUN: the secrets read came over TLS, once, with the token" "$SECRETS?per_page=100" present
+  expect_read "$RUN: the governance script's read of reporting came over TLS, once, without a token" "$REPORTING" none
+  base
+  RUN="a read with the token moved to another path"
+  answer repositories/1296269/actions/secrets token 200 "$(jq -c '.body' "$DATA/secrets.token.json")"
+  moved "$SECRETS" token 301 "$HTTPS_API/repositories/1296269/actions/secrets?per_page=100"
+  run DHC_GITHUB_API="$HTTPS_API" SSL_CERT_FILE="$CERT"
+  expect_these_unread "$RUN" "secret DHI_USERNAME" "GitHub answered 301 $NOT_FOLLOWED" "secret DHI_TOKEN" "GitHub answered 301 $NOT_FOLLOWED" "secret RENOVATE_TOKEN" "GitHub answered 301 $NOT_FOLLOWED"
+  expect_no_read "$RUN: no request to the address the answer names, with or without the token" "repositories/1296269/actions/secrets"
+  expect_read "$RUN: the read sent once, with the token" "$SECRETS?per_page=100" present
+  base
+  RUN="the alerts read answered 404"
+  answer "$ALERTS" token 404 '{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/repos/repos#check-if-vulnerability-alerts-are-enabled-for-a-repository", "status": "404"}' 'content-type: application/json; charset=utf-8'
+  run DHC_GITHUB_API="$HTTPS_API" SSL_CERT_FILE="$CERT"
+  expect_line "$RUN: missing, they are off, and the place to switch them on" "$ALERTS_OFF"
+  expect_no_text "$RUN: no line says that no answer came" out 'no answer from GitHub'
+  expect_read "$RUN: the alerts read sent once, with the token" "$ALERTS" present
+  expect_went_on "$RUN" 1
+  [ ! -s "$PLAIN_LOG" ] && pass "$CASE: nothing reached the plain listener in any run over https" \
+    || fail "$CASE: nothing reached the plain listener in any run over https" "the plain listener noted:" "$(cat "$PLAIN_LOG")"
+  LOG=$PLAIN_LOG
+  kill "$OVER_TLS" 2>/dev/null; wait "$OVER_TLS" 2>/dev/null
+  kill -0 "$OVER_TLS" 2>/dev/null && fail "$CASE: the listener that speaks TLS has ended with the case" "it still runs, as process $OVER_TLS" \
+    || pass "$CASE: the listener that speaks TLS has ended with the case"
+  trap 'kill "$SERVER" 2>/dev/null; rm -rf "$SB"' EXIT
+fi
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

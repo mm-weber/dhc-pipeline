@@ -243,6 +243,12 @@ only header is the content type the description names.
   it up: the keys answer on file (`keys.token.json`) under a
   `content-length` of 100000, which the stand-in sends in place of the
   body's own length before it closes the connection.
+- Answers over https: none is on file as such, and none is new. Case 79 of
+  the suite starts a second listener of the stand-in that speaks TLS and
+  serves the same answers; its 301 is that of case 44 and its 404 that of
+  case 33. The listener's certificate and key are made up: the case makes
+  them with `openssl` for 127.0.0.1, valid one day, keeps them in the
+  sandbox and removes them with it. Neither is ever on file here.
 - The other measured answer (the absent environment) and the description's
   other shapes (an environment's reviewers and wait timer, a page built from
   a branch) belong to no part of the base state. The case that needs one
