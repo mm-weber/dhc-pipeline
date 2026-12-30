@@ -24,7 +24,9 @@
 # that is no chart's values file is named with line null (Req 3.19). Every other
 # refusal, a binary file or a changed mode among them, is one reason for the
 # whole change, with file and line null. The registry is asked once for each
-# line, without a retry, and only when nothing is refused.
+# line, without a retry, and only when nothing is refused. Every line is asked
+# before the end: each digest that differs is named with file and line, exit 1,
+# also when another read failed; a read that failed alone is exit 2 (Req 3.19).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -48,11 +50,19 @@ refuse() { # the list of reasons as JSON on stdin -> "not-admitted", one line fo
     + (if .file then .file + (if .line then " line \(.line)" else "" end) + ": " else "" end) + .reason' "$VERDICT"
   exit 0
 }
+fail() { # <exit code>, the list of reasons as JSON on stdin -> "not-admitted", one ::error for each reason
+  write_verdict not-admitted
+  # GitHub reads %, a line break and, in a property, : and , as its own syntax.
+  jq -r 'def text: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+    def property: text | gsub(":"; "%3A") | gsub(","; "%2C");
+    .reasons[] | "::error"
+    + (if .file then " file=" + (.file | property) + (if .line then ",line=\(.line)" else "" end) else "" end)
+    + "::admit-renovate: " + (.reason | text) + " (Req 3.19)"' "$VERDICT" >&2
+  exit "$1"
+}
 stop() { # <exit code> <reason> -> "not-admitted" with the reason, and the end
   [ "$1" -ne 0 ] || refuse <<< "$(whole_change "$2")"
-  write_verdict not-admitted <<< "$(whole_change "$2")"
-  echo "::error::admit-renovate: $2 (Req 3.19)" >&2
-  exit "$1"
+  fail "$1" <<< "$(whole_change "$2")"
 }
 
 write_verdict not-admitted <<< "$(whole_change "the check did not finish")"
@@ -75,9 +85,9 @@ author=$(git -C "$CLONE" show -s --format=%ae "$HEAD") || stop 2 "$HEAD: the aut
 git -C "$CLONE" cat-file blob "$BASE:catalogue-policy.yaml" > "$WORK/policy" ||
   stop 2 "catalogue-policy.yaml cannot be read in $BASE"
 
-# Prints "<image>:<tag> <digest>" for each changed line; exit 3 when any part of
-# the change is refused, the reasons as JSON in $WORK/reasons. -I: no module is
-# loaded from the working directory.
+# Prints "<image>:<tag> <digest> <line> <file>" for each changed line; exit 3
+# when any part of the change is refused, the reasons as JSON in $WORK/reasons.
+# -I: no module is loaded from the working directory.
 python3 -I - "$CLONE" "$from" "$HEAD" "$WORK" > "$WORK/pins" <<'PY'
 import json, re, subprocess, sys, yaml
 clone, base, head, work = sys.argv[1:]
@@ -151,7 +161,7 @@ for path in paths:
         before, after = at(old, n), at(new, n)
         if before and after and around_hex(before) == around_hex(after):
             if image_of(after).startswith(namespace + "/"):
-                print(f"{image_of(after)}:{after['tag'].decode()} sha256:{after['hex'].decode()}")
+                print(f"{image_of(after)}:{after['tag'].decode()} sha256:{after['hex'].decode()} {n + 1} {path}")
             else:
                 refuse(path, n + 1, f"the image is outside {namespace}")
             continue
@@ -172,11 +182,24 @@ case $? in
   *) stop 2 "the changed lines cannot be read" ;;
 esac
 
-while read -r ref written; do
-  stated=$(crane digest "$ref" < /dev/null) && [[ "$stated" =~ ^sha256:[0-9a-f]{64}$ ]] ||
-    stop 2 "$ref: origin not read"
-  [ "$stated" = "$written" ] || stop 1 "$ref: the change writes $written, the registry states $stated"
-done < "$WORK/pins"
+right=0 differs=0 unread=0
+while read -r ref written line path; do
+  if ! stated=$(crane digest "$ref" < /dev/null) || ! [[ "$stated" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    unread=1
+    whole_change "$ref: origin not read"
+  elif [ "$stated" != "$written" ]; then
+    differs=1
+    jq -n --arg f "$path" --argjson l "$line" \
+      --arg r "the change writes $written, the registry states $stated for $ref" '[{file: $f, line: $l, reason: $r}]'
+  else
+    right=$((right + 1))
+  fi
+done < "$WORK/pins" > "$WORK/answers"
+# A digest that differs outweighs a read that failed: the exit is 1.
+[ "$differs" -eq 0 ] || fail 1 <<< "$(jq -s add "$WORK/answers")"
+[ "$unread" -eq 0 ] || fail 2 <<< "$(jq -s add "$WORK/answers")"
 
+# Counted, so a loop that did not run cannot end in "approve".
+[ "$right" -eq "$(wc -l < "$WORK/pins")" ] || stop 2 "not every changed line was compared with the registry"
 write_verdict approve <<< "[]"
 echo "admit-renovate: $HEAD is admitted"

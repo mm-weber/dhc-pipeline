@@ -248,7 +248,9 @@ label="a file that is no chart's values file: exit 0, not-admitted naming the fi
 #    states both, so the namespace is the sole reason (Req 3.18, 3.19).
 #    (a) Each digest line is named with the namespace. (b) The commit also sets
 #    verification.registry to docker.io/library: the namespace is the base
-#    commit's, so the lines are refused with the same reason.
+#    commit's, so the lines are refused with the same reason. (c) A name that only
+#    begins like the namespace is outside it. (d) A path that leaves the
+#    namespace by ".." is never approved.
 fresh
 mkdir -p "$REPO/chart/one" "$REPO/chart/two/config"
 hex() { # <digit> -> 64 of it
@@ -291,6 +293,67 @@ label="the same commit widens the namespace for itself: not-admitted, the base c
     '.verdict == "not-admitted" and .head == $h and ($w - .reasons) == []' <<<"$VERDICT" >/dev/null 2>&1 \
   && [ ! -s "$SB/crane.log" ] && pass "$label" \
   || fail "$label" "want rc=0, verdict not-admitted, head $head, no crane call, among the reasons:" "$want" "$(got)"
+
+elsewhere() { # <image> <branch>: a pull request that changes this image's digest alone; the registry states the new one
+  git -C "$REPO" checkout -q main
+  printf 'image:\n  repository: %s\n  tag: 8.0.0\n  digest: sha256:%s\n' "$1" "$(hex a)" > "$REPO/chart/one/values.yaml"
+  commit "the merge base"
+  git -C "$REPO" checkout -q -b "$2"
+  sed -i "s/sha256:.*/sha256:$(hex c)/" "$REPO/chart/one/values.yaml"
+  commit "the digest replaced" "$BOT"
+  git -C "$REPO" checkout -q main
+  states "$1:8.0.0" "$(hex c)"
+  : > "$SB/crane.log"
+  head=$(git -C "$REPO" rev-parse "$2")
+  run "$(git -C "$REPO" rev-parse main)" "$head"
+}
+elsewhere "$NS-other/redis" neighbour
+want=$(jq -cn --arg r "the image is outside $NS" '[{file: "chart/one/values.yaml", line: 4, reason: $r}]')
+label="a name that only begins like the namespace: exit 0, not-admitted naming the line and the namespace, the registry not asked"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" --argjson w "$want" '. == {verdict: "not-admitted", head: $h, reasons: $w}' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ ! -s "$SB/crane.log" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict not-admitted, head $head, no crane call, these reasons:" "$want" "$(got)"
+elsewhere "$NS/../../evil/x" dots
+label="a path that leaves the namespace by ..: exit 0, not-admitted, the registry not asked"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" '.verdict == "not-admitted" and .head == $h' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ ! -s "$SB/crane.log" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict not-admitted, head $head, no crane call" "$(got)"
+
+# 7: the change of case 1, and the registry states another digest for the
+#    webhook's tag alone (Req 3.19). The run fails with exit 1: the verdict and one
+#    error on stderr name the line, the digest written, the digest stated and
+#    the image with its tag. All three images are asked, so that one mismatch
+#    does not hide another.
+fresh
+VALUES=chart/cert-manager/config/values-hardened.yaml
+TAG=1.21.3-alpine3.23
+mkdir -p "$REPO/chart/cert-manager/config"
+cert_manager "$(hex a)" "$(hex a)" "$(hex a)" > "$REPO/$VALUES"
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+cert_manager "$controller" "$webhook" "$cainjector" > "$REPO/$VALUES"
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+states "$NS/cert-manager-controller:$TAG" "$controller"
+states "$NS/cert-manager-webhook:$TAG" "$(hex d)"
+states "$NS/cert-manager-cainjector:$TAG" "$cainjector"
+head=$(git -C "$REPO" rev-parse renovate)
+run "$(git -C "$REPO" rev-parse main)" "$head"
+want_calls="crane digest $NS/cert-manager-cainjector:$TAG
+crane digest $NS/cert-manager-controller:$TAG
+crane digest $NS/cert-manager-webhook:$TAG"
+reason="the change writes sha256:$webhook, the registry states sha256:$(hex d) for $NS/cert-manager-webhook:$TAG"
+error="::error file=$VALUES,line=17::admit-renovate: $reason (Req 3.19)"
+label="the registry states another digest for one of three: exit 1, not-admitted and one error naming its line, all three asked"
+[ "$RC" -eq 1 ] \
+  && jq -e --arg h "$head" --arg f "$VALUES" --arg r "$reason" \
+    '. == {verdict: "not-admitted", head: $h, reasons: [{file: $f, line: 17, reason: $r}]}' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ "$(grep '^::error' <<<"$ERR")" = "$error" ] \
+  && [ "$(LC_ALL=C sort "$SB/crane.log")" = "$want_calls" ] && pass "$label" \
+  || fail "$label" "want rc=1, verdict not-admitted, head $head, one reason with line 17, on stderr:" "$error" \
+    "crane calls in any order:" "$want_calls" "$(got)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
