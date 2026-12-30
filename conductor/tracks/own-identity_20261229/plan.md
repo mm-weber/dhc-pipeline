@@ -20,7 +20,7 @@ Every behaviour below is one slice of `conductor/workflow.md`: a RED agent write
 | 34.5 | the checksum command, for the 11 pinned tools | 7.32, 7.33, 7.34 | built, #624 | none | hard |
 | 34.6 | the checksum command, for the 4 Python packages | 7.32, 7.33, 7.34 | **now** | 34.5 | simple |
 | 34.7 | the check that an identity bypasses nothing (the script) | 3.17 | built, #624 | none | simple |
-| 34.8 | what an approval admits: a chart's digest line | 3.18, 3.19 | **now** | none | hard |
+| 34.8 | what an approval admits: a chart's digest line | 3.18, 3.19 | built, in review | none | hard |
 | 34.9 | what an approval admits: a from-source patch | 3.18, 3.19 | **now** | 34.8 | hard |
 | 34.10 | the review is written and withdrawn (the script) | 3.18, 3.19 | built, #624 | none | simple |
 | 34.11 | a pull request's own change, as a record that survives a rebase | 7.29 | built, #624 | none | simple |
@@ -265,6 +265,12 @@ The spec lists them with what each changes and how it is undone.
   4. **Renovate's pull requests alone.** Expected: the job runs when the author is the login the policy file names, and is skipped for every other author
   5. **A verdict is always followed by the review step.** After exit 1 or 2 of `admit-renovate.sh` the review step still runs, so that an earlier approval is withdrawn, and the job ends red
   6. **One run for one pull request.** A newer commit cancels the older run
+- **What 34.8 asks of this job** (found while it was built and reviewed, 2026-12-30):
+  - a fresh clone and a new verdict file for each run; any exit other than 0 is no approval
+  - `RENOVATE_AUTHOR` is the address the App's commits carry, read on its first pull request; it is not today's `renovate@whitesourcesoftware.com`
+  - a time limit of about 6 minutes for each changed line: four attempts of 60 seconds and 130 seconds of rests when the registry hangs
+  - `scripts/review-renovate.sh` prints a reason without file or line as "null line null" and prints `##[` of a file name as it is: one slice each before the two are connected
+  - the approval is for the change against its merge base, so it rests on `main_sec` asking for a branch that is up to date
 - **REFACTOR:** none expected; the job is three steps
 - **Docs:** as under Files; ledger rows 3.18 and 3.19
 - **Live evidence:** the first digest update the App opens is approved by the job and merged by Renovate with one review (#566 had 0). A version update of the App stays without approval and the job is green. **Drill:** one more commit pushed onto an approved pull request of the App; the approval is gone (this is live test 2)

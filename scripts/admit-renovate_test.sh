@@ -195,7 +195,7 @@ label="the tag changes with its digest: exit 0, not-admitted naming file, line a
 [ "$RC" -eq 0 ] \
   && jq -e --arg h "$head" --arg f "$VALUES" --arg r "$reason" \
     '. == {verdict: "not-admitted", head: $h, reasons: [{file: $f, line: 5, reason: $r}]}' <<<"$VERDICT" >/dev/null 2>&1 \
-  && grep -F "$reason" <<<"$OUT" | grep -qE "$VALUES[^0-9]+5[^0-9]" \
+  && grep -F "$reason" <<<"$OUT" | grep -qE "${VALUES}[^0-9]+5[^0-9]" \
   && [ ! -s "$SB/crane.log" ] && pass "$label" \
   || fail "$label" "want rc=0, verdict not-admitted, head $head, one reason, also on stdout, no crane call:" \
     "$VALUES line 5: $reason" "$(got)"
@@ -220,7 +220,7 @@ label="another line beside a right digest line: exit 0, not-admitted naming that
 [ "$RC" -eq 0 ] \
   && jq -e --arg h "$head" --arg f "$VALUES" '.verdict == "not-admitted" and .head == $h
     and [.reasons[] | [.file, .line]] == [[$f, 9]] and (.reasons[0].reason | strings != "")' <<<"$VERDICT" >/dev/null 2>&1 \
-  && grep -qE "$VALUES[^0-9]+9[^0-9]" <<<"$OUT" \
+  && grep -qE "${VALUES}[^0-9]+9[^0-9]" <<<"$OUT" \
   && [ ! -s "$SB/crane.log" ] && pass "$label" \
   || fail "$label" "want rc=0, verdict not-admitted, head $head, one reason, also on stdout, no crane call:" \
     "$VALUES line 9" "$(got)"
