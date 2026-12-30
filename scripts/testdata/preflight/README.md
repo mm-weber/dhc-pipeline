@@ -160,6 +160,27 @@ only header is the content type the description names.
   up nor measured for this suite. The `actor_type` that holds a line feed is
   no answer of GitHub at all: it stands for any text of an answer that
   reaches a printed line, as the texts of case 57.
+- A read of a ruleset's detail with the token that gives no bypass list:
+  none was measured, the token `gh` uses is given all three lists. Case 83
+  of the suite makes each such answer up.
+  - A 200 without `bypass_actors`: the measured answer with the token less
+    `bypass_actors` and `current_user_can_bypass`, status and headers as
+    measured. Its body then has the keys of the answer measured without a
+    token, so what such a body looks like is measured. That GitHub answers
+    a token so, one that may read the ruleset and not its bypass list, is
+    not measured: no such token was at hand.
+  - A refusal: put together as the page's in case 35, from the status, the
+    message and the headers of the four refusals on file and the permission
+    the measured 200 of this read names (`metadata=read; rulesets=read`).
+    Its documentation address,
+    `https://docs.github.com/rest/repos/rules#get-a-repository-ruleset`, is
+    written from memory, as are those of the 500 and the 404.
+  - A 500 and a 404 with a message, in the shape of the measured errors on
+    file; a 301 with a `Location`, as case 44 makes its redirects; a 403
+    that says the rate limit is spent and names no reset, as case 40 makes
+    it; and no answer at all.
+  - A ruleset of the name `main_sec` taken out of GitHub's list, or held
+    there twice, as case 21 does it.
 - `repos/acme/cat/environments/github-pages/secrets`: the sandbox declares no
   secret for that environment, so no line needs the read.
 - A refusal of the page read: none was measured, the token `gh` uses may read

@@ -250,13 +250,18 @@
 # worded twice, and a list without an entry is `none`. In every other state
 # the line is `not read`, with its reason and no place, never `ok` and never
 # `missing`: no token is given, and the read is not sent; the read gives no
-# awaited answer, or an answer without such a list (see `not read`); the file
-# has no `bypass_actors`, so it holds no list to compare, or an entry of its
-# list lacks one of the three or holds it as another kind, said as a file
-# that has not the awaited shape, and in both no read is sent; the ruleset's
-# own line is `not read`, and the bypass list's line carries that line's
-# reason; GitHub holds none or several active rulesets of the name. For the
-# last two no read is sent (each is one line, wrapped here):
+# awaited answer, or an answer whose list has not the awaited shape (see
+# `not read`); GitHub answers 200 with a body that has no `bypass_actors`,
+# which is how it answers a reader it does not show the list to, one without
+# a token too: it withholds the list from this token, the line says so, also
+# where the committed list is empty, and names no permission, since which
+# right GitHub asks for the list is not measured; the file has no
+# `bypass_actors`, so it holds no list to compare, or an entry of its list
+# lacks one of the three or holds it as another kind, said as a file that has
+# not the awaited shape, and in both no read is sent; the ruleset's own line
+# is `not read`, and the bypass list's line carries that line's reason;
+# GitHub holds none or several active rulesets of the name. For the last two
+# no read is sent (each is one line, wrapped here):
 #
 #   ok        bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
 #             Req 9.8, register row M15): GitHub holds it as committed
@@ -271,6 +276,9 @@
 #   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
 #             Req 9.8, register row M15): no token given (GH_TOKEN or
 #             GITHUB_TOKEN) and GitHub asks for one here
+#   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): GitHub answered without the bypass
+#             list (no bypass_actors), so it withholds the list from this token
 #   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
 #             Req 9.8, register row M15): GitHub holds none or several active
 #             rulesets of this name, so no bypass list was read
@@ -1422,6 +1430,20 @@ def bypass_worded(counted):
     entries = sorted(counted.elements(), key=lambda entry: (entry[0], entry[1] is not None, entry[1] or 0, entry[2]))
     return ", ".join(f"{kind}{'' if actor is None else f' {actor}'} ({mode})" for kind, actor, mode in entries) or "none"
 
+def bypass_held(live_id):
+    """The entries of the bypass list GitHub holds for the live ruleset of
+    that id, read with the token. A 200 whose body is an object without
+    `bypass_actors` is how GitHub answers a reader it does not show the list
+    to, one without a token too: the list is withheld from this token, and
+    that is the reason. No permission is named, since which right GitHub
+    asks for the list is not measured. A key that is there with another
+    value than a list is a shape, not a list withheld."""
+    answer = get_with_token(f"repos/{repo}/rulesets/{live_id}")
+    if "bypass_actors" not in answer.held(dict, "object"):
+        raise Unread("GitHub answered without the bypass list (no bypass_actors), "
+                     "so it withholds the list from this token")
+    return bypass_entries(answer.field("bypass_actors"))
+
 def bypass_line(thing, needs, actors, live_id):
     """The line of a committed ruleset's bypass list, as the arguments of
     `line`: the list its file holds against the list GitHub holds for the
@@ -1436,8 +1458,7 @@ def bypass_line(thing, needs, actors, live_id):
     else is `not read` with its reason."""
     if actors is None:
         return "not read", thing, needs, "the committed file holds no bypass list (no bypass_actors), so none was read"
-    lists, unread = taken(lambda: (bypass_entries(actors), bypass_entries(
-        get_with_token(f"repos/{repo}/rulesets/{live_id}").field("bypass_actors"))))
+    lists, unread = taken(lambda: (bypass_entries(actors), bypass_held(live_id)))
     if unread:
         return "not read", thing, needs, unread
     asked, held = lists

@@ -4902,5 +4902,204 @@ expect_bypass_differs "$RUN" status-data-writer "DeployKey (always)" "DeployKey 
 expect_no_line "$RUN: no line of its own for the made-up secret" "secret MADE_UP"
 expect_line_count "$RUN: as many lines as the closing line counts, and that line"
 
+# 83: a bypass list that was not read. The line of a ruleset's bypass list
+# is a verdict only where both lists were read (cases 81 and 82). In every
+# other state it is `not read` and says why, without a place. No line calls
+# that list ok or missing, so a list nobody read is never counted as held;
+# the ruleset's own line keeps its state and its words; every other line is
+# as in the base run; the result is 2, and 1 where something else is
+# missing. Each run also holds the reads: which requests carried the token
+# to the detail of a ruleset, whatever its id.
+# The read is sent, once, and gives no list (runs 1 to 9):
+#   Run 1, GitHub answers 200 and the body holds no `bypass_actors`. The
+#   answer is the measured one with the token less the two fields GitHub
+#   withholds from a reader without one, so its body is the body on file for
+#   such a reader. GitHub withholds the list from this token; the line says
+#   that and names no permission, though the answer carries the permission
+#   header, as every 200 of this read does: which right GitHub asks for the
+#   list is not measured (one line, wrapped here).
+#     not read  bypass list of ruleset status-data-writer
+#               (.github/rulesets/status-data-writer.json; Req 9.8, register
+#               row M15): GitHub answered without the bypass list (no
+#               bypass_actors), so it withholds the list from this token
+#   Run 2, the same answer for a ruleset whose committed list is empty. An
+#   answer without the list is no empty list: not read, and never ok.
+#   Run 3, a refusal, 403 with the permission header: the words of case 35.
+#   Run 4, a 500 with a message. Run 5, a 404: a failed read and no verdict,
+#   so the list is not missing. Both in the words of case 38.
+#   Run 6, a redirect, 301 to another path of the stand-in, which holds the
+#   detail with its list for either reader: not followed, in the words of
+#   case 44, and no request reaches the address named.
+#   Run 7, the rate limit spent in an answer that names no reset: the words
+#   of case 40, and the read is not sent again.
+#   Run 8, no answer: the words of case 38, Python's text in the parentheses
+#   not pinned.
+#   Run 9, run 1 beside a thing that is missing (issues off, case 27): what
+#   is missing outweighs what is not read, the result is 1.
+# No read is sent, since the record names no one live ruleset for the name
+# (runs 10 to 16):
+#   Runs 10 and 11, GitHub holds none of the name, then two (case 21). The
+#   ruleset's own line is missing in the words of case 21, and its bypass
+#   list says that for this reason none was read (one line, wrapped here).
+#     not read  bypass list of ruleset main_sec
+#               (.github/rulesets/main_sec.json; Req 9.8, register row M15):
+#               GitHub holds none or several active rulesets of this name,
+#               so no bypass list was read
+#   No request with the token goes to the detail of any ruleset but the
+#   other one's: none under the id the committed file names, none under
+#   either id GitHub's list names.
+#   Runs 12 to 16, the states whose lines cases 41, 55 and 77 hold, where
+#   the bypass list's line carries the reason of the ruleset's own line.
+#   Here one such line stands for the state, and the reads are held.
+#   Run 12, the governance script could not read GitHub's list of rulesets:
+#   no request with the token to any ruleset's detail. Run 13, it could not
+#   read the detail of main_sec: none to that detail. Run 14, two committed
+#   files hold the name main_sec: none to that ruleset's detail.
+#   Run 15, the copy of case 41 beside its stand-in script, which writes no
+#   record: no request with the token to any ruleset's detail. Run 16, the
+#   same copy with a record whose first entry names a live ruleset and
+#   whose second is in none of the states the script writes. The whole
+#   record is judged before any of its lines is printed, so no bypass list
+#   is read on the word of a record that is then not believed.
+WITHHELD="GitHub answered without the bypass list (no bypass_actors), so it withholds the list from this token"
+NO_ONE_LIVE="not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds none or several active rulesets of this name, so no bypass list was read"
+expect_details_with_token() { # label [path]...: the requests that carried the token to the detail of a ruleset, whatever its id, are these, one to each path named, and no other; with no path, there is none
+  local label=$1 got want=""; shift
+  got=$(grep -E "^GET /$RULESETS/[0-9]+(\?[^ ]*)? auth=present\$" "$LOG" | sort)
+  [ $# -eq 0 ] || want=$(printf 'GET /%s auth=present\n' "$@" | sort)
+  [ "$got" = "$want" ] && pass "$CASE: $label" \
+    || fail "$CASE: $label" "wanted these requests with the token to the detail of a ruleset, and no other:" "${want:-(none)}" "all requests of the run:" "$(logged)"
+}
+expect_no_one_live() { # run: what runs 10 and 11 of case 83 hold: the own line of main_sec missing as case 21 words it; directly after it the line of its bypass list, not read, in the words of $NO_ONE_LIVE; then the other ruleset's two lines as the base state has them; no line calls that bypass list ok or missing; the run went on to its end, and its result is 1
+  expect_line "$1: the ruleset's own line is missing, in the words of case 21" "$MAIN_SEC_LACKING"
+  expect_after "$1: its bypass list stands directly after it, not read, and says that for this reason none was read" "$MAIN_SEC_LACKING" "$NO_ONE_LIVE"
+  expect_after "$1: the other ruleset's line, ok, follows directly" "$NO_ONE_LIVE" "$WRITER_LINE"
+  expect_after "$1: the other ruleset's bypass list, ok, follows that" "$WRITER_LINE" "$WRITER_BYPASS_LINE"
+  expect_neither "$1" "bypass list of ruleset main_sec"
+  expect_went_on "$1" 1
+}
+[ -n "${MAIN_SEC_LACKING:-}" ] && [ -n "${ISSUES_OFF:-}" ] && [ -n "${SPENT:-}" ] && [ -n "${BY_SCRIPT:-}" ] && [ -n "${NO_RECORD:-}" ] && [ -n "${MAIN_SEC_TWICE_BYPASS:-}" ] && [ -n "${NOT_FOLLOWED:-}" ] \
+  || die "case 83: a line or an answer of cases 21, 27, 39, 41, 44 or 55 is not there"
+[ -x "$GOVERNED/preflight.sh" ] && [ -f "$GOVERNED/check-governance.sh" ] || die "case 83: the copy of case 41 beside its stand-in check-governance.sh is not there"
+begin "83 a bypass list that was not read"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_went_on "the base state, which every run here is held against" 0
+expect_details_with_token "the base state: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+RUN="a 200 without the bypass list"
+edit_answer "$WRITER_DETAIL" token 'del(.bypass_actors, .current_user_can_bypass)'
+jq -e '.status == 200 and .headers["x-accepted-github-permissions"] == "metadata=read; rulesets=read"' "$SB/github/$(key "$WRITER_DETAIL").token.json" >/dev/null \
+  && [ "$(jq -c '.body | keys' "$SB/github/$(key "$WRITER_DETAIL").token.json")" = "$(jq -c '.body | keys' "$SB/github/$(key "$WRITER_DETAIL").anon.json")" ] \
+  || die "case 83: the answer with the token is no 200 with the permission header and the keys of the answer without a token"
+run
+expect_these_unread "$RUN" "bypass list of ruleset status-data-writer" "$WITHHELD"
+expect_no_text "$RUN: no line names a permission" out 'permission'
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="a 200 without the bypass list, where the committed list is empty"
+jq --indent 1 '.bypass_actors = []' "$SB/base/root/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/main_sec.json" \
+  || die "case 83: the bypass list of the committed ruleset main_sec could not be emptied"
+edit_answer "$MAIN_SEC_DETAIL" token 'del(.bypass_actors, .current_user_can_bypass)'
+run
+expect_these_unread "$RUN" "bypass list of ruleset main_sec" "$WITHHELD"
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="a refusal that names the permission"
+answer "$WRITER_DETAIL" token 403 '{"message": "Resource not accessible by personal access token", "documentation_url": "https://docs.github.com/rest/repos/rules#get-a-repository-ruleset", "status": "403"}' \
+  'x-accepted-github-permissions: metadata=read; rulesets=read' 'x-ratelimit-remaining: 4893' 'x-ratelimit-limit: 5000' 'content-type: application/json; charset=utf-8'
+run
+expect_these_unread "$RUN" "bypass list of ruleset status-data-writer" "GitHub answered 403 and asks for the permission metadata=read; rulesets=read"
+expect_details_with_token "$RUN: the refused read sent once, and the other ruleset's" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="a 500 with a message"
+answer "$WRITER_DETAIL" token 500 '{"message": "Server Error", "documentation_url": "https://docs.github.com/rest/repos/rules#get-a-repository-ruleset", "status": "500"}' 'content-type: application/json; charset=utf-8'
+run
+expect_these_unread "$RUN" "bypass list of ruleset status-data-writer" "GitHub answered 500 (Server Error)"
+expect_details_with_token "$RUN: the failed read sent once and not again" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="a 404"
+answer "$WRITER_DETAIL" token 404 '{"message": "Not Found", "documentation_url": "https://docs.github.com/rest/repos/rules#get-a-repository-ruleset", "status": "404"}' 'content-type: application/json; charset=utf-8'
+run
+expect_these_unread "$RUN" "bypass list of ruleset status-data-writer" "GitHub answered 404 (Not Found)"
+expect_details_with_token "$RUN: the read sent once and not again" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="the read moved to another path"
+MOVED_TO="repositories/1296269/rulesets/${WRITER_DETAIL##*/}"
+for CRED in anon token; do
+  answer "$MOVED_TO" "$CRED" 200 "$(jq -c '.body' "$SB/github/$(key "$WRITER_DETAIL").$CRED.json")"
+done
+moved "$WRITER_DETAIL" token 301 "$API/$MOVED_TO"
+run
+expect_these_unread "$RUN" "bypass list of ruleset status-data-writer" "GitHub answered 301 $NOT_FOLLOWED"
+expect_no_read "$RUN: no request to the address the answer names, with or without the token" "$MOVED_TO"
+expect_details_with_token "$RUN: the read sent once and not again" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="the rate limit spent, no reset named"
+answer "$WRITER_DETAIL" token 403 "$SPENT" 'content-type: application/json; charset=utf-8' 'x-ratelimit-limit: 5000' 'x-ratelimit-remaining: 0' 'x-ratelimit-used: 5000' 'x-ratelimit-resource: core'
+run
+expect_these_unread "$RUN" "bypass list of ruleset status-data-writer" "GitHub's rate limit is spent and the answer names no reset"
+expect_details_with_token "$RUN: the read sent once and not again" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="no answer"
+no_answer "$WRITER_DETAIL" token
+run
+UNANSWERED=$(sed -n 's/^not read  bypass list of ruleset status-data-writer ([^)]*): \(no answer from GitHub (..*)\)$/\1/p' <<<"$OUT" | head -1) # the reason as the run printed it, the error's text in its parentheses
+expect_these_unread "$RUN" "bypass list of ruleset status-data-writer" "${UNANSWERED:-no answer from GitHub (<the text of the error>)}"
+expect_details_with_token "$RUN: the read sent once and not again" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="a bypass list that was not read beside a thing that is missing"
+edit_answer "$WRITER_DETAIL" token 'del(.bypass_actors, .current_user_can_bypass)'
+edit_answer repos/acme/cat anon '.has_issues = false'
+run
+expect_line "$RUN: the bypass list is not read, word for word" "not read  bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): $WITHHELD"
+expect_line "$RUN: the issues are missing" "$ISSUES_OFF"
+expect_went_on "$RUN: what is missing outweighs what is not read" 1
+base
+RUN="GitHub holds none of that name"
+edit_answer "$RULESETS" anon 'map(select(.name != "main_sec"))'
+run
+expect_no_one_live "$RUN"
+expect_details_with_token "$RUN: no request with the token to the detail of any ruleset but the other one's" "$WRITER_DETAIL"
+base
+RUN="GitHub holds two of that name"
+edit_answer "$RULESETS" anon '. + [.[] | select(.name == "main_sec") | .id += 1]'
+run
+expect_no_one_live "$RUN"
+expect_details_with_token "$RUN: no request with the token to the detail of any ruleset but the other one's" "$WRITER_DETAIL"
+base
+RUN="the script could not read the list of rulesets"
+answer "$RULESETS" anon 500 '{"message": "Server Error"}'
+run
+expect_line "$RUN: the bypass list of the first ruleset carries the reason of its own line (case 41)" "not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): $BY_SCRIPT"
+expect_line "$RUN: so does that of the second" "not read  bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): $BY_SCRIPT"
+expect_details_with_token "$RUN: no request with the token to any ruleset's detail"
+base
+RUN="the script could not read the detail of one ruleset"
+answer "$MAIN_SEC_DETAIL" anon 500 '{"message": "Server Error"}'
+run
+expect_line "$RUN: its bypass list carries the reason of its own line (case 41)" "not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): $BY_SCRIPT"
+expect_details_with_token "$RUN: no request with the token to that detail; the other ruleset's is read" "$WRITER_DETAIL"
+base
+RUN="two committed files with one name"
+jq --indent 1 '(.rules[] | select(.type == "pull_request")).parameters.required_approving_review_count = 2' "$ROOT/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/branch-rules.json" \
+  || die "case 83: the second file could not be laid out"
+run
+expect_line "$RUN: the bypass list carries the reason of the file's own line (case 55)" "$MAIN_SEC_TWICE_BYPASS"
+expect_details_with_token "$RUN: no request with the token to the detail of the ruleset of that name; the other ruleset's is read" "$WRITER_DETAIL"
+RUN="the script writes no record"
+governed -
+echo 1 > "$GOVERNED/ends"
+run
+expect_line "$RUN: the bypass list carries the reason of its own line (case 41)" "not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): $NO_RECORD"
+expect_details_with_token "$RUN: no request with the token to any ruleset's detail"
+RUN="a record that names a live ruleset and cannot be read further on"
+governed '(.rulesets[] | select(.name == "status-data-writer") | .live_id) = null'
+jq -e '[.rulesets[] | [.name, .ok, .live_id]] == [["main_sec", true, 20716271], ["status-data-writer", true, null]]' "$GOVERNED/record" >/dev/null \
+  || die "case 83: the record does not hold main_sec with its live id first and then status-data-writer, ok without one"
+run
+expect_line "$RUN: the bypass list of the ruleset named first is not read, since no record can be read" "not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): $NO_RECORD"
+expect_line "$RUN: so is that of the second" "not read  bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): $NO_RECORD"
+expect_details_with_token "$RUN: no request with the token to any ruleset's detail, the first one's either"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
