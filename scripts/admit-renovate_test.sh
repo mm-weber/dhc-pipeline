@@ -161,6 +161,34 @@ label="a digest on the tag, registry and repository apart: exit 0, approve for t
   && [ "$(cat "$SB/crane.log")" = "$want_calls" ] && pass "$label" \
   || fail "$label" "want rc=0, verdict approve, head $head, no reasons, crane calls:" "$want_calls" "$(got)"
 
+# 3: #504's real line: the tag moves from 9.1.3 to 9.2.2 and its digest with it.
+#    The registry states the new digest for the new tag, so the line is true and
+#    still not admitted (Req 3.19). The reason names the file and the line in the
+#    head's file, in the verdict and on stdout; the registry is not asked.
+fresh
+mkdir -p "$REPO/chart/valkey/config"
+TAG=9.1.3-alpine3.23-compat
+valkey b97a59f74c71011407a4fdc7ea6aef142f48506ad2d967905cccbecf97791a44 > "$REPO/$VALUES"
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+TAG=9.2.2-alpine3.23-compat
+digest=850727a68aa81e55296dde7372b0a6026f9e795c0d1df4d1e2523d60d833b589
+valkey "$digest" > "$REPO/$VALUES"
+commit "the tag and its digest replaced" "$BOT"
+git -C "$REPO" checkout -q main
+states "$NS/valkey:$TAG" "$digest"
+head=$(git -C "$REPO" rev-parse renovate)
+run "$(git -C "$REPO" rev-parse main)" "$head"
+reason="the tag changes; 3.12 admits a digest alone"
+label="the tag changes with its digest: exit 0, not-admitted naming file, line and reason, the registry not asked"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" --arg f "$VALUES" --arg r "$reason" \
+    '. == {verdict: "not-admitted", head: $h, reasons: [{file: $f, line: 5, reason: $r}]}' <<<"$VERDICT" >/dev/null 2>&1 \
+  && grep -F "$reason" <<<"$OUT" | grep -qE "$VALUES[^0-9]+5[^0-9]" \
+  && [ ! -s "$SB/crane.log" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict not-admitted, head $head, one reason, also on stdout, no crane call:" \
+    "$VALUES line 5: $reason" "$(got)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all admit-renovate tests passed"

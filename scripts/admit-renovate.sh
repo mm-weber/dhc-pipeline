@@ -18,9 +18,11 @@
 # Built so far: one commit by RENOVATE_AUTHOR that replaces digests in the two
 # blocks renovate.json5 reads is approved: the lines repository, tag and digest,
 # or registry, repository and tag with the digest on the tag (Req 3.18).
-# Everything else ends "not-admitted" with one reason for the whole change,
-# without file and line. The registry is asked once for each line, without a
-# retry.
+# Everything else ends "not-admitted". A changed line that is refused is named
+# with file and line, a changed tag also with its own reason (Req 3.19); every
+# other refusal is one reason for the whole change, with file and line null.
+# The registry is asked once for each line, without a retry, and only when no
+# line is refused.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,19 +33,27 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 }
 CLONE="$1" BASE="$2" HEAD="$3" VERDICT="$4"
 
-write_verdict() { # <verdict> [reason] -> the verdict file
-  jq -n --arg v "$1" --arg h "$HEAD" --arg r "${2:-}" '{verdict: $v, head: $h,
-    reasons: (if $r == "" then [] else [{file: null, line: null, reason: $r}] end)}' > "$VERDICT" ||
+write_verdict() { # <verdict>, the list of reasons as JSON on stdin -> the verdict file
+  jq -e --arg v "$1" --arg h "$HEAD" '{verdict: $v, head: $h, reasons: .}' > "$VERDICT" ||
     { echo "::error::admit-renovate: $VERDICT: the verdict cannot be written" >&2; exit 2; }
 }
+whole_change() { # <reason> -> a list with this one reason, without file and line
+  jq -n --arg r "$1" '[{file: null, line: null, reason: $r}]'
+}
+refuse() { # the list of reasons as JSON on stdin -> "not-admitted", one line for each reason, exit 0
+  write_verdict not-admitted
+  jq -r '.reasons[] | "admit-renovate: not admitted: "
+    + (if .file then .file + (if .line then " line \(.line)" else "" end) + ": " else "" end) + .reason' "$VERDICT"
+  exit 0
+}
 stop() { # <exit code> <reason> -> "not-admitted" with the reason, and the end
-  write_verdict not-admitted "$2"
-  if [ "$1" -eq 0 ]; then echo "admit-renovate: not admitted: $2"
-  else echo "::error::admit-renovate: $2 (Req 3.19)" >&2; fi
+  [ "$1" -ne 0 ] || refuse <<< "$(whole_change "$2")"
+  write_verdict not-admitted <<< "$(whole_change "$2")"
+  echo "::error::admit-renovate: $2 (Req 3.19)" >&2
   exit "$1"
 }
 
-write_verdict not-admitted "the check did not finish"
+write_verdict not-admitted <<< "$(whole_change "the check did not finish")"
 [ -n "${RENOVATE_AUTHOR:-}" ] || stop 2 "RENOVATE_AUTHOR is unset or empty"
 # A full commit id cannot move between two reads, as a branch name can.
 for id in "$BASE" "$HEAD"; do
@@ -64,13 +74,25 @@ git -C "$CLONE" cat-file blob "$BASE:catalogue-policy.yaml" > "$WORK/policy" ||
   stop 2 "catalogue-policy.yaml cannot be read in $BASE"
 
 # Prints "<image>:<tag> <digest>" for each changed line; exit 3 when any part of
-# the change is not recognised. -I: no module is loaded from the working directory.
+# the change is refused, the reasons as JSON in $WORK/reasons. -I: no module is
+# loaded from the working directory.
 python3 -I - "$CLONE" "$from" "$HEAD" "$WORK" > "$WORK/pins" <<'PY'
-import re, subprocess, sys, yaml
+import json, re, subprocess, sys, yaml
 clone, base, head, work = sys.argv[1:]
-def need(held):
+UNKNOWN = "the change is not digest lines of the catalogue's own images alone"
+reasons = []
+def refuse(file, line, reason):
+    entry = {"file": file, "line": line, "reason": reason}
+    if entry not in reasons:
+        reasons.append(entry)
+def finish():
+    with open(f"{work}/reasons", "w") as out:
+        json.dump(reasons, out)
+    sys.exit(3 if reasons else 0)
+def need(held): # what the whole change must hold
     if not held:
-        sys.exit(3)
+        refuse(None, None, UNKNOWN)
+        finish()
 def lines(commit, path):
     blob = subprocess.run(["git", "-C", clone, "cat-file", "blob", f"{commit}:{path}"],
                           check=True, stdout=subprocess.PIPE).stdout
@@ -80,12 +102,13 @@ if not isinstance(namespace, str) or not namespace:
     sys.exit("catalogue-policy.yaml: verification.registry is no text")
 
 # A path that holds a line break could pass for a second header, so a path
-# named twice, or one without a changed line, is refused below.
+# named twice, or one without a changed line, is refused below. Printable ASCII
+# alone, so a path stays on its line in the log.
 headers = [l for l in open(f"{work}/record", "rb").read().split(b"\n") if l and l[:1] not in b"+-"]
 paths = []
 for header in headers:
-    m = re.fullmatch(rb"modified (100[0-7]{3}) \1 (chart/.+/(?:config/values-hardened|values)\.yaml)", header)
-    need(m and m[2].isascii())
+    m = re.fullmatch(rb"modified (100[0-7]{3}) \1 (chart/[ -~]+/(?:config/values-hardened|values)\.yaml)", header)
+    need(m)
     paths.append(m[2].decode())
 need(paths and len(set(paths)) == len(paths))
 
@@ -103,27 +126,39 @@ blocks = [
     rb'(?P=indent)repository: +(?P<q2>"?)(?P<repository>' + path_of + rb')(?P=q2) *\n'
     rb'(?P=indent)tag: +(?P<q3>"?)' + tag + rb'@' + digest + rb'(?P=q3) *',
 ]
+def at(side, end): # the block whose last line is line index end, or None
+    text = b"\n".join(side[end - 2:end + 1]) if 2 <= end < len(side) else b""
+    return re.fullmatch(blocks[0], text) or re.fullmatch(blocks[1], text)
+def image_of(m):
+    return b"/".join(m[name] for name in ("registry", "repository") if name in m.groupdict()).decode()
+def around_hex(m):
+    return m.string[:m.start("hex")], m.string[m.end("hex"):]
+
 for path in paths:
     old, new = lines(base, path), lines(head, path)
     need(len(old) == len(new))
     changed = [n for n in range(len(new)) if old[n] != new[n]]
     need(changed)
     for n in changed:
-        need(n >= 2)
-        before, after = (b"\n".join(side[n - 2:n + 1]) for side in (old, new))
-        m = re.fullmatch(blocks[0], after) or re.fullmatch(blocks[1], after)
-        need(m)
-        start, end = m.span("hex")
-        need(re.fullmatch(rb"[0-9a-f]{64}", before[start:end]))
-        need(before[:start] == after[:start] and before[end:] == after[end:])
-        pin = {name: text.decode() for name, text in m.groupdict().items()}
-        image = "/".join(pin[name] for name in ("registry", "repository") if name in pin)
-        need(image.startswith(namespace + "/"))
-        print(f"{image}:{pin['tag']} sha256:{pin['hex']}")
+        before, after = at(old, n), at(new, n)
+        if (before and after and around_hex(before) == around_hex(after)
+                and image_of(after).startswith(namespace + "/")):
+            print(f"{image_of(after)}:{after['tag'].decode()} sha256:{after['hex'].decode()}")
+            continue
+        # A tag on a line of its own stands one line above the block's end.
+        for end in (n, n + 1):
+            before, after = at(old, end), at(new, end)
+            if before and after and image_of(before) == image_of(after) and before["tag"] != after["tag"]:
+                tag_line = end - 2 + after.string.count(b"\n", 0, after.start("tag"))
+                refuse(path, tag_line + 1, "the tag changes; 3.12 admits a digest alone")
+                break
+        else:
+            refuse(path, n + 1, UNKNOWN)
+finish()
 PY
 case $? in
   0) [ -s "$WORK/pins" ] || stop 2 "the changed lines cannot be read" ;;
-  3) stop 0 "the change is not digest lines of the catalogue's own images alone" ;;
+  3) refuse < "$WORK/reasons" ;;
   *) stop 2 "the changed lines cannot be read" ;;
 esac
 
@@ -133,5 +168,5 @@ while read -r ref written; do
   [ "$stated" = "$written" ] || stop 1 "$ref: the change writes $written, the registry states $stated"
 done < "$WORK/pins"
 
-write_verdict approve
+write_verdict approve <<< "[]"
 echo "admit-renovate: $HEAD is admitted"
