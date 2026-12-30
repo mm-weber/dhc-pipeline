@@ -1,4 +1,4 @@
-# syntax=dhi.io/build:2-alpine3.23@sha256:6a1c7de1668d793a3183d4aaef062997e54bc149cee2d1604286f5e1b4aa8340
+# syntax=dhi.io/build:2-alpine3.23@sha256:0a13ccb0066480cf41777ac21f7067517a4a8b0abb5a2fc6279c63f9712ea194
 
 name: Grafana 13.1.x
 image: ghcr.io/mm-weber/dhc/grafana
