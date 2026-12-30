@@ -374,7 +374,7 @@ answers() { # <controller> <webhook> <cainjector>: the registry states these for
   states "$NS/cert-manager-cainjector:$TAG" "$3"
 }
 reasons() { # [<line> <reason>]... -> the list of reasons for the values file, as JSON
-  jq -cn --arg f "$VALUES" '[$ARGS.positional | _nwise(2) | {file: $f, line: (.[0] | tonumber), reason: .[1]}]' --args "$@"
+  jq -cn --arg f "$VALUES" '[$ARGS.positional | .[range(0; length; 2):][:2] | {file: $f, line: (.[0] | tonumber), reason: .[1]}]' --args "$@"
 }
 asked() { # <controller> <webhook> <cainjector> -> the calls of crane, each image so many times, sorted
   local name i
@@ -451,7 +451,7 @@ refused() { # <label> [<file, or - for none> <reason>]...: judges branch renovat
   local want label="$1: exit 0, not-admitted"
   shift
   label="$label${1:+ with the reason}, the registry not asked"
-  want=$(jq -cn '[$ARGS.positional | _nwise(2) | select(. != []) | {file: (.[0] | if . == "-" then null else . end), line: null, reason: .[1]}]' --args "$@")
+  want=$(jq -cn '[$ARGS.positional | .[range(0; length; 2):][:2] | {file: (.[0] | if . == "-" then null else . end), line: null, reason: .[1]}]' --args "$@")
   git -C "$REPO" checkout -q main
   head=$(git -C "$REPO" rev-parse renovate)
   run "$(git -C "$REPO" rev-parse main)" "$head"
