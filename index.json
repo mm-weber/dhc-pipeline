@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T15:34:35Z",
+  "generated_at": "2026-12-30T14:54:25Z",
   "month": "2026-12",
-  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/52549205607",
+  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/52770298119",
   "policy": {
     "aperture": [
       "CRITICAL",
@@ -16,12 +16,11 @@
   },
   "aggregates": {
     "findings": 56,
-    "undecided": 6,
+    "undecided": 0,
     "over_ceiling": 0,
-    "decided": 3,
-    "fixed": 47,
-    "oldest_undecided_days": 13,
-    "median_days_to_decision": 5,
+    "decided": 8,
+    "fixed": 48,
+    "median_days_to_decision": 9,
     "median_days_to_fix": 1
   },
   "revocations": [
@@ -39,7 +38,7 @@
     "supported_set": "the digests each definition's current tags: reference",
     "superseded": "scanned daily, its scan report signed again when it changes; outside issue scope"
   },
-  "superseded_tags": 35,
+  "superseded_tags": 36,
   "provenance": {
     "mode": "report",
     "covered": 21,
@@ -93,10 +92,10 @@
       "definition": "grafana",
       "repository": "ghcr.io/mm-weber/dhc/grafana",
       "file": "definitions/grafana.json",
-      "undecided": 6,
+      "undecided": 0,
       "over_ceiling": 0,
-      "decided": 3,
-      "fixed": 14
+      "decided": 8,
+      "fixed": 15
     },
     {
       "definition": "valkey",

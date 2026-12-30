@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T15:34:35Z",
+  "generated_at": "2026-12-30T14:54:25Z",
   "definition": "grafana",
   "repository": "ghcr.io/mm-weber/dhc/grafana",
   "digests": [
     {
-      "digest": "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693",
+      "digest": "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a",
       "tags": [
         "13-alpine3.23",
         "13.1-alpine3.23",
-        "13.1.11-alpine3.23"
+        "13.1.13-alpine3.23"
       ],
       "platforms": [
         "linux/amd64",
@@ -18,7 +18,6 @@
       "scanned": true,
       "document": true,
       "attestation": "attested",
-      "reports_kept": 2,
       "admitted": true
     }
   ],
@@ -247,13 +246,11 @@
       "package": "pkg:golang/github.com/openfga/openfga",
       "severity": "HIGH",
       "kev": false,
-      "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
-      ],
-      "status": "decided",
+      "status": "fixed",
       "decision": "affected",
       "first_seen": "2026-12-02T02:56:54.032357888Z",
       "decided": "2026-12-11T00:00:00Z",
+      "fixed": "2026-12-30",
       "attested": {
         "status": "affected",
         "statement": "transfer: waiting on a grafana 13.1.x release carrying openfga v1.23.0 or later (asked in grafana/grafana#140218) Upstream issue: https://github.com/grafana/grafana/issues/140218. Binaries: usr/share/grafana/bin/grafana. Expires: 2027-02-08.",
@@ -273,7 +270,8 @@
         ]
       },
       "over_ceiling": false,
-      "days_to_decision": 9
+      "days_to_decision": 9,
+      "days_to_fix": 28
     },
     {
       "repository": "ghcr.io/mm-weber/dhc/grafana",
@@ -282,17 +280,17 @@
       "severity": "HIGH",
       "kev": false,
       "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+        "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a"
       ],
       "status": "decided",
       "decision": "fixed",
       "first_seen": "2026-08-05T00:00:00Z",
-      "decided": "2026-12-10T23:00:00Z",
+      "decided": "2026-12-29T06:00:00Z",
       "attested": {
         "status": "fixed",
-        "statement": "Grafana 13.1.11 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information of its bin/grafana on 2026-12-10 (no replacement), the commit 13.1.1 to 13.1.7 pinned. Tempo's module path carries no /v2 suffix while its releases are v2.x and v3.x, so Grafana tracks tempo's main by commit on the v1 line, and the advisory's affected range, \u003e= 1.3.0 \u003c 2.8.4, sorts every v1-line pseudo-version below the fix by semver however recent the commit is. The fix is commit 650eb1985a0776789c8564122990f588a742356f (PR #6525, 2026-02-20, 'set default max_result_limit for search to 256*1024'); GitHub's compare of it against the pinned 525d1bab07e0 reports ahead_by 337 with behind_by 0 (triage/LOG.md 2026-08-05): the pinned tree contains it. Scoped to 13.1.11-alpine3.23, the release this was read on.",
-        "notes": "Commit ancestry against the pinned source, not a version comparison; see triage/LOG.md 2026-08-05 and 2026-12-10.",
-        "summary": "fixed: Grafana 13.1.11 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information…",
+        "statement": "Grafana 13.1.13 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information of its bin/grafana on 2026-12-29 (no replacement), the commit 13.1.1 to 13.1.11 pinned. Tempo's module path carries no /v2 suffix while its releases are v2.x and v3.x, so Grafana tracks tempo's main by commit on the v1 line, and the advisory's affected range, \u003e= 1.3.0 \u003c 2.8.4, sorts every v1-line pseudo-version below the fix by semver however recent the commit is. The fix is commit 650eb1985a0776789c8564122990f588a742356f (PR #6525, 2026-02-20, 'set default max_result_limit for search to 256*1024'); GitHub's compare of it against the pinned 525d1bab07e0 reports ahead_by 337 with behind_by 0 (triage/LOG.md 2026-08-05): the pinned tree contains it. Scoped to 13.1.13-alpine3.23, the release this was read on.",
+        "notes": "Commit ancestry against the pinned source, not a version comparison; see triage/LOG.md 2026-08-05, 2026-12-10 and 2026-12-29.",
+        "summary": "fixed: Grafana 13.1.13 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information…",
         "links": [
           {
             "label": "LOG",
@@ -305,7 +303,7 @@
         ]
       },
       "over_ceiling": false,
-      "days_to_decision": 127
+      "days_to_decision": 146
     },
     {
       "repository": "ghcr.io/mm-weber/dhc/grafana",
@@ -314,17 +312,17 @@
       "severity": "HIGH",
       "kev": false,
       "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+        "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a"
       ],
       "status": "decided",
       "decision": "fixed",
       "first_seen": "2026-08-05T00:00:00Z",
-      "decided": "2026-12-10T23:00:00Z",
+      "decided": "2026-12-29T06:00:00Z",
       "attested": {
         "status": "fixed",
-        "statement": "Grafana 13.1.11 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information of its bin/grafana on 2026-12-10 (no replacement), the commit 13.1.1 to 13.1.7 pinned. Tempo's module path carries no /v2 suffix while its releases are v2.x and v3.x, so Grafana tracks tempo's main by commit on the v1 line, and the advisory's affected range, \u003c 2.10.3, sorts every v1-line pseudo-version below the fix by semver however recent the commit is. The fix is commit bb8ca663db34a0980c9758b40d918fda3b4dbec3 (PR #6711, 2026-03-17, 'fix(s3): treat SSE-C encryption_key as a secret'); GitHub's compare of it against the pinned 525d1bab07e0 reports ahead_by 218 with behind_by 0 (triage/LOG.md 2026-08-05): the pinned tree contains it. Scoped to 13.1.11-alpine3.23, the release this was read on.",
-        "notes": "Commit ancestry against the pinned source, not a version comparison; see triage/LOG.md 2026-08-05 and 2026-12-10.",
-        "summary": "fixed: Grafana 13.1.11 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information…",
+        "statement": "Grafana 13.1.13 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information of its bin/grafana on 2026-12-29 (no replacement), the commit 13.1.1 to 13.1.11 pinned. Tempo's module path carries no /v2 suffix while its releases are v2.x and v3.x, so Grafana tracks tempo's main by commit on the v1 line, and the advisory's affected range, \u003c 2.10.3, sorts every v1-line pseudo-version below the fix by semver however recent the commit is. The fix is commit bb8ca663db34a0980c9758b40d918fda3b4dbec3 (PR #6711, 2026-03-17, 'fix(s3): treat SSE-C encryption_key as a secret'); GitHub's compare of it against the pinned 525d1bab07e0 reports ahead_by 218 with behind_by 0 (triage/LOG.md 2026-08-05): the pinned tree contains it. Scoped to 13.1.13-alpine3.23, the release this was read on.",
+        "notes": "Commit ancestry against the pinned source, not a version comparison; see triage/LOG.md 2026-08-05, 2026-12-10 and 2026-12-29.",
+        "summary": "fixed: Grafana 13.1.13 ships github.com/grafana/tempo at v1.5.1-0.20260427112133-525d1bab07e0, read from the build information…",
         "links": [
           {
             "label": "LOG",
@@ -337,7 +335,7 @@
         ]
       },
       "over_ceiling": false,
-      "days_to_decision": 127
+      "days_to_decision": 146
     },
     {
       "repository": "ghcr.io/mm-weber/dhc/grafana",
@@ -535,24 +533,36 @@
       "severity": "HIGH",
       "kev": false,
       "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+        "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a"
       ],
-      "status": "undecided",
+      "status": "decided",
+      "decision": "affected",
       "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "decided": "2026-12-29T00:00:00Z",
       "attested": {
-        "status": "under_investigation",
-        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
-        "summary": "undecided, awaiting a triage decision",
+        "status": "affected",
+        "statement": "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later and x/net v0.64.0 or later (grafana/grafana#131863) Upstream issue: https://github.com/grafana/grafana/issues/131863. Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2027-02-26.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8); tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
+        "treatment": "transfer",
+        "expires": "2027-02-26",
+        "summary": "transfer, accepted risk, expires 2027-02-26",
         "links": [
+          {
+            "label": "grafana#131863",
+            "url": "https://github.com/grafana/grafana/issues/131863"
+          },
           {
             "label": "dhc-pipeline#546",
             "url": "https://github.com/mm-weber/dhc-pipeline/issues/546"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
           }
         ]
       },
-      "age_days": 13,
-      "ceiling_days": 90,
-      "over_ceiling": false
+      "over_ceiling": false,
+      "days_to_decision": 13
     },
     {
       "repository": "ghcr.io/mm-weber/dhc/grafana",
@@ -561,24 +571,36 @@
       "severity": "HIGH",
       "kev": false,
       "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+        "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a"
       ],
-      "status": "undecided",
+      "status": "decided",
+      "decision": "affected",
       "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "decided": "2026-12-29T00:00:00Z",
       "attested": {
-        "status": "under_investigation",
-        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
-        "summary": "undecided, awaiting a triage decision",
+        "status": "affected",
+        "statement": "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later and x/net v0.64.0 or later (grafana/grafana#131863) Upstream issue: https://github.com/grafana/grafana/issues/131863. Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2027-02-26.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8); tracked in https://github.com/mm-weber/dhc-pipeline/issues/546",
+        "treatment": "transfer",
+        "expires": "2027-02-26",
+        "summary": "transfer, accepted risk, expires 2027-02-26",
         "links": [
+          {
+            "label": "grafana#131863",
+            "url": "https://github.com/grafana/grafana/issues/131863"
+          },
           {
             "label": "dhc-pipeline#546",
             "url": "https://github.com/mm-weber/dhc-pipeline/issues/546"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
           }
         ]
       },
-      "age_days": 13,
-      "ceiling_days": 90,
-      "over_ceiling": false
+      "over_ceiling": false,
+      "days_to_decision": 13
     },
     {
       "repository": "ghcr.io/mm-weber/dhc/grafana",
@@ -633,24 +655,36 @@
       "severity": "HIGH",
       "kev": false,
       "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+        "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a"
       ],
-      "status": "undecided",
+      "status": "decided",
+      "decision": "affected",
       "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "decided": "2026-12-29T00:00:00Z",
       "attested": {
-        "status": "under_investigation",
-        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/548",
-        "summary": "undecided, awaiting a triage decision",
+        "status": "affected",
+        "statement": "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863) Upstream issue: https://github.com/grafana/grafana/issues/131863. Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2027-02-26.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8); tracked in https://github.com/mm-weber/dhc-pipeline/issues/548",
+        "treatment": "transfer",
+        "expires": "2027-02-26",
+        "summary": "transfer, accepted risk, expires 2027-02-26",
         "links": [
+          {
+            "label": "grafana#131863",
+            "url": "https://github.com/grafana/grafana/issues/131863"
+          },
           {
             "label": "dhc-pipeline#548",
             "url": "https://github.com/mm-weber/dhc-pipeline/issues/548"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
           }
         ]
       },
-      "age_days": 13,
-      "ceiling_days": 90,
-      "over_ceiling": false
+      "over_ceiling": false,
+      "days_to_decision": 13
     },
     {
       "repository": "ghcr.io/mm-weber/dhc/grafana",
@@ -659,24 +693,36 @@
       "severity": "HIGH",
       "kev": false,
       "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+        "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a"
       ],
-      "status": "undecided",
+      "status": "decided",
+      "decision": "affected",
       "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "decided": "2026-12-29T00:00:00Z",
       "attested": {
-        "status": "under_investigation",
-        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/549",
-        "summary": "undecided, awaiting a triage decision",
+        "status": "affected",
+        "statement": "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863) Upstream issue: https://github.com/grafana/grafana/issues/131863. Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2027-02-26.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8); tracked in https://github.com/mm-weber/dhc-pipeline/issues/549",
+        "treatment": "transfer",
+        "expires": "2027-02-26",
+        "summary": "transfer, accepted risk, expires 2027-02-26",
         "links": [
+          {
+            "label": "grafana#131863",
+            "url": "https://github.com/grafana/grafana/issues/131863"
+          },
           {
             "label": "dhc-pipeline#549",
             "url": "https://github.com/mm-weber/dhc-pipeline/issues/549"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
           }
         ]
       },
-      "age_days": 13,
-      "ceiling_days": 90,
-      "over_ceiling": false
+      "over_ceiling": false,
+      "days_to_decision": 13
     },
     {
       "repository": "ghcr.io/mm-weber/dhc/grafana",
@@ -685,24 +731,36 @@
       "severity": "HIGH",
       "kev": false,
       "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+        "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a"
       ],
-      "status": "undecided",
+      "status": "decided",
+      "decision": "affected",
       "first_seen": "2026-12-17T10:39:35.236868003Z",
+      "decided": "2026-12-29T00:00:00Z",
       "attested": {
-        "status": "under_investigation",
-        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/554",
-        "summary": "undecided, awaiting a triage decision",
+        "status": "affected",
+        "statement": "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863) Upstream issue: https://github.com/grafana/grafana/issues/131863. Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2027-02-26.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8); tracked in https://github.com/mm-weber/dhc-pipeline/issues/554",
+        "treatment": "transfer",
+        "expires": "2027-02-26",
+        "summary": "transfer, accepted risk, expires 2027-02-26",
         "links": [
+          {
+            "label": "grafana#131863",
+            "url": "https://github.com/grafana/grafana/issues/131863"
+          },
           {
             "label": "dhc-pipeline#554",
             "url": "https://github.com/mm-weber/dhc-pipeline/issues/554"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
           }
         ]
       },
-      "age_days": 12,
-      "ceiling_days": 90,
-      "over_ceiling": false
+      "over_ceiling": false,
+      "days_to_decision": 12
     },
     {
       "repository": "ghcr.io/mm-weber/dhc/grafana",
@@ -711,24 +769,36 @@
       "severity": "HIGH",
       "kev": false,
       "digests": [
-        "sha256:1c2e44bfa941009a69404d73e5bbcf2b761866321d59a85e1c8445f17b4fc693"
+        "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a"
       ],
-      "status": "undecided",
+      "status": "decided",
+      "decision": "affected",
       "first_seen": "2026-12-16T17:26:15.112573713Z",
+      "decided": "2026-12-29T00:00:00Z",
       "attested": {
-        "status": "under_investigation",
-        "notes": "uncovered at release time in this digest's attested release-time scan report (grafana__1c2e44bfa941__linux-amd64.json); awaiting a triage decision; tracked in https://github.com/mm-weber/dhc-pipeline/issues/550",
-        "summary": "undecided, awaiting a triage decision",
+        "status": "affected",
+        "statement": "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863) Upstream issue: https://github.com/grafana/grafana/issues/131863. Binaries: usr/share/grafana/data/plugins-bundled/zipkin/*. Expires: 2027-02-26.",
+        "notes": "accepted-risk exception in grafana.yaml; real and shipped for a bounded time, not coverage (Req 6.8); tracked in https://github.com/mm-weber/dhc-pipeline/issues/550",
+        "treatment": "transfer",
+        "expires": "2027-02-26",
+        "summary": "transfer, accepted risk, expires 2027-02-26",
         "links": [
+          {
+            "label": "grafana#131863",
+            "url": "https://github.com/grafana/grafana/issues/131863"
+          },
           {
             "label": "dhc-pipeline#550",
             "url": "https://github.com/mm-weber/dhc-pipeline/issues/550"
+          },
+          {
+            "label": "exception file",
+            "url": "https://github.com/mm-weber/dhc-pipeline/blob/main/triage/accepted-risk/grafana.yaml"
           }
         ]
       },
-      "age_days": 13,
-      "ceiling_days": 90,
-      "over_ceiling": false
+      "over_ceiling": false,
+      "days_to_decision": 13
     }
   ]
 }

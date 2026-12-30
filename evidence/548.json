@@ -1,0 +1,139 @@
+{
+  "schema_version": 3,
+  "issue": 548,
+  "id": "CVE-2026-97048",
+  "action": "close",
+  "reason": "covered",
+  "label": "resolved:accepted",
+  "scanner": {
+    "version": "0.77.0",
+    "db_updated_at": "2026-12-30T13:14:57.187509398Z"
+  },
+  "filed_against": [
+    "ghcr.io/mm-weber/dhc/cert-manager-cainjector@sha256:368cd0912b62513c1a0bd85964a09de0e542174a798f19e5d102a009db14d2b1",
+    "ghcr.io/mm-weber/dhc/cert-manager-cainjector@sha256:802a45332f0b8bfe369d45b73f1b496da24729ff84456c9447e6c7d03a82a39f",
+    "ghcr.io/mm-weber/dhc/cert-manager-controller@sha256:8658223a36d9ed370a05f73f62af4b56c8954067c0d27e0fd987aab7f29b4a37",
+    "ghcr.io/mm-weber/dhc/cert-manager-controller@sha256:d0f2fb9c632e870c5101e84f4fe94cc0270941176c030c1234328a1c5c3bf921",
+    "ghcr.io/mm-weber/dhc/cert-manager-webhook@sha256:13d53acc168160d5f6c937a90eb1268c9089585fe1dfa75ceeb9cca32dcb24b0",
+    "ghcr.io/mm-weber/dhc/cert-manager-webhook@sha256:1fb11a91cb52f577f5252c0adc7c019b56752c380af8f2c52c2a20d44b455732",
+    "ghcr.io/mm-weber/dhc/grafana@sha256:04dc43e5381d0c87e756a968c0a98d5a10dd66844b808621b4b7965f0a7f55da",
+    "ghcr.io/mm-weber/dhc/grafana@sha256:86773a174c5f2623735b03364630f730353cd7d987595e0d075aed5910812698",
+    "ghcr.io/mm-weber/dhc/hardened-app@sha256:37c959b0f1af338d873d090eb276c427970e9810626a247f26b5059df26498e3",
+    "ghcr.io/mm-weber/dhc/hardened-app@sha256:7eb8d4747ac8a6a4225bd6ed0d21bbc6f03cb5c91be904acae4105ed2a5a19b6"
+  ],
+  "examined": [
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-cainjector",
+      "digest": "sha256:f0f95d5d626db3885ef070dc33df61cffe2ac79ce1da0a1aefa4dd4bd8b72564",
+      "tags": [
+        "1-alpine3.23",
+        "1.21-alpine3.23",
+        "1.21.3-alpine3.23"
+      ],
+      "manifests": [
+        "sha256:88a4c7f33c0f340998a4959081db10b1a97f16ad40aaf6d9cf989bc5690e3e66",
+        "sha256:1f222751d2ee180a60a3046654ce66dc365ec68610a091d94c8866bbb50f970c"
+      ]
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-controller",
+      "digest": "sha256:c0bc3f2c2909aeb924f8b5b933fd458ec546d0d17e71b88bcf40aed54250d897",
+      "tags": [
+        "1-alpine3.23",
+        "1.21-alpine3.23",
+        "1.21.3-alpine3.23"
+      ],
+      "manifests": [
+        "sha256:cafa109ecf54a96ae6901e1688a5d9e78ede662dcc522d67cc7b9da34012311d",
+        "sha256:e16e02542f9b80c15a7261ea45b4e483015679b0805d5eac768ae2a6bf205070"
+      ]
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
+      "digest": "sha256:687f4ff1bc766cff132bd8067344e3af8b70df1bfad39234af5409ae9ffbfb57",
+      "tags": [
+        "1-alpine3.23",
+        "1.21-alpine3.23",
+        "1.21.3-alpine3.23"
+      ],
+      "manifests": [
+        "sha256:99c1f819bf14f4dcae086e5f63d6c6aa71f819268b22096bf6ee369ac080c562",
+        "sha256:0e42f758f8be8c0db327af47edde5173360e4ba949d3e813715e896cb1b73cc9"
+      ]
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "digest": "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a",
+      "tags": [
+        "13-alpine3.23",
+        "13.1-alpine3.23",
+        "13.1.13-alpine3.23"
+      ],
+      "manifests": [
+        "sha256:6baf739562cb1104f56cdb62cdb1c0245d9582769b0430f47c84a21e9846ceff",
+        "sha256:5939a85470afc6befc96556cc54e1a224e9983c678c5110a685b0652e8af3b2b"
+      ]
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/hardened-app",
+      "digest": "sha256:88551b206f4deee865058eef2cb093f2931a5d6c6705f38de5f5a03175db0c77",
+      "tags": [
+        "0-alpine3.23",
+        "0.1-alpine3.23",
+        "0.1.1-alpine3.23"
+      ],
+      "manifests": [
+        "sha256:cf018fe92e45e00e2758aaba7ab81feb8aa090c775234999f5748624c87c58cb",
+        "sha256:0cf29f17363533585fd740462702ec00df3612e23e32c4e8a434e45f43ae5b2b"
+      ]
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/valkey",
+      "digest": "sha256:ebddf70e527134428caacce7a9682689d6b3554df93c5e4f79279363c9441266",
+      "tags": [
+        "9-alpine3.23",
+        "9.2-alpine3.23",
+        "9.2.2-alpine3.23"
+      ],
+      "manifests": [
+        "sha256:e28519dca07e086906b9c9b4003091d66393193523410d16ddabe87969866150",
+        "sha256:296ab88bd5921ee8a99e1fc5a696326f45981339005bca40adfa11da8a29ca02"
+      ]
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/valkey",
+      "digest": "sha256:5f603684659b7c4b97276700cf0431f114c29f4ba172aa7c9ca1daaa7380d747",
+      "tags": [
+        "9-alpine3.23-compat",
+        "9.2-alpine3.23-compat",
+        "9.2.2-alpine3.23-compat"
+      ],
+      "manifests": [
+        "sha256:a32cf13ead1ed130ecba6c9a287690bc765de6ea2ca9c8a370229d50c35db246",
+        "sha256:b9c672de90d510f7e298b5d172da15b6512581aa3f922c775c2478424f4931a4"
+      ]
+    }
+  ],
+  "outside_aperture": [],
+  "earlier_reports": [],
+  "covering": [
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "digest": "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a",
+      "manifest": "sha256:6baf739562cb1104f56cdb62cdb1c0245d9582769b0430f47c84a21e9846ceff",
+      "kind": "accepted",
+      "source": "triage/accepted-risk/grafana.yaml",
+      "vex_sources": [],
+      "statement": "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863)"
+    },
+    {
+      "repository": "ghcr.io/mm-weber/dhc/grafana",
+      "digest": "sha256:1ee4272fadfd34fd29b87ce163291904e5fe096d926c1cb0657e62437d84220a",
+      "manifest": "sha256:5939a85470afc6befc96556cc54e1a224e9983c678c5110a685b0652e8af3b2b",
+      "kind": "accepted",
+      "source": "triage/accepted-risk/grafana.yaml",
+      "vex_sources": [],
+      "statement": "transfer: waiting on a grafana 13.1.x release bundling a zipkin build on Go 1.27.5 or later (grafana/grafana#131863)"
+    }
+  ]
+}

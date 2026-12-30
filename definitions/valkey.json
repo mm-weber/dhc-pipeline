@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-29T15:34:35Z",
+  "generated_at": "2026-12-30T14:54:25Z",
   "definition": "valkey",
   "repository": "ghcr.io/mm-weber/dhc/valkey",
   "digests": [
     {
-      "digest": "sha256:578047ad1c0270c09a1587a098149332b8912d0527c285b9b66b18379d88c06f",
+      "digest": "sha256:ebddf70e527134428caacce7a9682689d6b3554df93c5e4f79279363c9441266",
       "tags": [
         "9-alpine3.23",
         "9.2-alpine3.23",
