@@ -5,7 +5,8 @@
 #
 # Every case works in a real temporary git repository; nothing uses the
 # network, and neither the user's nor the system's git configuration is read.
-# crane is a stub on PATH: it records its calls and answers from $SB/registry.
+# crane is a stub on PATH: it records its calls and answers from $SB/registry;
+# $SB/failing says how many first calls fail for a reference.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -25,12 +26,16 @@ fresh() { # a sandbox with a repository on branch main that holds the policy fil
   git -C "$REPO" config user.email test@example.invalid
   printf 'verification:\n  registry: %s\n' "$NS" > "$REPO/catalogue-policy.yaml"
   mkdir "$SB/bin"
-  : > "$SB/crane.log"; : > "$SB/registry"
+  : > "$SB/crane.log"; : > "$SB/registry"; : > "$SB/failing"
   cat > "$SB/bin/crane" <<'STUB'
 #!/usr/bin/env bash
 SB="$(cd "$(dirname "$0")/.." && pwd)"
 printf 'crane %s\n' "$*" >> "$SB/crane.log"
 [ $# -eq 2 ] && [ "$1" = digest ] || { echo "stub: unexpected crane $*" >&2; exit 2; }
+fails=$(awk -v ref="$2" '$1 == ref { print $2 }' "$SB/failing")
+if [ "$(grep -cxF "crane digest $2" "$SB/crane.log")" -le "${fails:-0}" ]; then
+  echo "Error: GET $2: unexpected status code 503 Service Unavailable" >&2; exit 1
+fi
 awk -v ref="$2" '$1 == ref { print $2; found = 1 } END { exit !found }' "$SB/registry" ||
   { echo "Error: GET $2: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1; }
 STUB
@@ -354,6 +359,59 @@ label="the registry states another digest for one of three: exit 1, not-admitted
   && [ "$(LC_ALL=C sort "$SB/crane.log")" = "$want_calls" ] && pass "$label" \
   || fail "$label" "want rc=1, verdict not-admitted, head $head, one reason with line 17, on stderr:" "$error" \
     "crane calls in any order:" "$want_calls" "$(got)"
+
+# The same change again, two digests differing: neither hides the other.
+answers() { # <controller> <webhook> <cainjector>: the registry states these for the three tags, and no call is recorded
+  : > "$SB/registry"; : > "$SB/crane.log"; : > "$SB/failing"
+  states "$NS/cert-manager-controller:$TAG" "$1"
+  states "$NS/cert-manager-webhook:$TAG" "$2"
+  states "$NS/cert-manager-cainjector:$TAG" "$3"
+}
+reasons() { # [<line> <reason>]... -> the list of reasons for the values file, as JSON
+  jq -cn --arg f "$VALUES" '[$ARGS.positional | _nwise(2) | {file: $f, line: (.[0] | tonumber), reason: .[1]}]' --args "$@"
+}
+asked() { # <controller> <webhook> <cainjector> -> the calls of crane, each image so many times, sorted
+  local name i
+  for name in "cainjector $3" "controller $1" "webhook $2"; do
+    for ((i = 0; i < ${name#* }; i++)); do echo "crane digest $NS/cert-manager-${name% *}:$TAG"; done
+  done
+}
+check() { # <label> <exit code> <verdict> <reasons> <calls>: runs the change; one ::error for each reason, no other
+  local errors
+  errors=$(jq -r '.[] | "::error file=\(.file),line=\(.line)::admit-renovate: \(.reason) (Req 3.19)"' <<<"$4" | LC_ALL=C sort)
+  run "$(git -C "$REPO" rev-parse main)" "$head"
+  [ "$RC" -eq "$2" ] \
+    && jq -e --arg h "$head" --arg v "$3" --argjson w "$4" \
+      '.verdict == $v and .head == $h and (.reasons | sort_by(.line)) == $w' <<<"$VERDICT" >/dev/null 2>&1 \
+    && [ "$(grep '^::error' <<<"$ERR" | LC_ALL=C sort)" = "$errors" ] \
+    && [ "$(LC_ALL=C sort "$SB/crane.log")" = "$5" ] && pass "$1" \
+    || fail "$1" "want rc=$2, verdict $3, head $head, these reasons, each with its ::error:" "$4" \
+      "crane calls in any order:" "$5" "$(got)"
+}
+answers "$(hex d)" "$webhook" "$(hex e)"
+check "the registry states another digest for two of three: exit 1, two reasons and two errors" 1 not-admitted \
+  "$(reasons 8 "the change writes sha256:$controller, the registry states sha256:$(hex d) for $NS/cert-manager-controller:$TAG" \
+    26 "the change writes sha256:$cainjector, the registry states sha256:$(hex e) for $NS/cert-manager-cainjector:$TAG")" \
+  "$(asked 1 1 1)"
+
+# 8: the registry cannot be read for the webhook's tag, on case 7's change
+#    (Req 3.19). (a) Every attempt fails: one question and three retries, then
+#    exit 2 with the line named; the two others are asked once. (b) Two attempts
+#    fail and the third states the digest: approved. (c) The controller's digest
+#    differs as well: exit 1, and both reasons are given.
+unread="origin not read: $NS/cert-manager-webhook:$TAG, after 4 attempts"
+answers "$controller" "$webhook" "$cainjector"
+echo "$NS/cert-manager-webhook:$TAG 99" > "$SB/failing"
+check "the registry fails for one of three on every attempt: exit 2, not-admitted naming its line, asked four times" 2 not-admitted \
+  "$(reasons 17 "$unread")" "$(asked 1 4 1)"
+answers "$controller" "$webhook" "$cainjector"
+echo "$NS/cert-manager-webhook:$TAG 2" > "$SB/failing"
+check "the registry fails twice, then states the digest: exit 0, approve, asked three times" 0 approve "[]" "$(asked 1 3 1)"
+answers "$(hex d)" "$webhook" "$cainjector"
+echo "$NS/cert-manager-webhook:$TAG 99" > "$SB/failing"
+check "one digest differs and one cannot be read: exit 1, both reasons" 1 not-admitted \
+  "$(reasons 8 "the change writes sha256:$controller, the registry states sha256:$(hex d) for $NS/cert-manager-controller:$TAG" \
+    17 "$unread")" "$(asked 1 4 1)"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

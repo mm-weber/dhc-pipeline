@@ -23,13 +23,16 @@
 # namespace also with a reason of their own; a modified file
 # that is no chart's values file is named with line null (Req 3.19). Every other
 # refusal, a binary file or a changed mode among them, is one reason for the
-# whole change, with file and line null. The registry is asked once for each
-# line, without a retry, and only when nothing is refused. Every line is asked
-# before the end: each digest that differs is named with file and line, exit 1,
-# also when another read failed; a read that failed alone is exit 2 (Req 3.19).
+# whole change, with file and line null. The registry is asked for each line, and
+# only when nothing is refused. A read that fails is tried again as
+# definition-lib.sh sets it. Every line is asked before the end: each digest that
+# differs is named with file and line, exit 1, also when another read failed; a
+# read that failed on every attempt is named the same way, alone exit 2 (Req 3.19).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=scripts/definition-lib.sh
+. "$HERE/definition-lib.sh"
 
 [ $# -eq 4 ] || {
   echo "::error::admit-renovate: usage: admit-renovate.sh <clone> <base commit> <head commit> <verdict file>" >&2
@@ -63,6 +66,29 @@ fail() { # <exit code>, the list of reasons as JSON on stdin -> "not-admitted", 
 stop() { # <exit code> <reason> -> "not-admitted" with the reason, and the end
   [ "$1" -ne 0 ] || refuse <<< "$(whole_change "$2")"
   fail "$1" <<< "$(whole_change "$2")"
+}
+
+line_reason() { # <file> <line> <reason> -> a list with this one reason
+  jq -n --arg f "$1" --argjson l "$2" --arg r "$3" '[{file: $f, line: $l, reason: $r}]'
+}
+stated_digest() { # <image>:<tag> -> the digest the registry states, exit 1 when no attempt read one
+  local answer code cause rest attempt=1
+  while :; do
+    # A crane that hangs is ended after 60s, and killed 5s later if it stays.
+    answer=$(timeout -k 5 60 crane digest "$1" < /dev/null 2> "$WORK/err"); code=$?
+    if [ "$code" -eq 0 ]; then
+      [[ ! "$answer" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf '%s\n' "$answer"; return 0; }
+      cause="the answer is no digest"
+    else
+      # One line of crane's own, inside ours: it cannot start a workflow command.
+      cause=$(tr -d '\r' < "$WORK/err" | grep . | tail -n 1)
+      cause="crane exit $code: ${cause:-no message}"
+    fi
+    rest=$(retry_rest "$attempt") || return 1
+    attempt=$((attempt + 1))
+    echo "retrying $1 in ${rest%%|*}s${rest#*|} (attempt $attempt of $(retry_total)): $cause" >&2
+    sleep "${rest%%|*}"
+  done
 }
 
 write_verdict not-admitted <<< "$(whole_change "the check did not finish")"
@@ -184,13 +210,12 @@ esac
 
 right=0 differs=0 unread=0
 while read -r ref written line path; do
-  if ! stated=$(crane digest "$ref" < /dev/null) || ! [[ "$stated" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  if ! stated=$(stated_digest "$ref"); then
     unread=1
-    whole_change "$ref: origin not read"
+    line_reason "$path" "$line" "origin not read: $ref, after $(retry_total) attempts"
   elif [ "$stated" != "$written" ]; then
     differs=1
-    jq -n --arg f "$path" --argjson l "$line" \
-      --arg r "the change writes $written, the registry states $stated for $ref" '[{file: $f, line: $l, reason: $r}]'
+    line_reason "$path" "$line" "the change writes $written, the registry states $stated for $ref"
   else
     right=$((right + 1))
   fi
