@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Tests for scripts/admit-renovate.sh: whether a Renovate pull request changes
 # nothing but digest lines of the catalogue's own images under chart/, each the
-# digest the registry states for its tag (Req 3.18, 3.19).
+# digest the registry states for its tag, or nothing but a patch of definitions
+# compiled from source, each as the refresh writes it and as its origin states
+# it (Req 3.5, 3.18, 3.19).
 #
 # Every case works in a real temporary git repository; nothing uses the
 # network, and neither the user's nor the system's git configuration is read.
 # crane is a stub on PATH: it records its calls and answers from $SB/registry;
 # $SB/failing says how many first calls fail for a reference, and while $SB/hang
-# exists a call waits, after it has written $SB/waiting.
+# exists a call waits, after it has written $SB/waiting. git is the real one but
+# for ls-remote, which is recorded and answered from $SB/refs. curl is the real
+# one, recorded, for file:// alone: GitHub's statements are the tree $SB/api.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -16,11 +20,12 @@ FAILURES=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE RENOVATE_AUTHOR
+REAL_GIT=$(command -v git) REAL_CURL=$(command -v curl)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 BOT=renovate-bot@example.invalid
 NS=ghcr.io/mm-weber/dhc
 
-fresh() { # a sandbox with a repository on branch main that holds the policy file, and the crane stub
+fresh() { # a sandbox with a repository on branch main that holds the policy file, and the stubs
   SB=$(mktemp -d); REPO="$SB/repo"
   git init -q -b main "$REPO"
   git -C "$REPO" config user.name test
@@ -44,7 +49,21 @@ fi
 awk -v ref="$2" '$1 == ref { print $2; found = 1 } END { exit !found }' "$SB/registry" ||
   { echo "Error: GET $2: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1; }
 STUB
-  chmod +x "$SB/bin/crane"
+  : > "$SB/git.log"; : > "$SB/curl.log"; : > "$SB/refs"; mkdir "$SB/api"
+  cat > "$SB/bin/git" <<STUB
+#!/usr/bin/env bash
+[ "\${1:-}" = ls-remote ] || exec "$REAL_GIT" "\$@"
+printf 'git %s\n' "\$*" >> "$SB/git.log"
+awk -v url="\${2:-}" -v ref="\${3:-}" '\$1 == url && \$2 == ref { print \$3 "\t" ref }' "$SB/refs"
+STUB
+  cat > "$SB/bin/curl" <<STUB
+#!/usr/bin/env bash
+url="\${!#}"
+printf 'curl %s\n' "\$url" >> "$SB/curl.log"
+[[ "\$url" == file://* ]] || { echo "stub: unexpected curl \$url" >&2; exit 2; }
+exec "$REAL_CURL" "\$@"
+STUB
+  chmod +x "$SB/bin/crane" "$SB/bin/git" "$SB/bin/curl"
 }
 commit() { # <message> [author e-mail] -> everything in the checkout committed, unsigned
   git -C "$REPO" add -A && git -C "$REPO" -c commit.gpgsign=false commit -q \
@@ -55,14 +74,15 @@ states() { # <image:tag> <64 hex digits>: the registry states that digest for th
 }
 run() { # <base> <head>: admit-renovate.sh on the clone, called from outside it; RC, OUT, ERR, VERDICT
   # An empty BOT leaves RENOVATE_AUTHOR unset.
-  OUT=$(cd "$SB" && PATH="$SB/bin:$PATH" DHC_RETRY_RESTS="0 0 0" env ${BOT:+"RENOVATE_AUTHOR=$BOT"} \
+  OUT=$(cd "$SB" && PATH="$SB/bin:$PATH" DHC_RETRY_RESTS="0 0 0" DHC_GITHUB_API="file://$SB/api" env ${BOT:+"RENOVATE_AUTHOR=$BOT"} \
     "$ADMIT" "$REPO" "$1" "$2" "$SB/verdict.json" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
   VERDICT=$(cat "$SB/verdict.json" 2>/dev/null)
 }
 got() { # -> what the last run left, for a failure message
   printf '%s\n' "got rc=$RC, verdict file: ${VERDICT:-(none)}" "stdout: ${OUT:-(nothing)}" \
-    "stderr: ${ERR:-(nothing)}" "crane calls:" "$(cat "$SB/crane.log")"
+    "stderr: ${ERR:-(nothing)}" "crane calls:" "$(cat "$SB/crane.log")" \
+    "tag listings:" "$(cat "$SB/git.log")" "statements read:" "$(cat "$SB/curl.log")"
 }
 
 # 1: #566's real diff: one commit by the bot replaces the digests of
@@ -702,6 +722,148 @@ propose
 echo "echo evil" > "$REPO/$forged"
 commit "digests, and a file with a forged header for a name" "$BOT"
 refused "a file name that forges a second header"
+
+# 14: a definition compiled from source, one patch up (Req 3.5, 3.18): the
+#     change is what the refresh writes for the new tag, and the origin states
+#     the tag's commit and its signature.
+sources() { # <origin proof> <definition>...: these definitions, active and compiled from source, in the policy file
+  local proof="$1"
+  shift
+  {
+    printf 'active_set:\n'; printf '  - %s\n' "$@"
+    printf 'products:\n'; printf "  %s: {kind: compile-from-source, origin_proof: $proof}\n" "$@"
+  } >> "$REPO/catalogue-policy.yaml"
+  for name; do mkdir -p "$REPO/image/$name"; done
+}
+lists() { # <owner/repository> <ref> <commit or tag object>: the origin lists the ref there
+  printf 'https://github.com/%s.git %s %s\n' "$1" "$2" "$3" >> "$SB/refs"
+}
+verified() { # <path below the API's root> <statement>: GitHub's answer there
+  mkdir -p "$(dirname "$SB/api/$1")"
+  printf '%s\n' "$2" > "$SB/api/$1"
+}
+proposed() { # the pull request's one commit by the bot, then a later commit on main, where the checkout stays
+  commit "a patch" "$BOT"
+  git -C "$REPO" checkout -q main
+  printf 'after\n' > "$REPO/other.txt"
+  commit "a later commit on the base branch"
+}
+approved() { # <label> <owner/repository> <tag> <path of the statement>: judges branch renovate
+  local label="$1: exit 0, approve for the head, the origin asked for the tag and the statement, crane never"
+  local listing="git ls-remote https://github.com/$2.git refs/tags/$3" statement="curl file://$SB/api/$4"
+  head=$(git -C "$REPO" rev-parse renovate)
+  run "$(git -C "$REPO" rev-parse main)" "$head"
+  [ "$RC" -eq 0 ] \
+    && jq -e --arg h "$head" '. == {verdict: "approve", head: $h, reasons: []}' <<<"$VERDICT" >/dev/null 2>&1 \
+    && grep -qxF "$listing" "$SB/git.log" && grep -qxF "$statement" "$SB/curl.log" \
+    && [ ! -s "$SB/crane.log" ] && pass "$label" \
+    || fail "$label" "want rc=0, verdict approve, head $head, no reasons, no crane call, among the calls:" \
+      "$listing" "$statement" "$(got)"
+}
+
+# (a) #350's real change in one commit: valkey and valkey-compat from 9.1.2 to
+#     9.1.3, nine lines each. The first stamp carries no evidence yet.
+valkey_definition() { # <"" or -compat> <version> <commit> <stamp> -> the definition, cut to what a refresh reads and its surroundings
+  cat <<YAML
+name: Valkey${1:+ compat} 9.1.x
+image: $NS/valkey
+tags:
+  - 9-alpine3.23$1
+  - 9.1-alpine3.23$1
+  - $2-alpine3.23$1
+dates:
+  release: "2026-07-21"
+vars:
+  COMMIT_SHA: $3
+  SEMVER_MAJOR_MINOR_VERSION: "9.1"
+  SEMVER_MAJOR_VERSION: "9"
+  SEMVER_VERSION: $2
+  VERSION: $2
+contents:
+  builds:
+    - name: valkey
+      work-dir: \${source.dir}/valkey
+      contents:
+        files:
+          - url: git+https://github.com/valkey-io/valkey.git#$2
+            # authenticity: $4
+            checksum: $3
+            path: \${source.dir}/valkey
+            spdx:
+              name: valkey
+              version: $2
+              packages:
+                - name: valkey
+                  purl: pkg:github/valkey-io/valkey@$2
+                  license: BSD-3-Clause
+YAML
+}
+both_valkeys() { # <version> <commit> <stamp>
+  valkey_definition "" "$@" > "$REPO/image/valkey/image.yaml"
+  valkey_definition -compat "$@" > "$REPO/image/valkey-compat/image.yaml"
+}
+fresh
+sources signed-commit valkey valkey-compat
+both_valkeys 9.1.2 7f1dffedff6de73058b2c2a389422b6ecd56c8fb signed-commit
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+sha=29173b67508b2de4c0f0ed551f3b47cf19fc3ca8
+both_valkeys 9.1.3 "$sha" "signed-commit, verified 9.1.3 at ${sha:0:12} (GitHub verification: valid), 2026-11-03"
+proposed
+lists valkey-io/valkey refs/tags/9.1.3 "$sha"
+verified "repos/valkey-io/valkey/commits/$sha" '{"commit":{"verification":{"verified":true,"reason":"valid"}}}'
+approved "a patch in two definitions, the commit signed" valkey-io/valkey 9.1.3 "repos/valkey-io/valkey/commits/$sha"
+
+# (b) cert-manager's shape, 1.21.2 to 1.21.3: a "v" before the version, the
+#     version and the commit in ldflags too, an older version in a comment that
+#     stays, and an annotated tag, whose object (a made-up id) carries the signature.
+cert_manager_definition() { # <version> <commit> <date> -> the webhook's definition, cut as valkey's
+  cat <<YAML
+name: cert-manager webhook 1.21.x
+image: $NS/cert-manager-webhook
+tags:
+  - 1-alpine3.23
+  - 1.21-alpine3.23
+  - $1-alpine3.23
+vars:
+  COMMIT_SHA: $2
+  SEMVER_MAJOR_MINOR_VERSION: "1.21"
+  SEMVER_MAJOR_VERSION: "1"
+  SEMVER_VERSION: $1
+  VERSION: $1
+contents:
+  builds:
+    - name: cert-manager-webhook
+      contents:
+        files:
+          - url: git+https://github.com/cert-manager/cert-manager.git#v$1
+            # authenticity: signed-tag, verified v$1 (GitHub verification: valid), $3
+            checksum: $2
+      pipeline:
+        # 2026-09-02 until v1.21.2 carried both fixes
+        - name: build
+          uses: go/build@v1
+          with:
+            ldflags:
+              - -X github.com/cert-manager/cert-manager/pkg/util.AppVersion=v$1
+              - -X github.com/cert-manager/cert-manager/pkg/util.AppGitCommit=$2
+YAML
+}
+fresh
+sources signed-tag cert-manager-webhook
+cert_manager_definition 1.21.2 922a06aa49ee4bb802db268ef72a174af70edd32 2026-09-18 > "$REPO/image/cert-manager-webhook/image.yaml"
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+sha=925c22283de556172d48d96a165dc2fa27f7a6ff
+object=$(printf '7%.0s' {1..40})
+cert_manager_definition 1.21.3 "$sha" 2026-11-10 > "$REPO/image/cert-manager-webhook/image.yaml"
+proposed
+lists cert-manager/cert-manager refs/tags/v1.21.3 "$object"
+lists cert-manager/cert-manager 'refs/tags/v1.21.3^{}' "$sha"
+verified "repos/cert-manager/cert-manager/git/tags/$object" \
+  "{\"object\":{\"sha\":\"$sha\"},\"verification\":{\"verified\":true,\"reason\":\"valid\"}}"
+approved "a patch in a definition whose tag is signed" cert-manager/cert-manager v1.21.3 \
+  "repos/cert-manager/cert-manager/git/tags/$object"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
