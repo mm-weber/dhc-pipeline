@@ -7932,6 +7932,46 @@ answered "always" for `main_sec`, exit 1, as expected before the App exists.
 **Not seen live.** No Renovate run has used any of this, and no review was
 written on GitHub.
 
+## 2026-12-29: both one-image copies are checked on every pull request (task 33.3)
+
+*Images: none (the catalogue's own tests). Req 7.24 to 7.26 and 7.11. Follows the
+entry on task 33.2 of the same day, whose last lines said that nothing held the
+repair yet.*
+
+**What runs.** Validate's job `one image` writes two copies of the tree that
+keep the first definition of `active_set`, the others switched off or removed,
+and runs on each the steps of validation's other jobs. `one image gate` is the
+required check over both.
+
+**Green first.** #634 on c55cc8b5, validate run 52609504200: both copies green,
+15 minutes with the others switched off, 17 with them removed. The longest job
+until then, `yamllint, pin lint, policy tests`, took 12 minutes in the same run
+and 15 on #632, so a pull request waits a few minutes longer.
+
+**Red on the drill.** #635, never merged, adds a case to
+`scripts/lint-accounts_test.sh` that copies `image/grafana`. Validate run
+52609630676: this tree green, the copy with the others switched off green, the
+copy with them removed red with one named failure, and the gate red:
+
+```text
+one-image-checks: one image, the others removed: step 'runtime account lint unit
+tests (Req 1.4)' failed with exit 1: scripts/lint-accounts_test.sh (Req 7.26)
+```
+
+**A seventh place.** The entry on task 33.2 counted six. With the examples
+removed, the manual's link to `chart/valkey/README.md` led nowhere and the link
+check failed; that check had not been run on the copies. The manual now names
+the file without a link.
+
+**What the job refuses.** `scripts/one-image-checks.sh` runs a step only where
+it knows how GitHub would. A key, a condition or an expression it does not know
+stops the job before any step runs, for example `timeout-minutes`.
+
+**Until the owner adds the check to the live ruleset** (register row M28), a red
+copy does not block a merge, and the daily rescan reports the difference.
+Done the same day at 22:50 UTC, after the merge of #634 (9850bfd6): the live
+ruleset was read afterwards and equals the committed file.
+
 ## 2026-12-29: one command reads what GitHub holds for a copy and names what is missing (task 32.3)
 
 *Images: none (the catalogue's own configuration). Req 7.21, 7.22, 7.23. Step 7
@@ -8061,43 +8101,3 @@ script took its default address and sent reads without a token for the made-up
 repository `acme/cat` to api.github.com for about a minute. No token was sent
 and nothing was changed. Since then a guarded stand-in takes the script's place
 in every throwaway and runs nothing unless the address is this machine.
-
-## 2026-12-29: both one-image copies are checked on every pull request (task 33.3)
-
-*Images: none (the catalogue's own tests). Req 7.24 to 7.26 and 7.11. Follows the
-entry on task 33.2 of the same day, whose last lines said that nothing held the
-repair yet.*
-
-**What runs.** Validate's job `one image` writes two copies of the tree that
-keep the first definition of `active_set`, the others switched off or removed,
-and runs on each the steps of validation's other jobs. `one image gate` is the
-required check over both.
-
-**Green first.** #634 on c55cc8b5, validate run 52609504200: both copies green,
-15 minutes with the others switched off, 17 with them removed. The longest job
-until then, `yamllint, pin lint, policy tests`, took 12 minutes in the same run
-and 15 on #632, so a pull request waits a few minutes longer.
-
-**Red on the drill.** #635, never merged, adds a case to
-`scripts/lint-accounts_test.sh` that copies `image/grafana`. Validate run
-52609630676: this tree green, the copy with the others switched off green, the
-copy with them removed red with one named failure, and the gate red:
-
-```text
-one-image-checks: one image, the others removed: step 'runtime account lint unit
-tests (Req 1.4)' failed with exit 1: scripts/lint-accounts_test.sh (Req 7.26)
-```
-
-**A seventh place.** The entry on task 33.2 counted six. With the examples
-removed, the manual's link to `chart/valkey/README.md` led nowhere and the link
-check failed; that check had not been run on the copies. The manual now names
-the file without a link.
-
-**What the job refuses.** `scripts/one-image-checks.sh` runs a step only where
-it knows how GitHub would. A key, a condition or an expression it does not know
-stops the job before any step runs, for example `timeout-minutes`.
-
-**Until the owner adds the check to the live ruleset** (register row M28), a red
-copy does not block a merge, and the daily rescan reports the difference.
-Done the same day at 22:50 UTC, after the merge of #634 (9850bfd6): the live
-ruleset was read afterwards and equals the committed file.
