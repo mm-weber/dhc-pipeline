@@ -340,6 +340,7 @@
     - The successor's seed renumbers the rulebook contiguously once, with a recorded old-to-new mapping in its first commit, retiring this repository's stable-ID gaps (primitives pass, 2026-08-26)
     - SLSA Build L2 from the first release (design Decision 15, owner's call of 2026-10-28): the successor's policy file declares the provenance mode `required` from its seed, so the rendered policy demands it (Req 2.28) and the first daily proof applies it; its SECURITY.md claims Build L2 measured against SLSA v1.2 for every digest from its epoch (Req 9.19); ledger row 2.28 is exercised by that first proof. Depends on task group 18
     - Before the cut, `scripts/lint-live-evidence.sh --cut` passes: it fails every ledger row still `awaiting:` an event, so each such row is exercised and recorded in the ledger and `triage/LOG.md`, names the harm to consumers that keeps it unexercised (`harms consumers: <why>`), or is carried by the owner's decision with the LOG entry that records it (`carried to the successor: <event>`; the two reasons Req 7.11 admits since 2026-12-25, the second built by task 28.2). The seed enters each carried row in the successor's ledger as `awaiting:` its event. Requirements check finding F31, the owner's option 1 of 2026-11-28; the second reason, the owner's word of 2026-12-25 (task group 28)
+    - What the cleaned tree holds, the command that writes it and this repository's closing notice are task group 35 (specified 2026-12-30, conductor track seed-tree_20261230; not built yet). Whether that seed renumbers the rulebook, as the bullet above says, is open question 4 of that track's spec, drafted to keeping the numbers
     - _Requirements: Req 2.11, Req 2.24, Req 2.28, Req 7.11, Req 9.19_
 
 - [x] 13. Production readiness, cluster D: catalogue posture (review F1, F11, F12, F7, F13 register; spec amendment landed before any of these)
@@ -806,6 +807,20 @@
   - [ ] 34.18 The definition of done, measured 14 days after the old token is revoked: 0 pull requests merged by Renovate's identity without an approving review; at most 8 open Renovate pull requests and none green for more than 7 days; 20 of 20 of today's accounted for; 16 of 16 ledger rows exercised or carrying a reason Req 7.11 admits
     - _Requirements: Req 7.11_
 
+- [ ] 35. What a copy carries: a seed without this catalogue's records, and a closing notice for the catalogue that stops (the owner's go of 2026-12-30, after the owner's question of 2026-12-26 whether a new catalogue that bootstraps its own images, while the archived one is neither updated nor copied, is built in; task 12.1 seeds the successor "from this repository's cleaned tree", and no file says what is cleaned). Measured on a copy of main 0b15105b written with `scripts/one-image-copy.sh off` and renamed to made-up names: its README says it "will be archived soon", its ledger shows 192 of 221 rows as exercised, and it holds 121 log entries, 12 files of VEX statements, one revoked digest and one entry of the removed list, all about images it never published. Conductor track seed-tree_20261230, five pull requests after the spec
+  - [ ] 35.1 The track: its spec and its plan; Req 7.36 to 7.42, 9.22, 9.23 and 6.80 added with their note; design.md's paragraph and four error-handling rows; this group; ledger rows for the ten, each awaiting its pull request below; six open questions put to the owner, each drafted to its recommendation (every ledger row reset; the work history left out; the seed's README and security policy kept in the tree; the rulebook's numbers kept; a declared closing; the revoked digests and the removed list started empty)
+    - _Requirements: Req 7.36, Req 7.37, Req 7.38, Req 7.39, Req 7.40, Req 7.41, Req 7.42, Req 9.22, Req 9.23, Req 6.80_
+  - [ ] 35.2 Each record's treatment in a seed declared in `records-and-fixtures.yaml`, kept as written, started empty or left out, and held by a lint, test-first; a drill pull request that takes one treatment away, never merged
+    - _Requirements: Req 7.36, Req 7.37, Req 7.11_
+  - [ ] 35.3 `scripts/seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root]`, test-first: the one-image copy, each record treated as declared, the ledger's rows reset, the log's one entry, the provenance mode `required`, then the rename; its refusals; every step of validation run on a seed of this tree; measured, what the daily admission proof says of a control digest the new registry does not hold; the manual's paragraph on a copy rewritten around the command
+    - _Requirements: Req 7.38, Req 7.39, Req 7.40, Req 7.11_
+  - [ ] 35.4 The seed's README and security policy as files of this tree under `seed/`, the README from branch `successor-readme` after the owner confirms it is current; the command puts both in place
+    - _Requirements: Req 7.38_
+  - [ ] 35.5 One job of `validate.yml` writes a seed of the pull request's tree and runs `scripts/one-image-checks.sh` on it, among the jobs the required check `one image gate` waits for; a drill pull request whose suite asks for this repository's own name, never merged
+    - _Requirements: Req 7.41, Req 7.42, Req 7.11_
+  - [ ] 35.6 The closing: `release.closed`, a date and the successor's address, in the policy file's schema and absent until the cut; a lint holds the README and the security policy to it; the status issue and the catalogue page open with it, test-first in `triage/rescan`; the manual names the cut's order (the closing merged, one last rescan, the archive). Before it starts, what GitHub does to an archived repository is read from GitHub's documentation by the owner or measured on a throwaway repository
+    - _Requirements: Req 9.22, Req 9.23, Req 6.80, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -815,11 +830,9 @@
 | Req 3: Upstream Version Tracking | 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 11.1, 11.2, 11.3, 11.4, 11.6, 11.7, 14.2, 34.1, 34.2, 34.3, 34.7 to 34.10, 34.12, 34.13, 34.14, 34.17 |
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
-| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.9, 27.1 to 27.4, 30.1 to 30.4 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3, 33.1, 33.2, 33.3 |
-
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3, 34.1 to 34.6, 34.11, 34.13 to 34.18 |
-| Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1, 31.1, 31.2 |
+| Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.9, 27.1 to 27.4, 30.1 to 30.4, 35.1, 35.6 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3, 33.1, 33.2, 33.3, 34.1 to 34.6, 34.11, 34.13 to 34.18, 35.1 to 35.6 |
+| Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1, 31.1, 31.2, 35.1, 35.6 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
 lives in CLAUDE.md, design.md and CONVENTIONS.md, and its coverage row went with it.
@@ -855,6 +868,8 @@ Task group 32 (what a copy needs outside its files) adds 7.21, 7.22 and 7.23 and
 Task group 33 (a catalogue of one image) adds 7.24, 7.25 and 7.26 with its first task and rewords none: 1.13 to 1.19 already say what a definition outside the active set means, and the new three hold validation itself to a tree that has one.
 
 Task group 34 (pull requests that do not pile up) adds 3.16 to 3.22 and 7.27 to 7.35 with its first task and rewords none: 3.5 and 3.12 say what merges without a person and the new 3.18 and 3.19 say who approves it, 7.7 and 7.10 already ask that each secret and each environment a job names is declared, and 9.1's single-maintainer bypass stays true for the owner's own pull requests. They are built by tasks 34.2 to 34.16. The numbers 7.24 to 7.26 and the group number 33 belong to the track one-image_20261229 (pull request #623).
+
+Task group 35 (what a copy carries) adds 7.36 to 7.42, 9.22, 9.23 and 6.80 with its first task and rewords none: 7.19 and 7.20 already write a copy's two names and 7.24 to 7.26 already hold validation to a tree with one image, and the new ten say what a new catalogue's starting tree leaves behind, hold every pull request to one, and have a catalogue that stops say so. Task 12.1's sentence on renumbering the rulebook is left as written; it is open question 4 of the track's spec.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
