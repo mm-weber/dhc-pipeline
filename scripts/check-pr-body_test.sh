@@ -9,8 +9,8 @@
 # is a usage error (exit 2). An empty body fails.
 #
 # No author is exempt (review 3.15, blocker 1): all 38 Renovate pull requests
-# among the last 100 were opened by mm-weber, since Renovate runs with the
-# owner's PAT (RENOVATE_TOKEN), so a 'renovate[bot]' exemption never fired.
+# among the last 100 were opened by mm-weber, since Renovate ran with the
+# owner's PAT until task 34.13, so a 'renovate[bot]' exemption never fired.
 # Renovate bodies instead carry a '## TL;DR' header naming Req 3.2
 # (renovate.json5 prHeader). PR_AUTHOR is still required, for the message only.
 #

@@ -71,13 +71,13 @@ except (OSError, ValueError, RecursionError):
 if not isinstance(doc, list):
     sys.exit(1)
 print(len(doc))' "$WORK/body"); then
-        echo "check-alert-read: RENOVATE_TOKEN can read the Dependabot alerts of ${REPO} (${count} on the first page of one)"
+        echo "check-alert-read: the token Renovate runs with can read the Dependabot alerts of ${REPO} (${count} on the first page of one)"
         exit 0
       fi
       reason="HTTP 200 whose body is not a JSON list" ;;
     401 | 403 | 404)
       if [ -z "$GH_LIMITED" ]; then
-        err "${REPO}: GitHub answered HTTP ${GH_CODE} to the Dependabot alerts request: RENOVATE_TOKEN lacks 'Dependabot alerts: read', so Renovate opens no security fix pull request (Req 3.14)"
+        err "${REPO}: GitHub answered HTTP ${GH_CODE} to the Dependabot alerts request: the token Renovate runs with lacks 'Dependabot alerts: read', so Renovate opens no security fix pull request (Req 3.14)"
         exit 1
       fi ;;
   esac

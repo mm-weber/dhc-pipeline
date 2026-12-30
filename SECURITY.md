@@ -200,7 +200,9 @@ declares under `governance:` and to being active on the default branch
 red; bypass actors and the values inside the rules, other than the strict
 up-to-date setting and `dismiss_stale_reviews_on_push`, are not checked there.
 An approval ends with the diff it was given for: a push that changes the diff
-dismisses it (Req 3.19). `CODEOWNERS` names the maintainer per lane.
+dismisses it (Req 3.19). Renovate acts as a GitHub App of its own, on no
+bypass list, with a token that lives one hour, and its run ends before it
+changes anything when a ruleset lets that App past (Req 3.16, 3.17). `CODEOWNERS` names the maintainer per lane.
 
 ## Reporting a vulnerability
 

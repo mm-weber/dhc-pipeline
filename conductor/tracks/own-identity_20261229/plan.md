@@ -25,7 +25,7 @@ Every behaviour below is one slice of `conductor/workflow.md`: a RED agent write
 | 34.10 | the review is written and withdrawn (the script) | 3.18, 3.19 | built, #624 | none | simple |
 | 34.11 | a pull request's own change, as a record that survives a rebase | 7.29 | built, #624 | none | simple |
 | 34.12 | `main_sec` withdraws an approval when the diff changes | open question a | built, #624; applied by the owner (action 9) | none | simple |
-| 34.13 | Renovate runs as the App | 3.16, 3.17 | **waits: owner actions 1 to 6** | 34.7 | hard |
+| 34.13 | Renovate runs as the App | 3.16, 3.17 | built, in review | 34.7 | hard |
 | 34.14 | the approval job | 3.18, 3.19 | **waits: owner action 7** | 34.8, 34.9, 34.10, 34.13 | hard |
 | 34.15 | the live test, recorded; the merge command's details fixed | 7.27 to 7.31 | **waits: 34.12 applied, 34.13, 34.14** | those three | simple (documents) |
 | 34.16 | the merge command | 7.27 to 7.31 | **waits: the live test** | 34.11, 34.15 | hard |
@@ -230,7 +230,8 @@ Every behaviour below is one slice of `conductor/workflow.md`: a RED agent write
 
 The spec lists them with what each changes and how it is undone.
 
-- [ ] Actions 1 to 6: the App for Renovate, its key, its installation, the environment `renovate`, its two secrets, the Actions setting left off
+- [x] Actions 1 to 5, by the owner on 2026-12-30: the App for Renovate, its key, its installation, the environment `renovate` (GitHub answers that it serves `main` alone), its secrets, four and not two (deviations log). The secrets rest on the owner's word: the token here cannot read their names
+- [ ] Action 6: the Actions setting left off
 - [ ] Action 7: the second App, the environment `renovate-approve`, its two secrets
 - [ ] Action 9, after #624 is merged (it holds 34.12): the owner applies `.github/rulesets/main_sec.json`, before the next rescan at 06:17 UTC
 
@@ -364,3 +365,5 @@ For each building pull request: its own suite, `validate.yml`'s checks, and the 
 | 2026-12-29 | 34.5 | For crane the command demands more than who signed: the build record also has to name the repository google/go-containerregistry | crane's signer is a build service shared by many repositories | `scripts/check-pin.sh` refuses a record of another repository |
 | 2026-12-29 | 34.5 | kyverno's and cosign's signatures cannot be checked where Sigstore's service is out of reach, as in the devcontainer | The check needs keys from that service | The command says the signature is not checked, ends with exit 2 and prints no line to record |
 | 2026-12-30 | 34.4 | One session wrote the test and its wrong config; no separate RED and GREEN agents | The task changes no production code: `renovate.json5` met the rule already, so there was nothing for a GREEN agent to write | The test was seen red on four broken copies of `renovate.json5`, one change at a time, and green on the unbroken one (#639) |
+| 2026-12-30 | 34.13 | The environment `renovate` holds four secrets, not two: `DHI_USERNAME` and `DHI_TOKEN` stand there beside the App's | The lint has every secret of a job that names an environment declared at the job's entry. Tried on a copy: the two declared at the workflow fail with two lines, all four at the entry pass | Owner action 5 of the spec names all four. The price: the Docker Hub token is renewed in two places, since `build.yml` reads the repository's (register row M33) |
+| 2026-12-30 | 34.13 | One session wrote the test and the change; no separate RED and GREEN agents | One workflow, one setting and their documents | The six cases were seen failing before the workflow and the setting changed, each for its stated reason |

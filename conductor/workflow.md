@@ -45,7 +45,7 @@ scripts/lint-live-evidence.sh .         # after a requirements change
 - No em-dashes in messages or bodies.
 - A pull request touches one logical change. Spec amendments, scaffolding and code are separate pull requests.
 - Every pull request body opens with a `## TL;DR` section, updated when reviews come in (`docs/CONVENTIONS.md`, rule of 2026-10-16).
-- Renovate's own commits stay unsigned and are not rewritten.
+- Renovate's own commits are made and signed by GitHub for its App (Req 3.16) and are not rewritten.
 
 ## Lessons that bind
 
