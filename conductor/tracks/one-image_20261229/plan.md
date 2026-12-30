@@ -3,7 +3,7 @@
 **Track ID:** one-image_20261229
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-29
-**Status:** [~] in progress (phase 0 merged as #623, d9c2adc4, on 2026-12-29 without a comment, so the four drafted answers stand; phase 1 merged as #632, 2efee458, the same day without a comment; phase 2 built the same day, its pull request is #634)
+**Status:** [x] completed with #634 (phase 0 merged as #623, d9c2adc4, on 2026-12-29 without a comment, so the four drafted answers stand; phase 1 merged as #632, 2efee458, the same day without a comment; phase 2 merged as #634, 9850bfd6, the same day without a comment)
 
 ## Overview
 
@@ -38,7 +38,7 @@ Dependency: phase 1 merged.
 - [x] (6fc71579: 15 and 17 minutes on #634) **2.3** The job in `validate.yml`, once per copy; its name in `governance.required_checks` and `.github/rulesets/main_sec.json`; the time it takes on GitHub
 - [x] (#635, validate run 52609630676) **2.4** The drill, never merged: a case that needs grafana, the job red naming the suite
 - [x] **2.5** The manual, ledger rows 7.24 to 7.26, one LOG entry
-- [~] **2.6** The pull request (#634); the owner merges and adds the check to GitHub's ruleset `main_sec` (checkpoint)
+- [x] **2.6** The pull request (#634); the owner merges and adds the check to GitHub's ruleset `main_sec` (checkpoint): merged on 2026-12-29 as 9850bfd6; `one image gate` added the same day, and the live ruleset read afterwards equals `.github/rulesets/main_sec.json`
 
 ## Deviations log
 
