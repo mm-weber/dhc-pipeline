@@ -21,7 +21,7 @@ Every behaviour below is one slice of `conductor/workflow.md`: a RED agent write
 | 34.6 | the checksum command, for the 4 Python packages | 7.32, 7.33, 7.34 | **now** | 34.5 | simple |
 | 34.7 | the check that an identity bypasses nothing (the script) | 3.17 | built, #624 | none | simple |
 | 34.8 | what an approval admits: a chart's digest line | 3.18, 3.19 | built, in review | none | hard |
-| 34.9 | what an approval admits: a from-source patch | 3.18, 3.19 | **now** | 34.8 | hard |
+| 34.9 | what an approval admits: a from-source patch | 3.18, 3.19 | built, in review | 34.8 | hard |
 | 34.10 | the review is written and withdrawn (the script) | 3.18, 3.19 | built, #624 | none | simple |
 | 34.11 | a pull request's own change, as a record that survives a rebase | 7.29 | built, #624 | none | simple |
 | 34.12 | `main_sec` withdraws an approval when the diff changes | open question a | built, #624; applied by the owner (action 9) | none | simple |
@@ -271,6 +271,10 @@ The spec lists them with what each changes and how it is undone.
   - a time limit of about 6 minutes for each changed line: four attempts of 60 seconds and 130 seconds of rests when the registry hangs
   - `scripts/review-renovate.sh` prints a reason without file or line as "null line null" and prints `##[` of a file name as it is: one slice each before the two are connected
   - the approval is for the change against its merge base, so it rests on `main_sec` asking for a branch that is up to date
+- **What 34.9 asks of this job** (2026-12-30):
+  - the three days a release has to age (Req 3.7) are not read by the script: a pushed commit could take a release minutes old. The job approves a definition's patch solely when the head carries Renovate's status `renovate/stability-days` as success, set by Renovate's App
+  - `GITHUB_TOKEN` reaches the script, so that GitHub's statements are read within the token's rate and not the runner's address's; a job limit above `ADMIT_CHECK_LIMIT` (default 900 seconds)
+  - two weaknesses of `scripts/check-authenticity.sh`, there before 34.9, are closed first in a pull request of their own: its tag lookup takes the first line `git ls-remote` prints, which can be a branch named `refs/tags/<tag>`, and it does not compare the tag name inside a signed tag object with the tag, so an old signed tag can stand for a new version. Both need control of the upstream repository
 - **REFACTOR:** none expected; the job is three steps
 - **Docs:** as under Files; ledger rows 3.18 and 3.19
 - **Live evidence:** the first digest update the App opens is approved by the job and merged by Renovate with one review (#566 had 0). A version update of the App stays without approval and the job is green. **Drill:** one more commit pushed onto an approved pull request of the App; the approval is gone (this is live test 2)
