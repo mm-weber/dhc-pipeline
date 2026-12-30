@@ -82,7 +82,7 @@ WHEN a maintainer runs this repository's preflight command against a repository 
 
 - [x] Each line names the thing, the workflows that need it and what GitHub holds (case 34 holds the whole output)
 - [x] The rulesets are compared by `scripts/check-governance.sh`, not by a second comparison: the command runs it once and reads its record (cases 17 to 22, 41, 55, 56)
-- [ ] Each committed ruleset's bypass list, the list of who may push past that ruleset, has a line of its own. The command reads it itself, with the token, one read for each ruleset: GitHub withholds the list without a token, and `scripts/check-governance.sh` reads without one, so its record cannot hold it (added 2026-12-30 with the owner's yes, after the review of #633)
+- [x] Each committed ruleset's bypass list, the list of who may push past that ruleset, has a line of its own. The command reads it itself, with the token, one read for each ruleset: GitHub withholds the list without a token, and `scripts/check-governance.sh` reads without one, so its record cannot hold it (added 2026-12-30 with the owner's yes, after the review of #633; cases 81 to 84)
 - [x] Every request is a read; the suite fails on any other method (case 43)
 
 ### FR-3: A missing thing fails the run by name (Req 7.22, new)
@@ -93,6 +93,7 @@ IF GitHub does not hold one of those as this repository asks THEN THE Repository
 
 - [x] One case per kind: a secret, an environment, an environment that serves another branch, a reviewer on an environment, no deploy key, two deploy keys with write access, a ruleset that differs, reporting off, the page off, the page built from a branch, alerts off, issues off, the repository private (cases 2, 4, 6, 8, 14, 15, 20, 18, 29, 30, 33, 27 and 24, in that order)
 - [x] Every missing thing of one run is named in that run, not only the first (cases 12 and 37; the drill run of FR-6 names three)
+- [x] A bypass list that differs is `missing` with both lists in words, as `committed DeployKey (always), live none`, and the place where a person edits the ruleset (case 82)
 
 ### FR-4: A read that was refused is not counted as held (Req 7.23, new)
 
@@ -104,6 +105,7 @@ IF GitHub refuses or fails a read that preflight command needs THEN THE Reposito
 - [x] Without any token the run still reports what GitHub shows without one (case 36)
 - [x] A rate limit is waited out as `scripts/check-governance.sh` does it (cases 39 and 40)
 - [x] Missing and not read in one run: the result is the failure of Req 7.22 (case 37; live in the drill run of FR-6)
+- [x] A bypass list GitHub withholds, refuses or answers in another shape is `not read` and never `ok`; no read is sent where no one live ruleset is named (cases 83 and 84)
 
 ### FR-5: The setup as one list (Req 7.21)
 

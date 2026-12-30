@@ -502,20 +502,22 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      it, and follow what the file declares already (`release.page`, `release.public`)
      and the committed rulesets. As built with task 32.3 (2026-12-29):
      `scripts/preflight.sh <owner>/<repository> [root]`, a shell wrapper around Python
-     with the standard library and PyYAML. On this tree it prints 17 lines and a closing
-     line that counts them. Private vulnerability reporting and the rulesets are taken
-     from the record of `scripts/check-governance.sh`, which the command runs once, and
-     the two switches from `scripts/release-policy.sh`, so nothing is compared a second
-     time. Decided 2026-12-30 (the owner's yes, after the review of #633): each
+     with the standard library and PyYAML. On this tree it prints 20 lines and a closing
+     line that counts them (17 before the bypass lists of 2026-12-30). Private
+     vulnerability reporting and the rulesets are taken from the record of
+     `scripts/check-governance.sh`, which the command runs once, and the two switches
+     from `scripts/release-policy.sh`, so nothing is compared a second time. Decided
+     2026-12-30 (the owner's yes, after the review of #633) and built the same day: each
      committed ruleset's bypass list, the list of who may push past that ruleset, gets a
      line of its own. The command reads it itself, with the token, one read for each
      ruleset, since GitHub withholds the list without a token and
      `scripts/check-governance.sh` reads without one. Until then a ruleset's `ok` did
      not cover that list: a copy whose ruleset `status-data-writer` lacks the deploy
      key's entry read `ok`, and the daily rescan pushes its status data past that
-     ruleset with that key. The command sends the token itself, from `GH_TOKEN` or else `GITHUB_TOKEN`,
-     on the five reads GitHub refuses without one and on no other; `gh` is not used, so
-     the suite can stand a server of its own in GitHub's place and fail any request that
+     ruleset with that key. The command sends the token itself, from `GH_TOKEN` or else
+     `GITHUB_TOKEN`, on the five reads GitHub refuses without one, on the read of each
+     bypass list, and on no other; `gh` is not used, so the suite can stand a server of
+     its own in GitHub's place and fail any request that
      is no read. It follows no redirect, refuses an address that is neither https nor
      this machine, hands the scripts it runs no token and prints no part of a token.
      Four results where the draft had three: 0 all held, 1 something missing, 2 nothing
