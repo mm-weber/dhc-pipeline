@@ -8155,3 +8155,115 @@ script took its default address and sent reads without a token for the made-up
 repository `acme/cat` to api.github.com for about a minute. No token was sent
 and nothing was changed. Since then a guarded stand-in takes the script's place
 in every throwaway and runs nothing unless the address is this machine.
+
+## 2026-12-30: the preflight command after its review, with a line for the bypass list of each ruleset (task 32.3)
+
+*Images: none (the catalogue's own configuration). Req 7.21, 7.22, 7.23.
+Follows the entry of 2026-12-29 on the same command, before its pull request
+#633 was merged. Run against this repository and from three scratch roots;
+nothing was changed on GitHub.*
+
+**The review.** On 2026-12-29 the owner asked for a review of #633, and six
+reviewers read its diff: code, silent failures, tests, comments, types,
+simplification. Seven defects, each closed test-first:
+
+| Slice | Before | Now |
+| --- | --- | --- |
+| 63, 64 | In a root named `copy[1]` the command found none of the three committed rulesets: 13 `ok` lines and result 0, no ruleset line among them | A path is taken as written, in the command and in `scripts/check-governance.sh` |
+| 65 | A 404 on the alerts read stayed `missing ... they are off` where the read of the repository had failed in another way than a 404 | `missing` only where GitHub shows the repository to anyone; in every other state `not read` |
+| 66 | An entry of an environment's branch list whose kind was neither branch nor tag counted as a branch: `ok`, result 0 | An answer of another shape, `not read` |
+| 67 | A `glob.py`, `json.py` or `yaml.py` lying in the folder the command was called from ran inside it, with the token in its environment | Nothing is imported from that folder, and the two scripts the command runs start from `/` |
+| 68 | A key of the policy file that YAML reads as a date ended the run in an error of the command's own | The line that names the file, the place and the value |
+| 69 | A file that was there and could not be opened read "it is no JSON" or "no policy file at" | `cannot be read (Is a directory)`, the system's own reason |
+
+**Behaviours no case held.** The review broke the command in eleven places on
+a throwaway copy and every assertion still passed. Ten have a case now (slices
+70 to 79), each passing against the command and failing against a copy with
+that line broken. One of them speaks https to the stand-in, where every other
+case speaks plain http: without the one line that reads an https answer as it
+is, a redirect was followed with the token. The eleventh, the default address
+`https://api.github.com`, gets no case: no test here sends a request there.
+With a proxy set by whoever ran it, 737 of the suite's assertions failed; its
+head drops the caller's proxy settings now (slice 80).
+
+**The bypass list.** A ruleset's `ok` did not cover its bypass list, the list
+of who may push past it. GitHub shows that list to no reader without a token,
+and `scripts/check-governance.sh` reads without one. The daily rescan pushes
+its status data past the ruleset `status-data-writer` with a deploy key, so a
+copy whose ruleset lacks that entry read `ok`. With the owner's yes of
+2026-12-30 each committed ruleset has a second line. The command reads the
+ruleset once more, with the token, by the id the governance script's record
+names, and holds the list against the committed file's. Criterion 7.21 names
+it; slices 81 to 84.
+
+**The run against this repository**, 2026-12-30T11:14:02Z on commit ca743149,
+with the devcontainer's token; result 2:
+
+```text
+not read  secret DHI_USERNAME (build.yml, renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+not read  secret DHI_TOKEN (build.yml, renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+not read  secret RENOVATE_TOKEN (renovate.yml): GitHub answered 403 and asks for the permission secrets=read
+ok        environment github-pages (rescan.yml job page): GitHub holds it
+ok        rules of environment github-pages (register rows M23 and M36): it serves main alone, without reviewers or a wait timer
+ok        environment status-data (rescan.yml job status-data): GitHub holds it
+ok        rules of environment status-data (register rows M23 and M36): it serves main alone, without reviewers or a wait timer
+not read  secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml job status-data): GitHub answered 403 and asks for the permission environments=read
+not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub answered 403 and asks for the permission administration=read
+ok        private vulnerability reporting (Req 9.2, register row M15): it is on
+ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        bypass list of ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        public (release.public: true; Req 2.21): the repository is public
+ok        issues (Req 6.3: the rescan files each finding as an issue): they are on
+ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions
+not read  Dependabot alerts (Req 3.14): GitHub answered 403 and asks for the permission administration=read
+preflight: 14 ok, 0 missing, 6 not read
+```
+
+**A bypass list that differs**, at 11:14:16Z on the same commit, from a scratch
+root whose copy of `status-data.json` lets a deploy key through where GitHub's
+ruleset lets nobody. Result 1; the three lines that differ from the run above:
+
+```text
+not read  deploy keys (ruleset status-data-writer, status-data; Req 6.71, register row M36): GitHub answered 403 and asks for the permission administration=read
+missing   bypass list of ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): committed DeployKey (always), live none; edit it at https://github.com/mm-weber/dhc-pipeline/settings/rules
+preflight: 13 ok, 1 missing, 6 not read
+```
+
+A copy whose ruleset lets no deploy key through gets this line for
+`status-data-writer`: the committed file names the deploy key, GitHub's
+ruleset nobody.
+
+**The other runs repeated** on that commit. The scratch root that declares
+`drill-absent`, at 11:14:10Z: the three `missing` lines of 2026-12-29 and
+`preflight: 14 ok, 3 missing, 6 not read`, result 1. The name GitHub does not
+hold, `mm-weber/dhc-pipeline-no-such-name`, at 11:14:22Z:
+`preflight: 0 ok, 1 missing, 19 not read`, result 1, with the alerts line
+
+```text
+not read  Dependabot alerts (Req 3.14): GitHub answered 404 for a repository it does not show without a token: alerts are off, or the token does not see the repository
+```
+
+**Not seen live.** As on 2026-12-29, an `ok` for the names of the secrets, the
+deploy keys and Dependabot alerts: the token here lacks the three permissions.
+For a bypass list: one GitHub withholds from a token, a refusal and an answer
+of another shape. Cases 83 and 84 hold them with made-up answers. The suite
+stands at 79 cases and 2054 assertions.
+
+**Limits, new or newly said.** Each is a row of the track's deviations log
+(`conductor/tracks/preflight_20261226/plan.md`).
+
+- A secret the repository gets from its organization is not read, so it reads
+  `missing`.
+- Where no ruleset file is committed and GitHub's list of rulesets cannot be
+  read, no line says so.
+- A committed ruleset file without `bypass_actors` is `not read` on its bypass
+  line until the file names a list, `[]` for none.
+- Which right a token needs for a bypass list is not measured. The token here
+  reads it; a token GitHub does not show it to gets `not read` with no
+  permission named.
+- The reporting line rests on how `scripts/check-governance.sh` reads GitHub's
+  answer: a text `"false"` would read as on there.

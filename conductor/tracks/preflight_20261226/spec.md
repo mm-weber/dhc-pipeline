@@ -126,6 +126,7 @@ THE Repository SHALL record one pull request that validation refused for an unde
 - [x] Against `mm-weber/dhc-pipeline` with the token as it is (open question 4): 2026-12-29T19:10:14Z on commit de37a21b, 11 `ok`, 6 `not read`, result 2
 - [x] From a scratch copy whose policy file declares an environment `drill-absent` that GitHub does not hold: result 1, the line names it. Nothing is pushed, so GitHub creates nothing. 2026-12-29T19:10:21Z: three `missing` lines, the environment, its rules and its secret
 - [x] Ledger rows 7.21 to 7.23 and one LOG entry (LOG 2026-12-29)
+- [x] Repeated on 2026-12-30 on commit ca743149, with the bypass lists: against this repository 14 `ok`, 6 `not read`, result 2; from a scratch root whose `status-data.json` lets a deploy key through, `committed DeployKey (always), live none`, result 1 (LOG 2026-12-30)
 
 ## Scope
 

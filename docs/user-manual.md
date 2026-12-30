@@ -4001,8 +4001,8 @@ and kept equal to it (Req 9.8, register row M15):
     The command imports nothing from the folder it is called from; a
     `PYTHONPATH` set by the caller it leaves as it is.
 
-    The run against this repository on 2026-12-29, with a token that holds
-    `pages=read` alone of the four; it ended with 2:
+    The run against this repository on 2026-12-30, with a token that holds
+    `pages=read` alone of the four and reads the bypass lists; it ended with 2:
 
     ```text
     not read  secret DHI_USERNAME (build.yml, renovate.yml): GitHub answered 403 and asks for the permission secrets=read
@@ -4016,13 +4016,16 @@ and kept equal to it (Req 9.8, register row M15):
     not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub answered 403 and asks for the permission administration=read
     ok        private vulnerability reporting (Req 9.2, register row M15): it is on
     ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
+    ok        bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
     ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
+    ok        bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
     ok        ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): GitHub holds it as committed
+    ok        bypass list of ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): GitHub holds it as committed
     ok        public (release.public: true; Req 2.21): the repository is public
     ok        issues (Req 6.3: the rescan files each finding as an issue): they are on
     ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions
     not read  Dependabot alerts (Req 3.14): GitHub answered 403 and asks for the permission administration=read
-    preflight: 11 ok, 0 missing, 6 not read
+    preflight: 14 ok, 0 missing, 6 not read
     ```
 
     The same day with a scratch copy of the policy file as the root, in which
@@ -4034,7 +4037,17 @@ and kept equal to it (Req 9.8, register row M15):
     missing   environment drill-absent (rescan.yml job drill): GitHub holds no environment of this name; create it at https://github.com/mm-weber/dhc-pipeline/settings/environments
     missing   rules of environment drill-absent (register rows M23 and M36): GitHub holds no environment of this name; create it at https://github.com/mm-weber/dhc-pipeline/settings/environments
     missing   secret DRILL_ABSENT_SECRET of environment drill-absent (rescan.yml job drill): GitHub holds no environment of this name; create it at https://github.com/mm-weber/dhc-pipeline/settings/environments
-    preflight: 11 ok, 3 missing, 6 not read
+    preflight: 14 ok, 3 missing, 6 not read
+    ```
+
+    And with a scratch root whose copy of `status-data.json` lets a deploy
+    key through, where GitHub's ruleset lets nobody. The run ended with 1; a
+    copy whose ruleset `status-data-writer` lets no deploy key through gets
+    this line for that ruleset:
+
+    ```text
+    missing   bypass list of ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): committed DeployKey (always), live none; edit it at https://github.com/mm-weber/dhc-pipeline/settings/rules
+    preflight: 13 ok, 1 missing, 6 not read
     ```
 
 Not set by a person: the built-in `GITHUB_TOKEN`. Used for: ghcr push/pull,

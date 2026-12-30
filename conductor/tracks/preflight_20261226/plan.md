@@ -61,6 +61,7 @@ Dependency: phase 1 merged.
   - 2026-12-29T19:10:21Z with the scratch root that declares `drill-absent`: 21 lines, three `missing`, result 1; nothing pushed, so GitHub created nothing
   - A third run, for a name GitHub does not hold, printed a false `missing` for Dependabot alerts; closed test-first as slice 62 and run again at 19:10:26Z
   - Ledger rows 7.21 to 7.23 are `exercised`; LOG 2026-12-29 holds every line of the two runs
+  - Repeated on 2026-12-30 on commit ca743149, after the review's slices and task 2.7: 11:14:02Z against this repository, 21 lines, 14 `ok`, 6 `not read`, result 2; 11:14:10Z the root that declares `drill-absent`, three `missing`, result 1; 11:14:16Z a scratch root whose `status-data.json` lets a deploy key through, one `missing` bypass list, result 1; 11:14:22Z the name GitHub does not hold, result 1 with the alerts line `not read`. LOG 2026-12-30 holds the lines
 - [x] **2.7 RED and GREEN, added 2026-12-30 with the owner's yes:** the bypass list of each committed ruleset, the list of who may push past it: one more line for each, read with the token and held against the committed file (FR-2, FR-3, FR-4)
   - Criterion 7.21, the design and the task entry first (ca906aa5), then four slices: 81 the line and its read (seen failing in 69 assertions), 82 a list that differs is `missing` with both lists in words (30), 83 a list that was not read says why (3; the other 116 assertions of its case held already and were proven on broken copies), 84 a list of another shape, tests only (117 assertions, each proven on a broken copy)
   - Cases 81 to 84. The three answers on file were measured against this repository on 2026-12-30 with the devcontainer's token
@@ -69,7 +70,7 @@ Dependency: phase 1 merged.
 ### Verification
 
 - [ ] The suites of both phases pass; validate green on each pull request
-- [x] The two runs of 2.5 with every line they printed (LOG 2026-12-29)
+- [x] The two runs of 2.5 with every line they printed (LOG 2026-12-29), repeated with the bypass lists (LOG 2026-12-30)
 
 ## Deviations log
 
