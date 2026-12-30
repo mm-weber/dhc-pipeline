@@ -10,8 +10,8 @@
 # crane is a stub on PATH: it records its calls and answers from $SB/registry;
 # $SB/failing says how many first calls fail for a reference, and while $SB/hang
 # exists a call waits, after it has written $SB/waiting. git is the real one but
-# for ls-remote, which is recorded and answered from $SB/refs, and fails for an
-# address in $SB/unlisted. curl is the real one, recorded, for file:// alone:
+# for ls-remote, which is recorded and answered from $SB/refs, fails for an
+# address in $SB/unlisted, and waits up to 8s while $SB/stuck exists. curl is the real one, recorded, for file:// alone:
 # GitHub's statements are the tree $SB/api.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
 set -u
@@ -56,6 +56,8 @@ STUB
 #!/usr/bin/env bash
 [ "\${1:-}" = ls-remote ] || exec "$REAL_GIT" "\$@"
 printf 'git %s\n' "\$*" >> "$SB/git.log"
+for ((i = 0; i < 80; i++)); do [ -e "$SB/stuck" ] || break; sleep 0.1; done
+rm -f "$SB/stuck"
 ! grep -qxF -- "\${2:-}" "$SB/unlisted" || { echo "fatal: unable to access '\$2/': Could not resolve host" >&2; exit 128; }
 awk -v url="\${2:-}" -v ref="\${3:-}" '\$1 == url && \$2 == ref { print \$3 "\t" ref }' "$SB/refs"
 STUB
@@ -76,7 +78,8 @@ states() { # <image:tag> <64 hex digits>: the registry states that digest for th
   printf '%s sha256:%s\n' "$1" "$2" >> "$SB/registry"
 }
 run() { # <base> <head>: admit-renovate.sh on the clone, called from outside it; RC, OUT, ERR, VERDICT
-  # An empty BOT leaves RENOVATE_AUTHOR unset.
+  # An empty BOT leaves RENOVATE_AUTHOR unset. The logs hold this run's calls alone.
+  : > "$SB/crane.log"; : > "$SB/git.log"; : > "$SB/curl.log"
   OUT=$(cd "$SB" && PATH="$SB/bin:$PATH" DHC_RETRY_RESTS="0 0 0" DHC_GITHUB_API="file://$SB/api" env ${BOT:+"RENOVATE_AUTHOR=$BOT"} \
     "$ADMIT" "$REPO" "$1" "$2" "$SB/verdict.json" 2>"$SB/stderr"); RC=$?
   ERR=$(cat "$SB/stderr")
@@ -822,10 +825,11 @@ valkeys() { # <version> <commit> <stamp>: every valkey definition of the policy 
 valkey_commit=29173b67508b2de4c0f0ed551f3b47cf19fc3ca8
 valkey_statement="repos/valkey-io/valkey/commits/$valkey_commit"
 valkey_base() { valkeys 9.1.2 7f1dffedff6de73058b2c2a389422b6ecd56c8fb signed-commit; }
-valkey_head() { # the new files, and the origin that states them
-  valkeys 9.1.3 "$valkey_commit" \
-    "signed-commit, verified 9.1.3 at ${valkey_commit:0:12} (GitHub verification: valid), 2026-11-03"
-  lists valkey-io/valkey refs/tags/9.1.3 "$valkey_commit"
+valkey_head() { # [version]: the new files, and the origin that states them
+  local version="${1:-9.1.3}"
+  valkeys "$version" "$valkey_commit" \
+    "signed-commit, verified $version at ${valkey_commit:0:12} (GitHub verification: valid), 2026-11-03"
+  lists valkey-io/valkey "refs/tags/$version" "$valkey_commit"
   statement "$valkey_statement" true valid
 }
 valkey_patch() { # commits the merge base and writes the patch on branch renovate, not committed yet
@@ -1117,6 +1121,90 @@ recorded "two records for a definition" 'printf "%s\n" "$record" "$record"'
 statement "$valkey_statement" false unsigned
 # shellcheck disable=SC2016
 recorded "a record that says verified, and an exit that does not" 'echo "${record/\"ok\":false/\"ok\":true}"'
+
+# 17: gaps an independent review found (Req 3.18, 3.19).
+# (a) The tag listing never answers: the check is ended with all it started.
+fresh; sources valkey; valkey_patch; proposed
+: > "$SB/stuck"
+head=$(git -C "$REPO" rev-parse renovate)
+ADMIT_CHECK_LIMIT=1 run "$(git -C "$REPO" rev-parse main)" "$head"
+reason="origin not read: check-authenticity.sh did not end within 1s"
+label="the check does not end: exit 2, not-admitted naming the limit, one error for each reason"
+[ "$RC" -eq 2 ] && [ -s "$SB/git.log" ] \
+  && jq -e --arg h "$head" --arg r "$reason" '.verdict == "not-admitted" and .head == $h
+    and ([.reasons[].reason] | unique) == [$r]' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ "$(grep -c '^::error' <<<"$ERR")" = "$(jq '.reasons | length' <<<"$VERDICT")" ] && pass "$label" \
+  || fail "$label" "want rc=2, verdict not-admitted, head $head, the origin asked, this reason alone: $reason" "$(got)"
+left_running() { # -> the processes that still have the run's PATH
+  grep -lzF "PATH=$SB/bin:" /proc/[0-9]*/environ 2>/dev/null
+}
+# One that is being ended gets a second for it.
+for ((i = 0; i < 10; i++)); do [ -n "$(left_running)" ] || break; sleep 0.1; done
+label="the check does not end: no process of it is left, though the listing still waits"
+[ -e "$SB/stuck" ] && [ -z "$(left_running)" ] && pass "$label" \
+  || fail "$label" "want the stub ended before its 8s, and no process left: $(left_running)"
+rm -f "$SB/stuck"
+
+# (b) main changed the definition since the merge base: the merge would hold a
+#     file that nobody looked at.
+fresh; sources cert-manager-webhook; cert_manager_patch; proposed
+sed -i 's/go\/build@v1/go\/build@v2/' "$REPO/$WEBHOOK"
+commit "another line of the definition"
+judged "main changed the definition" 0 "$WEBHOOK" null "main changed the file since the merge base"
+rm "$REPO/$WEBHOOK"
+commit "the definition removed"
+judged "main deleted the definition" 0 "$WEBHOOK" null "main changed the file since the merge base"
+
+# (c) The base's stamp is of 2026-09-18. That day again is admitted, and valkey's
+#     first stamp, in case 14 (a), sets no limit.
+fresh; sources cert-manager-webhook; cert_manager_patch 2026-09-17; proposed
+judged "a stamp older than the one it replaces" 0 "$WEBHOOK" "$(line_of "$WEBHOOK" "# authenticity:")" \
+  "the date is before the one it replaces"
+fresh; sources cert-manager-webhook; cert_manager_patch 2026-09-18; proposed
+approved "a stamp of the same day as the one it replaces" cert-manager/cert-manager v1.21.3 "$tag_statement"
+
+# (d) One repository for this and case 18: each change stands on its main.
+no_patch="the change is not a patch as scripts/refresh-definition.sh writes it"
+other_line="the line is not what scripts/refresh-definition.sh writes"
+fresh; sources valkey; valkey_base
+commit "the merge base"
+varied() { # <label> <version> <sed script for the new file, or cut for its last byte> <text of the line named, or "" for none> <reason>
+  local line=null
+  git -C "$REPO" checkout -q -B renovate main
+  valkey_head "$2"
+  if [ "$3" = cut ]; then truncate -s -1 "$REPO/$VALKEY"; else sed -i "$3" "$REPO/$VALKEY"; fi
+  commit "a patch" "$BOT"
+  git -C "$REPO" checkout -q main
+  [ -z "$4" ] || line=$(line_of "$VALKEY" "$4")
+  judged "$1" 0 "$VALKEY" "$line" "$5"
+}
+varied "a version part of 5000 digits" "9.1.$(printf '1%.0s' {1..5000})" "" "" "$no_patch"
+label="a version part of 5000 digits: no traceback"
+[[ $ERR != *Traceback* ]] && pass "$label" || fail "$label" "$(got)"
+
+# 18: checks of a definition that no case above holds (Req 3.5, 3.19). The origin
+#     lists each tag, and all but the one thing named is as the refresh writes it.
+varied "a pre-release" 9.1.3-rc1 "" "" "$no_patch"
+varied "a version part with a leading zero" 9.1.03 "" "" "$no_patch"
+lists valkey-io/valkey refs/tags/v9.1.3 "$valkey_commit"
+varied "a v the base does not write" 9.1.3 's/git#9/git#v9/; s/verified 9/verified v9/' "" "$no_patch"
+varied "a line indented further" 9.1.3 's/^      work-dir:/  &/' work-dir: "$other_line"
+varied "no line break at the end" 9.1.3 cut license: "$other_line"
+# A kind that is neither of the two, in the base commit.
+sed -i 's/compile-from-source/compile-from-fork/' "$REPO/catalogue-policy.yaml"
+commit "a third kind"
+judged "a third product kind" 0 "$VALKEY" null "no compile-from-source definition"
+
+# 17 (e) The refresh and the check read the first source alone.
+second_source() { # a second one at the end of the definition
+  printf '          - url: git+https://github.com/valkey-io/other.git#1.0.0\n            checksum: %s\n' \
+    "$(printf '1%.0s' {1..40})" >> "$REPO/$VALKEY"
+}
+fresh; sources valkey; valkey_base; second_source
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+valkey_head; second_source; proposed
+judged "two git sources" 0 "$VALKEY" null "the definition has more than one git source"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
