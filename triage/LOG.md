@@ -8026,6 +8026,28 @@ one `fixed` claim at `13.1.13-alpine3.23`; the earlier claims stay (Req 6.22).
 **Not measured.** The zipkin plugin's functions on arm64: its versions and its
 scan are read, a function notice is not. Whether an attacker reaches the code in the plugin.
 
+## 2026-12-30: a test holds that Renovate writes no checksum (task 34.4)
+
+*Images: none (the catalogue's own tests). Req 7.35 and 7.11. #639.*
+
+**What runs.** One block of `test/renovate/managers.test.mjs` asks the pinned
+Renovate 42.68.5 what each manager of `renovate.json5` would rewrite for the 11
+pinned tools and the 4 Python packages, which built-in managers are on, and
+which tasks run on those branches.
+
+**Seen failing.** `renovate.json5` broken in a scratch copy, one change at a
+time; the unbroken copy green:
+
+- The tool pattern reading on into `_SHA256=`: red, 11 tools named.
+- The Python pattern reading on into `--hash`: red, 4 packages named.
+- `pip_requirements` switched on: red, named.
+- Grafana's task keyed on the datasource, as on 2026-09-02: red, each tool named.
+
+The first three turned no other check red, so nothing held the rule before.
+
+**Live.** #501 (cdf7c54b) changes one line, cosign 2.6.5 to 2.6.6, and #563
+(880332fa) changes pyyaml 6.0.4 to 6.0.5 and no hash.
+
 ## 2026-12-29: one command reads what GitHub holds for a copy and names what is missing (task 32.3)
 
 *Images: none (the catalogue's own configuration). Req 7.21, 7.22, 7.23. Step 7

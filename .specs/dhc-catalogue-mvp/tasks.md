@@ -775,7 +775,7 @@
     - _Requirements: Req 3.20, Req 7.5, Req 7.11_
   - [x] 34.3 Two groups in `renovate.json5`, test-first: the minor and patch updates of the libraries `test/go.mod` requires (#508 and #519 become one pull request), and the version updates of catalogue image pins under `chart/` (#504 and #518 become one); digest updates, image content, scanners, checksum-pinned tools, the build layer and majors stay outside, each shown on a real dependency (#624)
     - _Requirements: Req 3.21, Req 3.22, Req 3.12, Req 7.11_
-  - [ ] 34.4 A test holds that Renovate writes no checksum: no manager captures a `_SHA256=` line of the two install scripts or a `--hash` line of `.github/requirements-ci.txt`, no manager that rewrites hashes is enabled, no task runs on those branches; seen failing first against a manager that does capture one
+  - [x] 34.4 A test holds that Renovate writes no checksum: no manager captures a `_SHA256=` line of the two install scripts or a `--hash` line of `.github/requirements-ci.txt`, no manager that rewrites hashes is enabled, no task runs on those branches; seen failing first against a manager that does capture one (#639)
     - _Requirements: Req 7.35, Req 7.11_
   - [x] 34.5 The checksum command for the 11 pinned tools, test-first: `scripts/check-pin.sh <tool> <version>` downloads the file, prints its sha256, the publisher's statement with its address and whether a signature holds, prints the line to record solely when a statement agreed and none disagreed or went unread, and changes no file; which of the eleven publishers state a checksum and which sign is measured in this task (#624)
     - _Requirements: Req 7.32, Req 7.33, Req 7.34, Req 7.11_
