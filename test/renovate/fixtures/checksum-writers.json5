@@ -1,0 +1,35 @@
+// A wrong Renovate config, for the "no checksum" cases of managers.test.mjs
+// (Req 7.35). Never used by Renovate: each entry would let it write a checksum
+// that a person has to record, and the test has to name it.
+{
+  // Rewrites the hashes of a requirements file by itself.
+  enabledManagers: ["custom.regex", "github-actions", "gomod", "npm", "pip_requirements"],
+  customManagers: [
+    {
+      // Captures the sha256 line below a tool's version, as a digest.
+      customType: "regex",
+      managerFilePatterns: ["/^scripts/install-(scanners|tool)\\.sh$/"],
+      matchStrings: [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*\\w+_VERSION=\"(?<currentValue>[^\"]+)\"\\s*\\n\\w+_SHA256=\"(?<currentDigest>[a-f0-9]{64})\"",
+      ],
+    },
+    {
+      // Runs on from a package's version into its hash lines.
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/requirements-ci\\.txt$/"],
+      matchStrings: [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[A-Za-z0-9._-]+==(?<currentValue>[0-9][^\\s\\\\]*)(?:\\s*\\\\\\n\\s*--hash=\\S+)+",
+      ],
+    },
+  ],
+  packageRules: [
+    {
+      // The rule of 2026-09-02: keyed on the datasource, so it also ran on the
+      // branches of the pinned tools.
+      matchDatasources: ["github-releases"],
+      postUpgradeTasks: {
+        commands: ["scripts/refresh-grafana.sh {{{packageFileDir}}}"],
+      },
+    },
+  ],
+}
