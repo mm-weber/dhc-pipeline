@@ -141,6 +141,25 @@ only header is the content type the description names.
   of `status-data-writer`, as it takes it out of the committed file; case 72
   adds that entry to the measured list of `main_sec`, as it adds it to the
   committed file. In both GitHub's list stays the committed one.
+- A bypass list GitHub holds otherwise than the committed file: none was
+  measured, the three lists GitHub holds are the committed ones. Case 82 of
+  the suite makes every such list up from the two measured answers with the
+  token, changing `bypass_actors` alone: the list of `status-data-writer`
+  emptied (the state the line is there for, a copy whose ruleset lets no
+  deploy key through), its one entry twice, and five entries in no order; the
+  list of `main_sec` with one entry more, with its one entry in another
+  `bypass_mode`, and held against a committed file whose list is empty or
+  holds two entries in another order. The entries beyond the two measured
+  ones are made up whole: an `Integration` with the `actor_id` 12345, and
+  four entries of a `Team`, with the ids 99 (in two modes) and 12345 and one
+  without an id. GitHub would hardly hold a team without an id; the suite
+  needs an entry without an id beside entries with ids of one `actor_type`
+  to hold the order the entries are worded in. `Integration`, `Team` and
+  `pull_request` are values no answer on file holds: they are written as
+  GitHub's description of this read names them, from memory, neither looked
+  up nor measured for this suite. The `actor_type` that holds a line feed is
+  no answer of GitHub at all: it stands for any text of an answer that
+  reaches a printed line, as the texts of case 57.
 - `repos/acme/cat/environments/github-pages/secrets`: the sandbox declares no
   secret for that environment, so no line needs the read.
 - A refusal of the page read: none was measured, the token `gh` uses may read

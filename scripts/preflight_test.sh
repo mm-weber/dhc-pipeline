@@ -4770,5 +4770,137 @@ expect_line "$RUN: the first ruleset's bypass list is ok as before" "$MAIN_SEC_B
 expect_line "$RUN: the second ruleset's bypass list is ok as before" "$WRITER_BYPASS_LINE"
 expect_went_on "$RUN" 0
 
+# 82: a bypass list GitHub holds otherwise than the committed file. That is
+# the state the line is there for: a copy of this repository whose ruleset
+# status-data-writer lets no deploy key through, so the daily rescan's push
+# of its status data is turned away. Both lists were read, so this is a
+# verdict: the line says missing, words both sides and names the place where
+# a person edits the ruleset, the one a ruleset's own line names where its
+# rules differ (one line, wrapped here):
+#   missing   bypass list of ruleset status-data-writer
+#             (.github/rulesets/status-data-writer.json; Req 9.8, register
+#             row M15): committed DeployKey (always), live none; edit it at
+#             https://github.com/acme/cat/settings/rules
+# A list is worded as its entries, each `<actor_type>`, then ` <actor_id>`
+# where the id is not null, then ` (<bypass_mode>)`, joined with a comma and
+# a space; an empty list is `none`. The entries stand sorted, whatever their
+# order in the file or in the answer: by `actor_type`, then by `actor_id`
+# with null first and the ids as numbers, then by `bypass_mode`. An entry
+# that stands twice is worded twice, and twice is not once.
+# In each run that is missing: the line stands directly after the ruleset's
+# own line, which keeps its state and its words; no line calls the bypass
+# list ok or not read; every other line is as in the base run, and there are
+# as many lines; the closing line's numbers are the counts of the lines
+# above it; the result is 1. Every live list here is made up from the two
+# measured answers with the token; the committed files are the sandbox's.
+#   Run 1, the live list of status-data-writer is empty, the deploy key gone:
+#   `committed DeployKey (always), live none`. The read is sent once.
+#   Run 2, the live list of main_sec holds one entry more, with an id, behind
+#   the measured one (made up: `Integration`, 12345, `always`): the committed
+#   side as it is, the live side with both, the new one first.
+#   Run 3, the same actor in another `bypass_mode`, `pull_request` where the
+#   file says `always`: both sides name the actor, each with its mode.
+#   Run 4, the same two entries in another order, in the file and at GitHub:
+#   that is no difference. Standard output is the base run's, result 0.
+#   Run 5, an entry twice in the live list and once in the file: missing,
+#   the live side worded with the entry twice.
+#   Run 6, the committed list of main_sec is empty, `"bypass_actors": []`,
+#   and the live one is the measured one: `committed none, live ...`.
+#   Run 7, the order of the words: a live list of five entries, answered in
+#   no order, among them one without an id beside two with ids of the same
+#   `actor_type`, 99 and 12345, and one actor in two modes.
+#   Run 8, the missing list of run 1 beside a read that is refused (the
+#   alerts, as in case 35): what is missing outweighs what is not read, the
+#   result is 1 (case 37).
+#   Run 9, a text of GitHub's answer reaches the line: an `actor_type` that
+#   carries a line feed and a made-up `ok` line behind it, as in case 57. The
+#   line is one line with a space where the break was; no line stands there
+#   for the made-up secret.
+expect_bypass_differs() { # run name committed live: the run held against the base run of case 82 ($BASE_OUT, $BASE_LINES): the bypass list of the ruleset of that name is missing, with both sides in these words and the place to edit it, directly after the ruleset's own line as the base run printed it; no line calls it ok or not read; every other line is as the base run printed it, and there are as many lines; the run went on to its end, and its result is 1
+  local run=$1 thing="bypass list of ruleset $2" own was head differs line lost=""
+  own=$(THING="ruleset $2" awk 'index($0, "ok        " ENVIRON["THING"] " (") == 1' <<<"$BASE_OUT")
+  was=$(THING="$thing" awk 'index($0, "ok        " ENVIRON["THING"] " (") == 1' <<<"$BASE_OUT")
+  head=${was#ok        }; head=${head%%"): "*}
+  differs="missing   $head): committed $3, live $4; edit it at https://github.com/acme/cat/settings/rules"
+  expect_line "$run: missing, with both sides worded, and the place to edit it" "$differs"
+  expect_after "$run: the line stands directly after the ruleset's own line, which keeps its state and its words" "${own:-(the base run printed no ok line for the ruleset)}" "$differs"
+  expect_no_line "$run: no line calls the bypass list ok" "$thing" ok
+  expect_no_line "$run: no line calls it not read" "$thing" "not read"
+  while IFS= read -r line; do
+    [ "$(things_of <<<"$line")" != "$thing" ] || continue
+    [ "$(grep -cxF -- "$line" <<<"$OUT")" -eq 1 ] || lost+="$line"$'\n'
+  done < <(grep -v '^preflight: ' <<<"$BASE_OUT")
+  [ -z "$lost" ] && pass "$CASE: $run: every other line as in the base state" \
+    || fail "$CASE: $run: every other line as in the base state" "wanted each of these lines, once:" "${lost%$'\n'}" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
+  [ "$(wc -l < "$SB/stdout")" -eq "$BASE_LINES" ] && pass "$CASE: $run: as many lines as the base state" \
+    || fail "$CASE: $run: as many lines as the base state" "wanted $BASE_LINES line(s), the closing line among them, found $(wc -l < "$SB/stdout"):" "${OUT:-(nothing)}"
+  expect_went_on "$run" 1
+}
+[ -n "${ALERTS_REFUSED:-}" ] && [ -n "${MADE_UP:-}" ] || die "case 82: a line of case 35 or the made-up line of case 57 is not there"
+begin "82 a bypass list GitHub holds otherwise"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_went_on "the base state, which every run here is held against" 0
+RUN="the live list lacks the deploy key"
+edit_answer "$WRITER_DETAIL" token '.bypass_actors = []'
+run
+expect_bypass_differs "$RUN" status-data-writer "DeployKey (always)" "none"
+expect_bypass_read "$RUN: the ruleset's detail read once with the token, and once without by the governance script" "$WRITER_DETAIL"
+base
+RUN="the live list holds one entry more, with an id"
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors += [{"actor_id": 12345, "actor_type": "Integration", "bypass_mode": "always"}]'
+jq -e '[.body.bypass_actors[].actor_type] == ["RepositoryRole", "Integration"]' "$SB/github/$(key "$MAIN_SEC_DETAIL").token.json" >/dev/null \
+  || die "case 82: the live list of main_sec does not hold the measured entry first and the made-up one behind it"
+run
+expect_bypass_differs "$RUN" main_sec "RepositoryRole 5 (always)" "Integration 12345 (always), RepositoryRole 5 (always)"
+base
+RUN="the same actor in another bypass mode"
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors[0].bypass_mode = "pull_request"'
+run
+expect_bypass_differs "$RUN" main_sec "RepositoryRole 5 (always)" "RepositoryRole 5 (pull_request)"
+base
+RUN="the same entries in another order"
+BOTH_ACTORS='[{"actor_id": 12345, "actor_type": "Integration", "bypass_mode": "always"}, {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]'
+jq --indent 1 --argjson both "$BOTH_ACTORS" '.bypass_actors = $both' "$SB/base/root/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/main_sec.json" \
+  || die "case 82: the committed ruleset main_sec could not be given two bypass actors"
+edit_answer "$MAIN_SEC_DETAIL" token "(.bypass_actors = ($BOTH_ACTORS | reverse))"
+[ "$(jq -c '[.bypass_actors[].actor_type]' "$ROOT/.github/rulesets/main_sec.json") $(jq -c '[.body.bypass_actors[].actor_type]' "$SB/github/$(key "$MAIN_SEC_DETAIL").token.json")" = '["Integration","RepositoryRole"] ["RepositoryRole","Integration"]' ] \
+  || die "case 82: the file and GitHub's answer do not hold the same two entries in two orders"
+run
+expect_output_of "$RUN: no difference: standard output as in the base state, result 0" "$BASE_OUT" 0
+base
+RUN="an entry twice in the live list and once in the committed one"
+edit_answer "$WRITER_DETAIL" token '.bypass_actors += .bypass_actors'
+jq -e '.body.bypass_actors | length == 2 and .[0] == .[1]' "$SB/github/$(key "$WRITER_DETAIL").token.json" >/dev/null \
+  || die "case 82: the live list of status-data-writer does not hold its one entry twice"
+run
+expect_bypass_differs "$RUN" status-data-writer "DeployKey (always)" "DeployKey (always), DeployKey (always)"
+base
+RUN="the committed list is empty and the live one is not"
+jq --indent 1 '.bypass_actors = []' "$SB/base/root/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/main_sec.json" \
+  || die "case 82: the bypass list of the committed ruleset main_sec could not be emptied"
+run
+expect_bypass_differs "$RUN" main_sec "none" "RepositoryRole 5 (always)"
+base
+RUN="five entries, answered in no order"
+edit_answer "$WRITER_DETAIL" token '.bypass_actors = [{"actor_id": 99, "actor_type": "Team", "bypass_mode": "pull_request"}, {"actor_id": 12345, "actor_type": "Team", "bypass_mode": "always"}, {"actor_id": 99, "actor_type": "Team", "bypass_mode": "always"}, {"actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always"}, {"actor_id": null, "actor_type": "Team", "bypass_mode": "always"}]'
+run
+expect_bypass_differs "$RUN" status-data-writer "DeployKey (always)" "DeployKey (always), Team (always), Team 99 (always), Team 99 (pull_request), Team 12345 (always)"
+base
+RUN="a bypass list that differs beside a read that is refused"
+edit_answer "$WRITER_DETAIL" token '.bypass_actors = []'
+variant alerts.token.refused
+run
+expect_line "$RUN: the bypass list is missing, word for word" "missing   bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): committed DeployKey (always), live none; edit it at https://github.com/acme/cat/settings/rules"
+expect_line "$RUN: the alerts are not read" "$ALERTS_REFUSED"
+expect_went_on "$RUN: what is missing outweighs what is not read" 1
+base
+RUN="a line feed in an actor_type"
+edit_answer "$WRITER_DETAIL" token '.bypass_actors += [{"actor_id": null, "actor_type": "Team\nok        secret MADE_UP (made up): GitHub holds it", "bypass_mode": "always"}]'
+run
+expect_bypass_differs "$RUN" status-data-writer "DeployKey (always)" "DeployKey (always), Team $MADE_UP (always)"
+expect_no_line "$RUN: no line of its own for the made-up secret" "secret MADE_UP"
+expect_line_count "$RUN: as many lines as the closing line counts, and that line"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

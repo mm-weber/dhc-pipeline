@@ -238,26 +238,39 @@
 # GitHub's, each by its `actor_type`, a text, its `actor_id`, a whole number
 # or null, and its `bypass_mode`, a text, whatever the order of the entries;
 # no other key of an entry is compared. `ok` when both lists hold the same
-# entries, two empty lists too: a list that is there and empty was read. In
-# every other state the line is `not read`, with its reason and no place,
-# never `ok` and never `missing`: no token is given, and the read is not
-# sent; the read gives no awaited answer, or an answer without such a list
-# (see `not read`); the file has no `bypass_actors`, so it holds no list to
-# compare, or an entry of its list lacks one of the three or holds it as
-# another kind, said as a file that has not the awaited shape, and in both no
-# read is sent; GitHub holds another list than the committed one; the
-# ruleset's own line is `not read`, and the bypass list's line carries that
-# line's reason; GitHub holds none or several active rulesets of the name.
-# For the last two no read is sent (each is one line, wrapped here):
+# entries, two empty lists too: a list that is there and empty was read.
+# `missing` when both lists were taken and differ, an entry that stands twice
+# in one and once in the other too: the line words both,
+# `committed <list>, live <list>`, and ends with the place where a person
+# edits the ruleset. A list is worded as its entries, each `<actor_type>`,
+# then ` <actor_id>` where the id is not null, then ` (<bypass_mode>)`,
+# joined with `, `; they stand sorted by `actor_type`, then by `actor_id`
+# with null first and the ids as numbers, then by `bypass_mode`, whatever
+# their order in the file or in the answer; an entry that stands twice is
+# worded twice, and a list without an entry is `none`. In every other state
+# the line is `not read`, with its reason and no place, never `ok` and never
+# `missing`: no token is given, and the read is not sent; the read gives no
+# awaited answer, or an answer without such a list (see `not read`); the file
+# has no `bypass_actors`, so it holds no list to compare, or an entry of its
+# list lacks one of the three or holds it as another kind, said as a file
+# that has not the awaited shape, and in both no read is sent; the ruleset's
+# own line is `not read`, and the bypass list's line carries that line's
+# reason; GitHub holds none or several active rulesets of the name. For the
+# last two no read is sent (each is one line, wrapped here):
 #
 #   ok        bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
 #             Req 9.8, register row M15): GitHub holds it as committed
+#   missing   bypass list of ruleset status-data-writer
+#             (.github/rulesets/status-data-writer.json; Req 9.8, register row
+#             M15): committed DeployKey (always), live none; edit it at
+#             <web>/settings/rules
+#   missing   bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): committed RepositoryRole 5 (always),
+#             live Integration 12345 (always), RepositoryRole 5 (always); edit
+#             it at <web>/settings/rules
 #   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
 #             Req 9.8, register row M15): no token given (GH_TOKEN or
 #             GITHUB_TOKEN) and GitHub asks for one here
-#   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
-#             Req 9.8, register row M15): GitHub holds another list than the
-#             committed one
 #   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
 #             Req 9.8, register row M15): GitHub holds none or several active
 #             rulesets of this name, so no bypass list was read
@@ -1400,6 +1413,15 @@ def bypass_entries(listed):
     return collections.Counter((entry.field("actor_type").of(str), entry.field("actor_id").of(int, None),
                                 entry.field("bypass_mode").of(str)) for entry in listed.entries())
 
+def bypass_worded(counted):
+    """A bypass list in words: its entries sorted by `actor_type`, then by
+    `actor_id` with null first and the ids as numbers, then by `bypass_mode`,
+    each as `<actor_type>`, then ` <actor_id>` where it is not null, then
+    ` (<bypass_mode>)`, joined with `, `. An entry that stands twice is
+    worded twice, and a list without an entry is `none`."""
+    entries = sorted(counted.elements(), key=lambda entry: (entry[0], entry[1] is not None, entry[1] or 0, entry[2]))
+    return ", ".join(f"{kind}{'' if actor is None else f' {actor}'} ({mode})" for kind, actor, mode in entries) or "none"
+
 def bypass_line(thing, needs, actors, live_id):
     """The line of a committed ruleset's bypass list, as the arguments of
     `line`: the list its file holds against the list GitHub holds for the
@@ -1408,8 +1430,10 @@ def bypass_line(thing, needs, actors, live_id):
     token, once; GitHub answers the same path without one, as the governance
     script reads it, with no bypass list. The file's list is taken first, so
     nothing is read for a list that cannot be held against, as that of a
-    file without `bypass_actors`. It is `ok` only where both lists were taken
-    and are equal; whatever else is `not read` with its reason."""
+    file without `bypass_actors`. Only where both lists were taken is there a
+    verdict: `ok` where they are equal, `missing` where they differ, with
+    both in words and the place where a person edits the ruleset. Whatever
+    else is `not read` with its reason."""
     if actors is None:
         return "not read", thing, needs, "the committed file holds no bypass list (no bypass_actors), so none was read"
     lists, unread = taken(lambda: (bypass_entries(actors), bypass_entries(
@@ -1419,7 +1443,9 @@ def bypass_line(thing, needs, actors, live_id):
     asked, held = lists
     if asked == held:
         return "ok", thing, needs, "GitHub holds it as committed"
-    return "not read", thing, needs, "GitHub holds another list than the committed one"
+    # Both lists were taken and they differ.
+    return ("missing", thing, needs, f"committed {bypass_worded(asked)}, live {bypass_worded(held)}",
+            f"edit it at {web}/settings/rules")
 
 def governed(record):
     """The lines the record gives, each as the arguments of `line`. The whole
