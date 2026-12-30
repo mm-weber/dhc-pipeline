@@ -33,9 +33,8 @@
 # compared as a literal, so no other text above the heading is passed over,
 # and it is passed over once: a second note line is not the heading.
 #
-# No author is exempt (review 3.15, blocker 1): Renovate runs with the
-# owner's PAT (RENOVATE_TOKEN), so its pull requests are opened by mm-weber
-# and an exemption for 'renovate[bot]' never fired. Renovate bodies carry a
+# No author is exempt (review 3.15, blocker 1), Renovate's GitHub App
+# (Req 3.16) no more than a person. Renovate bodies carry a
 # '## TL;DR' header naming Req 3.2 (renovate.json5 prHeader) and are checked
 # like any other. PR_AUTHOR is still required, and used only in the messages.
 #

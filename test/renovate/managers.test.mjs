@@ -1769,9 +1769,9 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
 }
 
 // --- every Renovate pull request passes the PR body check (Req 3.5, 3.12; review 3.15, F28) ---
-// Renovate runs with the owner's PAT (RENOVATE_TOKEN), so its pull requests
-// are opened by mm-weber and scripts/check-pr-body.sh, which exempts no
-// author, reads their bodies like any other. Renovate's own body opens with
+// Renovate opens its pull requests as its GitHub App (Req 3.16), and
+// scripts/check-pr-body.sh, which exempts no author, reads their bodies like
+// any other. Renovate's own body opens with
 // its updates table ("This PR contains the following updates:") and names
 // no requirement id, so without a header every Renovate pull request, the
 // automerge ones included, would go red and never merge. The config's
@@ -2028,6 +2028,58 @@ const resolveUpdate = (dep) =>
   await keptOut("a minor of dhi.io/build", "dhi.io build layer", { packageFile: "image/hardened-app/image.yaml", datasource: "docker", depName: "dhi.io/build" });
   const valkeyMajor = await valkeyPin("10.0.0-alpine3.23", "major");
   check("groups: a major of valkey's image pin under chart/ is not in \"chart image versions\" (Req 3.22)", valkeyMajor.groupName !== "chart image versions", `expected any group but "chart image versions", got ${JSON.stringify(valkeyMajor.groupName)}`);
+}
+
+// --- Renovate runs as the App (Req 3.14, 3.16, 3.17; task 34.13) ---
+// The workflow is read as YAML. The App's token is asked for first, the check
+// that this identity bypasses nothing runs next, and Renovate starts after it.
+{
+  const yaml = require("js-yaml");
+  const job = yaml.load(read(".github/workflows/renovate.yml")).jobs.renovate;
+  const at = (pred) => job.steps.findIndex(pred);
+  const tokenAt = at((s) => s.uses?.startsWith("actions/create-github-app-token@"));
+  const bypassAt = at((s) => s.run?.includes("scripts/check-no-bypass.sh"));
+  const renovateAt = at((s) => s.uses?.startsWith("renovatebot/github-action@"));
+  const alertsAt = at((s) => s.run?.includes("scripts/check-alert-read.sh"));
+  check("app: the job runs in the environment renovate (Req 3.16)", job.environment === "renovate", JSON.stringify(job.environment));
+  check(
+    "app: the token step, the bypass check, Renovate and the alert read stand in this order (Req 3.17, 3.14)",
+    tokenAt >= 0 && tokenAt < bypassAt && bypassAt < renovateAt && renovateAt < alertsAt,
+    JSON.stringify({ tokenAt, bypassAt, renovateAt, alertsAt }),
+  );
+  // Without a condition of its own a step is skipped after a failed one, and a
+  // step that continues on error would let Renovate start after a refusal.
+  check(
+    "app: nothing lets Renovate start after a refused bypass check (Req 3.17)",
+    bypassAt >= 0 && [bypassAt, renovateAt].every((i) => job.steps[i].if === undefined && job.steps[i]["continue-on-error"] === undefined),
+    JSON.stringify([bypassAt, renovateAt].map((i) => [job.steps[i]?.if, job.steps[i]?.["continue-on-error"]])),
+  );
+  const asked = Object.fromEntries(Object.entries(job.steps[tokenAt]?.with ?? {}).filter(([k]) => k.startsWith("permission-")));
+  const eight = {
+    "permission-checks": "read",
+    "permission-contents": "write",
+    "permission-issues": "write",
+    "permission-metadata": "read",
+    "permission-pull-requests": "write",
+    "permission-statuses": "write",
+    "permission-vulnerability-alerts": "read",
+    "permission-workflows": "write",
+  };
+  check(
+    "app: the token is asked for with the eight permissions and no other (Req 3.16)",
+    JSON.stringify(Object.entries(asked).sort()) === JSON.stringify(Object.entries(eight)),
+    JSON.stringify(asked),
+  );
+  const token = "$"+"{{ steps.app-token.outputs.token }}";
+  const readers = job.steps.flatMap((s, i) => (JSON.stringify(s).includes("steps.app-token.outputs.token") ? [i] : []));
+  check(
+    "app: the bypass check, Renovate and the alert read take the token, and no fourth step does (Req 3.16)",
+    JSON.stringify(readers) === JSON.stringify([bypassAt, renovateAt, alertsAt]) &&
+      job.steps[renovateAt].with.token === token &&
+      [bypassAt, alertsAt].every((i) => job.steps[i].env.RENOVATE_TOKEN === token),
+    JSON.stringify(readers),
+  );
+  check("app: GitHub makes and signs Renovate's commits (platformCommit, Req 3.16)", config.platformCommit === "enabled", JSON.stringify(config.platformCommit));
 }
 
 if (failures > 0) {

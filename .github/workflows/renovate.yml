@@ -6,24 +6,23 @@ name: renovate
 # bootstrap of task 4.3, whose criterion Req 3.6 was retired 2026-08-26
 # once the loop had been proven).
 #
-# OPERATOR secrets:
-#   RENOVATE_TOKEN  — a PAT Renovate acts as. Needs contents + pull-requests
-#                     write AND issues write (the Dependency Dashboard is an
-#                     issue; without it major-staging and the dashboard break)
-#                     AND Dependabot alerts read (since 2026-09-19: a reported
-#                     vulnerability opens a fix PR, renovate.json5
-#                     `vulnerabilityAlerts`; without it the dashboard warns
-#                     "Cannot access vulnerability alerts"; the step after
-#                     the run, scripts/check-alert-read.sh, fails the run
-#                     when GitHub refuses that read, review F14) AND
-#                     statuses write (the renovate/artifacts and stability
-#                     statuses) AND Workflows read and write (since
-#                     2026-11-24: a branch that touches .github/workflows is
-#                     otherwise refused at push, "Workflows update rejection",
-#                     review F12). The daily rescan reads the actions alerts
-#                     with the workflow token (vulnerability-alerts: read),
-#                     this token only as the documented fallback
-#                     (scripts/actions-alerts.sh, review F14).
+# Renovate acts as a GitHub App of its own (Req 3.16, task 34.13). The job asks
+# GitHub for a token that lives one hour and reaches this repository alone,
+# with these eight permissions and no other:
+#   contents write              branches and commits of its pull requests; the
+#                               merges of Req 3.5 and 3.12
+#   pull-requests write         opening, updating and merging them
+#   issues write                the Dependency Dashboard, an issue (Req 3.4)
+#   statuses write              the renovate/artifacts and release age statuses
+#   workflows write             a branch that touches .github/workflows, which
+#                               GitHub refuses at push otherwise (review F12)
+#   vulnerability-alerts read   the security fix pull requests (Req 3.14)
+#   checks read                 whether a branch is green
+#   metadata read               GitHub sets it for every App
+#
+# OPERATOR secrets, of the environment `renovate`, which serves main alone
+# (docs/user-manual.md, operator setup):
+#   RENOVATE_APP_CLIENT_ID, RENOVATE_APP_PRIVATE_KEY: the App's.
 #   DHI_USERNAME/DHI_TOKEN — let the docker datasource resolve the dhi.io
 #                     frontend/builder digests (reused from build.yml).
 
@@ -52,10 +51,35 @@ concurrency:
 jobs:
   renovate:
     runs-on: ubuntu-latest
+    environment: renovate
     steps:
+      # The checkout only brings the scripts; Renovate itself needs none.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ask GitHub for the App's one-hour token (Req 3.16)
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          permission-checks: read
+          permission-contents: write
+          permission-issues: write
+          permission-metadata: read
+          permission-pull-requests: write
+          permission-statuses: write
+          permission-vulnerability-alerts: read
+          permission-workflows: write
+      # Before Renovate changes anything: a ruleset of main that lets this
+      # identity past, or an answer that cannot be read, ends the run here.
+      - name: Renovate's identity bypasses no ruleset of main (Req 3.17)
+        env:
+          RENOVATE_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: scripts/check-no-bypass.sh "${GITHUB_REPOSITORY}"
       - uses: renovatebot/github-action@ea850436a5fe75c0925d583c7a02c60a5865461d # v43.0.20
         with:
-          token: ${{ secrets.RENOVATE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
           # The bot image by digest (review F30 part 3, Req 7.5): the action
           # runs ghcr.io/renovatebot/renovate:<renovate-version>, by default
           # the moving tag '41'. The version is the one the validator's
@@ -80,19 +104,13 @@ jobs:
       # Review F14 (Req 3.14): Renovate reads the Dependabot alerts with this
       # token to open security fix pull requests. When the token lacks
       # "Dependabot alerts: read" Renovate only writes a WARN to the Dependency
-      # Dashboard and the run stays green, so a token rotated without that
-      # permission would lose Req 3.14 with nothing red. This step asks GitHub
-      # with the same secret and fails the run by name when GitHub refuses
-      # (HTTP 401, 403 or 404; a rate limit is retried and named as one). It
-      # runs whatever the Renovate step's outcome: the token is the question,
-      # not the run. The checkout only brings the script; Renovate itself
-      # needs none.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: always()
-        with:
-          persist-credentials: false
-      - name: RENOVATE_TOKEN can read the Dependabot alerts (F14; Req 3.14)
-        if: always()
+      # Dashboard and the run stays green, so an App that lost that permission
+      # would lose Req 3.14 with nothing red. This step asks GitHub with the
+      # same token and fails the run by name when GitHub refuses (HTTP 401, 403
+      # or 404; a rate limit is retried and named as one). It runs whatever the
+      # Renovate step's outcome: the token is the question, not the run.
+      - name: the token Renovate runs with can read the Dependabot alerts (F14; Req 3.14)
+        if: always() && steps.app-token.outcome == 'success'
         env:
-          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_TOKEN: ${{ steps.app-token.outputs.token }}
         run: scripts/check-alert-read.sh "${GITHUB_REPOSITORY}"
