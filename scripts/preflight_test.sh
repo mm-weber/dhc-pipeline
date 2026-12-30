@@ -5101,5 +5101,166 @@ expect_line "$RUN: the bypass list of the ruleset named first is not read, since
 expect_line "$RUN: so is that of the second" "not read  bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): $NO_RECORD"
 expect_details_with_token "$RUN: no request with the token to any ruleset's detail, the first one's either"
 
+# 84: a bypass list of another shape. A list is held against the other only
+# where both are lists of objects that each hold an `actor_type`, a text, an
+# `actor_id`, a whole number or null, and a `bypass_mode`, a text. A list or
+# an entry of any other shape is no verdict: the line is `not read` and
+# names what is off, never ok and never missing; every other line is as in
+# the base run, and the result is 2. Every answer here is made up from the
+# two measured answers with the token; no answer of such a shape was
+# measured.
+# GitHub's answer (runs 1 to 7; the read is sent once with the token; two
+# shapes in a run, one in each ruleset's answer; the reason is the one of
+# case 53, `GitHub's answer has not the awaited shape (<what is off>)`):
+#   Run 1, `bypass_actors` is null, and a text. A key that is there with
+#   another value than a list is a shape, not a list withheld (case 83).
+#   Run 2, `bypass_actors` is an object; and an entry of the list is a text.
+#   Run 3, an entry is a number, behind the measured entry; and an entry is
+#   null.
+#   Run 4, an entry without `actor_type`; and an `actor_type` that is a
+#   number.
+#   Run 5, an `actor_id` that is the text "5" where the file says 5; and an
+#   entry without `bypass_mode`.
+#   Run 6, an `actor_id` with a fraction, 5.0 where the file says 5; and a
+#   `bypass_mode` that is null. The answer is written as a text, since not
+#   every jq keeps the fraction of 5.0.
+#   Run 7, an `actor_id` that is true where the file says 1. Python takes
+#   5.0 and true to be equal to 5 and 1, so a command that held the values
+#   against each other as they came would call the lists of runs 6 and 7
+#   equal, and the line ok.
+# The committed file:
+#   Runs 8 and 9, a file without `bypass_actors`. GitHub's answer without a
+#   token has no such key either, so such a file may be an export that
+#   withheld the list; it says nothing of what the list should be, and a
+#   file that asks for none writes `"bypass_actors": []`. The line is not
+#   read and says so, `the committed file holds no bypass list (no
+#   bypass_actors), so none was read`, and no request with the token goes
+#   to that ruleset's detail: in run 8 where GitHub holds the measured list
+#   (never missing), in run 9 where GitHub's list is empty (never ok).
+#   Runs 10 and 11, an entry that holds its `actor_type` and lacks another
+#   key, or holds it as another kind. The command starts, as it starts on
+#   every file whose entries name their `actor_type`; the line is not read
+#   and names the file and the key, and no request with the token goes to
+#   that ruleset's detail (one line, wrapped here):
+#     not read  bypass list of ruleset status-data-writer
+#               (.github/rulesets/status-data-writer.json; Req 9.8, register
+#               row M15): .github/rulesets/status-data-writer.json has not
+#               the awaited shape (bypass_actors[0].actor_id is absent)
+#   Run 10, the `DeployKey` entry without `actor_id`, which GitHub holds as
+#   null, and the other file's entry without `bypass_mode`. The deploy keys
+#   line, which that file asks for by its `actor_type`, is as in the base
+#   run. Run 11, an `actor_id` that is the text "5", and a `bypass_mode`
+#   that is true.
+#   Runs 12 to 14, what stays a state in which the command cannot start,
+#   result 3 and no request (case 45, which holds a `bypass_actors` that is
+#   an object): an entry that is a text; an entry without `actor_type`; an
+#   `actor_type` that is a number.
+NO_LIST_IN_FILE="the committed file holds no bypass list (no bypass_actors), so none was read"
+MAIN_SEC_LIST="bypass list of ruleset main_sec"
+WRITER_LIST="bypass list of ruleset status-data-writer"
+committed_list() { # name filter: the committed file of the ruleset of that name is the base state's, changed by the jq filter
+  jq --indent 1 "$2" "$SB/base/root/.github/rulesets/$1.json" > "$ROOT/.github/rulesets/$1.json" || die "case 84: the committed ruleset $1 could not be changed: $2"
+}
+[ -n "${SHAPE:-}" ] || die "case 84: the shape reason of case 53 is not there"
+begin "84 a bypass list of another shape"
+run
+BASE_OUT=$OUT; BASE_LINES=$(wc -l < "$SB/stdout")
+expect_went_on "the base state, which every run here is held against" 0
+RUN="GitHub's list is null, and a text"
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors = null'
+edit_answer "$WRITER_DETAIL" token '.bypass_actors = "none"'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$SHAPE (bypass_actors is null)" "$WRITER_LIST" "$SHAPE (bypass_actors is \"none\")"
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="GitHub's list is an object, and an entry is a text"
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors = {"RepositoryRole": 5}'
+edit_answer "$WRITER_DETAIL" token '.bypass_actors = ["DeployKey"]'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$SHAPE (bypass_actors is {\"RepositoryRole\":5})" "$WRITER_LIST" "$SHAPE (bypass_actors[0] is \"DeployKey\")"
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="an entry of GitHub's list is a number, and one is null"
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors += [5]'
+edit_answer "$WRITER_DETAIL" token '.bypass_actors = [null]'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$SHAPE (bypass_actors[1] is 5)" "$WRITER_LIST" "$SHAPE (bypass_actors[0] is null)"
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="an entry of GitHub's list without actor_type, and an actor_type that is a number"
+edit_answer "$MAIN_SEC_DETAIL" token 'del(.bypass_actors[0].actor_type)'
+edit_answer "$WRITER_DETAIL" token '.bypass_actors[0].actor_type = 7'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$SHAPE (bypass_actors[0].actor_type is absent)" "$WRITER_LIST" "$SHAPE (bypass_actors[0].actor_type is 7)"
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="an actor_id of GitHub's list that is a text, and an entry without bypass_mode"
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors[0].actor_id = "5"'
+edit_answer "$WRITER_DETAIL" token 'del(.bypass_actors[0].bypass_mode)'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$SHAPE (bypass_actors[0].actor_id is \"5\")" "$WRITER_LIST" "$SHAPE (bypass_actors[0].bypass_mode is absent)"
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="an actor_id of GitHub's list with a fraction, and a bypass_mode that is null"
+WITH_FRACTION=$(jq -c '.body' "$SB/github/$(key "$MAIN_SEC_DETAIL").token.json" | sed 's/"actor_id":5,/"actor_id":5.0,/')
+[ "$(grep -o '"actor_id":5\.0,' <<<"$WITH_FRACTION")" = '"actor_id":5.0,' ] && [ "$(jq -c '.bypass_actors[0].actor_id' "$ROOT/.github/rulesets/main_sec.json")" = 5 ] \
+  || die "case 84: the answer does not hold the actor_id 5.0 once, or the committed file does not say 5"
+answer_text "$MAIN_SEC_DETAIL" token 200 "$WITH_FRACTION" 'content-type: application/json; charset=utf-8'
+edit_answer "$WRITER_DETAIL" token '.bypass_actors[0].bypass_mode = null'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$SHAPE (bypass_actors[0].actor_id is 5.0)" "$WRITER_LIST" "$SHAPE (bypass_actors[0].bypass_mode is null)"
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="an actor_id of GitHub's list that is true, where the file says 1"
+committed_list main_sec '.bypass_actors[0].actor_id = 1'
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors[0].actor_id = true'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$SHAPE (bypass_actors[0].actor_id is true)"
+expect_details_with_token "$RUN: each ruleset's detail read once with the token" "$MAIN_SEC_DETAIL" "$WRITER_DETAIL"
+base
+RUN="a committed file without bypass_actors, GitHub's list as measured"
+committed_list main_sec 'del(.bypass_actors)'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$NO_LIST_IN_FILE"
+expect_details_with_token "$RUN: no request with the token to that ruleset's detail; the other ruleset's is read" "$WRITER_DETAIL"
+base
+RUN="a committed file without bypass_actors, GitHub's list empty"
+committed_list main_sec 'del(.bypass_actors)'
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors = []'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" "$NO_LIST_IN_FILE"
+expect_details_with_token "$RUN: no request with the token to that ruleset's detail; the other ruleset's is read" "$WRITER_DETAIL"
+base
+RUN="a committed entry without actor_id, and one without bypass_mode"
+committed_list status-data-writer 'del(.bypass_actors[0].actor_id)'
+committed_list main_sec 'del(.bypass_actors[0].bypass_mode)'
+jq -e '.bypass_actors == [{"actor_type": "DeployKey", "bypass_mode": "always"}]' "$ROOT/.github/rulesets/status-data-writer.json" >/dev/null \
+  && jq -e '.body.bypass_actors == [{"actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always"}]' "$SB/github/$(key "$WRITER_DETAIL").token.json" >/dev/null \
+  || die "case 84: the committed DeployKey entry does not lack its actor_id alone, or GitHub's entry does not hold it as null"
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" ".github/rulesets/main_sec.json has not the awaited shape (bypass_actors[0].bypass_mode is absent)" \
+  "$WRITER_LIST" ".github/rulesets/status-data-writer.json has not the awaited shape (bypass_actors[0].actor_id is absent)"
+expect_details_with_token "$RUN: no request with the token to either ruleset's detail"
+base
+RUN="a committed actor_id that is a text, and a committed bypass_mode that is true"
+committed_list main_sec '.bypass_actors[0].actor_id = "5"'
+committed_list status-data-writer '.bypass_actors[0].bypass_mode = true'
+run
+expect_these_unread "$RUN" "$MAIN_SEC_LIST" ".github/rulesets/main_sec.json has not the awaited shape (bypass_actors[0].actor_id is \"5\")" \
+  "$WRITER_LIST" ".github/rulesets/status-data-writer.json has not the awaited shape (bypass_actors[0].bypass_mode is true)"
+expect_details_with_token "$RUN: no request with the token to either ruleset's detail"
+base
+committed_list status-data-writer '.bypass_actors = ["DeployKey"]'
+run
+expect_no_start "a committed bypass list with an entry that is a text" "preflight: .github/rulesets/status-data-writer.json has not the awaited shape (bypass_actors[0] is \"DeployKey\")"
+base
+committed_list main_sec 'del(.bypass_actors[0].actor_type)'
+run
+expect_no_start "a committed entry without actor_type" "preflight: .github/rulesets/main_sec.json has not the awaited shape (bypass_actors[0].actor_type is absent)"
+base
+committed_list main_sec '.bypass_actors[0].actor_type = 7'
+run
+expect_no_start "a committed entry whose actor_type is a number" "preflight: .github/rulesets/main_sec.json has not the awaited shape (bypass_actors[0].actor_type is 7)"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

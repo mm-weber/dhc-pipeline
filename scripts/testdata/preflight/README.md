@@ -181,6 +181,17 @@ only header is the content type the description names.
     it; and no answer at all.
   - A ruleset of the name `main_sec` taken out of GitHub's list, or held
     there twice, as case 21 does it.
+- A bypass list of another shape, in GitHub's answer or in a committed
+  file: none was measured, and the files of this repository hold none. Case
+  84 of the suite makes each up from the two measured answers with the token
+  and from the sandbox's two files, changing `bypass_actors` alone: the list
+  null, a text or an object; an entry that is a text, a number or null; an
+  entry without one of its three keys, or with one of another kind (an
+  `actor_type` 7, an `actor_id` "5", 5.0 or true, a `bypass_mode` null or
+  true). The answer with the `actor_id` 5.0 is the measured body with that
+  one number rewritten, sent as a text: jq 1.6 writes 5.0 as 5. A committed
+  file without `bypass_actors` is what a file would be that somebody wrote
+  from GitHub's answer without a token, which has no such key.
 - `repos/acme/cat/environments/github-pages/secrets`: the sandbox declares no
   secret for that environment, so no line needs the read.
 - A refusal of the page read: none was measured, the token `gh` uses may read
