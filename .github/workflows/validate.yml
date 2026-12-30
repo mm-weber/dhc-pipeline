@@ -645,6 +645,9 @@ jobs:
       - name: Renovate approving review unit tests (task 34.10; Req 3.18; stub curl)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/review-renovate_test.sh
+      - name: what an approval of a Renovate pull request admits, unit tests (task 34.8; Req 3.18, 3.19; stub crane)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/admit-renovate_test.sh
       - name: status branch fetch and commit unit tests (task 26.1; Req 6.47, 6.67; local git remote)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/status-branch_test.sh
