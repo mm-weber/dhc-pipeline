@@ -8,7 +8,7 @@
 
 ## Active tracks
 
-### [~] one-image_20261229: A catalogue of one image passes every check and suite
+### [x] one-image_20261229: A catalogue of one image passes every check and suite
 
 **Description:** A new catalogue starts with one image switched on (the owner, 2026-12-28), and an adopter removes the example images. Neither tree passes validation today. Measured on main 0eaa8993: with the other six definitions switched off, the suites of lint-policy-schema and lint-probes and the Renovate rule test fail; with them removed, the suite of lint-pins, the Go test of the probe registry and validate's list of four charts fail too. All 27 repository checks pass on both. The six places are to stop depending on the example images, and a job on each pull request is to run validation's checks and suites on both copies (Req 7.24 to 7.26 new; task group 33). Four open questions put to the owner, each drafted to its recommendation
 **Priority:** medium (no clock; task 12.1, the successor's cut, starts from such a tree)

@@ -484,6 +484,14 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/rename-catalogue_test.sh
 
+      - name: copy of the tree with one image, unit tests (Req 7.25)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/one-image-copy_test.sh
+
+      - name: validation's steps on such a copy, unit tests (Req 7.25, 7.26)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/one-image-checks_test.sh
+
       - name: product record lint unit tests (Req 7.16)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-products_test.sh
@@ -1029,3 +1037,54 @@ jobs:
             exit 0
           fi
           go run ./cmd/advisory-functions "${entries[@]}"
+
+  # Req 7.25, 7.26 (task 33.3): this repository's own validation, run on a copy
+  # of the tree that holds one image. A new catalogue starts with the other
+  # definitions switched off, and an adopter who keeps no example removes them;
+  # a suite that names an example image passes here and fails there. The copy
+  # keeps the first definition of active_set (scripts/one-image-copy.sh), and
+  # scripts/one-image-checks.sh runs on it the steps of the three jobs above,
+  # read from this file, so a new step needs no second list. The step that
+  # compares with a base is left out, by name: a copy has none. The Go steps
+  # use the runner's own Go to start with; GOTOOLCHAIN switches it, and the
+  # step "go version is the GOTOOLCHAIN version" shows that it did.
+  one-image:
+    name: one image, ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # both copies report, whichever fails
+      matrix:
+        include:
+          - form: "off"
+            name: the others switched off
+          - form: removed
+            name: the others removed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: PyYAML for the two scripts below (Req 7.5)
+        run: pip install --quiet --require-hashes -r .github/requirements-ci.txt
+
+      - name: a copy of the tree with one image (Req 7.25)
+        env:
+          FORM: ${{ matrix.form }}
+        run: scripts/one-image-copy.sh "$FORM" "${RUNNER_TEMP}/one-image"
+
+      - name: validation's own steps on the copy (Req 7.24 to 7.26)
+        env:
+          LABEL: one image, ${{ matrix.name }}
+        run: scripts/one-image-checks.sh "${RUNNER_TEMP}/one-image" "$LABEL"
+
+  # The one check branch protection requires for both copies: a matrix leg is
+  # named dynamically, so no leg can be a required check itself.
+  one-image-gate:
+    name: one image gate
+    needs: [one-image]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          COPIES: ${{ needs.one-image.result }}
+        run: |
+          [ "$COPIES" = "success" ] || { echo "::error::one image: $COPIES; the job of each copy names the failing steps (Req 7.26)"; exit 1; }
+          echo "one image: $COPIES"
