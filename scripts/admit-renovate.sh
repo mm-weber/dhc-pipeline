@@ -15,10 +15,12 @@
 # The clone holds both commits as data: blobs are read from git, never from the
 # checkout, and no file of it is run.
 #
-# Built so far: one commit by RENOVATE_AUTHOR that replaces digests in blocks of
-# the lines repository, tag and digest is approved (Req 3.18). Everything else
-# ends "not-admitted" with one reason for the whole change, without file and
-# line. The registry is asked once for each line, without a retry.
+# Built so far: one commit by RENOVATE_AUTHOR that replaces digests in the two
+# blocks renovate.json5 reads is approved: the lines repository, tag and digest,
+# or registry, repository and tag with the digest on the tag (Req 3.18).
+# Everything else ends "not-admitted" with one reason for the whole change,
+# without file and line. The registry is asked once for each line, without a
+# retry.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -89,6 +91,18 @@ need(paths and len(set(paths)) == len(paths))
 
 # The blobs are compared, not the record: a line keeps its place in the file.
 part = rb"[a-z0-9]+(?:[._-]+[a-z0-9]+)*"  # no "..", which could leave the namespace
+path_of = part + rb"(?:/" + part + rb")*"
+tag = rb"(?P<tag>[A-Za-z0-9_][A-Za-z0-9_.-]*)"
+digest = rb"sha256:(?P<hex>[0-9a-f]{64})"
+# The two blocks, three lines each, the digest on the last one.
+blocks = [
+    rb'(?P<indent> *)repository: +(?P<repository>' + path_of + rb') *\n'
+    rb'(?P=indent)tag: +(?P<q1>"?)' + tag + rb'(?P=q1) *\n'
+    rb'(?P=indent)digest: +(?P<q2>"?)' + digest + rb'(?P=q2) *',
+    rb'(?P<indent> *)registry: +(?P<q1>"?)(?P<registry>' + part + rb')(?P=q1) *\n'
+    rb'(?P=indent)repository: +(?P<q2>"?)(?P<repository>' + path_of + rb')(?P=q2) *\n'
+    rb'(?P=indent)tag: +(?P<q3>"?)' + tag + rb'@' + digest + rb'(?P=q3) *',
+]
 for path in paths:
     old, new = lines(base, path), lines(head, path)
     need(len(old) == len(new))
@@ -96,16 +110,16 @@ for path in paths:
     need(changed)
     for n in changed:
         need(n >= 2)
-        digest = re.fullmatch(rb'( *)digest: +("?)sha256:([0-9a-f]{64})\2 *', new[n])
-        need(digest)
-        start, end = digest.span(3)
-        need(re.fullmatch(rb"[0-9a-f]{64}", old[n][start:end]))
-        need(old[n][:start] == new[n][:start] and old[n][end:] == new[n][end:])
-        indent = digest[1]
-        image = re.fullmatch(indent + rb"repository: +(" + part + rb"(?:/" + part + rb")+) *", new[n - 2])
-        tag = re.fullmatch(indent + rb'tag: +("?)([A-Za-z0-9_][A-Za-z0-9_.-]*)\1 *', new[n - 1])
-        need(image and tag and image[1].decode().startswith(namespace + "/"))
-        print(f"{image[1].decode()}:{tag[2].decode()} sha256:{digest[3].decode()}")
+        before, after = (b"\n".join(side[n - 2:n + 1]) for side in (old, new))
+        m = re.fullmatch(blocks[0], after) or re.fullmatch(blocks[1], after)
+        need(m)
+        start, end = m.span("hex")
+        need(re.fullmatch(rb"[0-9a-f]{64}", before[start:end]))
+        need(before[:start] == after[:start] and before[end:] == after[end:])
+        pin = {name: text.decode() for name, text in m.groupdict().items()}
+        image = "/".join(pin[name] for name in ("registry", "repository") if name in pin)
+        need(image.startswith(namespace + "/"))
+        print(f"{image}:{pin['tag']} sha256:{pin['hex']}")
 PY
 case $? in
   0) [ -s "$WORK/pins" ] || stop 2 "the changed lines cannot be read" ;;

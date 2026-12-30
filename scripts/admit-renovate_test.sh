@@ -124,6 +124,43 @@ label="three digest lines, each as the registry states it: exit 0, approve for t
   && [ "$(LC_ALL=C sort "$SB/crane.log")" = "$want_calls" ] && pass "$label" \
   || fail "$label" "want rc=0, verdict approve, head $head, no reasons, crane calls in any order:" "$want_calls" "$(got)"
 
+# 2: the other spelling, as valkey's and grafana's charts write it: registry and
+#    repository on lines of their own, the digest on the tag. #497's real diff:
+#    the 64 hex digits alone differ (Req 3.18). The registry is asked for the
+#    three parts put together, without the digest.
+fresh
+VALUES=chart/valkey/config/values-hardened.yaml
+TAG=9.1.3-alpine3.23-compat
+mkdir -p "$REPO/chart/valkey/config"
+valkey() { # <64 hex digits> -> the values file with this digest
+  cat <<YAML
+# the digest rides on the tag
+image:
+  registry: ghcr.io
+  repository: mm-weber/dhc/valkey
+  tag: $TAG@sha256:$1
+
+podSecurityContext:
+  runAsNonRoot: true
+YAML
+}
+digest=b97a59f74c71011407a4fdc7ea6aef142f48506ad2d967905cccbecf97791a44
+valkey d98475002e53bfe49ba976f7c49e3b21c1294bdcc5f7f7be706460e54ce78d07 > "$REPO/$VALUES"
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+valkey "$digest" > "$REPO/$VALUES"
+commit "the digest on the tag replaced" "$BOT"
+git -C "$REPO" checkout -q main
+states "$NS/valkey:$TAG" "$digest"
+head=$(git -C "$REPO" rev-parse renovate)
+run "$(git -C "$REPO" rev-parse main)" "$head"
+want_calls="crane digest $NS/valkey:$TAG"
+label="a digest on the tag, registry and repository apart: exit 0, approve for the head, the image asked once"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" '. == {verdict: "approve", head: $h, reasons: []}' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ "$(cat "$SB/crane.log")" = "$want_calls" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict approve, head $head, no reasons, crane calls:" "$want_calls" "$(got)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all admit-renovate tests passed"
