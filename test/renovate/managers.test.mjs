@@ -995,6 +995,71 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
   }
 }
 
+// --- Renovate writes no checksum of a pinned tool or package (Req 7.35) ------
+// A person records the sha256 of a pinned tool and the hashes of a Python
+// package (register row M1): a checksum the bot recomputes is whatever the
+// publisher serves at that moment. Renovate rewrites only the text a manager
+// matched, so a manager whose match holds no checksum cannot change one. That
+// text is read through the pinned Renovate's own file match and regex manager,
+// for every manager, one added later included. The other two ways to a new
+// checksum are a built-in manager that rewrites hashes (pip_requirements) and
+// a task on the update's branch, as when refresh-grafana.sh ran on kyverno's
+// (2026-09-02). Each rule is also run on a wrong config, the fixture
+// checksum-writers.json5, and has to name what is wrong there.
+{
+  const fm = require("renovate/dist/workers/repository/extract/file-match.js");
+  const regexMgr = require("renovate/dist/modules/manager/custom/regex/index.js");
+  const { applyPackageRules } = require("renovate/dist/util/package-rules/index.js");
+  const wrong = JSON5.parse(read("test/renovate/fixtures/checksum-writers.json5"));
+  const pinFiles = ["scripts/install-tool.sh", "scripts/install-scanners.sh", ".github/requirements-ci.txt"];
+
+  // Every dependency a config's managers read from the three pin files, each
+  // with replaceString, the text Renovate may rewrite.
+  const pinsOf = async (cfg) => {
+    const out = [];
+    for (const [i, mgr] of cfg.customManagers.entries()) {
+      for (const file of fm.getMatchingFiles({ managerFilePatterns: mgr.managerFilePatterns }, pinFiles)) {
+        for (const d of (await regexMgr.extractPackageFile(read(file), file, mgr))?.deps ?? []) out.push({ ...d, file, manager: `customManagers[${i}]` });
+      }
+    }
+    return out;
+  };
+  const holdsChecksum = (d) => /_SHA256=|--hash|[a-f0-9]{64}/.test(JSON.stringify(d));
+  const checksumWriters = (pins) => pins.filter(holdsChecksum).map((d) => `${d.manager} reaches the checksum of ${d.depName} in ${d.file}`);
+
+  const pins = await pinsOf(config);
+  const pinned = pinFiles.flatMap((f) => read(f).match(/^\w+_SHA256="[a-f0-9]{64}"|^[A-Za-z0-9._-]+==/gm) ?? []);
+  check("no checksum: every pin of the three files is read, once", pins.length > 0 && pins.length === pinned.length, `${pins.length} read, ${pinned.length} pinned`);
+  check("no checksum: no manager's match holds a checksum of a pinned tool or package (Req 7.35)", checksumWriters(pins).length === 0, checksumWriters(pins).join("; "));
+  const caught = checksumWriters(await pinsOf(wrong));
+  for (const want of ["customManagers[0] reaches the checksum of helm/helm in scripts/install-tool.sh", "customManagers[1] reaches the checksum of pyyaml in .github/requirements-ci.txt"]) {
+    check(`no checksum: control, the wrong config is caught: ${want}`, caught.includes(want), JSON.stringify(caught));
+  }
+
+  // A built-in manager beyond these four fails here until someone has looked
+  // at what it writes. npm rewrites the validator's own lockfile and reads
+  // none of the three pin files.
+  const reviewed = ["custom.regex", "github-actions", "gomod", "npm"];
+  const unreviewed = (cfg) => (cfg.enabledManagers ?? ["every manager"]).filter((m) => !reviewed.includes(m));
+  check("no checksum: no manager is enabled beyond the four reviewed (Req 7.35)", unreviewed(config).length === 0, unreviewed(config).join(", "));
+  check("no checksum: control, pip_requirements enabled is caught", JSON.stringify(unreviewed(wrong)) === JSON.stringify(["pip_requirements"]), JSON.stringify(unreviewed(wrong)));
+
+  const tasksOn = async (cfg) => {
+    const out = [];
+    for (const { depName, datasource, file } of pins) {
+      for (const updateType of ["major", "minor", "patch"]) {
+        const { postUpgradeTasks } = await applyPackageRules({ postUpgradeTasks: cfg.postUpgradeTasks, packageRules: cfg.packageRules, manager: "custom.regex", datasource, depName, packageName: depName, packageFile: file, updateType });
+        for (const c of postUpgradeTasks?.commands ?? []) out.push(`${depName} ${updateType}: ${c}`);
+      }
+    }
+    return out;
+  };
+  const tasks = await tasksOn(config);
+  check("no checksum: no task runs on the branch of a pinned tool or package (Req 7.35)", tasks.length === 0, tasks.join("; "));
+  const wrongTasks = await tasksOn(wrong);
+  check("no checksum: control, a task keyed on the datasource is caught on kyverno's branch", wrongTasks.includes("kyverno/kyverno patch: scripts/refresh-grafana.sh {{{packageFileDir}}}"), JSON.stringify(wrongTasks));
+}
+
 // --- go/bump security pins inside definitions (Req 7.6; LOG 2026-09-02) ----
 // The between-releases CVE patch lane: a module bumped in the frontend fetch
 // phase is a real pin, and a pin the manager does not see is a pin nobody
