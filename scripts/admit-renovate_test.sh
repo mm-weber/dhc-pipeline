@@ -544,14 +544,14 @@ refused "two added files" chart/x/values.yaml "the file is added" chart/y/values
 #     older "approve" in the verdict file is overwritten. The change is case 1's
 #     each time, so it would be approved if it could be read.
 unread() { # <label> <base> <head>: judges the change with an older approval in the verdict file
-  local label="$1: exit 2, not-admitted over an older approve, one error, the registry not asked"
+  local label="$1: exit 2, not-admitted over an older approve, one error, no origin asked"
   jq -n --arg h "$3" '{verdict: "approve", head: $h, reasons: []}' > "$SB/verdict.json"
   run "$2" "$3"
   [ "$RC" -eq 2 ] \
     && jq -e --arg h "$3" '.verdict == "not-admitted" and .head == $h and (.reasons | length) == 1' <<<"$VERDICT" >/dev/null 2>&1 \
     && [ "$(grep -c '^::error' <<<"$ERR")" -eq 1 ] \
-    && [ ! -s "$SB/crane.log" ] && pass "$label" \
-    || fail "$label" "want rc=2, verdict not-admitted, head $3, one reason, one ::error, no crane call" "$(got)"
+    && nobody_asked && pass "$label" \
+    || fail "$label" "want rc=2, verdict not-admitted, head $3, one reason, one ::error, no origin asked" "$(got)"
 }
 start; propose
 commit "three digests replaced" "$BOT"
@@ -1012,6 +1012,16 @@ DHC_TODAY=2026-11-09 dated "a stamp of tomorrow" 2026-11-10
 dated "a stamp of a far year, no DHC_TODAY" 2999-01-01
 fresh; sources cert-manager-webhook; cert_manager_patch; proposed
 DHC_TODAY=2026-11-10 approved "a stamp of today" cert-manager/cert-manager v1.21.3 "$tag_statement"
+fresh; sources cert-manager-webhook; cert_manager_patch; proposed
+DHC_TODAY=tomorrow unread "a DHC_TODAY that is no date" "$(git -C "$REPO" rev-parse main)" "$(git -C "$REPO" rev-parse renovate)"
+fresh; sources cert-manager-webhook; cert_manager_patch
+sed -i 's/\(# authenticity: .*\), 2026-11-10$/\1/' "$REPO/$WEBHOOK"
+proposed
+judged "a stamp without a date" 0 "$WEBHOOK" "$(line_of "$WEBHOOK" "# authenticity:")" "the date is no day up to today"
+fresh; sources cert-manager-webhook
+cert_manager_change 1.21.3 "$tagged_commit" 1.21.3 "$tagged_commit" 2026-11-10
+proposed
+judged "the stamp's date alone changes" 0 "$WEBHOOK" null "neither the version nor the commit changes"
 
 # (f) Case 1's digests and case 14 (b)'s patch, each right in itself.
 start; sources cert-manager-webhook; cert_manager_patch
@@ -1028,6 +1038,12 @@ commit "the merge base"
 git -C "$REPO" checkout -q -b renovate
 valkey_head; proposed
 approved "the commit changes, the version stays" valkey-io/valkey 9.1.3 "$valkey_statement"
+
+#     And a patch from 9 to 10 (made up): the numbers are compared, not the text.
+fresh; sources cert-manager-webhook
+cert_manager_change 1.21.9 "$(printf '1%.0s' {1..40})" 1.21.10 "$tagged_commit" 2026-11-10
+proposed
+approved "a patch from 1.21.9 to 1.21.10" cert-manager/cert-manager v1.21.10 "$tag_statement"
 
 # (b) The origin states otherwise.
 VALKEY=image/valkey/image.yaml
