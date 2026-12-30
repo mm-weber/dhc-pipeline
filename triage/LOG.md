@@ -8289,3 +8289,45 @@ stands at 79 cases and 2054 assertions.
   permission named.
 - The reporting line rests on how `scripts/check-governance.sh` reads GitHub's
   answer: a text `"false"` would read as on there.
+
+## 2026-12-30: Renovate runs as its own App, and an approved pull request of it is merged (task 34.13)
+
+*Images: none (the catalogue's own automation). Req 3.16, 3.17 and 7.11. #640, #644.*
+
+**The runs.** Each on `main` after the merge of #640, each green, each with the
+line `check-no-bypass: the identity behind RENOVATE_TOKEN bypasses nothing on
+main of mm-weber/dhc-pipeline (rulesets: main_sec)` before Renovate's step:
+
+- 52808416066, 18:01 UTC, a dry run: the token, the bypass check, the alert read.
+- 52810950573, 18:15 UTC, the first run that writes: the App opened a dashboard
+  of its own, #642, and left the 17 older pull requests alone ("PR Edited
+  (Blocked)", their commits have another author).
+- 52823647384, 19:28 UTC: #450 had been closed and its branch deleted; the App
+  opened #644 with the same one-line change (curl-multi 8.24.0).
+
+**The commits.** `dhc-renovate[bot]` is the author, GitHub the committer, and
+GitHub reports each as verified: d3e71801 and, after a rebase, 0985d582.
+
+**The refusal.** Not seen in a workflow run, since the App bypasses nothing. By
+hand with the owner's token on 2026-12-29 the same script answered "always" for
+`main_sec`, exit 1.
+
+**What held #644 back.** Approved, green and up to date, it stayed blocked:
+"Code scanning is waiting for results from CodeQL". `main_sec` asks for CodeQL's
+results, and CodeQL was not set up here, which merges by the administrator's
+bypass had hidden. The owner switched on the default setup at 22:16 UTC (run
+52851266001). Closing and reopening #644 started no scan; a new commit did (run
+52858202401).
+
+**An approval outlived a rebase.** The owner approved at 21:18 and 22:47 UTC.
+Renovate rebased the branch at 23:02 (0985d582), the diff unchanged. Both
+reviews still read APPROVED, now on 0985d582, although
+`dismiss_stale_reviews_on_push` is on. The last required check ended at
+23:22:04, the owner merged at 23:22:57. Whether the bypass box was ticked is not
+readable with the token here.
+
+**CodeQL's first two alerts** could not be read with that token either. CodeQL
+2.27.7 run locally on 96d84dbe for the workflows, JavaScript and Python gives
+two results, both `js/incomplete-url-substring-sanitization` in
+`test/renovate/managers.test.mjs` (lines 151 and 179): string comparisons in a
+test, no address is opened. Go was not run locally.
