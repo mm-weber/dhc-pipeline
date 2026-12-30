@@ -76,12 +76,13 @@ THE Repository SHALL declare in that catalogue policy file each secret, other th
 
 ### FR-2: One run that says what is there (Req 7.21, new)
 
-WHEN a maintainer runs this repository's preflight command against a repository THE Repository SHALL report in one run, changing nothing there, one line for each secret and each environment that catalogue policy file declares and one line for each of these settings of that repository: private vulnerability reporting, each committed ruleset, public visibility while public release is enabled, issues, its catalogue page's source while that file enables its catalogue page, each declared environment's branches, reviewers and wait timer, its deploy keys and its vulnerability alerts, each line saying whether GitHub holds it as this repository asks.
+WHEN a maintainer runs this repository's preflight command against a repository THE Repository SHALL report in one run, changing nothing there, one line for each secret and each environment that catalogue policy file declares and one line for each of these settings of that repository: private vulnerability reporting, each committed ruleset, each committed ruleset's bypass list, public visibility while public release is enabled, issues, its catalogue page's source while that file enables its catalogue page, each declared environment's branches, reviewers and wait timer, its deploy keys and its vulnerability alerts, each line saying whether GitHub holds it as this repository asks.
 
 **Acceptance criteria:**
 
 - [x] Each line names the thing, the workflows that need it and what GitHub holds (case 34 holds the whole output)
 - [x] The rulesets are compared by `scripts/check-governance.sh`, not by a second comparison: the command runs it once and reads its record (cases 17 to 22, 41, 55, 56)
+- [ ] Each committed ruleset's bypass list, the list of who may push past that ruleset, has a line of its own. The command reads it itself, with the token, one read for each ruleset: GitHub withholds the list without a token, and `scripts/check-governance.sh` reads without one, so its record cannot hold it (added 2026-12-30 with the owner's yes, after the review of #633)
 - [x] Every request is a read; the suite fails on any other method (case 43)
 
 ### FR-3: A missing thing fails the run by name (Req 7.22, new)

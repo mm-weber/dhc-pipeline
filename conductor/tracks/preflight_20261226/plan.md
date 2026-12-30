@@ -60,6 +60,7 @@ Dependency: phase 1 merged.
   - 2026-12-29T19:10:21Z with the scratch root that declares `drill-absent`: 21 lines, three `missing`, result 1; nothing pushed, so GitHub created nothing
   - A third run, for a name GitHub does not hold, printed a false `missing` for Dependabot alerts; closed test-first as slice 62 and run again at 19:10:26Z
   - Ledger rows 7.21 to 7.23 are `exercised`; LOG 2026-12-29 holds every line of the two runs
+- [ ] **2.7 RED and GREEN, added 2026-12-30 with the owner's yes:** the bypass list of each committed ruleset, the list of who may push past it: one more line for each, read with the token and held against the committed file (FR-2, FR-3, FR-4)
 - [~] **2.6** The pull request, #633; the owner merges (checkpoint)
 
 ### Verification

@@ -506,7 +506,14 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      line that counts them. Private vulnerability reporting and the rulesets are taken
      from the record of `scripts/check-governance.sh`, which the command runs once, and
      the two switches from `scripts/release-policy.sh`, so nothing is compared a second
-     time. The command sends the token itself, from `GH_TOKEN` or else `GITHUB_TOKEN`,
+     time. Decided 2026-12-30 (the owner's yes, after the review of #633): each
+     committed ruleset's bypass list, the list of who may push past that ruleset, gets a
+     line of its own. The command reads it itself, with the token, one read for each
+     ruleset, since GitHub withholds the list without a token and
+     `scripts/check-governance.sh` reads without one. Until then a ruleset's `ok` did
+     not cover that list: a copy whose ruleset `status-data-writer` lacks the deploy
+     key's entry read `ok`, and the daily rescan pushes its status data past that
+     ruleset with that key. The command sends the token itself, from `GH_TOKEN` or else `GITHUB_TOKEN`,
      on the five reads GitHub refuses without one and on no other; `gh` is not used, so
      the suite can stand a server of its own in GitHub's place and fail any request that
      is no read. It follows no redirect, refuses an address that is neither https nor
