@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Tests for scripts/admit-renovate.sh: whether a Renovate pull request changes
+# nothing but digest lines of the catalogue's own images under chart/, each the
+# digest the registry states for its tag (Req 3.18, 3.19).
+#
+# Every case works in a real temporary git repository; nothing uses the
+# network, and neither the user's nor the system's git configuration is read.
+# crane is a stub on PATH: it records its calls and answers from $SB/registry.
+# shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ADMIT="$HERE/admit-renovate.sh"
+FAILURES=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+BOT=renovate-bot@example.invalid
+NS=ghcr.io/mm-weber/dhc
+
+fresh() { # a sandbox with a repository on branch main that holds the policy file, and the crane stub
+  SB=$(mktemp -d); REPO="$SB/repo"
+  git init -q -b main "$REPO"
+  git -C "$REPO" config user.name test
+  git -C "$REPO" config user.email test@example.invalid
+  printf 'verification:\n  registry: %s\n' "$NS" > "$REPO/catalogue-policy.yaml"
+  mkdir "$SB/bin"
+  : > "$SB/crane.log"; : > "$SB/registry"
+  cat > "$SB/bin/crane" <<'STUB'
+#!/usr/bin/env bash
+SB="$(cd "$(dirname "$0")/.." && pwd)"
+printf 'crane %s\n' "$*" >> "$SB/crane.log"
+[ $# -eq 2 ] && [ "$1" = digest ] || { echo "stub: unexpected crane $*" >&2; exit 2; }
+awk -v ref="$2" '$1 == ref { print $2; found = 1 } END { exit !found }' "$SB/registry" ||
+  { echo "Error: GET $2: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1; }
+STUB
+  chmod +x "$SB/bin/crane"
+}
+commit() { # <message> [author e-mail] -> everything in the checkout committed, unsigned
+  git -C "$REPO" add -A && git -C "$REPO" -c commit.gpgsign=false commit -q \
+    --author="author <${2:-test@example.invalid}>" -m "$1"
+}
+states() { # <image:tag> <64 hex digits>: the registry states that digest for the tag
+  printf '%s sha256:%s\n' "$1" "$2" >> "$SB/registry"
+}
+run() { # <base> <head>: admit-renovate.sh on the clone, called from outside it; RC, OUT, ERR, VERDICT
+  OUT=$(cd "$SB" && PATH="$SB/bin:$PATH" DHC_RETRY_RESTS="0 0 0" RENOVATE_AUTHOR="$BOT" \
+    "$ADMIT" "$REPO" "$1" "$2" "$SB/verdict.json" 2>"$SB/stderr"); RC=$?
+  ERR=$(cat "$SB/stderr")
+  VERDICT=$(cat "$SB/verdict.json" 2>/dev/null)
+}
+got() { # -> what the last run left, for a failure message
+  printf '%s\n' "got rc=$RC, verdict file: ${VERDICT:-(none)}" "stdout: ${OUT:-(nothing)}" \
+    "stderr: ${ERR:-(nothing)}" "crane calls:" "$(cat "$SB/crane.log")"
+}
+
+# 1: #566's real diff: one commit by the bot replaces the digests of
+#    cert-manager's three images, the tags stay (Req 3.18). The base branch got a
+#    later commit in another file, so the change is the one since the merge base,
+#    and the checkout stands on main, so it holds the old digests. The registry
+#    states each new digest for its tag: "approve" for the head commit, no
+#    reasons, and one question for each image.
+fresh
+VALUES=chart/cert-manager/config/values-hardened.yaml
+TAG=1.21.3-alpine3.23
+mkdir -p "$REPO/chart/cert-manager/config"
+cert_manager() { # <controller> <webhook> <cainjector> -> the values file with these digests
+  cat <<YAML
+crds:
+  enabled: true
+
+# --- controller (top-level image + pod securityContext) ---
+image:
+  repository: $NS/cert-manager-controller
+  tag: $TAG
+  digest: sha256:$1
+securityContext:
+  runAsUser: 65532
+
+# --- webhook ---
+webhook:
+  image:
+    repository: $NS/cert-manager-webhook
+    tag: $TAG
+    digest: sha256:$2
+  securityContext:
+    runAsUser: 65532
+
+# --- cainjector ---
+cainjector:
+  image:
+    repository: $NS/cert-manager-cainjector
+    tag: $TAG
+    digest: sha256:$3
+  securityContext:
+    runAsUser: 65532
+YAML
+}
+controller=c0bc3f2c2909aeb924f8b5b933fd458ec546d0d17e71b88bcf40aed54250d897
+webhook=687f4ff1bc766cff132bd8067344e3af8b70df1bfad39234af5409ae9ffbfb57
+cainjector=f0f95d5d626db3885ef070dc33df61cffe2ac79ce1da0a1aefa4dd4bd8b72564
+cert_manager cd55806449dff666eea82686d1a250625fe182413877b9fb7a0de1e95b5cf6de \
+  a10f1bd0e55a5d315555ba93e61befb37d9971d420630944b198ccec785bda1d \
+  f1797676cce8daa739e7fb48e700d02a36d9eff054a9262cfe9b05dde2c7ec3c > "$REPO/$VALUES"
+printf 'before\n' > "$REPO/other.txt"
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+cert_manager "$controller" "$webhook" "$cainjector" > "$REPO/$VALUES"
+commit "three digests replaced" "$BOT"
+git -C "$REPO" checkout -q main
+printf 'after\n' > "$REPO/other.txt"
+commit "a later commit on the base branch"
+states "$NS/cert-manager-controller:$TAG" "$controller"
+states "$NS/cert-manager-webhook:$TAG" "$webhook"
+states "$NS/cert-manager-cainjector:$TAG" "$cainjector"
+head=$(git -C "$REPO" rev-parse renovate)
+run "$(git -C "$REPO" rev-parse main)" "$head"
+want_calls="crane digest $NS/cert-manager-cainjector:$TAG
+crane digest $NS/cert-manager-controller:$TAG
+crane digest $NS/cert-manager-webhook:$TAG"
+label="three digest lines, each as the registry states it: exit 0, approve for the head, each image asked once"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" '. == {verdict: "approve", head: $h, reasons: []}' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ "$(LC_ALL=C sort "$SB/crane.log")" = "$want_calls" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict approve, head $head, no reasons, crane calls in any order:" "$want_calls" "$(got)"
+
+echo
+if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
+echo "all admit-renovate tests passed"
