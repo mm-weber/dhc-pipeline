@@ -1,0 +1,49 @@
+{
+ "path": "repos/acme/cat/rulesets/30314617",
+ "status": 200,
+ "headers": {
+  "x-accepted-github-permissions": "metadata=read; rulesets=read"
+ },
+ "body": {
+  "id": 30314617,
+  "name": "status-data-writer",
+  "target": "branch",
+  "source_type": "Repository",
+  "source": "acme/cat",
+  "enforcement": "active",
+  "conditions": {
+   "ref_name": {
+    "exclude": [],
+    "include": [
+     "refs/heads/status-data"
+    ]
+   }
+  },
+  "rules": [
+   {
+    "type": "creation"
+   },
+   {
+    "type": "update"
+   }
+  ],
+  "created_at": "2026-12-23T03:09:02.496-08:00",
+  "updated_at": "2026-12-23T03:09:02.529-08:00",
+  "bypass_actors": [
+   {
+    "actor_id": null,
+    "actor_type": "DeployKey",
+    "bypass_mode": "always"
+   }
+  ],
+  "current_user_can_bypass": "never",
+  "_links": {
+   "self": {
+    "href": "https://api.github.com/repos/acme/cat/rulesets/30314617"
+   },
+   "html": {
+    "href": "https://github.com/acme/cat/rules/30314617"
+   }
+  }
+ }
+}

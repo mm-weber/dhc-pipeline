@@ -203,7 +203,10 @@ YAML
 # Two committed rulesets, one of them with a deploy key as bypass actor: this
 # repository's own two files, the source renamed. Their conditions and rules
 # are those of the measured answers ruleset-main_sec.anon.json and
-# ruleset-status-data-writer.anon.json: GitHub holds them as committed.
+# ruleset-status-data-writer.anon.json: GitHub holds them as committed. Their
+# bypass lists are those of the answers measured with the token,
+# ruleset-main_sec.token.json and ruleset-status-data-writer.token.json:
+# GitHub shows such a list to a reader with a token alone.
 cat > "$SB/base/root/.github/rulesets/main_sec.json" <<'JSON'
 {
  "id": 20716271,
@@ -386,6 +389,10 @@ expect_no_read() { # label path: no request went to that path
   [ "$(reads "$2")" -eq 0 ] && pass "$CASE: $1" \
     || fail "$CASE: $1" "wanted no request to /$2; all requests of the run:" "$(logged)"
 }
+expect_bypass_read() { # label path: that path, a ruleset's detail, was read once with the token, which is the command's read for the bypass list, once without one, which is the governance script's, and in no other way
+  [ "$(grep -cxF -- "GET /$2 auth=present" "$LOG")" -eq 1 ] && [ "$(grep -cxF -- "GET /$2 auth=none" "$LOG")" -eq 1 ] && [ "$(reads "$2")" -eq 2 ] && pass "$CASE: $1" \
+    || fail "$CASE: $1" "wanted one request 'GET /$2 auth=present', one 'GET /$2 auth=none' and no other to that path; all requests of the run:" "$(logged)"
+}
 expect_no_auth() { # label: no request of the run carried an Authorization header, neither the token's nor any other
   local lines; lines=$(grep -E ' auth=(present|other)( |$)' "$LOG")
   [ -z "$lines" ] && pass "$CASE: $1" \
@@ -501,6 +508,12 @@ RULESETS="repos/acme/cat/rulesets"
 MAIN_SEC_LINE="ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed"
 WRITER_LINE="ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed"
 MAIN_SEC_DETAIL=$(jq -r '.path' "$DATA/ruleset-main_sec.anon.json") # GitHub's own answer for the one ruleset, by its id
+WRITER_DETAIL=$(jq -r '.path' "$DATA/ruleset-status-data-writer.anon.json") # and for the other
+# The bypass list of each committed ruleset: one line more for each, directly
+# after the ruleset's own line (case 81). So what stood directly after a
+# ruleset's line stands directly after its bypass list's line from then on.
+MAIN_SEC_BYPASS_LINE="ok        bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed"
+WRITER_BYPASS_LINE="ok        bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed"
 PUBLIC_LINE="ok        public (release.public: true; Req 2.21): the repository is public"
 ISSUES_LINE="ok        issues (Req 6.3: the rescan files each finding as an issue): they are on"
 UNSHOWN="GitHub shows no repository acme/cat without a token, so it is private or the name is wrong" # what a 404 of the repository read or of the environments read means, the reason of the lines that hang on it (cases 24, 42 and 58)
@@ -903,9 +916,13 @@ expect_rc "three: result 1" 1
 # taken out of status-data-writer.json, the file otherwise as it is, beside
 # main_sec.json whose bypass actor is a repository role; then no file under
 # .github/rulesets/ at all, and GitHub holding no ruleset either. Both are
-# states check-governance.sh accepts: it does not compare bypass actors.
+# states check-governance.sh accepts: it does not compare bypass actors. The
+# command does (case 81), so in the first run GitHub's answer with the token
+# loses the actor as the file does, and the ruleset's bypass list is still
+# held as committed.
 begin "16 no committed ruleset lets a deploy key through"
 jq --indent 1 '.bypass_actors |= map(select(.actor_type != "DeployKey"))' "$SB/base/root/.github/rulesets/status-data-writer.json" > "$ROOT/.github/rulesets/status-data-writer.json" || die "case 16: the DeployKey actor could not be taken out of the committed ruleset"
+edit_answer "$WRITER_DETAIL" token '.bypass_actors |= map(select(.actor_type != "DeployKey"))'
 run
 expect_no_line "the DeployKey actor taken out: no line for the deploy keys" "deploy keys"
 expect_no_read "the DeployKey actor taken out: the keys are not read" "repos/acme/cat/keys"
@@ -997,12 +1014,16 @@ expect_rc "result 1" 1
 # gives for it. Its line carries the new name and the old file's path, and
 # still stands after the line of main_sec, whose file name sorts first,
 # although its name does not.
+# Between the two rulesets' lines stands the line of the first one's bypass
+# list (case 81), so the second ruleset's line follows that one. In the
+# second run the renamed ruleset's bypass list carries the new name and the
+# old file's path too, as its own line does.
 begin "19 the committed rulesets as GitHub holds them"
 run
 expect_line "main_sec: ok, with its file" "$MAIN_SEC_LINE"
 expect_line "status-data-writer: ok, with its file" "$WRITER_LINE"
 expect_after "the first ruleset's line stands directly after the reporting line" "$REPORTING_LINE" "$MAIN_SEC_LINE"
-expect_after "the second ruleset's line stands directly after the first" "$MAIN_SEC_LINE" "$WRITER_LINE"
+expect_after "the second ruleset's line stands directly after the first one's bypass list" "$MAIN_SEC_BYPASS_LINE" "$WRITER_LINE"
 expect_read "reporting still read once in the whole run" "$REPORTING" none
 expect_read "GitHub's list of rulesets read once in the whole run" "$RULESETS" none
 expect_rc "result 0" 0
@@ -1014,7 +1035,8 @@ A_WRITER_LINE="ok        ruleset a-writer (.github/rulesets/status-data-writer.j
 run
 expect_line "a name that is not the file's: the line carries the name and the file's own path" "$A_WRITER_LINE"
 expect_after "a name that is not the file's: main_sec still first, directly after the reporting line" "$REPORTING_LINE" "$MAIN_SEC_LINE"
-expect_after "a name that is not the file's: its line after main_sec's, in the order of the file names" "$MAIN_SEC_LINE" "$A_WRITER_LINE"
+expect_after "a name that is not the file's: its line after main_sec's bypass list, in the order of the file names" "$MAIN_SEC_BYPASS_LINE" "$A_WRITER_LINE"
+expect_after "a name that is not the file's: its bypass list follows directly, under the name and with the file's own path" "$A_WRITER_LINE" "ok        bypass list of ruleset a-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed"
 expect_rc "a name that is not the file's: result 0" 0
 
 # 20: a committed ruleset that GitHub holds otherwise. The governance script
@@ -1024,7 +1046,9 @@ expect_rc "a name that is not the file's: result 0" 0
 # it, `<path>: committed <value>, live <value>`, and where a person edits
 # the ruleset. It stands where the ok line stood, in front of the other
 # ruleset's line, which is still ok; no line calls this ruleset ok, and the
-# result is 1.
+# result is 1. Between the two stands the line of this ruleset's bypass
+# list, ok: the governance script found the ruleset, so its bypass list is
+# read and judged whatever its rules are (case 81).
 # Run 1: GitHub asks for no approving review where the committed file asks
 # for one. Run 2 holds the wording of several differences and of the values,
 # three in the record's order, joined with "; ": the ruleset is disabled at
@@ -1040,7 +1064,8 @@ MAIN_SEC_DIFFERS="missing   ruleset main_sec (.github/rulesets/main_sec.json; Re
 run
 expect_line "one difference: missing, with the path and both values, and the place to edit it" "$MAIN_SEC_DIFFERS"
 expect_no_line "one difference: no ok line for that ruleset" "ruleset main_sec" ok
-expect_after "one difference: the other ruleset's line, still ok, stands directly after it" "$MAIN_SEC_DIFFERS" "$WRITER_LINE"
+expect_after "one difference: its bypass list is read all the same and held as committed, directly after it" "$MAIN_SEC_DIFFERS" "$MAIN_SEC_BYPASS_LINE"
+expect_after "one difference: the other ruleset's line, still ok, stands directly after that" "$MAIN_SEC_BYPASS_LINE" "$WRITER_LINE"
 expect_rc "one difference: result 1" 1
 base
 edit_answer "$RULESETS" anon 'map(if .name == "main_sec" then .enforcement = "disabled" else . end)'
@@ -1087,6 +1112,11 @@ expect_rc "no check at all: result 1" 1
 # ruleset's own read with a 500, so the entry is not ok either and holds no
 # difference, but it has a live id. That ruleset was found and not read, so
 # it gets no missing line; what it gets instead is another case's matter.
+# In run 1 the line of that ruleset's bypass list stands between the two
+# rulesets' lines (case 81). The record names no live ruleset whose list
+# could be read, so that line is `not read`; here it is taken as the run
+# printed it, with its thing and its file held, and its reason left to the
+# case that holds it.
 begin "21 a committed ruleset without a live counterpart"
 MAIN_SEC_LACKING="missing   ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds none or several active rulesets of this name; import the file or delete all but one at https://github.com/acme/cat/settings/rules"
 edit_answer "$RULESETS" anon 'map(select(.name != "main_sec"))'
@@ -1094,7 +1124,9 @@ run
 expect_line "none of that name: missing, naming both states and both ways out" "$MAIN_SEC_LACKING"
 expect_no_line "none of that name: no ok line for that ruleset" "ruleset main_sec" ok
 expect_after "none of that name: the line stands directly after the reporting line" "$REPORTING_LINE" "$MAIN_SEC_LACKING"
-expect_after "none of that name: the other ruleset's line, still ok, stands directly after it" "$MAIN_SEC_LACKING" "$WRITER_LINE"
+LACKING_BYPASS=$(grep -F -- "not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): " <<<"$OUT" | head -1) # that line as the run printed it, whatever its reason
+expect_after "none of that name: its bypass list, not read, stands directly after it" "$MAIN_SEC_LACKING" "${LACKING_BYPASS:-(the run printed no such line)}"
+expect_after "none of that name: the other ruleset's line, still ok, stands directly after that" "${LACKING_BYPASS:-(the run printed no such line)}" "$WRITER_LINE"
 expect_rc "none of that name: result 1" 1
 base
 edit_answer "$RULESETS" anon '. + [.[] | select(.name == "main_sec") | .id += 1]'
@@ -1112,8 +1144,10 @@ expect_no_line "found and not read: no missing line for that ruleset" "ruleset m
 # and id, in the order of GitHub's list, and only those that are active and
 # target branches. Each gets a line of its own that says missing, that
 # .github/rulesets/ holds no file for it, and the two ways out. The lines
-# stand directly after the last committed ruleset's line, in the record's
-# order; both committed rulesets are still ok, and the result is 1.
+# stand directly after the last committed ruleset's lines, its own and its
+# bypass list's, in the record's order; both committed rulesets are still
+# ok, and the result is 1. Such a ruleset has no line for a bypass list: no
+# file is committed to hold GitHub's list against (case 81).
 # Two such rulesets are added to GitHub's list, each the first entry on file
 # under another name and id: old, then abandoned, whose name and id both
 # sort in front of old's, so the order wanted is neither. Run 2 is a guard on
@@ -1129,8 +1163,10 @@ edit_answer "$RULESETS" anon ". + [$(another_ruleset old 19534405), $(another_ru
 run
 expect_line "the first: missing, with its id, and the two ways out" "$OLD_LINE"
 expect_line "the second: missing, with its id, and the two ways out" "$ABANDONED_LINE"
-expect_after "the first stands directly after the last committed ruleset's line" "$WRITER_LINE" "$OLD_LINE"
+expect_after "the first stands directly after the last committed ruleset's bypass list" "$WRITER_BYPASS_LINE" "$OLD_LINE"
 expect_after "the second stands directly after the first, in the order of GitHub's list" "$OLD_LINE" "$ABANDONED_LINE"
+expect_no_line "the first has no line for a bypass list: no file is committed to hold it against" "bypass list of ruleset old"
+expect_no_line "the second has none either" "bypass list of ruleset abandoned"
 expect_line "the first committed ruleset is still ok" "$MAIN_SEC_LINE"
 expect_rc "result 1" 1
 base
@@ -1145,7 +1181,7 @@ expect_rc "a disabled one and one that targets tags: result 0" 0
 # public`; it prints true or false. The repository is the read the command
 # sends anyway, without a token: an answer 200 with `private` false. So that
 # read still goes out once in the whole run. The line stands directly after
-# the last ruleset's line.
+# the last ruleset's lines, the second of which is its bypass list's.
 # A second run holds that the switch is that script's answer and not the
 # command's own reading of the policy file: a copy of the command stands in a
 # directory of the sandbox beside the real check-governance.sh and a stand-in
@@ -1156,7 +1192,7 @@ expect_rc "a disabled one and one that targets tags: result 0" 0
 begin "23 the repository public while release.public is true"
 run
 expect_line "ok, the repository is public" "$PUBLIC_LINE"
-expect_after "the line stands directly after the last ruleset's line" "$WRITER_LINE" "$PUBLIC_LINE"
+expect_after "the line stands directly after the last ruleset's bypass list" "$WRITER_BYPASS_LINE" "$PUBLIC_LINE"
 expect_read "the repository still read once in the whole run, without the token" "repos/acme/cat" none
 expect_rc "result 0" 0
 base
@@ -1257,7 +1293,7 @@ expect_rc "result 0" 0
 # whole run, without the token. The line stands directly after the public
 # line. It is there always: a second run turns `release.public` to false, so
 # there is no public line, and the issues line stands directly after the last
-# ruleset's line.
+# ruleset's lines, the second of which is its bypass list's.
 begin "26 issues on"
 run
 expect_line "ok, they are on" "$ISSUES_LINE"
@@ -1268,7 +1304,7 @@ base
 sed 's/^  public: true$/  public: false/' "$SB/base/root/catalogue-policy.yaml" > "$ROOT/catalogue-policy.yaml"
 grep -qx '  public: false' "$ROOT/catalogue-policy.yaml" || die "case 26: the policy file's public switch could not be turned"
 run
-expect_after "release.public false: the line is there all the same, directly after the last ruleset's line" "$WRITER_LINE" "$ISSUES_LINE"
+expect_after "release.public false: the line is there all the same, directly after the last ruleset's bypass list" "$WRITER_BYPASS_LINE" "$ISSUES_LINE"
 expect_rc "release.public false: result 0" 0
 
 # 27: issues off. The repository's answer holds `has_issues` false. The line
@@ -1411,16 +1447,18 @@ expect_rc "result 1" 1
 # Run 1, the base state: standard output is exactly the text below and
 # nothing else, compared byte for byte, so a line too many, a line twice, a
 # blank line, another order or a last line without its newline fails. It is
-# the base state's sixteen lines in the order of the command's list (the
+# the base state's eighteen lines in the order of the command's list (the
 # repository's three secrets; each environment's line and its rules line;
 # the environment's secret; the deploy keys; reporting; the two committed
-# rulesets; public; issues; the page's source; the alerts) and then, last,
-# the closing line, which counts the lines above it by their state: sixteen
-# ok, none missing, none not read. Standard error is empty; the result is 0.
+# rulesets, each with the line of its bypass list directly after its own;
+# public; issues; the page's source; the alerts) and then, last, the closing
+# line, which counts the lines above it by their state: eighteen ok, none
+# missing, none not read. Standard error is empty; the result is 0.
 # Run 2, three different things missing at once: DHI_TOKEN taken out of the
 # repository's secrets and issues off, each of which turns one line from ok
 # to missing, and a live ruleset without a committed file, which adds a
-# seventeenth line. The closing line counts 14 ok and 3 missing; it is the
+# nineteenth line and no line for a bypass list, since no file is committed
+# to hold one against. The closing line counts 16 ok and 3 missing; it is the
 # last line; its three numbers are the counts of the lines above it, state
 # by state, so they add up to the number of those lines; the result is 1.
 # Which lines say missing, and in which words, is held by cases 2, 27 and
@@ -1467,23 +1505,25 @@ ok        secret STATUS_DATA_DEPLOY_KEY of environment status-data (rescan.yml j
 ok        deploy keys (ruleset status-data-writer; Req 6.71, register row M36): GitHub holds one with write access
 ok        private vulnerability reporting (Req 9.2, register row M15): it is on
 ok        ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): GitHub holds it as committed
 ok        ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
+ok        bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): GitHub holds it as committed
 ok        public (release.public: true; Req 2.21): the repository is public
 ok        issues (Req 6.3: the rescan files each finding as an issue): they are on
 ok        the page's source (release.page: true; Req 6.61, register row M23): GitHub Actions
 ok        Dependabot alerts (Req 3.14): they are on
-preflight: 16 ok, 0 missing, 0 not read"
+preflight: 18 ok, 0 missing, 0 not read"
 run
-expect_whole "the base state: its sixteen lines in the list's order, then the closing line, and nothing else" out "$WHOLE"
+expect_whole "the base state: its eighteen lines in the list's order, then the closing line, and nothing else" out "$WHOLE"
 expect_whole "the base state: standard error is empty" err ""
 expect_rc "the base state: result 0" 0
 base
-CLOSING="preflight: 14 ok, 3 missing, 0 not read"
+CLOSING="preflight: 16 ok, 3 missing, 0 not read"
 edit_answer repos/acme/cat/actions/secrets token '.secrets |= map(select(.name != "DHI_TOKEN")) | .total_count = (.secrets | length)'
 edit_answer repos/acme/cat anon '.has_issues = false'
 edit_answer "$RULESETS" anon ". + [$(another_ruleset old 19534405)]"
 run
-expect_line "three things missing: the closing line counts 14 ok and 3 missing" "$CLOSING"
+expect_line "three things missing: the closing line counts 16 ok and 3 missing" "$CLOSING"
 expect_last "three things missing: the closing line is the last line" "$CLOSING"
 expect_tally "three things missing: its numbers are the counts of the lines above it, state by state"
 expect_rc "three things missing: result 1" 1
@@ -1500,7 +1540,7 @@ expect_rc "three things missing: result 1" 1
 # names of the environment's secrets (`environments=read`), the deploy keys
 # and the alerts (both `administration=read`). Each of the six lines stands
 # in its line's place, and each refused read is sent once and not again. The
-# other ten lines are ok, among them the page's source: the page's answer on
+# other twelve lines are ok, among them the page's source: the page's answer on
 # file is a 200 that carries the same header (`pages=read`, as measured), so
 # the status decides and never the header. No total is written out here,
 # which is case 34's alone: the tally holds that the closing line's numbers
@@ -1571,20 +1611,24 @@ expect_no_text "the page read refused: no traceback on standard error" err 'Trac
 expect_rc "the page read refused: result 2" 2
 
 # 36: no token at all. GitHub shows the names of secrets, the deploy keys,
-# the page and the alerts to no reader without a token, so without one the
-# five reads that need it are not sent: the stand-in would answer four of
-# them with the 401 on file and the page read with its 404, and the command
-# must not ask. The seven lines those reads serve are `not read` and say
+# the page, the alerts and a ruleset's bypass list to no reader without a
+# token, so without one the seven reads that need it are not sent: the
+# stand-in would answer four of them with the 401 on file, the page read
+# with its 404 and the read of each ruleset's detail with the answer on file
+# for a reader without a token, which holds no bypass list, and the command
+# must not ask. The nine lines those reads serve are `not read` and say
 # why, `no token given (GH_TOKEN or GITHUB_TOKEN) and GitHub asks for one
 # here`; none of them is ok and none missing. What GitHub answers to anyone is read and
-# judged as ever: the other nine lines are ok. The run goes on to its
-# closing line, and the result is 2.
+# judged as ever: the other nine lines are ok, both rulesets' own lines
+# among them. The run goes on to its closing line, and the result is 2.
 # Run 1, neither GH_TOKEN nor GITHUB_TOKEN in the command's environment.
 # `run` gives the token as GH_TOKEN, so this run goes through
 # `env -u GH_TOKEN -u GITHUB_TOKEN`, which takes both names out again before
-# the command starts. Each of the seven lines stands in its line's place. No
-# request goes to any of the five paths, and none in the whole log carries
-# an Authorization header. As in case 35 no total is written out: the tally
+# the command starts. Each of the nine lines stands in its line's place. No
+# request goes to any of the five paths that nothing else reads; each
+# ruleset's detail is read once and no more, by the governance script, which
+# reads it without a token; and no request in the whole log carries an
+# Authorization header. As in case 35 no total is written out: the tally
 # holds the closing line's numbers.
 # Run 2, GH_TOKEN set and empty (`run GH_TOKEN=`): the same as no token.
 # GITHUB_TOKEN as the token's second name is case 46's matter and stays
@@ -1598,6 +1642,8 @@ STATUS_SECRET_UNREAD="not read  secret STATUS_DATA_DEPLOY_KEY of environment sta
 KEYS_UNREAD="not read  deploy keys (ruleset status-data-writer; Req 6.71, register row M36): $NO_TOKEN"
 PAGE_UNREAD="not read  the page's source (release.page: true; Req 6.61, register row M23): $NO_TOKEN"
 ALERTS_UNREAD="not read  Dependabot alerts (Req 3.14): $NO_TOKEN"
+MAIN_SEC_BYPASS_UNREAD="not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): $NO_TOKEN"
+WRITER_BYPASS_UNREAD="not read  bypass list of ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): $NO_TOKEN"
 run env -u GH_TOKEN -u GITHUB_TOKEN
 expect_line "the first secret of the repository: not read, no token given" "$DHI_USERNAME_UNREAD"
 expect_line "the second secret: not read, no token given" "$DHI_TOKEN_UNREAD"
@@ -1614,20 +1660,27 @@ expect_after "the deploy keys stand directly after the environment's secret" "$S
 expect_after "reporting follows the deploy keys directly" "$KEYS_UNREAD" "$REPORTING_LINE"
 expect_after "the page's source stands directly after the issues line" "$ISSUES_LINE" "$PAGE_UNREAD"
 expect_after "the alerts stand directly after the page's source" "$PAGE_UNREAD" "$ALERTS_UNREAD"
-for THING in "secret DHI_USERNAME" "secret DHI_TOKEN" "secret RENOVATE_TOKEN" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "deploy keys" "the page's source" "Dependabot alerts"; do
+expect_after "the first ruleset's bypass list: not read, no token given, directly after its own line, which is ok" "$MAIN_SEC_LINE" "$MAIN_SEC_BYPASS_UNREAD"
+expect_after "the second ruleset's line, ok, follows it directly" "$MAIN_SEC_BYPASS_UNREAD" "$WRITER_LINE"
+expect_after "the second ruleset's bypass list: not read, no token given, directly after its own line" "$WRITER_LINE" "$WRITER_BYPASS_UNREAD"
+expect_after "public follows it directly" "$WRITER_BYPASS_UNREAD" "$PUBLIC_LINE"
+for THING in "secret DHI_USERNAME" "secret DHI_TOKEN" "secret RENOVATE_TOKEN" "secret STATUS_DATA_DEPLOY_KEY of environment status-data" "deploy keys" "the page's source" "Dependabot alerts" \
+  "bypass list of ruleset main_sec" "bypass list of ruleset status-data-writer"; do
   expect_no_line "no ok line for: $THING" "$THING" ok
   expect_no_line "no missing line for: $THING" "$THING" missing
 done
 for NOT_ASKED in repos/acme/cat/actions/secrets "$STATUS_SECRETS" repos/acme/cat/keys "$PAGES" "$ALERTS"; do
   expect_no_read "no request to ${NOT_ASKED#repos/acme/cat/}" "$NOT_ASKED"
 done
+expect_read "the first ruleset's detail is read once and no more, without a token: the governance script's read, none for the bypass list" "$MAIN_SEC_DETAIL" none
+expect_read "the second ruleset's detail is read once and no more, without a token" "$WRITER_DETAIL" none
 expect_no_auth "no request of the run carries an Authorization header"
 for STILL in "$PAGES_LINE" "$PAGES_RULES_LINE" "$STATUS_LINE" "$STATUS_RULES_LINE" "$REPORTING_LINE" "$MAIN_SEC_LINE" "$WRITER_LINE" "$PUBLIC_LINE" "$ISSUES_LINE"; do
   THING=${STILL#ok        }
   expect_line "still ok: ${THING%% (*}" "$STILL"
 done
 SAID=$(grep '^preflight: ' "$SB/stdout") # the closing line as this run printed it; what it must say is the tally's matter
-expect_tally "the closing line's numbers are the counts of the lines above it, the seven not read among them"
+expect_tally "the closing line's numbers are the counts of the lines above it, the nine not read among them"
 expect_last "the closing line is the last line" "${SAID:-(the run printed no closing line)}"
 expect_no_text "no traceback on standard error" err 'Traceback'
 expect_rc "result 2" 2
@@ -1957,11 +2010,11 @@ expect_repository_unread() { # run reason result [public line]: what the runs of
   expect_after "$run: the second environment's rules line stands directly after its own line" "$STATUS_LINE" "$status_rules"
   expect_after "$run: the environment's secret follows directly, ok" "$status_rules" "$STATUS_SECRET_LINE"
   if [ -n "$public" ]; then
-    expect_after "$run: the public line stands directly after the last ruleset's line" "$WRITER_LINE" "$public"
+    expect_after "$run: the public line stands directly after the last ruleset's bypass list" "$WRITER_BYPASS_LINE" "$public"
     expect_after "$run: the issues line stands directly after the public line" "$public" "$issues"
   else
     expect_no_line "$run: no line for public, in any state" "public"
-    expect_after "$run: the issues line stands directly after the last ruleset's line" "$WRITER_LINE" "$issues"
+    expect_after "$run: the issues line stands directly after the last ruleset's bypass list" "$WRITER_BYPASS_LINE" "$issues"
   fi
   expect_after "$run: the page's line stands directly after the issues line" "$issues" "$page"
   expect_after "$run: Dependabot alerts follow directly, ok" "$page" "$ALERTS_LINE"
@@ -2019,7 +2072,7 @@ edit_answer repos/acme/cat anon '.private = true | .visibility = "private"'
 run
 expect_line "$RUN: public is missing, GitHub says the repository is private, with the place" "$SAID_PRIVATE"
 expect_no_line "$RUN: no ok line for public" "public" ok
-expect_after "$RUN: the public line stands directly after the last ruleset's line" "$WRITER_LINE" "$SAID_PRIVATE"
+expect_after "$RUN: the public line stands directly after the last ruleset's bypass list" "$WRITER_BYPASS_LINE" "$SAID_PRIVATE"
 expect_after "$RUN: the issues line follows directly, ok" "$SAID_PRIVATE" "$ISSUES_LINE"
 expect_line "$RUN: the first environment's rules are ok, as in the base state" "$PAGES_RULES_LINE"
 expect_line "$RUN: the second environment's rules are ok" "$STATUS_RULES_LINE"
@@ -2567,9 +2620,12 @@ expect_read "$RUN: the read not sent again" "$ALERTS" present
 # second stands on reporting and on every committed ruleset together where
 # there is no record, where the record is no JSON, and where it has another
 # shape than the script writes; then no line is printed for a ruleset
-# without a committed file either. Every other line is as ever, each thing
-# keeps its one line in the base state's order, the closing line is last
-# with its tally, the result is 2, and no run ends in a traceback.
+# without a committed file either. The line of a ruleset's bypass list goes
+# with the ruleset's own: that list is read by the id the record names, so
+# where the ruleset's line is not read its bypass list's line is not read
+# either and carries the same reason (case 81). Every other line is as ever,
+# each thing keeps its one line in the base state's order, the closing line
+# is last with its tally, the result is 2, and no run ends in a traceback.
 # The script's lines that start with `::warning::` (it prints one before it
 # waits out a rate limit of its own) are written to the command's standard
 # error as they come, while the script still runs; its other lines, on
@@ -2636,8 +2692,9 @@ governed() { # [jq filter | -]: the base state again, and the run that follows i
   [ "${1:-.}" = - ] || jq "${1:-.}" "$SB/governance.json" > "$GOVERNED/record" || die "case 41: the record could not be laid out"
   CMD="$GOVERNED/preflight.sh"
 }
-expect_no_record() { # run: reporting and both committed rulesets are not read because no record can be read; every other line and the run's end as expect_these_unread holds them
-  expect_these_unread "$1" "private vulnerability reporting" "$NO_RECORD" "ruleset main_sec" "$NO_RECORD" "ruleset status-data-writer" "$NO_RECORD"
+expect_no_record() { # run: reporting and both committed rulesets, each with its bypass list, are not read because no record can be read; every other line and the run's end as expect_these_unread holds them
+  expect_these_unread "$1" "private vulnerability reporting" "$NO_RECORD" "ruleset main_sec" "$NO_RECORD" "bypass list of ruleset main_sec" "$NO_RECORD" \
+    "ruleset status-data-writer" "$NO_RECORD" "bypass list of ruleset status-data-writer" "$NO_RECORD"
 }
 begin "41 the governance script gives no usable answer"
 run
@@ -2647,12 +2704,13 @@ RUN="the script's reads of reporting and of the list fail"
 answer "$REPORTING" anon 500 '{"message": "Server Error"}'
 answer "$RULESETS" anon 500 '{"message": "Server Error"}'
 run
-expect_these_unread "$RUN" "private vulnerability reporting" "$BY_SCRIPT" "ruleset main_sec" "$BY_SCRIPT" "ruleset status-data-writer" "$BY_SCRIPT"
+expect_these_unread "$RUN" "private vulnerability reporting" "$BY_SCRIPT" "ruleset main_sec" "$BY_SCRIPT" "bypass list of ruleset main_sec" "$BY_SCRIPT" \
+  "ruleset status-data-writer" "$BY_SCRIPT" "bypass list of ruleset status-data-writer" "$BY_SCRIPT"
 base
 RUN="the script's read of one ruleset's detail fails"
 answer "$MAIN_SEC_DETAIL" anon 500 '{"message": "Server Error"}'
 run
-expect_these_unread "$RUN" "ruleset main_sec" "$BY_SCRIPT"
+expect_these_unread "$RUN" "ruleset main_sec" "$BY_SCRIPT" "bypass list of ruleset main_sec" "$BY_SCRIPT"
 governed
 run
 [ "$OUT" = "$BASE_OUT" ] && [ "$RC" -eq 0 ] \
@@ -2661,7 +2719,7 @@ run
 RUN="a record with no entry for one committed file"
 governed '.rulesets |= map(select(.name != "status-data-writer"))'
 run
-expect_these_unread "$RUN" "ruleset status-data-writer" "$BY_SCRIPT"
+expect_these_unread "$RUN" "ruleset status-data-writer" "$BY_SCRIPT" "bypass list of ruleset status-data-writer" "$BY_SCRIPT"
 RUN="the script ends without a record"
 governed -
 echo 1 > "$GOVERNED/ends"
@@ -2744,19 +2802,26 @@ expect_rc "$RUN: result 0" 0
 # no approving review, the difference of case 20, in the file the script
 # compares. It does not come through: both lines stay not read, with this
 # reason, and the result stays 2.
+# Each of these files has the line of its bypass list directly after its own
+# (case 81). The record names one live ruleset for the name and does not say
+# which file it speaks of, so that line is not read either and carries the
+# reason of the file's own line; no line calls the bypass list ok or
+# missing. A further file is two lines more, its own and its bypass list's.
 SAME_NAME="the same name, and the governance check compares one file for each name"
-expect_same_name() { # run name further: what every run of case 55 holds beside its own lines: no line calls that ruleset ok or missing; every line of the base run ($BASE_OUT) but that ruleset's stands in the output, once; the output has the base run's lines ($BASE_LINES) and one more for each further file; and the run went on to its end with the result 2
+expect_same_name() { # run name further: what every run of case 55 holds beside its own lines: no line calls that ruleset or its bypass list ok or missing; every line of the base run ($BASE_OUT) but that ruleset's two stands in the output, once; the output has the base run's lines ($BASE_LINES) and two more for each further file; and the run went on to its end with the result 2
   local run=$1 lost="" line
   expect_no_line "$run: no line calls that ruleset ok" "ruleset $2" ok
   expect_no_line "$run: no line calls it missing" "ruleset $2" missing
+  expect_no_line "$run: no line calls its bypass list ok" "bypass list of ruleset $2" ok
+  expect_no_line "$run: no line calls its bypass list missing" "bypass list of ruleset $2" missing
   while IFS= read -r line; do
-    [ "$(things_of <<<"$line")" != "ruleset $2" ] || continue
+    case "$(things_of <<<"$line")" in "ruleset $2"|"bypass list of ruleset $2") continue ;; esac
     [ "$(grep -cxF -- "$line" <<<"$OUT")" -eq 1 ] || lost+="$line"$'\n'
   done < <(grep -v '^preflight: ' <<<"$BASE_OUT")
   [ -z "$lost" ] && pass "$CASE: $run: every other line as in the base state" \
     || fail "$CASE: $run: every other line as in the base state" "wanted each of these lines, once:" "${lost%$'\n'}" "standard output:" "${OUT:-(nothing)}" "standard error:" "${ERR:-(nothing)}"
-  [ "$(wc -l < "$SB/stdout")" -eq $(( BASE_LINES + $3 )) ] && pass "$CASE: $run: as many lines as the base state and one more for each further file" \
-    || fail "$CASE: $run: as many lines as the base state and one more for each further file" "wanted $BASE_LINES line(s) and $3 more, found $(wc -l < "$SB/stdout"):" "${OUT:-(nothing)}"
+  [ "$(wc -l < "$SB/stdout")" -eq $(( BASE_LINES + 2 * $3 )) ] && pass "$CASE: $run: as many lines as the base state and two more for each further file" \
+    || fail "$CASE: $run: as many lines as the base state and two more for each further file" "wanted $BASE_LINES line(s) and $(( 2 * $3 )) more, found $(wc -l < "$SB/stdout"):" "${OUT:-(nothing)}"
   expect_went_on "$run" 2
 }
 begin "55 two committed files with one ruleset name"
@@ -2771,9 +2836,13 @@ jq --indent 1 '(.rules[] | select(.type == "pull_request")).parameters.required_
 run
 expect_line "$RUN: the file nobody compared is not read and names the other file" "$BRANCH_RULES"
 expect_line "$RUN: the file that was compared is not read either and names the first" "$MAIN_SEC_TWICE"
+BRANCH_RULES_BYPASS="not read  bypass list of ruleset main_sec (.github/rulesets/branch-rules.json; Req 9.8, register row M15): .github/rulesets/main_sec.json holds $SAME_NAME"
+MAIN_SEC_TWICE_BYPASS="not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8, register row M15): .github/rulesets/branch-rules.json holds $SAME_NAME"
 expect_after "$RUN: the first of the two lines stands directly after the reporting line" "$REPORTING_LINE" "$BRANCH_RULES"
-expect_after "$RUN: the other follows directly, in the order of the file names" "$BRANCH_RULES" "$MAIN_SEC_TWICE"
-expect_after "$RUN: the next ruleset's line, still ok, follows directly" "$MAIN_SEC_TWICE" "$WRITER_LINE"
+expect_after "$RUN: its bypass list follows directly, not read for the reason of the file's own line" "$BRANCH_RULES" "$BRANCH_RULES_BYPASS"
+expect_after "$RUN: the other file's line follows directly, in the order of the file names" "$BRANCH_RULES_BYPASS" "$MAIN_SEC_TWICE"
+expect_after "$RUN: its bypass list follows directly, not read for the reason of that file's own line" "$MAIN_SEC_TWICE" "$MAIN_SEC_TWICE_BYPASS"
+expect_after "$RUN: the next ruleset's line, still ok, follows directly" "$MAIN_SEC_TWICE_BYPASS" "$WRITER_LINE"
 expect_same_name "$RUN" main_sec 1
 base
 RUN="three files with one name"
@@ -2786,9 +2855,11 @@ run
 expect_line "$RUN: the first file's line names the two others, joined with and" "$OLD_WRITER"
 expect_line "$RUN: the second file's line names the two others" "$SPARE_WRITER"
 expect_line "$RUN: the third file's line names the two others" "$WRITER_THRICE"
-expect_after "$RUN: the first of the three lines stands directly after the ruleset before them" "$MAIN_SEC_LINE" "$OLD_WRITER"
-expect_after "$RUN: the second follows directly, in the order of the file names" "$OLD_WRITER" "$SPARE_WRITER"
-expect_after "$RUN: the third follows directly" "$SPARE_WRITER" "$WRITER_THRICE"
+OLD_WRITER_BYPASS="not read  bypass list of ruleset status-data-writer (.github/rulesets/old-writer.json; Req 9.8, register row M15): .github/rulesets/spare-writer.json and .github/rulesets/status-data-writer.json hold $SAME_NAME"
+SPARE_WRITER_BYPASS="not read  bypass list of ruleset status-data-writer (.github/rulesets/spare-writer.json; Req 9.8, register row M15): .github/rulesets/old-writer.json and .github/rulesets/status-data-writer.json hold $SAME_NAME"
+expect_after "$RUN: the first of the three lines stands directly after the bypass list of the ruleset before them" "$MAIN_SEC_BYPASS_LINE" "$OLD_WRITER"
+expect_after "$RUN: the second follows the first one's bypass list directly, in the order of the file names" "$OLD_WRITER_BYPASS" "$SPARE_WRITER"
+expect_after "$RUN: the third follows the second one's bypass list directly" "$SPARE_WRITER_BYPASS" "$WRITER_THRICE"
 expect_line "$RUN: the deploy keys line names that ruleset once" "$KEYS_LINE"
 expect_same_name "$RUN" status-data-writer 2
 base
@@ -3155,30 +3226,36 @@ CMD=$PREFLIGHT
 # is absent or empty it is that of GITHUB_TOKEN, and an empty one counts as
 # none. Each run is compared with a run of this case's own: the base state
 # with the token as GH_TOKEN alone, or the run with neither name.
-#   Run 1, GH_TOKEN absent and GITHUB_TOKEN the token: each of the five
+#   Run 1, GH_TOKEN absent and GITHUB_TOKEN the token: each of the seven
 #   reads that need a token goes out once with it, and the output is the
-#   base state's, result 0.
+#   base state's, result 0. Five of them go to a path nothing else reads;
+#   the other two are the reads of a ruleset's detail for its bypass list
+#   (case 81), a path the governance script reads once more, without a token.
 #   Run 2, GH_TOKEN empty and GITHUB_TOKEN the token: the same.
-#   Run 3, both set and different: GH_TOKEN wins. The five reads carry the
+#   Run 3, both set and different: GH_TOKEN wins. The seven reads carry the
 #   suite's token. A request with the other one would stand in the log as
 #   `auth=other`, and there is none. The other token is made up as the
 #   suite's is, and its text is in no output.
 #   Run 4, neither name: no token. Case 36 holds that run in full; here its
 #   first line is held with its reason, and its output is kept.
-#   Run 5, both names set and empty: the output of run 4, none of the five
+#   Run 5, both names set and empty: the output of run 4, none of the seven
 #   reads sent, no Authorization header on any request, result 2.
 # The suite's token is in no output of any run: `run` holds that. The
 # scripts the command runs get neither name, whichever holds the token:
 # that is case 54's.
 OTHER_TOKEN="tok-preflight-other-1111" # made up; it stands in GITHUB_TOKEN where GH_TOKEN must win
 TOKEN_READS=("$SECRETS?per_page=100" "$STATUS_SECRETS?per_page=100" "repos/acme/cat/keys?per_page=100" "$PAGES" "$ALERTS")
-expect_token_reads() { # label: each of the five reads that need a token went out once in the last run, as written and with the suite's token, and its path was read in no other way
+BYPASS_READS=("$MAIN_SEC_DETAIL" "$WRITER_DETAIL") # each ruleset's detail, read with the token for its bypass list
+expect_token_reads() { # label: each of the seven reads that need a token went out once in the last run, as written and with the suite's token; the path of each of the five was read in no other way, that of a ruleset's detail once more, without a token, which is the governance script's read
   local read off=""
   for read in "${TOKEN_READS[@]}"; do
     [ "$(grep -cxF -- "GET /$read auth=present" "$LOG")" -eq 1 ] && [ "$(reads "$read")" -eq 1 ] || off="$off /$read"
   done
+  for read in "${BYPASS_READS[@]}"; do
+    [ "$(grep -cxF -- "GET /$read auth=present" "$LOG")" -eq 1 ] && [ "$(grep -cxF -- "GET /$read auth=none" "$LOG")" -eq 1 ] && [ "$(reads "$read")" -eq 2 ] || off="$off /$read"
+  done
   [ -z "$off" ] && pass "$CASE: $1" \
-    || fail "$CASE: $1" "wanted one request with the token to each of the five; not so for:$off" "all requests of the run:" "$(logged)"
+    || fail "$CASE: $1" "wanted one request with the token to each of the seven, and to a ruleset's detail one more without; not so for:$off" "all requests of the run:" "$(logged)"
 }
 expect_output_of() { # label output result: standard output is that one, of an earlier run of this case, and the result is that one
   [ "$OUT" = "$2" ] && [ "$RC" -eq "$3" ] && pass "$CASE: $1" \
@@ -3188,13 +3265,13 @@ begin "46 GITHUB_TOKEN where GH_TOKEN gives no token"
 run
 BASE_OUT=$OUT
 run env -u GH_TOKEN GITHUB_TOKEN="$TOKEN"
-expect_token_reads "GH_TOKEN absent, GITHUB_TOKEN set: the five token reads go out with that token"
+expect_token_reads "GH_TOKEN absent, GITHUB_TOKEN set: the seven token reads go out with that token"
 expect_output_of "GH_TOKEN absent, GITHUB_TOKEN set: the base state's output, result 0" "$BASE_OUT" 0
 run GH_TOKEN= GITHUB_TOKEN="$TOKEN"
-expect_token_reads "GH_TOKEN empty, GITHUB_TOKEN set: the five token reads go out with that token"
+expect_token_reads "GH_TOKEN empty, GITHUB_TOKEN set: the seven token reads go out with that token"
 expect_output_of "GH_TOKEN empty, GITHUB_TOKEN set: the base state's output, result 0" "$BASE_OUT" 0
 run GITHUB_TOKEN="$OTHER_TOKEN"
-expect_token_reads "both set and different: the five token reads go out with the token of GH_TOKEN"
+expect_token_reads "both set and different: the seven token reads go out with the token of GH_TOKEN"
 OTHERS=$(grep -E ' auth=other( |$)' "$LOG")
 [ -z "$OTHERS" ] && pass "$CASE: both set and different: no request carries the token of GITHUB_TOKEN" \
   || fail "$CASE: both set and different: no request carries the token of GITHUB_TOKEN" "these carried an Authorization header that is not the token of GH_TOKEN:" "$OTHERS"
@@ -3209,8 +3286,9 @@ run GH_TOKEN= GITHUB_TOKEN=
 expect_output_of "both empty: the output of the run with neither name, result 2" "$NONE_OUT" 2
 SENT=""
 for READ in "${TOKEN_READS[@]}"; do [ "$(reads "$READ")" -eq 0 ] || SENT="$SENT /${READ%%\?*}"; done
-[ -z "$SENT" ] && pass "$CASE: both empty: none of the five token reads is sent" \
-  || fail "$CASE: both empty: none of the five token reads is sent" "sent:$SENT" "all requests of the run:" "$(logged)"
+for READ in "${BYPASS_READS[@]}"; do [ "$(grep -cxF -- "GET /$READ auth=none" "$LOG")" -eq 1 ] && [ "$(reads "$READ")" -eq 1 ] || SENT="$SENT /$READ"; done # the governance script's one read alone
+[ -z "$SENT" ] && pass "$CASE: both empty: none of the seven token reads is sent" \
+  || fail "$CASE: both empty: none of the seven token reads is sent" "sent, or a ruleset's detail not read once without a token and no more:$SENT" "all requests of the run:" "$(logged)"
 expect_no_auth "both empty: no request of the run carries an Authorization header"
 
 # 47: no root argument. With the name alone the command reads the
@@ -4261,7 +4339,9 @@ expect_went_on "$RUN" 1
 #   that of status-data on file under the other environment's path, its one
 #   entry under that name. And the committed main_sec.json lets a deploy key
 #   through too, with the bypass actor of status-data-writer.json; the
-#   governance script compares no bypass actors, so its line stays ok.
+#   governance script compares no bypass actors, so its line stays ok, and
+#   GitHub's answer with the token gets that actor as the file does, so the
+#   bypass list is still held as committed (case 81).
 #   Wanted: a line for each environment's secret, each list of names read
 #   once with the token; the deploy keys line names both rulesets, joined
 #   with a comma and a space in the order of their files; one line more than
@@ -4278,6 +4358,7 @@ jq --indent 1 --arg path "$PAGES_SECRETS" '.path = $path | .body.secrets[0].name
   || die "case 72: the answer for the secrets of github-pages could not be laid out"
 jq --indent 1 '.bypass_actors += [{"actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always"}]' "$SB/base/root/.github/rulesets/main_sec.json" > "$ROOT/.github/rulesets/main_sec.json" \
   || die "case 72: the committed ruleset main_sec could not be changed to let a deploy key through"
+edit_answer "$MAIN_SEC_DETAIL" token '.bypass_actors += [{"actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always"}]'
 run
 expect_line "$RUN: the first environment's secret has its line" "$PAGES_SECRET_LINE"
 expect_line "$RUN: the second environment's secret has its line" "$STATUS_SECRET_LINE"
@@ -4354,6 +4435,8 @@ expect_went_on "$RUN" 1
 #   Wanted: the two lines of case 55's first run, word for word; the lines
 #   of status-data-writer and of reporting with the reason of case 41; no
 #   line that calls the ruleset ok or missing; the run goes on, result 2.
+#   The bypass list of the first file keeps that file's reason too, on the
+#   line between the two (cases 55 and 81).
 begin "77 two files with one ruleset name where no record can be read"
 [ -x "$GOVERNED/preflight.sh" ] && [ -f "$GOVERNED/check-governance.sh" ] || die "case 77: the copy of case 41 beside its stand-in check-governance.sh is not there"
 RUN="the script ends without a record"
@@ -4364,7 +4447,8 @@ jq --indent 1 '(.rules[] | select(.type == "pull_request")).parameters.required_
 run
 expect_line "$RUN: the first file's line keeps its reason and names the other file" "$BRANCH_RULES"
 expect_line "$RUN: so does the line of the file whose name it shares" "$MAIN_SEC_TWICE"
-expect_after "$RUN: the two lines stand together, in the order of the file names" "$BRANCH_RULES" "$MAIN_SEC_TWICE"
+expect_after "$RUN: the first file's bypass list follows its line directly and keeps that reason" "$BRANCH_RULES" "$BRANCH_RULES_BYPASS"
+expect_after "$RUN: the other file's line follows directly, in the order of the file names" "$BRANCH_RULES_BYPASS" "$MAIN_SEC_TWICE"
 expect_line "$RUN: the ruleset whose name no other file holds is not read because no record can be read" "not read  ruleset status-data-writer (.github/rulesets/status-data-writer.json; Req 9.8, register row M15): $NO_RECORD"
 expect_line "$RUN: reporting is not read for that reason too" "not read  private vulnerability reporting (Req 9.2, register row M15): $NO_RECORD"
 expect_no_line "$RUN: no line calls the ruleset ok" "ruleset main_sec" ok
@@ -4577,6 +4661,114 @@ else
     || pass "$CASE: the listener that speaks TLS has ended with the case"
   trap 'kill "$SERVER" 2>/dev/null; rm -rf "$SB"' EXIT
 fi
+
+# 81: the bypass list of each committed ruleset. A ruleset holds a list of
+# who may push past it, `bypass_actors`. The daily rescan pushes its status
+# data with a deploy key, and that push passes only because the ruleset
+# status-data-writer lets a deploy key through. The governance script does
+# not compare that list: GitHub shows it to no reader without a token. So
+# the command reads each committed ruleset once more, with the token, and
+# prints one more line for it, directly after the ruleset's own (one line,
+# wrapped here):
+#   ok        bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): GitHub holds it as committed
+# The thing is `bypass list of ruleset <name>`, and what needs it is what the
+# ruleset's own line names. The read is `repos/<repo>/rulesets/<id>`, awaited
+# 200, by the id the governance script's record names for that ruleset and
+# never by an id the committed file may hold: in a copy of a repository the
+# files still hold the ids of the original. This case holds the lists that
+# GitHub holds as committed. That the closing line counts these lines is
+# case 34's, that they are not read without a token case 36's, and that a
+# ruleset which is not read has a bypass list that is not read for the same
+# reason cases 41, 55 and 77's.
+#   Footing: the stand-in answers each ruleset's detail to a reader with the
+#   token with a bypass list, the one the committed file holds, and to a
+#   reader without one with none at all. Both answers are measured ones.
+#   Run 1, the base state: both lines, ok, each directly after its ruleset's
+#   own line; each detail read once with the token and once without, which
+#   is the governance script's read; GitHub's list of rulesets still read
+#   once, without a token, so the ids are the record's; result 0.
+#   Run 2, GitHub holds main_sec under another id than its committed file
+#   names (made up: 40716271, in GitHub's list and as the path of both
+#   answers for its detail): the line is ok, the read with the token goes to
+#   that id, and no request goes to the id the file names.
+#   Run 3, a third ruleset as this repository has one, status-data, whose
+#   bypass list is empty in its file and at GitHub: committed here, listed by
+#   GitHub, and answered with the token as measured. Its two lines are ok
+#   and stand after the others, in the order of the file names: an empty
+#   list is a list that was read, and GitHub holds it as committed.
+begin "81 the bypass list of each committed ruleset"
+GOT=""
+for NAME in main_sec status-data-writer; do
+  DETAIL=$(jq -r '.path' "$DATA/ruleset-$NAME.anon.json")
+  GOT+="$NAME: without a token $(probe "$API/$DETAIL") $(jq -c 'has("bypass_actors")' "$SB/probe" 2>&1),"
+  GOT+=" with it $(probe "${BEARER[@]}" "$API/$DETAIL") $(jq -c '[.bypass_actors[] | [.actor_type, .actor_id, .bypass_mode]] | sort' "$SB/probe" 2>&1),"
+  GOT+=" committed $(jq -c '[.bypass_actors[] | [.actor_type, .actor_id, .bypass_mode]] | sort' "$ROOT/.github/rulesets/$NAME.json" 2>&1)"$'\n'
+done
+WANT='main_sec: without a token 200 false, with it 200 [["RepositoryRole",5,"always"]], committed [["RepositoryRole",5,"always"]]
+status-data-writer: without a token 200 false, with it 200 [["DeployKey",null,"always"]], committed [["DeployKey",null,"always"]]
+'
+[ "$GOT" = "$WANT" ] && pass "$CASE: footing: the stand-in answers each ruleset's detail with the token with the bypass list its committed file holds, and without a token with none" \
+  || fail "$CASE: footing: the stand-in answers each ruleset's detail with the token with the bypass list its committed file holds, and without a token with none" "wanted:" "$WANT" "got:" "$GOT"
+RUN="the base state"
+run
+expect_line "$RUN: the first ruleset's bypass list is ok, GitHub holds it as committed" "$MAIN_SEC_BYPASS_LINE"
+expect_line "$RUN: the second ruleset's bypass list is ok" "$WRITER_BYPASS_LINE"
+expect_after "$RUN: the first one's line stands directly after that ruleset's own line" "$MAIN_SEC_LINE" "$MAIN_SEC_BYPASS_LINE"
+expect_after "$RUN: the second one's line stands directly after that ruleset's own line" "$WRITER_LINE" "$WRITER_BYPASS_LINE"
+expect_bypass_read "$RUN: the first ruleset's detail read once with the token, and once without by the governance script" "$MAIN_SEC_DETAIL"
+expect_bypass_read "$RUN: the second ruleset's detail read once with the token, and once without" "$WRITER_DETAIL"
+expect_read "$RUN: GitHub's list of rulesets still read once, without a token: the ids are the record's" "$RULESETS" none
+expect_went_on "$RUN" 0
+base
+RUN="GitHub holds a ruleset under another id than its committed file names"
+OTHER_ID=40716271; OTHER_DETAIL="$RULESETS/$OTHER_ID"
+jq -e '.id == 20716271' "$ROOT/.github/rulesets/main_sec.json" >/dev/null && [ "$MAIN_SEC_DETAIL" = "$RULESETS/20716271" ] \
+  || die "case 81: the committed main_sec.json and GitHub's answer on file no longer share the id 20716271"
+for CRED in anon token; do
+  edit_answer "$RULESETS" "$CRED" "map(if .name == \"main_sec\" then .id = $OTHER_ID else . end)"
+done
+renamed "$MAIN_SEC_DETAIL" "$OTHER_DETAIL"
+for CRED in anon token; do
+  edit_answer "$OTHER_DETAIL" "$CRED" ".id = $OTHER_ID"
+done
+run
+expect_line "$RUN: the ruleset's own line is ok, read by the governance script under GitHub's id" "$MAIN_SEC_LINE"
+expect_after "$RUN: its bypass list is ok, directly after it" "$MAIN_SEC_LINE" "$MAIN_SEC_BYPASS_LINE"
+expect_bypass_read "$RUN: the detail read once with the token under the id GitHub's list names, and once without" "$OTHER_DETAIL"
+expect_no_read "$RUN: no request to the id the committed file names" "$MAIN_SEC_DETAIL"
+expect_went_on "$RUN" 0
+base
+RUN="a third ruleset whose bypass list is empty, in its file and at GitHub"
+THIRD_DETAIL=$(jq -r '.path' "$DATA/ruleset-status-data.token.third.json"); THIRD_ID=${THIRD_DETAIL##*/}
+THIRD_LINE="ok        ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): GitHub holds it as committed"
+THIRD_BYPASS_LINE="ok        bypass list of ruleset status-data (.github/rulesets/status-data.json; Req 9.8, register row M15): GitHub holds it as committed"
+cat > "$ROOT/.github/rulesets/status-data.json" <<'JSON'
+{
+ "name": "status-data",
+ "target": "branch",
+ "enforcement": "active",
+ "conditions": {"ref_name": {"include": ["refs/heads/status-data"], "exclude": []}},
+ "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
+ "bypass_actors": []
+}
+JSON
+variant ruleset-status-data.token.third
+answer "$THIRD_DETAIL" anon 200 "$(jq -c '.body | del(.bypass_actors, .current_user_can_bypass)' "$DATA/ruleset-status-data.token.third.json")"
+for CRED in anon token; do
+  edit_answer "$RULESETS" "$CRED" ". + [$(another_ruleset status-data "$THIRD_ID")]"
+done
+jq -e '.status == 200 and .body.bypass_actors == []' "$SB/github/$(key "$THIRD_DETAIL").token.json" >/dev/null \
+  && jq -e '.status == 200 and (.body | has("bypass_actors") | not)' "$SB/github/$(key "$THIRD_DETAIL").anon.json" >/dev/null \
+  || die "case 81: the third ruleset's detail is not laid out with an empty bypass list for a reader with the token and none for one without"
+run
+expect_after "$RUN: its own line, ok, stands after the two lines of the ruleset before it, in the order of the file names" "$WRITER_BYPASS_LINE" "$THIRD_LINE"
+expect_after "$RUN: its bypass list is ok, directly after it: an empty list was read, and GitHub holds it as committed" "$THIRD_LINE" "$THIRD_BYPASS_LINE"
+expect_after "$RUN: public follows directly" "$THIRD_BYPASS_LINE" "$PUBLIC_LINE"
+expect_bypass_read "$RUN: its detail read once with the token, and once without by the governance script" "$THIRD_DETAIL"
+expect_line "$RUN: the first ruleset's bypass list is ok as before" "$MAIN_SEC_BYPASS_LINE"
+expect_line "$RUN: the second ruleset's bypass list is ok as before" "$WRITER_BYPASS_LINE"
+expect_went_on "$RUN" 0
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all preflight tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi

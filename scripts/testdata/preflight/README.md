@@ -12,7 +12,8 @@ its copy and never a file here.
 - A file with a third word in its name, `<read>.<anon|token>.<variant>.json`,
   is not loaded into the base state. A case puts it in the place of the base
   answer to that read with the suite's `variant`. The four files named
-  `<read>.token.refused.json` are such answers.
+  `<read>.token.refused.json` are such answers, and so is
+  `ruleset-status-data.token.third.json`.
 
 The answers have two sources, and no third.
 
@@ -58,11 +59,47 @@ personal access token" with the documentation address of their read and
 of a permission, not a spent rate limit. They are the state measured against
 the real repository, all four at once, and no part of the base state.
 
-A ruleset's detail carries no `bypass_actors`, as measured: GitHub withholds
-it from a read without a token. The two rulesets the suite commits in its
-sandbox are this repository's own files of these names, the source renamed;
-their `conditions` and `rules` equal the two details here, which is what the
-base state says: GitHub holds them as committed.
+A ruleset's detail without a token carries no `bypass_actors`, as measured:
+GitHub withholds it from a read without a token. The two rulesets the suite
+commits in its sandbox are this repository's own files of these names, the
+source renamed; their `conditions` and `rules` equal the two details here,
+which is what the base state says: GitHub holds them as committed.
+
+### Measured on 2026-12-30 by the orchestrator, with the token
+
+The detail of each of this repository's three rulesets, read once more, this
+time with a token (2026-12-30T09:17:44Z). GitHub answered each with 200.
+Renamed as above, and:
+
+- of the headers one is kept, `x-accepted-github-permissions`
+  (`metadata=read; rulesets=read`). Every other is left out; one of them
+  names when the token ends.
+- the body is whole but for `node_id`.
+
+| File | Path under `repos/acme/cat` | Status | `bypass_actors` as measured |
+| --- | --- | --- | --- |
+| `ruleset-main_sec.token.json` | `rulesets/20716271` | 200 | one entry: `RepositoryRole`, `actor_id` 5, `always` |
+| `ruleset-status-data-writer.token.json` | `rulesets/30314617` | 200 | one entry: `DeployKey`, `actor_id` null, `always` |
+| `ruleset-status-data.token.third.json` | `rulesets/30314586` | 200 | none: an empty list |
+
+What an answer with the token holds that the one without does not:
+`bypass_actors` and `current_user_can_bypass`. Its `created_at` and
+`updated_at` are written with an offset (`-08:00`, `-07:00`) where the answer
+without a token writes them in UTC (`Z`). For `status-data-writer` nothing
+else differs between the two answers on file.
+
+The first two are part of the base state. Their bypass lists are those of
+the two files the sandbox commits, which is what the base state says of
+them: GitHub holds each as committed. The third is a variant, since the
+sandbox commits two rulesets; run 3 of case 81 of the suite loads it.
+
+`main_sec` was changed at GitHub between the two measurements (its
+`updated_at` is of 2026-12-29): the answer with the token holds one required
+check more, `one image gate`, and `dismiss_stale_reviews_on_push` true. The
+answer without a token on file and the sandbox's committed file hold the
+rules of 2026-12-28, and those two are what is compared, by the governance
+script, which reads without a token. From the answer with the token the
+bypass list alone is taken, so the two sets of rules never meet.
 
 ## Source 2: GitHub's published description of its API, version 1.1.4
 
@@ -85,10 +122,25 @@ only header is the content type the description names.
   answers of GitHub on file: 404 `Not Found` for a path with no answer here,
   405 for any method other than GET, 401 `Bad credentials` for an
   `Authorization` header that is not the suite's token.
-- A ruleset's detail with a token: none was measured and no read asks for
-  one.
-- The measured detail of the third ruleset, `status-data`: the sandbox
-  commits two rulesets.
+- The third ruleset, `status-data`, as a reader without a token sees it:
+  its detail was measured on 2026-12-28 and not kept, and its entry was cut
+  from GitHub's list of rulesets on file, since the sandbox commits two
+  rulesets. Run 3 of case 81 of the suite commits that ruleset too, this
+  repository's own `status-data.json`, and puts both together: the detail
+  from the measured answer with the token
+  (`ruleset-status-data.token.third.json`) less `bypass_actors` and
+  `current_user_can_bypass`, its two timestamps left as that answer writes
+  them; the list's entry as case 22 makes one, the first entry on file
+  under that name and id.
+- A ruleset GitHub holds under another id than its committed file names:
+  none was measured, `main_sec.json` names the id GitHub holds it under. Run
+  2 of case 81 of the suite makes one up: the id 40716271, in GitHub's list
+  and as the path and the `id` of both answers on file for that detail.
+- A bypass list GitHub holds otherwise than measured: none was measured.
+  Case 16 of the suite takes the `DeployKey` entry out of the measured list
+  of `status-data-writer`, as it takes it out of the committed file; case 72
+  adds that entry to the measured list of `main_sec`, as it adds it to the
+  committed file. In both GitHub's list stays the committed one.
 - `repos/acme/cat/environments/github-pages/secrets`: the sandbox declares no
   secret for that environment, so no line needs the read.
 - A refusal of the page read: none was measured, the token `gh` uses may read
@@ -228,7 +280,8 @@ only header is the content type the description names.
   itself: that of `status-data` on file (`env-status-secrets.token.json`)
   under the path of `github-pages`, its one entry under that name. The
   deploy key that `main_sec.json` lets through in that case is the
-  sandbox's own change to its committed file; no answer is new for it.
+  sandbox's own change to its committed file, and to the measured bypass
+  list of that ruleset (see above); no other answer is new for it.
 - An alerts 404 that carries `x-accepted-github-permissions`: none was
   measured; the header is on file on the refusal of that read
   (`alerts.token.refused.json`, a 403) and on the page's 200. Case 74 of the

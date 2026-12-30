@@ -21,16 +21,17 @@
 # thing on standard output: the secrets of the repository first, then the
 # environments, each with its rules, then the secrets of the environments,
 # then the deploy keys, then private vulnerability reporting, then the
-# committed rulesets, then the live rulesets without a committed file, then
-# public, then issues, then the page's source, then Dependabot alerts, and
-# last the closing line. The state is padded to 8 characters and followed by
-# two spaces. Every control character in a line (all below U+0020, U+007F,
-# U+0085, U+2028 and U+2029) is printed as one space each, so no text from an
-# answer or from the policy file ends a line early and starts one of its own.
-# A lone surrogate, one half of a pair, which no output can hold, is printed
-# as one `?`. Every thing the command judges from an answer of GitHub or from
-# the governance script's record has exactly one line in every run that
-# reaches the closing line; the results say which runs do not.
+# committed rulesets, each with its bypass list, then the live rulesets
+# without a committed file, then public, then issues, then the page's source,
+# then Dependabot alerts, and last the closing line. The state is padded to 8
+# characters and followed by two spaces. Every control character in a line
+# (all below U+0020, U+007F, U+0085, U+2028 and U+2029) is printed as one
+# space each, so no text from an answer or from the policy file ends a line
+# early and starts one of its own. A lone surrogate, one half of a pair,
+# which no output can hold, is printed as one `?`. Every thing the command
+# judges from an answer of GitHub or from the governance script's record has
+# exactly one line in every run that reaches the closing line; the results
+# say which runs do not.
 #
 # Names. The name of a secret and the name of an environment are compared
 # without regard to case, as GitHub takes them: a secret declared `Dhi_Token`
@@ -184,8 +185,11 @@
 # The committed rulesets, one line each in the order of the file names, from
 # the same record: its `rulesets` entry of the `name` the file holds. The
 # line names the ruleset by that name and the file by its path under the
-# root. `ok` when the entry is `ok`, has a `live_id` and no difference.
-# `missing` when the entry is not `ok`, has a `live_id` and holds
+# root. It covers what the governance script compares, all of it read without
+# a token: the ruleset's name, target, enforcement, conditions and rules. Who
+# may push past the ruleset, its bypass list, it does not cover: that has the
+# line after it (below). `ok` when the entry is `ok`, has a `live_id` and no
+# difference. `missing` when the entry is not `ok`, has a `live_id` and holds
 # differences: the line counts them and names each as the record holds it,
 # `<path>: committed <value>, live <value>`, joined with `; ` in the record's
 # order, and ends with the place where a person edits the ruleset. A value
@@ -218,17 +222,61 @@
 #             register row M15): scripts/check-governance.sh could not read
 #             it without a token; run it for the cause
 #
+# The bypass list of each committed ruleset, one line directly after that
+# ruleset's own: who may push past the ruleset, its `bypass_actors`. The
+# governance script does not compare that list, since GitHub shows it to no
+# reader without a token; so a ruleset's own line can be `ok` while the live
+# ruleset lacks, say, the deploy key the committed one lets through. The
+# command therefore reads the ruleset once more, `rulesets/<id>` with the
+# token, by the id the record names for it, its entry's `live_id`, and never
+# by an id the committed file holds: in a copy of a repository the files
+# still hold the ids of the original. It is read wherever the record names
+# the one live ruleset of the name, so also where the ruleset's own line is
+# `missing` with differences. The line names the thing
+# `bypass list of ruleset <name>` and, as what needs it, what the ruleset's
+# own line names. Compared are the entries of the file's list and those of
+# GitHub's, each by its `actor_type`, a text, its `actor_id`, a whole number
+# or null, and its `bypass_mode`, a text, whatever the order of the entries;
+# no other key of an entry is compared. `ok` when both lists hold the same
+# entries, two empty lists too: a list that is there and empty was read. In
+# every other state the line is `not read`, with its reason and no place,
+# never `ok` and never `missing`: no token is given, and the read is not
+# sent; the read gives no awaited answer, or an answer without such a list
+# (see `not read`); the file has no `bypass_actors`, so it holds no list to
+# compare, or an entry of its list lacks one of the three or holds it as
+# another kind, said as a file that has not the awaited shape, and in both no
+# read is sent; GitHub holds another list than the committed one; the
+# ruleset's own line is `not read`, and the bypass list's line carries that
+# line's reason; GitHub holds none or several active rulesets of the name.
+# For the last two no read is sent (each is one line, wrapped here):
+#
+#   ok        bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): GitHub holds it as committed
+#   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): no token given (GH_TOKEN or
+#             GITHUB_TOKEN) and GitHub asks for one here
+#   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): GitHub holds another list than the
+#             committed one
+#   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): GitHub holds none or several active
+#             rulesets of this name, so no bypass list was read
+#   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): scripts/check-governance.sh could not
+#             read it without a token; run it for the cause
+#
 # Committed files that hold one `name`. The governance check keeps its
 # committed files by name, so of several files with one name it compares one,
 # and its record has one entry for them all, which does not say which file it
 # speaks of. So the line of each such file is `not read`, whatever the record
-# says of that name, never `ok` and never `missing`, and names the other
-# files of that name by their paths under the root, in the order of the file
-# names, joined with ` and `. This is a fact of the committed files, so it
-# stands for those files also where no record can be read. The gap is the
-# governance check's own, it compares one file for each name, and it is not
-# closed here: the command only says that it did not learn what GitHub holds
-# for these files (each is one line, wrapped here):
+# says of that name, never `ok` and never `missing`, and so is the line of
+# its bypass list, with the same reason and without a read; the reason names
+# the other files of that name by their paths under the root, in the order of
+# the file names, joined with ` and `. This is a fact of the committed files,
+# so it stands for those files also where no record can be read. The gap is
+# the governance check's own, it compares one file for each name, and it is
+# not closed here: the command only says that it did not learn what GitHub
+# holds for these files (each is one line, wrapped here):
 #
 #   not read  ruleset main_sec (.github/rulesets/branch-rules.json; Req 9.8,
 #             register row M15): .github/rulesets/main_sec.json holds the
@@ -241,8 +289,10 @@
 #
 # Then the live rulesets without a committed file, one `missing` line for
 # each entry of the record's `live_only`, in the record's order, with its
-# name and id and the two ways out. The governance script lists there what
-# is active and targets branches, nothing else (one line, wrapped here):
+# name and id and the two ways out. Such a ruleset has no line for a bypass
+# list: no file is committed to hold it against. The governance script lists
+# there what is active and targets branches, nothing else (one line, wrapped
+# here):
 #
 #   missing   ruleset old (live, id 19534405; Req 9.8, register row M15):
 #             .github/rulesets/ holds no file for it; commit its export or
@@ -251,17 +301,18 @@
 # No record that can be read. The whole record is judged before any of its
 # lines is printed. Where the script cannot be run or leaves no file, where
 # the file is no JSON, and where it has another shape than the script writes,
-# reporting and every committed ruleset are `not read` with a reason of their
-# own, a file whose name another holds too keeping the reason above, and no
-# line is printed for a live ruleset without a committed file. Another shape
-# is a part the command takes that is absent or of another kind:
-# `reporting.enabled` neither true, false nor null; `rulesets`, `live_only`
-# or an entry's `differences` no list; an entry of one of those lists no
-# object; a `name` or a difference's `path` no text; an `ok` neither true nor
-# false; a `live_id` neither a whole number nor null; the `id` of a
-# `live_only` entry no whole number. It is also the entry of a committed
-# file, one whose name is its alone, in none of the four states above, as one
-# that is `ok` without a `live_id` (one line, wrapped here):
+# reporting, every committed ruleset and its bypass list are `not read` with
+# a reason of their own, a file whose name another holds too keeping the
+# reason above, no read for a bypass list is sent, and no line is printed for
+# a live ruleset without a committed file. Another shape is a part the
+# command takes that is absent or of another kind: `reporting.enabled`
+# neither true, false nor null; `rulesets`, `live_only` or an entry's
+# `differences` no list; an entry of one of those lists no object; a `name`
+# or a difference's `path` no text; an `ok` neither true nor false; a
+# `live_id` neither a whole number nor null; the `id` of a `live_only` entry
+# no whole number. It is also the entry of a committed file, one whose name
+# is its alone, in none of the four states above, as one that is `ok` without
+# a `live_id` (one line, wrapped here):
 #
 #   not read  ruleset main_sec (.github/rulesets/main_sec.json; Req 9.8,
 #             register row M15): scripts/check-governance.sh left no record
@@ -585,7 +636,7 @@
 # lines, Python itself ends the run, with its `BrokenPipeError` message and
 # the result 120 (one line, wrapped here):
 #
-#   preflight: stopped by an error of its own (ValueError, line 201 of its
+#   preflight: stopped by an error of its own (ValueError, line 202 of its
 #   Python part); its text is withheld, since it could hold the token, and no
 #   line above is a verdict
 #
@@ -597,24 +648,26 @@
 # `environments/<name>/deployment-branch-policies?per_page=100`, for each
 # environment GitHub holds with a declared secret
 # `environments/<name>/secrets?per_page=100`, when a committed ruleset lets a
-# deploy key through `keys?per_page=100`, while `release.page` is true and
-# the repository has a page `pages`, and `vulnerability-alerts`. Of a list
-# the first 100 entries are read. An environment's name stands in its two
-# paths as GitHub holds it and percent-encoded, once: every character outside
-# letters, digits, `-`, `.`, `_` and `~` as its UTF-8 bytes in `%XX`. So
-# `status/data` is asked as `status%2Fdata`, and a space, a `?`, a `#` or a
-# `%` in a name stays part of the name; the lines print the name as declared.
-# Each read is a GET with `Accept: application/vnd.github+json`,
-# `X-GitHub-Api-Version: 2022-11-28` and
-# `User-Agent: dhc-pipeline preflight`. GitHub shows the names of secrets,
-# the repository's and an environment's, the deploy keys, the page and
-# whether Dependabot alerts are on to no reader without a token, so those
-# reads carry the token as `Authorization: Bearer <token>` and are not sent
-# without one. The token is that of GH_TOKEN; where that name is absent or
-# empty it is that of GITHUB_TOKEN, and where both are set GH_TOKEN wins and
-# the other's text goes on no request. The others it answers to anyone for a
-# public repository, so they carry none, whether or not the run has one. The
-# token is never printed. GitHub shows names and never values, so the command
+# deploy key through `keys?per_page=100`, for each committed ruleset the
+# governance script's record names one live ruleset for `rulesets/<id>`,
+# while `release.page` is true and the repository has a page `pages`, and
+# `vulnerability-alerts`. Of a list the first 100 entries are read. An
+# environment's name stands in its two paths as GitHub holds it and
+# percent-encoded, once: every character outside letters, digits, `-`, `.`,
+# `_` and `~` as its UTF-8 bytes in `%XX`. So `status/data` is asked as
+# `status%2Fdata`, and a space, a `?`, a `#` or a `%` in a name stays part of
+# the name; the lines print the name as declared. Each read is a GET with
+# `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`
+# and `User-Agent: dhc-pipeline preflight`. GitHub shows the names of
+# secrets, the repository's and an environment's, the deploy keys, a
+# ruleset's bypass list, the page and whether Dependabot alerts are on to no
+# reader without a token, so those reads carry the token as
+# `Authorization: Bearer <token>` and are not sent without one. The token is
+# that of GH_TOKEN; where that name is absent or empty it is that of
+# GITHUB_TOKEN, and where both are set GH_TOKEN wins and the other's text
+# goes on no request. The others it answers to anyone for a public
+# repository, so they carry none, whether or not the run has one. The token
+# is never printed. GitHub shows names and never values, so the command
 # cannot say whether a credential works.
 #
 # What stands against the token reaching another address. No answer decides
@@ -674,7 +727,8 @@ import sys
 # before anything but `sys` is imported, and `sys` is part of the interpreter
 # itself: Python looks it up in no folder.
 sys.path[:] = [folder for folder in sys.path if folder != ""]
-import glob, http.client, json, os, re, subprocess, tempfile, time, traceback, urllib.parse, urllib.request
+import collections, functools, glob, http.client, json, os, re, subprocess, tempfile, time, traceback
+import urllib.parse, urllib.request
 
 def last_resort(kind, error, trace):
     """The one last resort of the whole Python part, for an error that is
@@ -1079,10 +1133,11 @@ def cannot_be_read(file, error):
 
 def ruleset_in(file):
     """What the command takes from a committed ruleset file: its path under
-    the root, its `name`, and whether it lets a deploy key through, which is
-    a bypass actor of `actor_type` `DeployKey`; `bypass_actors` may be absent.
-    A file that cannot be opened or read is Unread in the words for that,
-    and nothing is said of its shape, which nobody saw."""
+    the root, its `name`, whether it lets a deploy key through, which is a
+    bypass actor of `actor_type` `DeployKey`, and its `bypass_actors` as a
+    Part to hold GitHub's list against, None where the file has none: the
+    key may be absent. A file that cannot be opened or read is Unread in the
+    words for that, and nothing is said of its shape, which nobody saw."""
     path = os.path.relpath(file, root)
     try:
         with open(file) as f:
@@ -1093,7 +1148,7 @@ def ruleset_in(file):
     name = ruleset.field("name").of(str)
     actors = dict(ruleset.items()).get("bypass_actors")
     return path, name, actors is not None and "DeployKey" in [actor.field("actor_type").of(str)
-                                                              for actor in actors.entries()]
+                                                              for actor in actors.entries()], actors
 
 # Whether the command can start, judged before anything is sent and before
 # check-governance.sh is started, in this order: the arguments, the name, the
@@ -1274,7 +1329,7 @@ for environment, secrets in environment_secrets.items():
 
 # The deploy keys, only when a committed ruleset lets a deploy key through:
 # asked is exactly one key with write access.
-through = list(dict.fromkeys(name for _, name, key in committed if key))  # each name once
+through = list(dict.fromkeys(name for _, name, key, _ in committed if key))  # each name once
 if through:
     answer = get_with_token(f"repos/{repo}/keys?per_page=100")
     writing, unread = taken(lambda: [key for key in answer.entries() if not key.field("read_only").of(bool)])
@@ -1292,7 +1347,9 @@ if through:
 
 # What the record of check-governance.sh, the script beside this one, gives:
 # private vulnerability reporting, each committed ruleset and each live
-# ruleset without a committed file. The script is run once.
+# ruleset without a committed file. The script is run once. The record also
+# names the live ruleset to read a committed ruleset's bypass list from,
+# which the script does not compare: GitHub shows it only to a token.
 BY_SCRIPT = "scripts/check-governance.sh could not read it without a token; run it for the cause"
 NO_RECORD = "scripts/check-governance.sh left no record that can be read; run it for the cause"
 
@@ -1323,21 +1380,57 @@ def governance_record():
             return Part(unread=NO_RECORD)
 
 reporting = ("private vulnerability reporting", "Req 9.2, register row M15")
-# Each committed ruleset: its name, its thing, what needs it, and why it is
-# not read whatever the record says where other committed files hold its
-# name too: check-governance.sh keeps its committed files by name, so it
-# compares one file for each name, and its record does not say which.
+# Each committed ruleset: its name, its thing, what needs it, why it is not
+# read whatever the record says where other committed files hold its name
+# too, and the bypass list its file holds. check-governance.sh keeps its
+# committed files by name, so it compares one file for each name, and its
+# record does not say which.
 rulesets = []
-for path, name, _ in committed:
-    others = [other for other, twin, _ in committed if twin == name and other != path]
+for path, name, _, actors in committed:
+    others = [other for other, twin, *_ in committed if twin == name and other != path]
     shared = (f"{' and '.join(others)} hold{'' if len(others) > 1 else 's'} the same name, "
               "and the governance check compares one file for each name") if others else None
-    rulesets.append((name, f"ruleset {name}", f"{path}; Req 9.8, register row M15", shared))
+    rulesets.append((name, f"ruleset {name}", f"{path}; Req 9.8, register row M15", shared, actors))
+
+def bypass_entries(listed):
+    """The entries of a bypass list, counted, each as its `actor_type`, a
+    text, its `actor_id`, a whole number or null, and its `bypass_mode`, a
+    text. No other key of an entry is compared, and the order of the entries
+    says nothing."""
+    return collections.Counter((entry.field("actor_type").of(str), entry.field("actor_id").of(int, None),
+                                entry.field("bypass_mode").of(str)) for entry in listed.entries())
+
+def bypass_line(thing, needs, actors, live_id):
+    """The line of a committed ruleset's bypass list, as the arguments of
+    `line`: the list its file holds against the list GitHub holds for the
+    live ruleset of that id, which is the id the governance script's record
+    names and never one from the committed file. The read goes with the
+    token, once; GitHub answers the same path without one, as the governance
+    script reads it, with no bypass list. The file's list is taken first, so
+    nothing is read for a list that cannot be held against, as that of a
+    file without `bypass_actors`. It is `ok` only where both lists were taken
+    and are equal; whatever else is `not read` with its reason."""
+    if actors is None:
+        return "not read", thing, needs, "the committed file holds no bypass list (no bypass_actors), so none was read"
+    lists, unread = taken(lambda: (bypass_entries(actors), bypass_entries(
+        get_with_token(f"repos/{repo}/rulesets/{live_id}").field("bypass_actors"))))
+    if unread:
+        return "not read", thing, needs, unread
+    asked, held = lists
+    if asked == held:
+        return "ok", thing, needs, "GitHub holds it as committed"
+    return "not read", thing, needs, "GitHub holds another list than the committed one"
 
 def governed(record):
     """The lines the record gives, each as the arguments of `line`. The whole
     record is judged here, before any of its lines is printed; Unread where it
-    is not there or has not the shape the script writes."""
+    is not there or has not the shape the script writes. Directly after each
+    committed ruleset's line stands the line of its bypass list. Where the
+    record names the one live ruleset of that name, that line is still to be
+    read, a call of `bypass_line` made when the line is printed, so no read
+    goes out on a record that is then judged unreadable. Where it names
+    none, no read is sent and the line is `not read`: with the reason of the
+    ruleset's own line where that is not read."""
     lines = []
     enabled = record.field("reporting.enabled").of(bool, None)
     if enabled is True:
@@ -1349,35 +1442,42 @@ def governed(record):
         lines.append(("not read", *reporting, BY_SCRIPT))
     # Each committed ruleset: its entry in the record, by name.
     entries = {entry.field("name").of(str): entry for entry in record.field("rulesets").entries()}
-    for name, thing, needs, shared in rulesets:
+    for name, thing, needs, shared, actors in rulesets:
+        bypass = f"bypass list of {thing}"
         if shared:
-            lines.append(("not read", thing, needs, shared))
+            lines += [("not read", thing, needs, shared), ("not read", bypass, needs, shared)]
             continue
         if name not in entries:
             # The script could not read the list of rulesets.
-            lines.append(("not read", thing, needs, BY_SCRIPT))
+            lines += [("not read", thing, needs, BY_SCRIPT), ("not read", bypass, needs, BY_SCRIPT)]
             continue
         entry = entries[name]
         ok = entry.field("ok").of(bool)
-        found = entry.field("live_id").of(int, None) is not None
+        live_id = entry.field("live_id").of(int, None)
+        found = live_id is not None
+        to_read = functools.partial(bypass_line, bypass, needs, actors, live_id)
         differences = [(d.field("path").of(str), d.field("committed").value, d.field("live").value)
                        for d in entry.field("differences").entries()]
         if ok and found and not differences:
-            lines.append(("ok", thing, needs, "GitHub holds it as committed"))
+            lines += [("ok", thing, needs, "GitHub holds it as committed"), to_read]
         elif not ok and found and differences:
+            # The rules differ; the bypass list is read and judged all the same.
             count = len(differences)
             named = "; ".join(f"{path}: committed {worded(committed_value)}, live {worded(live_value)}"
                               for path, committed_value, live_value in differences)
-            lines.append(("missing", thing, needs,
-                          f"GitHub holds it with {count} difference{'s' if count > 1 else ''}: {named}",
-                          f"edit it at {web}/settings/rules"))
+            lines += [("missing", thing, needs,
+                       f"GitHub holds it with {count} difference{'s' if count > 1 else ''}: {named}",
+                       f"edit it at {web}/settings/rules"), to_read]
         elif not ok and not found and not differences:
-            # No live ruleset carries the name, or several do: none was compared.
-            lines.append(("missing", thing, needs, "GitHub holds none or several active rulesets of this name",
-                          f"import the file or delete all but one at {web}/settings/rules"))
+            # No live ruleset carries the name, or several do: none was compared,
+            # and there is no one ruleset to read a bypass list from.
+            lines += [("missing", thing, needs, "GitHub holds none or several active rulesets of this name",
+                       f"import the file or delete all but one at {web}/settings/rules"),
+                      ("not read", bypass, needs,
+                       "GitHub holds none or several active rulesets of this name, so no bypass list was read")]
         elif not ok and found and not differences:
             # The script found the ruleset and could not read its detail.
-            lines.append(("not read", thing, needs, BY_SCRIPT))
+            lines += [("not read", thing, needs, BY_SCRIPT), ("not read", bypass, needs, BY_SCRIPT)]
         else:
             raise entry.off()  # none of the states the script writes
     # Each live ruleset the record lists as having no committed file.
@@ -1391,10 +1491,13 @@ def governed(record):
 try:
     lines = governed(governance_record())
 except Unread:
-    lines = [("not read", *reporting, NO_RECORD)] + [("not read", thing, needs, shared or NO_RECORD)
-                                                     for _, thing, needs, shared in rulesets]
+    lines = [("not read", *reporting, NO_RECORD)]
+    for _, thing, needs, shared, _ in rulesets:
+        lines += [("not read", thing, needs, shared or NO_RECORD),
+                  ("not read", f"bypass list of {thing}", needs, shared or NO_RECORD)]
 for args in lines:
-    line(*args)
+    # A bypass list still to be read is read here, directly before its line.
+    line(*(args() if callable(args) else args))
 
 # Public, only while release.public is true; the repository is the read
 # sent above without a token. A 404 is what GitHub answers there for a
