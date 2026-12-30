@@ -19,7 +19,8 @@
 # blocks renovate.json5 reads is approved: the lines repository, tag and digest,
 # or registry, repository and tag with the digest on the tag (Req 3.18).
 # Everything else ends "not-admitted". A changed line that is refused is named
-# with file and line, a changed tag also with its own reason; a modified file
+# with file and line, a changed tag and an image outside the catalogue's
+# namespace also with a reason of their own; a modified file
 # that is no chart's values file is named with line null (Req 3.19). Every other
 # refusal, a binary file or a changed mode among them, is one reason for the
 # whole change, with file and line null. The registry is asked once for each
@@ -148,9 +149,11 @@ for path in paths:
     need(changed)
     for n in changed:
         before, after = at(old, n), at(new, n)
-        if (before and after and around_hex(before) == around_hex(after)
-                and image_of(after).startswith(namespace + "/")):
-            print(f"{image_of(after)}:{after['tag'].decode()} sha256:{after['hex'].decode()}")
+        if before and after and around_hex(before) == around_hex(after):
+            if image_of(after).startswith(namespace + "/"):
+                print(f"{image_of(after)}:{after['tag'].decode()} sha256:{after['hex'].decode()}")
+            else:
+                refuse(path, n + 1, f"the image is outside {namespace}")
             continue
         # A tag on a line of its own stands one line above the block's end.
         for end in (n, n + 1):

@@ -243,6 +243,55 @@ label="a file that is no chart's values file: exit 0, not-admitted naming the fi
   || fail "$label" "want rc=0, verdict not-admitted, head $head, one reason with line null, no crane call, on stdout without null:" \
     "scripts/install-tool.sh: $reason" "$(got)"
 
+# 6: a made-up change to docker.io/library/redis, an image outside the declared
+#    namespace, once in each spelling. The digests alone change and the registry
+#    states both, so the namespace is the sole reason (Req 3.18, 3.19).
+#    (a) Each digest line is named with the namespace. (b) The commit also sets
+#    verification.registry to docker.io/library: the namespace is the base
+#    commit's, so the lines are refused with the same reason.
+fresh
+mkdir -p "$REPO/chart/one" "$REPO/chart/two/config"
+hex() { # <digit> -> 64 of it
+  printf "$1%.0s" {1..64}
+}
+redis() { # <digit of the first digest> <digit of the second>: both values files with these digests
+  printf 'image:\n  repository: docker.io/library/redis\n  tag: 8.0.0\n  digest: sha256:%s\n' \
+    "$(hex "$1")" > "$REPO/chart/one/values.yaml"
+  printf 'replicas: 1\nimage:\n  registry: docker.io\n  repository: library/redis\n  tag: "8.0.0@sha256:%s"\n' \
+    "$(hex "$2")" > "$REPO/chart/two/config/values-hardened.yaml"
+}
+redis a b
+commit "the merge base"
+git -C "$REPO" checkout -q -b renovate
+redis c c
+commit "both digests replaced" "$BOT"
+git -C "$REPO" checkout -q -b widened main
+redis c c
+printf 'verification:\n  registry: docker.io/library\n' > "$REPO/catalogue-policy.yaml"
+commit "both digests and the namespace replaced" "$BOT"
+git -C "$REPO" checkout -q main
+states docker.io/library/redis:8.0.0 "$(hex c)"
+main=$(git -C "$REPO" rev-parse main)
+want=$(jq -cn --arg r "the image is outside $NS" '[{file: "chart/one/values.yaml", line: 4, reason: $r},
+  {file: "chart/two/config/values-hardened.yaml", line: 5, reason: $r}]')
+head=$(git -C "$REPO" rev-parse renovate)
+run "$main" "$head"
+label="images outside the namespace, in both spellings: exit 0, not-admitted naming each line and the namespace, the registry not asked"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" --argjson w "$want" \
+    '.verdict == "not-admitted" and .head == $h and (.reasons | sort_by(.file)) == $w' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ ! -s "$SB/crane.log" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict not-admitted, head $head, no crane call, these reasons:" "$want" "$(got)"
+head=$(git -C "$REPO" rev-parse widened)
+: > "$SB/crane.log"
+run "$main" "$head"
+label="the same commit widens the namespace for itself: not-admitted, the base commit's namespace holds, the registry not asked"
+[ "$RC" -eq 0 ] \
+  && jq -e --arg h "$head" --argjson w "$want" \
+    '.verdict == "not-admitted" and .head == $h and ($w - .reasons) == []' <<<"$VERDICT" >/dev/null 2>&1 \
+  && [ ! -s "$SB/crane.log" ] && pass "$label" \
+  || fail "$label" "want rc=0, verdict not-admitted, head $head, no crane call, among the reasons:" "$want" "$(got)"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all admit-renovate tests passed"
