@@ -60,6 +60,11 @@
 #   missing   secret DHI_TOKEN (renovate.yml, build.yml): GitHub holds no
 #             secret of this name; set it at <web>/settings/secrets/actions
 #
+# A secret the repository gets from its organization is not read. Read are
+# the repository's own secrets, `actions/secrets`, and each environment's
+# list (below), so a secret that only the organization holds is `missing`
+# here, and among an environment's secrets too.
+#
 # The environments, declared under `workflows.<file>.jobs.<job>.environment`:
 # one line per distinct name, with the workflow and job that name it, several
 # joined with `, `. `ok` when GitHub holds an environment of that name,
@@ -164,7 +169,11 @@
 # and takes `reporting.enabled` from the record that script writes to that
 # file. The file lies in a temporary directory, removed when the record is
 # read. The record decides, not that script's result (it ends with a failure
-# when reporting is off). Of the script's own lines, one on its standard
+# when reporting is off). What the record says is that script's reading of
+# GitHub's answer: it takes the answer's `enabled` through Python's
+# `bool(...)`, so an `enabled` that is absent, null, 0 or an empty text is
+# off there and any other value is on, the text `"false"` too. The command's
+# line rests on that reading. Of the script's own lines, one on its standard
 # output that starts with `::warning::` (it prints one before it waits out a
 # rate limit of its own) is written to the command's standard error as it
 # comes, while the script still runs; its other lines are printed nowhere, on
@@ -280,6 +289,9 @@
 #             Req 9.8, register row M15): GitHub answered without the bypass
 #             list (no bypass_actors), so it withholds the list from this token
 #   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
+#             Req 9.8, register row M15): the committed file holds no bypass
+#             list (no bypass_actors), so none was read
+#   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
 #             Req 9.8, register row M15): GitHub holds none or several active
 #             rulesets of this name, so no bypass list was read
 #   not read  bypass list of ruleset main_sec (.github/rulesets/main_sec.json;
@@ -318,6 +330,13 @@
 #   missing   ruleset old (live, id 19534405; Req 9.8, register row M15):
 #             .github/rulesets/ holds no file for it; commit its export or
 #             delete it at <web>/settings/rules
+#
+# Where no ruleset file is committed and the governance script could not read
+# GitHub's list of rulesets, no line says so. The record then holds an empty
+# `rulesets` and an empty `live_only`, as it does where the list was read and
+# names no active ruleset for branches, and the command cannot tell the two
+# apart: a live ruleset without a committed file goes unnamed in that run,
+# and the result does not show it.
 #
 # No record that can be read. The whole record is judged before any of its
 # lines is printed. Where the script cannot be run or leaves no file, where
@@ -657,7 +676,7 @@
 # lines, Python itself ends the run, with its `BrokenPipeError` message and
 # the result 120 (one line, wrapped here):
 #
-#   preflight: stopped by an error of its own (ValueError, line 202 of its
+#   preflight: stopped by an error of its own (ValueError, line 204 of its
 #   Python part); its text is withheld, since it could hold the token, and no
 #   line above is a verdict
 #
@@ -880,11 +899,13 @@ class Part:
     def items(self):
         """The names in this one, which is awaited to be an object, each with
         its part. A name with a dot in it, as a workflow's file name, is one
-        name here. A name that is no text, which YAML can hold, is off."""
+        name here. A name that is no text, which YAML can hold, is off, said
+        behind this part's path; a file itself, which has none, is asked for
+        its names only where it is JSON, and JSON holds no such name."""
         named = []
         for name, value in self.held(dict, "object").items():
             if type(name) is not str:
-                raise self.off(f"{self.path or 'it'} holds the name {name!r}, which is no text")
+                raise self.off(f"{self.path} holds the name {name!r}, which is no text")
             named.append((name, self.below(value, f"{self.path}.{name}" if self.path else name)))
         return named
 
@@ -1237,9 +1258,15 @@ if token and not all(0x21 <= ord(c) <= 0x7E for c in token):
     cannot_start(f"the token in {token_from} holds a character no token holds (a line end, a space or a character "
                  "outside ASCII), so nothing was sent; give it as one line of plain characters")
 
+def secret_names(under):
+    """The names of the secrets GitHub holds under `actions`, the
+    repository's own, or under an environment, each as it is compared, and
+    None; or None and why they are not read. One read with the token."""
+    answer = get_with_token(f"repos/{repo}/{under}/secrets?per_page=100")
+    return taken(lambda: {folded(s.field("name").of(str)) for s in answer.field("secrets").entries()})
+
 # Each secret of the repository: one read of the names GitHub holds.
-answer = get_with_token(f"repos/{repo}/actions/secrets?per_page=100")
-held, unread = taken(lambda: {folded(s.field("name").of(str)) for s in answer.field("secrets").entries()})
+held, unread = secret_names("actions")
 for name, files in declared.items():
     thing, needs = f"secret {name}", ", ".join(files)
     if unread:
@@ -1334,8 +1361,7 @@ for environment, secrets in environment_secrets.items():
     unread = unknown
     if exists:
         held = there[folded(environment)][0]  # asked under the name as GitHub holds it
-        answer = get_with_token(f"repos/{repo}/environments/{in_path(held)}/secrets?per_page=100")
-        names, unread = taken(lambda: {folded(s.field("name").of(str)) for s in answer.field("secrets").entries()})
+        names, unread = secret_names(f"environments/{in_path(held)}")
     for secret, jobs in secrets.items():
         thing, needs = f"secret {secret} of environment {environment}", ", ".join(jobs)
         if unread:
@@ -1484,8 +1510,9 @@ def governed(record):
         lines.append(("ok", *reporting, "it is on"))
     elif enabled is False:
         lines.append(("missing", *reporting, "it is off", f"switch it on at {web}/settings/security_analysis"))
-    elif enabled is None:
-        # As the script begins its record: it could not read reporting.
+    else:
+        # Null, the one value left of the three taken, as the script begins
+        # its record: it could not read reporting.
         lines.append(("not read", *reporting, BY_SCRIPT))
     # Each committed ruleset: its entry in the record, by name.
     entries = {entry.field("name").of(str): entry for entry in record.field("rulesets").entries()}
@@ -1558,7 +1585,7 @@ if public:
         line("not read", thing, needs, unread)
     elif private is False:
         line("ok", thing, needs, "the repository is public")
-    elif private is True:
+    else:  # true: it was taken as true or false, and false stands above
         line("missing", thing, needs, "GitHub says the repository is private", f"change it at {web}/settings")
 
 # Issues, always, from the same read of the repository.
@@ -1568,7 +1595,7 @@ if unread:
     line("not read", thing, needs, unread)
 elif has_issues is True:
     line("ok", thing, needs, "they are on")
-elif has_issues is False:
+else:  # false: it was taken as true or false, and true stands above
     line("missing", thing, needs, "they are off", f"switch them on at {web}/settings")
 
 # The page's source, only while release.page is true: asked is that GitHub
@@ -1582,17 +1609,17 @@ if page:
         # No page whose source could be asked: the page read is not sent.
         line("missing", thing, needs, 'GitHub holds no page, asked is "GitHub Actions"',
              f"set it at {web}/settings/pages")
-    elif has_pages is True:
-        page = get_with_token(f"repos/{repo}/pages")
-        build, unread = taken(lambda: page.field("build_type").of("workflow", "legacy"))
+    else:  # true: it was taken as true or false, and false stands above
+        answer = get_with_token(f"repos/{repo}/pages")
+        build, unread = taken(lambda: answer.field("build_type").of("workflow", "legacy"))
         if build == "legacy":
             # Built from a branch: the line names the branch of the answer.
-            branch, unread = taken(lambda: page.field("source.branch").of(str))
+            branch, unread = taken(lambda: answer.field("source.branch").of(str))
         if unread:
             line("not read", thing, needs, unread)
         elif build == "workflow":
             line("ok", thing, needs, "GitHub Actions")
-        elif build == "legacy":
+        else:  # legacy: it was taken as one of the two, and workflow stands above
             line("missing", thing, needs, f'GitHub builds it from the branch {branch}, asked is "GitHub Actions"',
                  f"set it at {web}/settings/pages")
 
@@ -1615,7 +1642,7 @@ elif status == 404 and shown == 404:
     line("not read", thing, needs,
          "GitHub answered 404 for a repository it does not show without a token: "
          "alerts are off, or the token does not see the repository")
-elif status == 404:
+else:  # a 404, the one awaited status left, where the repository read gave neither a 200 nor a 404
     line("not read", thing, needs,
          "GitHub answered 404, and whether it shows the repository without a token was not read: "
          "alerts are off, or the token does not see the repository")
