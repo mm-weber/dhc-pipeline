@@ -3,7 +3,7 @@
   "type": "feature",
   "status": "in_progress",
   "created_at": "2026-12-30T19:00:00Z",
-  "updated_at": "2026-12-31T09:00:00Z",
+  "updated_at": "2026-12-31T15:00:00Z",
   "description": "Task 12.1 starts the successor from this repository's cleaned tree, and no file says what is cleaned. A copy written with today's two commands (one image switched on, then renamed) says of itself that it will be archived soon, shows 192 of 221 ledger rows as exercised, and holds 121 log entries, 12 files of VEX statements, one revoked digest and one removed pair of images it never published. Each record's treatment in a seed is to be declared in records-and-fixtures.yaml (kept, started empty or left out); one command, scripts/seed-catalogue.sh, is to write a new catalogue's starting tree into a new directory, with no statement about an image and no event of this catalogue; validate is to write such a seed of every pull request's tree and run every check on it; and a declared closing (release.closed, a date and the successor's address) is to make the README, SECURITY.md, the status issue and every page of the catalogue page say since when nothing is updated.",
   "spec_path": "conductor/tracks/seed-tree_20261230/spec.md",
   "plan_path": "conductor/tracks/seed-tree_20261230/plan.md"
