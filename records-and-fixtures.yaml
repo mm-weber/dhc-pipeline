@@ -116,7 +116,6 @@ leave:
     reason: copies of what an upstream project or a feed published, kept as received
   - path: triage/vex/
     kind: record
-    seed: leave-out
     reason: published claims, each about an image under the name it holds; a copy decides its own (the manual, Forking)
   - path: triage/accepted-risk/*.yaml
     kind: record
