@@ -1,4 +1,5 @@
-# The files scripts/rename-catalogue.sh leaves as written (Req 7.19; task 29.3).
+# The files scripts/rename-catalogue.sh leaves as written (Req 7.19; task 29.3),
+# and what a seed does with each record among them (Req 7.36; task 35.2).
 #
 # A copy of this repository takes its own name with that command. It writes
 # the new repository and the new registry namespace to every tracked file
@@ -15,10 +16,29 @@
 #   a pattern with *, the star standing for any run of characters that holds
 #     no slash.
 #
+# An entry also says under kind which of the two kinds it is, record or
+# fixture. A record says under seed what a seed, the tree a new catalogue
+# starts from, does with it, in one of three words:
+#   keep: the seed holds the file as it is written here;
+#   start-empty: the seed holds the file without this catalogue's events, and
+#     below a list that starts empty one example of an entry, at most two,
+#     commented out and marked as made up (Req 7.39);
+#   leave-out: the seed does not hold the file.
+# A fixture says no such word: a seed keeps every fixture as written.
+# scripts/lint-seed-treatments.sh holds this in validation (Req 7.37). The
+# command that writes a seed is not built yet (task 35.3): until it is, that
+# check is the one reader of kind and seed, and the rename command reads past
+# both.
+#
+# The conductor directory is entered by its parts, since a seed treats them
+# differently. A file that is new under it needs an entry of its own to be
+# left as written.
+#
 # One record stands inside a file the command writes and so cannot stand
 # here: the entries under removed in catalogue-policy.yaml, the pairs that
 # were published under the former namespace. The command itself leaves the
-# repository of each such entry as written.
+# repository of each such entry as written. A seed starts that list empty
+# (Req 7.39).
 #
 # What is not here is written, test files too, where a test reads a value of
 # the tree: the Go tests (their imports name the module path), their test
@@ -27,28 +47,92 @@
 # renamed copy of the tree: triage/LOG.md, the entry of that day.
 leave:
   - path: triage/LOG.md
+    kind: record
+    seed: start-empty
     reason: the dated record of what happened here; a run or a digest it cites exists under the former name alone
   - path: docs/live-evidence.md
+    kind: record
+    seed: start-empty
     reason: the ledger of live exercises; each row cites runs and pull requests of the repository they happened in
   - path: docs/decisions/
+    kind: record
+    seed: keep
     reason: decision records and proposals, each written on its day about the repository as it then stood
   - path: docs/archive/
+    kind: record
+    seed: leave-out
     reason: documents that are no longer current and are kept as they were
   - path: data/
+    kind: record
+    seed: keep
     reason: research inputs and measurement records, each a record of its day
-  - path: conductor/
+  - path: conductor/tracks/
+    kind: record
+    seed: leave-out
     reason: the tracks' specifications and plans, records of work done here
+  - path: conductor/tracks.md
+    kind: record
+    seed: start-empty
+    reason: the register of those tracks, each a record of work done here
+  - path: conductor/index.md
+    kind: record
+    seed: start-empty
+    reason: the index of those tracks and the dated list of what was done to them
+  - path: conductor/product.md
+    kind: record
+    seed: keep
+    reason: project context the conductor plugin reads; a copy keeps it and edits it as its own
+  - path: conductor/product-guidelines.md
+    kind: record
+    seed: keep
+    reason: project context the conductor plugin reads; a copy keeps it and edits it as its own
+  - path: conductor/tech-stack.md
+    kind: record
+    seed: keep
+    reason: project context the conductor plugin reads; a copy keeps it and edits it as its own
+  - path: conductor/workflow.md
+    kind: record
+    seed: keep
+    reason: project context the conductor plugin reads; a copy keeps it and edits it as its own
+  - path: conductor/code_styleguides/
+    kind: record
+    seed: keep
+    reason: project context the conductor plugin reads; a copy keeps it and edits it as its own
+  - path: conductor/setup_state.json
+    kind: record
+    seed: keep
+    reason: the record of the day the conductor plugin was set up here
   - path: .specs/
+    kind: record
+    seed: keep
     reason: the specification with its dated amendments and task notes, which cite pull requests and runs of this one
   - path: tasks/
+    kind: record
+    seed: leave-out
     reason: working notes and lessons, records of work done here
   - path: triage/upstream/
+    kind: record
+    seed: keep
     reason: copies of what an upstream project or a feed published, kept as received
   - path: triage/vex/
+    kind: record
+    seed: leave-out
     reason: published claims, each about an image under the name it holds; a copy decides its own (the manual, Forking)
+  - path: triage/accepted-risk/*.yaml
+    kind: record
+    seed: leave-out
+    reason: time-boxed risk decisions, each about an image under the name it holds; a copy decides its own
+  - path: triage/go-advisories/
+    kind: record
+    seed: keep
+    reason: hand-written advisories, each a fact about a third party's fix and about no image
   - path: triage/revocations.yaml
+    kind: record
+    seed: start-empty
     reason: the record of withdrawn digests, each under the repository it was published to; nothing ever leaves it
   - path: scripts/*_test.sh
+    kind: fixture
     reason: a suite states its own values; some hold a name on purpose in a spelling a check must refuse
   - path: scripts/testdata/
+    kind: fixture
     reason: recorded inputs of those suites, some signed for the name they hold
