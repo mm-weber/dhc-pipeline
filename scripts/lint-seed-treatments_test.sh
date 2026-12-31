@@ -35,7 +35,19 @@
 #       '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
 #       a fixture with a treatment in a seed: a seed keeps every fixture, so
 #       seed stands under a record alone (Req 7.36)'
-#     No record is named, and the passing line is not printed.
+#     No record is named, and the passing line is not printed. 'seed:' with
+#     nothing behind it is a fixture without a treatment, and passes.
+#   - An entry whose 'kind' is not written, 'kind:' with nothing behind it
+#     too, fails by its path (exit 1, Req 7.37):
+#       '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
+#       kind is not written: an entry says under kind whether it is a record
+#       or a fixture (Req 7.37)'
+#     and a 'kind' that is neither word fails by its path and that word:
+#       '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
+#       kind '<word>' is neither record nor fixture (Req 7.37)'
+#     Such an entry is refused once: its 'seed' is not judged on top. The
+#     passing line is not printed.
+#   - Every entry in fault is named in one run, in the order of the list.
 #
 # Every fixture is a sandbox root; the real list is not read here.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -58,6 +70,10 @@ begins() { # name, output, how a line must begin, text that same line must hold
     [[ $l == "$3"* && $l == *"$4"* ]] && { pass "$1"; return; }
   done <<<"$2"
   fail "$1" "no line begins '$3' and holds '$4'" "$2"; }
+refusals() { # name, output, then every line of it that starts with '::error', in the order they must stand
+  local name="$1" out="$2"; shift 2
+  [ "$(grep '^::error' <<<"$out")" = "$(printf '%s\n' "$@")" ] && pass "$name" \
+    || fail "$name" "wanted these lines that start with ::error, all of them and in this order:" "$@" "the output:" "$out"; }
 
 # A list in a sandbox root that passes: three records, one of each treatment,
 # and one fixture.
@@ -100,6 +116,7 @@ ERR='::error file=records-and-fixtures.yaml::lint-seed-treatments:'
 NOSEED='a record of past events with no treatment in a seed: seed is one of keep, start-empty, leave-out (Req 7.37)'
 NOWORD='is none of keep, start-empty, leave-out (Req 7.37)'
 FIXSEED='a fixture with a treatment in a seed: a seed keeps every fixture, so seed stands under a record alone (Req 7.36)'
+NOKIND='kind is not written: an entry says under kind whether it is a record or a fixture (Req 7.37)'
 
 # 1: a list whose every record carries one of the three words and whose fixtures carry none passes, and is counted
 fresh; run
@@ -158,6 +175,40 @@ lacks "a fixture with a treatment: triage/LOG.md is not named" "$OUT" "triage/LO
 fresh; swap $'    kind: fixture\n' $'    kind: fixture\n    seed: leave-out\n'
 run
 expect "a fixture with another of the three words fails the same way" 1 "$RC" "$OUT" "$ERR scripts/*_test.sh: $FIXSEED"
+
+# 5: an entry whose kind is not written, or is neither word, fails naming that entry
+fresh; swap $'docs/decisions/\n    kind: record\n' $'docs/decisions/\n'
+run
+expect "an entry without a kind fails by its path" 1 "$RC" "$OUT" "$ERR docs/decisions/: $NOKIND"
+line "the refusal of an entry without a kind stands on a line of its own" "$OUT" "$ERR docs/decisions/: $NOKIND"
+refusals "an entry without a kind is refused once, its seed is not judged on top" "$OUT" "$ERR docs/decisions/: $NOKIND"
+lacks "a list with an entry of no kind is not called good" "$OUT" "each with its treatment in a seed"
+fresh; swap $'docs/decisions/\n    kind: record\n' $'docs/decisions/\n    kind: note\n'
+run
+expect "a kind that is neither word fails by its path and that word" 1 "$RC" "$OUT" \
+  "$ERR docs/decisions/: kind 'note' is neither record nor fixture (Req 7.37)"
+line "the refusal of an unknown kind stands on a line of its own" "$OUT" \
+  "$ERR docs/decisions/: kind 'note' is neither record nor fixture (Req 7.37)"
+fresh; swap $'docs/decisions/\n    kind: record\n' $'docs/decisions/\n    kind:\n'
+run
+expect "'kind:' with nothing behind it reads as not written" 1 "$RC" "$OUT" "$ERR docs/decisions/: $NOKIND"
+lacks "'kind:' with nothing behind it is not reported as the word None" "$OUT" "kind 'None'"
+
+# Pinned after it was built: a fixture whose 'seed:' has nothing behind it carries no treatment and passes
+fresh; swap $'    kind: fixture\n' $'    kind: fixture\n    seed:\n'
+run
+expect "a fixture with 'seed:' and nothing behind it passes and is counted" 0 "$RC" "$OUT" "$GOOD"
+
+# Pinned after it was built: every entry in fault is named in one run, in the order of the list
+fresh
+swap 'seed: start-empty' 'seed: reset'
+swap $'docs/decisions/\n    kind: record\n    seed: keep\n' $'docs/decisions/\n    kind: record\n'
+swap $'    kind: fixture\n' $'    kind: fixture\n    seed: keep\n'
+run
+expect "three entries in fault are all named in one run" 1 "$RC" "$OUT" \
+  "$ERR triage/LOG.md: seed 'reset' $NOWORD" "$ERR docs/decisions/: $NOSEED" "$ERR scripts/*_test.sh: $FIXSEED"
+refusals "three entries in fault are named in the order of the list" "$OUT" \
+  "$ERR triage/LOG.md: seed 'reset' $NOWORD" "$ERR docs/decisions/: $NOSEED" "$ERR scripts/*_test.sh: $FIXSEED"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
