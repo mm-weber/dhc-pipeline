@@ -22,6 +22,10 @@
 # entry names stays, and a kept record and a fixture are byte for byte the
 # root's. Case 3 holds the seed's log: the root's opening text, then one entry
 # that says where the seed comes from, and none of the source's own entries.
+# Case 4 holds the seed's ledger: every row reads unexercised, with the
+# evidence the contract gives its kind, the paragraph that says where the
+# ledger was seeded from is the seed's, every other line is the root's, and the
+# ledger's own check passes on the seed.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -31,7 +35,9 @@
 # refuses another host. Its list, records-and-fixtures.yaml, has records of
 # each of the three treatments and one fixture kind, with the files they name
 # and some neighbours they do not name. Of the records a seed leaves out, two
-# are named by a directory, one by a pattern and one by its whole path.
+# are named by a directory, one by a pattern and one by its whole path. Its
+# ledger, docs/live-evidence.md, has a row of every kind, and
+# .specs/dhc-catalogue-mvp/requirements.md names the criteria of those rows.
 # scripts/render-tracking.sh and scripts/definition-lib.sh are the real ones,
 # copied in. scripts/render-verification.sh is a stand-in: the real one needs
 # far more of the policy file than a sandbox should carry. The stand-in renders
@@ -40,10 +46,9 @@
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
 # the sandbox, so a file it leaves behind goes when the sandbox goes. It runs
 # with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
-# the wall clock's. The
-# sandbox is read back before the command is judged, and the commands it builds
-# on are run on the sandbox first, so a failure says whether the sandbox or the
-# script is at fault.
+# the wall clock's. The sandbox is read back before the command is judged, and
+# the commands it builds on are run on the sandbox first, so a failure says
+# whether the sandbox or the script is at fault.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SEED="$HERE/seed-catalogue.sh"
@@ -153,8 +158,8 @@ EOF
 }
 # records: the sandbox's list of what the rename leaves as written and of what
 # a seed does with each record, and the files its entries name, all made up.
-# The list has a record that starts empty, one that is kept, four that are left
-# out and one fixture kind. The four are named in the three ways a path is
+# The list has two records that start empty, two that are kept, four that are
+# left out and one fixture kind. The four are named in the three ways a path is
 # written: two directories, one pattern and one whole path. Beside the last two
 # stand files that no entry names: under triage/accepted-risk/ a README.md and
 # a .yaml file one directory deeper, and beside notes/old.md a file whose name
@@ -169,6 +174,14 @@ leave:
     kind: record
     seed: start-empty
     reason: the dated record of what happened here
+  - path: docs/live-evidence.md
+    kind: record
+    seed: start-empty
+    reason: the ledger of live exercises, each row about the repository it happened in
+  - path: .specs/
+    kind: record
+    seed: keep
+    reason: the specification, with the criteria the ledger's rows name
   - path: docs/decisions/
     kind: record
     seed: keep
@@ -212,6 +225,60 @@ EOF
 *Images: beta.* CVE-0000-0002 is real and can be reached. The fix is expected with the next release.
 EOF
   } | put triage/LOG.md || return 1
+  # the ledger, in the shape of the real one, cut down: a title, a paragraph,
+  # the paragraph that starts "Seeded on ", how to read a row, and two sections
+  # with a table each. The six rows show every kind: exercised and defect, each
+  # with its day, unexercised for each of its three reasons, and a drill. The
+  # first three cite a dated entry of the log above, as the ledger's check asks
+  put docs/live-evidence.md <<EOF || return 1
+# Live evidence: every mechanism, exercised once on the real catalogue
+
+One row for each criterion the requirements name (\`.specs/dhc-catalogue-mvp/requirements.md\`),
+saying when the mechanism behind it first ran for real and what proves it.
+
+Seeded on 2026-10-08 from an audit, made up: the run histories of the workflows
+of $FORMER_REPOSITORY and its issue and pull request history.
+
+How to read a row:
+
+- **Status** is one of four words: \`exercised\`, \`defect\`, \`drill 16.N\` and \`unexercised\`.
+- **First live exercise** is the day of the earliest evidence.
+- \`LOG <date>\` is a heading in \`triage/LOG.md\`.
+
+## Requirement 1: One
+
+| Criterion | Mechanism | Status | First live exercise | Evidence | Induced by |
+|---|---|---|---|---|---|
+| 1.1 | Definitions build from \`image/\` | exercised | 2026-11-01 | Run https://github.com/$FORMER_REPOSITORY/actions/runs/101 built alpha; LOG 2026-11-01. | nature |
+| 1.2 | A finding stops a release | defect | 2026-11-08 | Run 102 released with a finding still open (#7); LOG 2026-11-08. | pull request |
+| 1.3 | The rendered rule demands provenance | unexercised | | carried to the successor: the first daily proof under \`required\` (LOG 2026-11-15). | nature |
+
+## Requirement 2: Two
+
+| Criterion | Mechanism | Status | First live exercise | Evidence | Induced by |
+|---|---|---|---|---|---|
+| 2.1 | A revoked digest is refused | unexercised | | awaiting: the first revocation | owner |
+| 2.3 | A registry outage is survived | unexercised | | harms consumers: the exercise takes the registry away from them | nature |
+| 2.4 | A stale pin is found | drill 16.4 | | The lint ran in validate; the drill adds a live stale pin. | drill input |
+EOF
+  # the criteria of those six rows. 2.2 is a number no longer in use
+  put .specs/dhc-catalogue-mvp/requirements.md <<'EOF' || return 1
+# Requirements
+
+## Requirements
+
+### Requirement 1: One
+
+1. THE Catalogue SHALL do the first thing.
+2. THE Catalogue SHALL do the second thing.
+3. THE Catalogue SHALL do the third thing.
+
+### Requirement 2: Two
+
+1. WHEN something happens THE CI Pipeline SHALL react.
+3. IF a thing is wrong THEN THE CI Pipeline SHALL fail validation naming it.
+4. WHILE a drill is declared THE CI Pipeline SHALL run it.
+EOF
   put docs/decisions/0001-one-namespace.md <<EOF || return 1
 # 0001: one registry namespace
 
@@ -600,6 +667,104 @@ EOF
     for phrase in "${phrases[@]}"; do
       if grep -qF -e "$phrase" "$log"; then wrong+=("triage/LOG.md: still holds '$phrase', a phrase of the source's own entries"); fi
     done
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 4: the seed's ledger starts with no mechanism exercised (Req 7.38, 7.39). The
+# ledger says for every criterion when its mechanism first ran live in this
+# catalogue, and in a new catalogue none has. So every row reads unexercised,
+# its day is taken out, and its evidence says what it waits for. The criterion,
+# the mechanism and who induces the exercise stay as they stood. The six rows
+# of the sandbox show every kind the contract names:
+#   1.1 exercised: it awaits its first exercise here, and names the source and
+#       the day it was exercised there
+#   1.2 defect: the same, and says that the exercise there showed a defect
+#   1.3 unexercised, carried to the successor: the seed is that successor, so
+#       the reason reads awaiting, with the rest of it as written
+#   2.1 unexercised, awaiting: as written
+#   2.3 unexercised, harms consumers: as written
+#   2.4 a drill: it awaits its first exercise here, not exercised in the source
+# The paragraph that starts "Seeded on " tells where the source's ledger came
+# from. It is replaced by the contract's, with the day, the source repository
+# and the source commit. Every other line is the root's. The wanted file is
+# built here from the root's file: that paragraph and the six rows are taken
+# from the contract's wording, written out below, and the whole is held against
+# the seed's file, so a difference shows as a diff. The ledger's own check then
+# runs on the seed. It passed on the root because three rows cite a dated entry
+# of the root's log. The seed's log has none of those entries, and no row needs
+# one any more: the check passes and counts six rows unexercised. A ledger with
+# no "Seeded on " paragraph, the lists and what the run prints are held by
+# later cases.
+name="4: the seed's ledger: every row reads unexercised with no day and the evidence the contract gives its kind, the paragraph that starts 'Seeded on' is the seed's, every other line is the root's, and lint-live-evidence.sh passes on the seed with all 6 rows unexercised"
+ledger=docs/live-evidence.md
+counted="lint-live-evidence: 6 criteria, one ledger row each"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+commit=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+have=$(declared "$SB/root")
+said=$(treatments "$ledger")
+unfit=""
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unfit+="the root's commit is no 40 hex digits: $commit$NL"
+[ "$said" = "start-empty $ledger" ] || unfit+="the root's list does not say start-empty of $ledger: $said$NL"
+linted=$("$HERE/lint-live-evidence.sh" "$SB/root" 2>&1); lint_rc=$?
+if [ "$lint_rc" -ne 0 ] || [ "$(tail -n 1 <<< "$linted")" != "$counted (1 exercised, 1 defect, 1 drill, 3 unexercised)" ]; then
+  unfit+="lint-live-evidence.sh on the root: exit=$lint_rc, wanted 0 and a last line that counts 1 exercised, 1 defect, 1 drill, 3 unexercised:$NL$linted$NL"
+fi
+seeded=$(grep -c '^Seeded on ' "$SB/root/$ledger" 2>&1)
+[ "$seeded" = 1 ] || unfit+="the root's ledger has $seeded line(s) that start 'Seeded on ', wanted 1$NL"
+# the contract's paragraph, with its three values written in
+sed -e "s|<day>|$TODAY|g" -e "s|<source repository>|$FORMER_REPOSITORY|g" -e "s|<source commit>|$commit|g" > "$SB/want-seeded" <<'EOF'
+Seeded on <day> by `scripts/seed-catalogue.sh` from `<source repository>` at commit
+<source commit>. No mechanism has run in this catalogue yet, so every row reads
+`unexercised`; a row that was exercised in the source names the day. A run, an issue, a
+pull request or a LOG entry a row still names is the source's.
+EOF
+# the six rows as the contract writes each kind
+sed -e "s|<source repository>|$FORMER_REPOSITORY|g" > "$SB/want-rows" <<'EOF'
+| 1.1 | Definitions build from `image/` | unexercised | | awaiting: its first exercise in this catalogue; exercised in <source repository> on 2026-11-01. | nature |
+| 1.2 | A finding stops a release | unexercised | | awaiting: its first exercise in this catalogue; in <source repository> the exercise of 2026-11-08 showed a defect. | pull request |
+| 1.3 | The rendered rule demands provenance | unexercised | | awaiting: the first daily proof under `required` (LOG 2026-11-15). | nature |
+| 2.1 | A revoked digest is refused | unexercised | | awaiting: the first revocation | owner |
+| 2.3 | A registry outage is survived | unexercised | | harms consumers: the exercise takes the registry away from them | nature |
+| 2.4 | A stale pin is found | unexercised | | awaiting: its first exercise in this catalogue; not exercised in <source repository>. | drill input |
+EOF
+# the wanted file: the root's, with the paragraph that starts "Seeded on ", up
+# to the next empty line, replaced by the one above, and each row replaced by
+# the row above that has its criterion
+if ! awk -v paragraph="$SB/want-seeded" -v rows="$SB/want-rows" '
+  BEGIN { while ((getline row < rows) > 0) { split(row, cell, " "); want[cell[2]] = row } }
+  /^Seeded on / { while ((getline line < paragraph) > 0) print line; skip = 1; next }
+  skip && /^$/ { skip = 0 }
+  skip { next }
+  /^\| [0-9]+\.[0-9]+ \|/ { split($0, cell, " "); if (!(cell[2] in want)) exit 1; print want[cell[2]]; next }
+  { print }
+' "$SB/root/$ledger" > "$SB/want-ledger" 2> /dev/null; then
+  unfit+="the root's ledger has a row the case holds no wanted row for$NL"
+fi
+rows=$(grep -c '^| [0-9.]* | .* | unexercised | | .* | .* |$' "$SB/want-ledger" 2>&1)
+[ "$rows" = 6 ] || unfit+="the wanted ledger has $rows row(s) that read unexercised with no day, wanted 6$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  run
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -f "$SB/seed/$ledger" ]; then fail "$name" "the seed has no $ledger" "$seen"
+  else
+    wrong=()
+    differs=$(diff "$SB/want-ledger" "$SB/seed/$ledger") \
+      || wrong+=("$ledger: the file is not the wanted one (< wanted, > in the seed)" "$differs")
+    linted=$("$HERE/lint-live-evidence.sh" "$SB/seed" 2>&1); lint_rc=$?
+    if [ "$lint_rc" -ne 0 ] || [ "$(tail -n 1 <<< "$linted")" != "$counted (0 exercised, 0 defect, 0 drill, 6 unexercised)" ]; then
+      wrong+=("lint-live-evidence.sh on the seed: exit=$lint_rc, wanted 0 and a last line that counts 0 exercised, 0 defect, 0 drill, 6 unexercised" "$linted")
+    fi
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi

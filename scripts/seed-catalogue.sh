@@ -3,11 +3,11 @@
 #
 # Writes a seed into <new directory>: the tree a new catalogue starts from
 # (Req 7.38, 7.39; task 35.3). A seed is root's files without the records of
-# past events its list says a seed leaves out, with a log that starts anew,
-# under the new catalogue's two names. root is the repository the seed is made
-# from, the source, and it is only read. The two words between them are the
-# new names: the repository, such as globex/images, and the registry
-# namespace, such as ghcr.io/globex/hardened.
+# past events its list says a seed leaves out, with a log and a ledger that
+# start anew, under the new catalogue's two names. root is the repository the
+# seed is made from, the source, and it is only read. The two words between
+# them are the new names: the repository, such as globex/images, and the
+# registry namespace, such as ghcr.io/globex/hardened.
 #
 # Three things are read before anything is written. The day is DHC_TODAY, a
 # plain YYYY-MM-DD, or without it the UTC day of the wall clock, read through
@@ -33,23 +33,50 @@
 # tracked file that an entry with seed: leave-out names is deleted with
 # git rm, which takes a directory left with nothing in it too.
 #
-# Where an entry with seed: start-empty has the path triage/LOG.md, the copy's
-# log is written anew. Its opening text stays byte for byte: every line before
-# the first dated entry, a line that starts with '## ' and a day, YYYY-MM-DD.
-# A heading of level two without a day belongs to the opening text, and a log
-# with no dated entry is all opening text. Behind it stands one entry, dated
-# with the day: it names the source repository and the source commit, says
-# that the source's records stay in that repository, and lists the four things
-# a first release still has to make. The source's own entries are not written.
-# Every other file stays as the copy holds it, any other record with
-# seed: start-empty among them.
+# A record with seed: start-empty is written anew where the command has a form
+# for it: an entry whose path is the very text triage/LOG.md or
+# docs/live-evidence.md. The file is read and written as UTF-8 text, its line
+# ends as they are. Every other file stays as the copy holds it, any other
+# record with seed: start-empty among them.
 #
-# The deletions and the log are committed, unsigned and under a made-up
-# identity: rename-catalogue.sh refuses a tree with a change that is not
-# committed. Given the copy as its root, it then writes the two new names into
-# every file it does not leave as written. It leaves the files the list names,
-# so a record with seed: keep and a fixture are byte for byte root's, and the
-# log still names the source repository.
+# triage/LOG.md, the log. Its opening text stays byte for byte: every line
+# before the first dated entry, a line that starts with '## ' and a day,
+# YYYY-MM-DD. A heading of level two without a day belongs to the opening
+# text, and a log with no dated entry is all opening text. Behind it stands
+# one entry, dated with the day: it names the source repository and the source
+# commit, says that the source's records stay in that repository, and lists
+# the four things a first release still has to make. The source's own entries
+# are not written.
+#
+# docs/live-evidence.md, the ledger. A row is a line that starts with
+# '| N.M |', a criterion's number, and it is read as lint-live-evidence.sh
+# reads it: six cells, the criterion, the mechanism, the status, the first
+# live exercise, the evidence and who induces it. No mechanism has run in the
+# new catalogue, so every row is written as
+#   | <criterion> | <mechanism> | unexercised | | <evidence> | <induced by> |
+# with the criterion, the mechanism and who induces it as they stood and the
+# day taken out. The evidence says what the row waits for:
+#   a row that read exercised: 'awaiting: its first exercise in this
+#     catalogue; exercised in <source repository> on <the row's day>.';
+#   a row that read defect: 'awaiting: its first exercise in this catalogue;
+#     in <source repository> the exercise of <the row's day> showed a defect.';
+#   a row that read unexercised keeps its reason, and only
+#     'carried to the successor:' at its start comes to read 'awaiting:', for
+#     the seed is that successor;
+#   a row of any other status, a drill: 'awaiting: its first exercise in this
+#     catalogue; not exercised in <source repository>.'.
+# The paragraph that starts with 'Seeded on ', up to the next line that holds
+# nothing but white space, is replaced by one that names the day, the source
+# repository and the source commit and says how to read the rows. Every other
+# line stays byte for byte. A row with more or fewer than six cells ends the
+# run in python3's own error.
+#
+# The deletions, the log and the ledger are committed, unsigned and under a
+# made-up identity: rename-catalogue.sh refuses a tree with a change that is
+# not committed. Given the copy as its root, it then writes the two new names
+# into every file it does not leave as written. It leaves the files the list
+# names, so a record with seed: keep and a fixture are byte for byte root's,
+# and the log and the ledger still name the source repository.
 #
 # Exit 0: the seed is written at <new directory>. The lines of
 # one-image-copy.sh and rename-catalogue.sh are passed on. Any other exit is
@@ -83,22 +110,24 @@ COMMIT=$(git -C "$4" rev-parse HEAD)
 
 "$HERE/one-image-copy.sh" off "$1" "$4"
 
-# The log is written in place, and the names of the files to delete go to
-# git rm, which takes each name as it is written, no sign in it read as a
-# pattern.
+# The records that start empty are written in place, and the names of the
+# files to delete go to git rm, which takes each name as it is written, no
+# sign in it read as a pattern.
 python3 - "$1" "$TODAY" "$SOURCE" "$COMMIT" <<'PY' | git -C "$1" --literal-pathspecs rm -q --pathspec-from-file=- --pathspec-file-nul
-import itertools, os, re, subprocess, sys
+import os, re, subprocess, sys
 import yaml
 
 seed, day, source, commit = sys.argv[1:]
 with open(os.path.join(seed, "records-and-fixtures.yaml"), "rb") as f:
     entries = yaml.safe_load(f)["leave"]
 
-# How a dated entry of the log starts. In a pattern of bytes \d is a digit of
-# ASCII.
-DATED = re.compile(rb"## \d{4}-\d{2}-\d{2}")
-# The one entry a seed's log starts with.
-ENTRY = """\
+# The forms of the records that start empty: each takes the file's text as
+# the copy holds it and gives the text a seed starts with.
+
+def log(text):
+    # triage/LOG.md: the opening text, every line before the first dated entry, then the seed's one entry
+    dated = re.search(r"^## [0-9]{4}-[0-9]{2}-[0-9]{2}", text, re.MULTILINE)
+    return text[:dated.start() if dated else len(text)] + f"""\
 ## {day}: this catalogue starts as a seed of {source}
 
 *Images: none. Req 7.38 and 7.39.*
@@ -116,12 +145,45 @@ the triage decisions and the tracks of that catalogue stay in that repository.
 - the secrets and settings GitHub keeps, which `scripts/preflight.sh` reads
 """
 
-if any(entry.get("seed") == "start-empty" and entry["path"] == "triage/LOG.md" for entry in entries):
-    log = os.path.join(seed, "triage/LOG.md")
-    with open(log, "rb") as f:
-        opening = b"".join(itertools.takewhile(lambda line: not DATED.match(line), f))
-    with open(log, "wb") as f:
-        f.write(opening + ENTRY.format(day=day, source=source, commit=commit).encode())
+def ledger(text):
+    # docs/live-evidence.md: every row unexercised with what it waits for, and the paragraph that says where the ledger was seeded from
+    awaits = "awaiting: its first exercise in this catalogue;"
+    carried = "carried to the successor:"
+    lines, seeded = [], False
+    for line in text.split("\n"):
+        if seeded and line.strip():
+            continue  # the rest of the paragraph that started with 'Seeded on '
+        seeded = line.startswith("Seeded on ")
+        if seeded:
+            line = f"""\
+Seeded on {day} by `scripts/seed-catalogue.sh` from `{source}` at commit
+{commit}. No mechanism has run in this catalogue yet, so every row reads
+`unexercised`; a row that was exercised in the source names the day. A run, an issue, a
+pull request or a LOG entry a row still names is the source's."""
+        elif re.match(r"\| \d+\.\d+ \|", line):
+            # a row and its six cells, as lint-live-evidence.sh reads them
+            cells = line.strip().removeprefix("|").removesuffix("|").split("|")
+            criterion, mechanism, status, exercised, evidence, induced = (cell.strip() for cell in cells)
+            if status == "exercised":
+                evidence = f"{awaits} exercised in {source} on {exercised}."
+            elif status == "defect":
+                evidence = f"{awaits} in {source} the exercise of {exercised} showed a defect."
+            elif status != "unexercised":
+                evidence = f"{awaits} not exercised in {source}."
+            elif evidence.startswith(carried):
+                evidence = "awaiting:" + evidence.removeprefix(carried)
+            line = f"| {criterion} | {mechanism} | unexercised | | {evidence} | {induced} |"
+        lines.append(line)
+    return "\n".join(lines)
+
+FORMS = {"triage/LOG.md": log, "docs/live-evidence.md": ledger}
+for entry in entries:
+    if entry.get("seed") == "start-empty" and entry["path"] in FORMS:
+        # newline="": the line ends stay as they are, read and written
+        with open(os.path.join(seed, entry["path"]), encoding="utf-8", newline="") as f:
+            text = f.read()
+        with open(os.path.join(seed, entry["path"]), "w", encoding="utf-8", newline="") as f:
+            f.write(FORMS[entry["path"]](text))
 
 def names(path):
     # An entry's path as rename-catalogue.sh reads it, held against the start
@@ -139,7 +201,7 @@ for name in tracked.split(b"\0"):
     if name and any(entry.match(name) for entry in left_out):
         sys.stdout.buffer.write(name + b"\0")
 PY
-# -a: the log is a tracked file with a change
+# -a: the records that start empty are tracked files with a change
 git -C "$1" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
   -c commit.gpgsign=false commit -q -a -m "the records of past events as a seed starts with them"
 
