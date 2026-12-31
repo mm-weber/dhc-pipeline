@@ -572,7 +572,21 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      records by hand, as the manual asks today (measured: 271 ledger errors and 156
      broken links when the folders go without their references); and a status
      "exercised in the predecessor" (a copy's secrets, rulesets and settings are new,
-     and they are what a live exercise proves).
+     and they are what a live exercise proves). As built (task 35.2): each entry of
+     `records-and-fixtures.yaml` says its `kind`, `record` or `fixture`, and each
+     record its `seed`: `keep`, `start-empty` or `leave-out`. 21 records (11 kept, 5
+     started empty, 5 left out) and 2 fixture kinds. `conductor/` is entered by its
+     parts, the exception files under `triage/accepted-risk/` are entered and left
+     out, and the hand-written Go advisories are entered and kept.
+     `scripts/lint-seed-treatments.sh` holds the list in validation and names a
+     record in fault by its path. Not taken: a yamale schema, as four other kinds of
+     file here have. With two shapes of entry yamale names a record by its place and adds
+     a line from the shape that does not apply (measured: a record without a
+     treatment reads `leave.0.seed: Required field missing` and `leave.0.kind:
+     'record' not in ('fixture',)`), where 7.37 asks for the record's name. The
+     rename command reads `path` and `reason` alone: two scratch copies renamed to
+     made-up names, one with the former list and one with this one, had the same 66
+     files written.
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
