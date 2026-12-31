@@ -1035,13 +1035,15 @@ judged "a chart's digest lines beside a definition" 0 - null \
   "a chart's digest line and a definition in one change; one shape is admitted"
 
 # 16: what the origin states of a change that is not refused (Req 3.18, 3.19).
-# (a) The version stays: the tag moved, and the definition follows it.
+# (a) The version stays: the tag moved, and the definition follows it. The replay
+#     is equal and the origin would verify it; a person decides all the same.
 fresh; sources valkey
 valkeys 9.1.3 "$(printf '1%.0s' {1..40})" "signed-commit, verified 9.1.3 at 111111111111 (GitHub verification: valid), 2026-11-01"
 commit "the merge base"
 git -C "$REPO" checkout -q -b renovate
 valkey_head; proposed
-approved "the commit changes, the version stays" valkey-io/valkey 9.1.3 "$valkey_statement"
+judged "the commit changes, the version stays" 0 image/valkey/image.yaml "$(line_of image/valkey/image.yaml checksum:)" \
+  "the commit changes and the version stays; 3.5 admits a patch"
 
 #     And a patch from 9 to 10 (made up): the numbers are compared, not the text.
 fresh; sources cert-manager-webhook

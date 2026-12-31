@@ -17,10 +17,10 @@
 #
 # A patch of a definition: image/<name>/image.yaml, of the kind
 # compile-from-source in the base commit's catalogue-policy.yaml. The version of
-# its source rises in the patch part alone, or stays while the commit changes;
-# the date of its stamp is a day up to today (DHC_TODAY, else the clock's UTC
-# day) and not before the date it replaces; and the file is byte for byte what
-# this checkout's refresh-definition.sh writes for that version, commit and date.
+# its source rises in the patch part alone; the date of its stamp is a day up to
+# today (DHC_TODAY, else the clock's UTC day) and not before the date it replaces;
+# and the file is byte for byte what this checkout's refresh-definition.sh writes
+# for that version, commit and date.
 # It has one git source, and the base commit holds it as the merge base does.
 # The refresh is replayed offline on made-up statements, so it proves how the
 # lines follow from the three, and nothing about a signature. That is asked of
@@ -32,9 +32,10 @@
 # neither shape; both shapes in one change; a line that changes a chart's tag or
 # names an image outside the namespace; a definition of another kind, that main
 # changed since the merge base, with a second git source, from another
-# repository, whose version rises further or falls, that changes neither version
-# nor commit, or whose date is no such day; the first line that differs from the
-# replay. Anything else is refused by the general reason of its shape.
+# repository, whose version rises further, falls or stays, also when its commit
+# changes (a tag that moved is a person's to judge), or whose date is no such day;
+# the first line that differs from the replay. Anything else is refused by the
+# general reason of its shape.
 # Every file is looked at before the end. Only when nothing is refused is the
 # registry asked for every line, or the origin for every definition, and a read
 # that fails is tried again as definition-lib.sh sets it.
@@ -344,8 +345,11 @@ def patch(name, path): # one definition: refused by the first reason that holds,
     if not (old_pin and pin) or at_stamp is None:
         return refuse(path, None, NO_PATCH)
     commit = pin["commit"].decode()
-    if after == before and old_pin["commit"] == pin["commit"]:
-        return refuse(path, None, "neither the version nor the commit changes")
+    if after == before:
+        if old_pin["commit"] == pin["commit"]:
+            return refuse(path, None, "neither the version nor the commit changes")
+        # A tag that moved: the origin may verify the new commit, and a person decides.
+        return refuse(path, at_pin + 1, "the commit changes and the version stays; 3.5 admits a patch")
     if not (stamped and is_day(stamped["date"].decode())):
         return refuse(path, at_stamp + 1, "the date is no day up to today")
     # A first stamp has no date yet. Written as they are, the dates sort as text.

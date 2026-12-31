@@ -348,14 +348,15 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
     }
   }
 
-  // Req 3.5 and 3.12, the decided scope: automerge is patch and digest of
-  // the github-tags datasource, and digest-only bumps of the catalogue's own
-  // image pins under chart/; nothing else in the config says automerge: true.
+  // Req 3.5 and 3.12, the decided scope: automerge is patches of the
+  // github-tags datasource (a tag that moved to another commit is a digest
+  // update there, and a person decides), and digest-only bumps of the
+  // catalogue's own image pins under chart/; nothing else in the config says automerge: true.
   const automerging = config.packageRules.filter((r) => r.automerge === true);
   check("automerge: exactly two rules enable it", automerging.length === 2, `${automerging.length}`);
   const am = automerging.find((r) => JSON.stringify(r.matchDatasources) === JSON.stringify(["github-tags"])) ?? {};
   check("automerge: one is scoped to github-tags (compile-from-source upstreams)", !!am.matchDatasources, JSON.stringify(automerging));
-  check("automerge: patch and digest only", JSON.stringify([...(am.matchUpdateTypes ?? [])].sort()) === JSON.stringify(["digest", "patch"]), `${am.matchUpdateTypes}`);
+  check("automerge: patch only", JSON.stringify(am.matchUpdateTypes) === JSON.stringify(["patch"]), `${am.matchUpdateTypes}`);
   const chartDigests = automerging.find((r) => JSON.stringify(r.matchDatasources) === JSON.stringify(["docker"])) ?? {};
   check("automerge: the other is docker digest-only", JSON.stringify(chartDigests.matchUpdateTypes) === JSON.stringify(["digest"]), `${chartDigests.matchUpdateTypes}`);
   check("automerge: scoped to the catalogue's own images", JSON.stringify(chartDigests.matchPackageNames) === JSON.stringify(["ghcr.io/mm-weber/dhc/**"]), `${chartDigests.matchPackageNames}`);
