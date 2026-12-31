@@ -7,7 +7,7 @@
 **Priority:** medium (no clock; task 12.1, the successor's cut, is its first use, and that cut waits today on 18 ledger rows of other tracks)
 **Created:** 2026-12-30
 **Author:** the owner, drafted by the agent
-**Spec source:** the owner's go of 2026-12-30 (asked "Shall I open the spec pull request for a new track in dhc-pipeline that defines what a copy carries?", the owner answered "sure"); the owner's question of 2026-12-26 ("the new copied version of dhc pipeline will bootstrap new images completely and as such the images/packages in the archived repo will be no longer updated nor copied to the new. Is this part already built into all that?"); `.specs/dhc-catalogue-mvp/tasks.md` task 12.1 ("seed it from this repository's cleaned tree at a chosen commit"); the notes "What a copy carries" of track catalogue-name_20261225 and "What else a new catalogue's tree carries" of track seed-positions_20261226, both left to task 12.1; the owner's three answers of 2026-12-28 on the successor's README (branch `successor-readme`, bf85953c, not merged)
+**Spec source:** the owner's go of 2026-12-30 (asked "Shall I open the spec pull request for a new track in dhc-pipeline that defines what a copy carries?", the owner answered "sure"); the owner's question of 2026-12-26 ("the new copied version of dhc pipeline will bootstrap new images completely and as such the images/packages in the archived repo will be no longer updated nor copied to the new. Is this part already built into all that?"); `.specs/dhc-catalogue-mvp/tasks.md` task 12.1 ("seed it from this repository's cleaned tree at a chosen commit"); the notes "What a copy carries" of track catalogue-name_20261225 and "What else a new catalogue's tree carries" of track seed-positions_20261226, both left to task 12.1; the owner's three answers of 2026-12-28 on the successor's README (branch `successor-readme`, bf85953c, not merged); the owner's word of 2026-12-31 on the files that start empty ("leave commented one, max two examples that show the shape of how things should look like")
 
 ### Description
 
@@ -57,17 +57,58 @@
    | `triage/LOG.md` | its opening text and one entry: the source repository, the source commit, the day, and what a first release still has to make |
    | `docs/live-evidence.md` | every row `unexercised` with `awaiting:` its first exercise in the new catalogue, naming the day this catalogue exercised it |
    | `triage/vex/*.json`, the exception files under `triage/accepted-risk/` | none |
-   | `triage/revocations.yaml`, `removed:` in the policy file | an empty list |
+   | `triage/revocations.yaml`, `removed:` in the policy file | an empty list, and below it one example of an entry, at most two, commented out (item 5) |
    | `release.provenance` | `required` (task 12.1, the owner's call of 2026-10-28), the rendered policy and the consumer recipe following |
-   | `README.md`, `SECURITY.md` | the two texts this repository keeps for a seed (item 5) |
-   | `conductor/tracks/`, `tasks/`, `docs/archive/` | left out; `conductor/tracks.md` and `conductor/index.md` start with no track |
+   | `README.md`, `SECURITY.md` | the two texts this repository keeps for a seed (item 6) |
+   | `conductor/tracks/`, `tasks/`, `docs/archive/` | left out; `conductor/tracks.md` and `conductor/index.md` start with no track and one commented example of an entry (item 5) |
    | `docs/decisions/`, `data/`, `.specs/`, `triage/upstream/` | kept as written |
    | A link from a carried file to a file the seed leaves out (3 today: 2 in the manual, 1 in `docs/lanes.md`) | written as that file's address in the source repository at the source commit |
 
-5. **The seed's two texts live in this tree** under `seed/`: `seed/README.md` and `seed/SECURITY.md`. The README is the draft of branch `successor-readme`. The command puts them in place of this repository's own two.
-6. **The rehearsal.** Validate writes a seed of every pull request's tree under a made-up name and runs every check and suite on it, as it does for the two one-image copies since #634. Its job joins the required check `one image gate`.
-7. **The closing.** `catalogue-policy.yaml` gains `release.closed`, absent today: a date and the successor's address. While it is set, validation fails unless the README and `SECURITY.md` state both, and the status issue and every page of the catalogue page open with the notice. The last rescan before archiving renders it.
-8. **What stays a person's,** named in the seed's first log entry: the first release's control digest (Req 2.24), the chart pins, who reviews (`CODEOWNERS`), and the secrets and settings GitHub keeps, which `scripts/preflight.sh` reads.
+5. **A file that starts empty still shows its shape** (the owner's word of 2026-12-31). Below each list a seed starts empty stands one example of an entry, at most two, commented out and marked as made up.
+   - **Where:** `triage/revocations.yaml` (two examples, one for each of its shapes), `removed:` in the policy file (one), `conductor/tracks.md` and `conductor/index.md` (one each).
+   - **The values are made up** and stand under the seed's own two names, so no example is a statement about a real image.
+   - **Each example is held to its list's own check:** the command's suite takes the comment marks away and runs the check a real entry meets.
+   - **Where a seed has no file, the guide shows the shape:** a seed has no statement under `triage/vex/` and no exception file. `triage/README.md`, which a seed keeps, shows an exception entry ("Authoring an exception") and how a statement is made ("Authoring a statement").
+   - **Measured on 2026-12-31** in a scratch copy, with the made-up names `globex/images` and `ghcr.io/globex/hardened`: the two texts below pass `yamale -s triage/revocations.schema.yaml triage/revocations.yaml` and `scripts/lint-policy-schema.sh` as written, and again with the comment marks taken away. The reader of the removed list returns no pair for the first form and one pair for the second.
+
+   ```yaml
+   # triage/revocations.yaml in a seed, below its head comment
+   revocations: []
+   # Two examples of an entry, made up, one for each shape. A real entry stands
+   # under `revocations:` without the comment marks, and `[]` goes.
+   #
+   #  - image: ghcr.io/globex/hardened/hardened-app
+   #    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+   #    reason: "example: built with a leaked key, the fix published through the release path"
+   #    replacement: sha256:2222222222222222222222222222222222222222222222222222222222222222
+   #    advisory: https://github.com/globex/images/security/advisories/GHSA-xxxx-xxxx-xxxx
+   #    date: 2027-01-15
+   #
+   #  - image: ghcr.io/globex/hardened/hardened-app
+   #    digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+   #    reason: "example: published by mistake, nothing replaces it"
+   #    replacement: none
+   #    withdrawal: delete-version
+   #    advisory: https://github.com/globex/images/security/advisories/GHSA-yyyy-yyyy-yyyy
+   #    date: 2027-02-03
+   ```
+
+   ```yaml
+   # catalogue-policy.yaml in a seed
+   removed: []
+   # An example of an entry, made up. A real entry stands under `removed:`
+   # without the comment marks, and `[]` goes.
+   #
+   #  - definition: example-app
+   #    repository: ghcr.io/globex/hardened/example-app
+   #    date: 2027-01-15
+   #    reason: replaced by example-service, pull request 12
+   ```
+
+6. **The seed's two texts live in this tree** under `seed/`: `seed/README.md` and `seed/SECURITY.md`. The README is the draft of branch `successor-readme`. The command puts them in place of this repository's own two.
+7. **The rehearsal.** Validate writes a seed of every pull request's tree under a made-up name and runs every check and suite on it, as it does for the two one-image copies since #634. Its job joins the required check `one image gate`.
+8. **The closing.** `catalogue-policy.yaml` gains `release.closed`, absent today: a date and the successor's address. While it is set, validation fails unless the README and `SECURITY.md` state both, and the status issue and every page of the catalogue page open with the notice. The last rescan before archiving renders it.
+9. **What stays a person's,** named in the seed's first log entry: the first release's control digest (Req 2.24), the chart pins, who reviews (`CODEOWNERS`), and the secrets and settings GitHub keeps, which `scripts/preflight.sh` reads.
 
 ## Functional requirements (EARS)
 
@@ -99,13 +140,14 @@ WHEN a maintainer runs this repository's seed command with a new directory, a ne
 
 ### FR-3: No statement about an image, no event of the source (Req 7.39, new)
 
-THE Repository SHALL write into a seed no triage decision, no revoked digest, no entry of that catalogue policy file's removed list, no ledger row with a status other than unexercised, and no entry of triage/LOG.md other than one that names that seed's source repository and source commit.
+THE Repository SHALL write into a seed no triage decision, no revoked digest, no entry of that catalogue policy file's removed list, no ledger row with a status other than unexercised, and no entry of triage/LOG.md other than one that names that seed's source repository and source commit, and SHALL leave below each list that seed starts empty one example of an entry, and at most two, commented out and marked as made up.
 
 **Acceptance criteria:**
 
 - [ ] In the seed: `triage/vex/` holds no statement, `triage/accepted-risk/` no exception file, `triage/revocations.yaml` and `removed:` an empty list
+- [ ] Below each list a seed starts empty (the revocation record, the removed list, the two track registries) stands one example of an entry, at most two, commented out and marked as made up; seen failing first: a list started empty without an example, a third example, and an example its list's own check refuses once the comment marks are taken away
 - [ ] In the seed's ledger every row reads `unexercised` and `awaiting:`, the day this catalogue exercised it named in the row; a row carried to the successor (Req 7.11, task group 28) keeps the event it waits for
-- [ ] The seed's log has one entry, with the source repository, the source commit and the list of design item 8
+- [ ] The seed's log has one entry, with the source repository, the source commit and the list of design item 9
 - [ ] The seed's `conductor/tracks.md` and `conductor/index.md` name no track; a link from a carried file to a file left out is written as that file's address in the source repository at the source commit, and the link check (Req 9.20) passes on the seed
 - [ ] Measured and recorded: what the daily admission proof says of a control digest the new registry does not hold (Risks, row 2)
 
@@ -209,6 +251,6 @@ Each is drafted to its recommendation. A merge without a comment leaves the draf
    - **B, three texts edited by hand on the last day:** less to build, and nothing fails when one of the three is forgotten. Not recommended.
 6. **Does a seed carry the revoked digests and the removed list?**
    - **Today (real):** `triage/revocations.yaml` holds one digest, `ghcr.io/mm-weber/dhc/drill-app@sha256:cf147012...`, withdrawn in drill 16.12 ("nothing was compromised"). `removed:` holds one pair, that same drill fixture. The rename command leaves both as written, and the manual says the revocation record "stays as it is".
-   - **A, both start empty (drafted):** the new catalogue's page shows no revocation of an image it never published, and its daily rescan does not ask the former registry for the tag list of `drill-app` (Req 2.32 asks that of every repository on the removed list).
+   - **A, both start empty, each with its commented examples (drafted; the examples are the owner's word of 2026-12-31, design item 5):** the new catalogue's page shows no revocation of an image it never published, its daily rescan does not ask the former registry for the tag list of `drill-app` (Req 2.32 asks that of every repository on the removed list), and each file shows how an entry looks.
    - **What you give up:** a digest revoked here is not refused by name in the new catalogue. If the same bytes were ever published there, no check would say so. After a real compromise, a person carries that entry over by hand.
    - **B, both kept as written:** the refusal by name stays, the new catalogue's page lists a drill's revocation under another catalogue's name, and its daily run depends on reading a repository of the archived registry. Not recommended.

@@ -558,7 +558,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      `scripts/seed-catalogue.sh`, writes the seed into a new directory from the
      one-image copy and the rename: the log starts with one entry that names its
      source, every ledger row starts unexercised, the decisions, the revocation record
-     and the removed list start empty, the provenance mode is `required`, and the
+     and the removed list start empty, each list that starts empty with one example of
+     an entry below it, at most two, commented out and marked as made up (the owner's
+     word of 2026-12-31), the provenance mode is `required`, and the
      README and the security policy are the two this repository keeps for a seed. One
      more job of `validate.yml` writes a seed of every pull request's tree and runs
      validation's steps on it. A catalogue that stops declares its closing in the

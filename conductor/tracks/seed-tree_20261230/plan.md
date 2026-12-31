@@ -14,7 +14,8 @@ Six phases, six pull requests. Phase 0 is this pull request: the track, Req 7.36
 - [x] **0.1** Measured before writing, on four scratch copies of main 0b15105b under the made-up names `globex/images` and `ghcr.io/globex/hardened`: what a renamed copy says about itself; what the checks name when the records are left out by hand; which files of a seed link into the records
 - [x] **0.2** The spec, this plan, the metadata, the index; `conductor/tracks.md` and `conductor/index.md`
 - [x] **0.3** Req 7.36 to 7.42, 9.22, 9.23 and 6.80 with their note; the design's paragraph and error-handling rows; task group 35 with its coverage; ledger rows for the ten criteria, each `awaiting:`
-- [ ] **0.4** The pull request; the owner merges (checkpoint)
+- [x] **0.4** Before the merge, the owner's word of 2026-12-31 written in: below each list a seed starts empty stands one example of an entry, at most two, commented out (Req 7.39 amended, the spec's design item 5). The two drafted examples measured in a scratch copy: they pass the revocation record's schema and the policy file's schema as written and with the comment marks taken away. Main 866ec919 merged in
+- [ ] **0.5** The pull request; the owner merges (checkpoint)
 
 ## Phase 1: each record's treatment declared (task 35.2, one pull request)
 
@@ -33,7 +34,7 @@ Dependency: phase 1 merged.
 
 ### Tasks
 
-- [ ] **2.1 RED and GREEN, one slice per thing of the design's table:** the log; the ledger's rows, a carried row among them; the decisions; the revocation record and the removed list; the provenance mode with the rendered policy and recipe; the tracks and the two registries; the folders left out (FR-2, FR-3)
+- [ ] **2.1 RED and GREEN, one slice per thing of the design's table:** the log; the ledger's rows, a carried row among them; the decisions; the revocation record and the removed list, each started empty with its commented examples (one, at most two, each held to the list's own check once the comment marks are taken away); the provenance mode with the rendered policy and recipe; the tracks and the two registries; the folders left out (FR-2, FR-3)
 - [ ] **2.2 RED and GREEN:** each refusal of FR-4, nothing left behind
 - [ ] **2.3 RED and GREEN:** the root is read alone; a link from a carried file to a file left out is written as that file's address in the source repository at the source commit
 - [ ] **2.4** Measured: `scripts/one-image-checks.sh` on a seed of this tree, every step; what the daily admission proof says of a control digest the registry does not hold (Risks, row 2)
