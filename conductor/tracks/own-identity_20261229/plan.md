@@ -25,7 +25,7 @@ Every behaviour below is one slice of `conductor/workflow.md`: a RED agent write
 | 34.10 | the review is written and withdrawn (the script) | 3.18, 3.19 | built, #624 | none | simple |
 | 34.11 | a pull request's own change, as a record that survives a rebase | 7.29 | built, #624 | none | simple |
 | 34.12 | `main_sec` withdraws an approval when the diff changes | open question a | built, #624; applied by the owner (action 9) | none | simple |
-| 34.13 | Renovate runs as the App | 3.16, 3.17 | built, in review | 34.7 | hard |
+| 34.13 | Renovate runs as the App | 3.16, 3.17 | built, #640 | 34.7 | hard |
 | 34.14 | the approval job | 3.18, 3.19 | **waits: owner action 7** | 34.8, 34.9, 34.10, 34.13 | hard |
 | 34.15 | the live test, recorded; the merge command's details fixed | 7.27 to 7.31 | **waits: 34.12 applied, 34.13, 34.14** | those three | simple (documents) |
 | 34.16 | the merge command | 7.27 to 7.31 | **waits: the live test** | 34.11, 34.15 | hard |
@@ -233,7 +233,7 @@ The spec lists them with what each changes and how it is undone.
 - [x] Actions 1 to 5, by the owner on 2026-12-30: the App for Renovate, its key, its installation, the environment `renovate` (GitHub answers that it serves `main` alone), its secrets, four and not two (deviations log). The secrets rest on the owner's word: the token here cannot read their names
 - [ ] Action 6: the Actions setting left off
 - [ ] Action 7: the second App, the environment `renovate-approve`, its two secrets
-- [ ] Action 9, after #624 is merged (it holds 34.12): the owner applies `.github/rulesets/main_sec.json`, before the next rescan at 06:17 UTC
+- [x] Action 9, after #624 is merged (it holds 34.12): the owner applies `.github/rulesets/main_sec.json`, before the next rescan at 06:17 UTC. GitHub answers `dismiss_stale_reviews_on_push` true, read on 2026-12-30
 
 ## Phase 3: After the Apps exist
 
@@ -282,6 +282,7 @@ The spec lists them with what each changes and how it is undone.
 - **The nine questions** are the spec's table. Each answer is written with the pull request it was read on and the command that read it
 - **Stops the track:** a "no" to question 3 (the approving App's review does not count) or question 9 (the job gets no secret). Both go back to the owner before 34.16 starts
 - **Live evidence:** the test is the evidence
+- **Read early, on #644 (2026-12-30), to be confirmed here:** question 1, yes for a rebase by Renovate: two approvals stayed when the diff did not change (LOG 2026-12-30); a rebase by the maintainer is not tried. Question 8, yes: the App's token gets the answer "never"
 
 ### 34.16 The merge command (Req 7.27 to 7.31). Hard
 
@@ -317,17 +318,17 @@ Each row gets its end when it has one. Closing is the owner's, or the agent's on
 
 | Pull request | What it updates | Planned end | End, with date and successor |
 | --- | --- | --- | --- |
-| #397 | grafana 13.1.13 | closed, the App opens it again; stays red (outside this track) | |
+| #397 | grafana 13.1.13 | closed, the App opens it again; stays red (outside this track) | merged 2026-12-30 |
 | #412 | helm 4.3.3 | closed, the App opens it again; the owner records the checksum (34.5) | |
 | #418 | the build layer | closed, the App opens it again; stays red (outside this track) | |
-| #450 | the e2e probe image, curl-multi 8.24.0 | closed first, as the trial; the App opens it again | |
+| #450 | the e2e probe image, curl-multi 8.24.0 | closed first, as the trial; the App opens it again | closed 2026-12-30; #644 of the App, merged 2026-12-30 |
 | #501 | cosign 2.6.6 | closed, the App opens it again; the owner records the checksum (34.5) | |
 | #503 | Renovate 42.99.0 | closed, the App opens it again; stays red (outside this track) | |
-| #504 | valkey's image 9.2.2 under `chart/` | replaced by the group of 34.3 | |
-| #508 | ginkgo 2.40.3 | replaced by the group of 34.3, green after 34.2 | |
+| #504 | valkey's image 9.2.2 under `chart/` | replaced by the group of 34.3 | closed by Renovate 2026-12-29 for the group #636, which was opened with the owner's token and is still to be closed |
+| #508 | ginkgo 2.40.3 | replaced by the group of 34.3, green after 34.2 | closed by Renovate 2026-12-29 for the group #637, which was opened with the owner's token and is still to be closed |
 | #509 | `golang.org/x/vuln` 1.11.0 | closed, the App opens it again | |
-| #518 | grafana's image 13.1.11 under `chart/` | replaced by the group of 34.3 | |
-| #519 | gomega 1.47.5 | replaced by the group of 34.3, green after 34.2 | |
+| #518 | grafana's image 13.1.11 under `chart/` | replaced by the group of 34.3 | as #504: #636 |
+| #519 | gomega 1.47.5 | replaced by the group of 34.3, green after 34.2 | as #508: #637 |
 | #521 | BuildKit 0.35.2 | closed, the App opens it again | |
 | #528 | `github.com/go-openapi/swag/yamlutils` 0.31.0 | closed, the App opens it again | |
 | #563 | pyyaml 6.0.5 | closed, the App opens it again; the owner records the hashes (34.6) | |
@@ -338,8 +339,8 @@ Each row gets its end when it has one. Closing is the owner's, or the agent's on
 | #573 | cert-manager's chart 1.22.0 | closed, the App opens it again | |
 | #622 | grafana's chart 15.6.0 | closed, the App opens it again | |
 
-- [ ] **34.17.1** The first run under the App ended green with the twenty still open
-- [ ] **34.17.2** #450 closed, its branch deleted; the next run opened it again under the App
+- [x] **34.17.1** The first run under the App ended green with those of the twenty still open that had no end yet (run 52810950573, 2026-12-30)
+- [x] **34.17.2** #450 closed, its branch deleted; the next run opened it again under the App (#644, run 52823647384)
 - [ ] **34.17.3** The others closed the same way; each row has its end
 - [ ] **34.17.4** Owner action 11: the secret `RENOVATE_TOKEN` deleted, the old token revoked
 
@@ -373,3 +374,4 @@ For each building pull request: its own suite, `validate.yml`'s checks, and the 
 | 2026-12-30 | 34.4 | One session wrote the test and its wrong config; no separate RED and GREEN agents | The task changes no production code: `renovate.json5` met the rule already, so there was nothing for a GREEN agent to write | The test was seen red on four broken copies of `renovate.json5`, one change at a time, and green on the unbroken one (#639) |
 | 2026-12-30 | 34.13 | The environment `renovate` holds four secrets, not two: `DHI_USERNAME` and `DHI_TOKEN` stand there beside the App's | The lint has every secret of a job that names an environment declared at the job's entry. Tried on a copy: the two declared at the workflow fail with two lines, all four at the entry pass | Owner action 5 of the spec names all four. The price: the Docker Hub token is renewed in two places, since `build.yml` reads the repository's (register row M33) |
 | 2026-12-30 | 34.13 | One session wrote the test and the change; no separate RED and GREEN agents | One workflow, one setting and their documents | The six cases were seen failing before the workflow and the setting changed, each for its stated reason |
+| 2026-12-30 | 34.13 | CodeQL's default setup had to be switched on before the first pull request of the App could merge; no owner action named it | `main_sec` asks for CodeQL's results and CodeQL was not set up, which the administrator's bypass had hidden | The owner switched it on; the manual's "Branch protection" says so. The price: each pull request waits for one more check |

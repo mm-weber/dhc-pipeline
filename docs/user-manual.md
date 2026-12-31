@@ -1376,7 +1376,13 @@ hold one image. Require the fan-in jobs plus `validate`'s three other jobs, `cha
 `PR body` job of `pr-body.yml` in branch protection.
 
 The ruleset that does so is committed as `.github/rulesets/main_sec.json`,
-GitHub's export format, importable as is (Req 9.8). What it must keep
+GitHub's export format, importable as is (Req 9.8). Its `code_scanning` rule
+asks for CodeQL's results, and importing the file does not switch CodeQL on:
+enable its default setup at `<web>/settings/security_analysis`. Without it
+GitHub blocks every pull request with "Code scanning is waiting for results
+from CodeQL", and only an administrator's bypass merges (seen on #644,
+2026-12-30). A pull request opened before that needs one new commit to be
+scanned; reopening it starts no scan. What the ruleset must keep
 requiring is declared under `governance:` in `catalogue-policy.yaml` (the
 eight check names, the seven rule types); validate's step "ruleset export
 keeps the declared gates (Req 9.8)" (`scripts/lint-governance-policy.sh`,
