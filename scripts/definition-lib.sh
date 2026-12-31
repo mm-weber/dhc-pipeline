@@ -643,6 +643,14 @@ origin_message() {
 # refs/tags/1.0.0, the tag.
 listed_sha() { awk -v ref="$1" '$2 == ref { print $1; exit }'; }
 
+# github_read <path> -> read_origin's answer for that path of GitHub's API, with
+# the token and the base that github_verification's comment below names.
+github_read() {
+  local auth=() token="${GITHUB_TOKEN:-${GH_TOKEN:-${RENOVATE_TOKEN:-}}}"
+  [ -n "$token" ] && auth=(-H "Authorization: Bearer ${token}")
+  read_origin "${DHC_GITHUB_API:-https://api.github.com}/$1" -H 'Accept: application/vnd.github+json' "${auth[@]}"
+}
+
 # github_verification <tag|commit> <owner/repo> <sha> [<tag name> <commit>]
 # -> "true valid" or "false <reason>" on stdout, exit 0; exit 1 when the
 # statement could not be read, the reason on stdout as read_origin names it,
@@ -657,15 +665,13 @@ listed_sha() { awk -v ref="$1" '$2 == ref { print $1; exit }'; }
 # RENOVATE_TOKEN; until 2026-09-17 GH_TOKEN was not read, so the daily check
 # ran on the anonymous budget of a hosted runner's shared address (Req 3.13).
 github_verification() {
-  local kind="$1" repo="$2" sha="$3" api="${DHC_GITHUB_API:-https://api.github.com}" url body
-  local auth=() token="${GITHUB_TOKEN:-${GH_TOKEN:-${RENOVATE_TOKEN:-}}}"
+  local kind="$1" repo="$2" sha="$3" path body
   case "$kind" in
-    tag) url="$api/repos/$repo/git/tags/$sha" ;;
-    commit) url="$api/repos/$repo/commits/$sha" ;;
+    tag) path="repos/$repo/git/tags/$sha" ;;
+    commit) path="repos/$repo/commits/$sha" ;;
     *) return 2 ;;
   esac
-  [ -n "$token" ] && auth=(-H "Authorization: Bearer ${token}")
-  body=$(read_origin "$url" -H 'Accept: application/vnd.github+json' "${auth[@]}") || { printf '%s\n' "$body"; return 1; }
+  body=$(github_read "$path") || { printf '%s\n' "$body"; return 1; }
   # shellcheck disable=SC2016  # a JavaScript template literal, not shell expansion
   printf '%s' "$body" | node -e '
     let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {

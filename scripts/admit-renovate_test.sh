@@ -760,6 +760,10 @@ statement() { # <path below the API's root> <true or false> <reason> [<tag> <com
   mkdir -p "$(dirname "$SB/api/$1")"
   echo "{\"tag\":\"${4:-}\",\"object\":{\"type\":\"commit\",\"sha\":\"${5:-}\"},\"verification\":$verification,\"commit\":{\"verification\":$verification}}" > "$SB/api/$1"
 }
+compares() { # <owner/repository> <commit> <newer commit> <status>: how GitHub compares the second with the first
+  mkdir -p "$SB/api/repos/$1/compare"
+  echo "{\"status\":\"$4\"}" > "$SB/api/repos/$1/compare/$2...$3"
+}
 proposed() { # the pull request's one commit by the bot, then a later commit on main, where the checkout stays
   commit "a patch" "$BOT"
   git -C "$REPO" checkout -q main
@@ -767,13 +771,14 @@ proposed() { # the pull request's one commit by the bot, then a later commit on 
   commit "a later commit on the base branch"
 }
 approved() { # <label> <owner/repository> <tag> <path of the statement>: judges branch renovate
-  local label="$1: exit 0, approve for the head, the origin asked for the tag and the statement, crane never"
+  local label="$1: exit 0, approve for the head, the origin asked for the tag, the statement and the history, crane never"
   local listing="git ls-remote https://github.com/$2.git refs/tags/$3" statement="curl file://$SB/api/$4"
   head=$(git -C "$REPO" rev-parse renovate)
   run "$(git -C "$REPO" rev-parse main)" "$head"
   [ "$RC" -eq 0 ] \
     && jq -e --arg h "$head" '. == {verdict: "approve", head: $h, reasons: []}' <<<"$VERDICT" >/dev/null 2>&1 \
     && grep -qxF "$listing" "$SB/git.log" && grep -qxF "$statement" "$SB/curl.log" \
+    && grep -qE "^curl file://$SB/api/repos/$2/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}$" "$SB/curl.log" \
     && [ ! -s "$SB/crane.log" ] && pass "$label" \
     || fail "$label" "want rc=0, verdict approve, head $head, no reasons, no crane call, among the calls:" \
       "$listing" "$statement" "$(got)"
@@ -824,13 +829,15 @@ valkeys() { # <version> <commit> <stamp>: every valkey definition of the policy 
 }
 valkey_commit=29173b67508b2de4c0f0ed551f3b47cf19fc3ca8
 valkey_statement="repos/valkey-io/valkey/commits/$valkey_commit"
-valkey_base() { valkeys 9.1.2 7f1dffedff6de73058b2c2a389422b6ecd56c8fb signed-commit; }
+valkey_present=7f1dffedff6de73058b2c2a389422b6ecd56c8fb
+valkey_base() { valkeys 9.1.2 "$valkey_present" signed-commit; }
 valkey_head() { # [version]: the new files, and the origin that states them
   local version="${1:-9.1.3}"
   valkeys "$version" "$valkey_commit" \
     "signed-commit, verified $version at ${valkey_commit:0:12} (GitHub verification: valid), 2026-11-03"
   lists valkey-io/valkey "refs/tags/$version" "$valkey_commit"
   statement "$valkey_statement" true valid
+  compares valkey-io/valkey "$valkey_present" "$valkey_commit" ahead
 }
 valkey_patch() { # commits the merge base and writes the patch on branch renovate, not committed yet
   valkey_base
@@ -893,6 +900,7 @@ cert_manager_change() { # <version> <commit> <new version> <new commit> <date>: 
   lists cert-manager/cert-manager "refs/tags/v$3" "$object"
   lists cert-manager/cert-manager "refs/tags/v$3^{}" "$4"
   statement "$tag_statement" true valid "v$3" "$4"
+  compares cert-manager/cert-manager "$2" "$4" ahead
 }
 tagged_commit=925c22283de556172d48d96a165dc2fa27f7a6ff
 cert_manager_patch() { # [date of the stamp]
@@ -1127,6 +1135,37 @@ recorded "two records for a definition" 'printf "%s\n" "$record" "$record"'
 statement "$valkey_statement" false unsigned
 # shellcheck disable=SC2016
 recorded "a record that says verified, and an exit that does not" 'echo "${record/\"ok\":false/\"ok\":true}"'
+
+# (h) A new version's tag on a commit that does not build on the present one
+#     (made up): tag and signature are right, and a person decides. A signed
+#     commit names no version, so an old release would pass as the next patch.
+unrelated() { # <label> <status>: how GitHub compares valkey's new commit with the present one
+  local label="$1: exit 0, not-admitted with the reason alone, no error" want
+  compares valkey-io/valkey "$valkey_present" "$valkey_commit" "$2"
+  want=$(jq -cn --arg f "$VALKEY" --argjson l "$line" --arg s "$2" --arg c "${valkey_present:0:12}" \
+    '[{file: $f, line: $l, reason: "the new commit does not build on the present one, \($c): GitHub compares it as \($s)"}]')
+  head=$(git -C "$REPO" rev-parse renovate)
+  run "$(git -C "$REPO" rev-parse main)" "$head"
+  [ "$RC" -eq 0 ] && [[ $ERR != *::error* ]] \
+    && jq -e --arg h "$head" --argjson w "$want" '. == {verdict: "not-admitted", head: $h, reasons: $w}' <<<"$VERDICT" >/dev/null 2>&1 \
+    && pass "$label" || fail "$label" "want rc=0, verdict not-admitted, head $head, no ::error, these reasons:" "$want" "$(got)"
+}
+fresh; sources valkey; valkey_patch; proposed
+unrelated "an old commit under a new version" behind
+unrelated "a commit of another line" diverged
+unrelated "the present commit under a new version" identical
+fresh; sources valkey cert-manager-webhook
+valkey_base; cert_manager_patch; valkey_head; proposed
+unrelated "one definition follows its present commit, the other does not" behind
+
+#     No answer is no approval, and an answer without a known word is none.
+history="origin not read: GitHub's comparison of ${valkey_present:0:12} with ${valkey_commit:0:12}"
+compared="$SB/api/repos/valkey-io/valkey/compare/$valkey_present...$valkey_commit"
+echo '{}' > "$compared"
+judged "a comparison without a status" 2 "$VALKEY" "$line" "$history: no status in the answer"
+rm "$compared"
+message=$("$REAL_CURL" -sS "file://$compared" 2>&1)
+judged "the comparison cannot be read" 2 "$VALKEY" "$line" "$history at file://$compared: $message, after 4 attempts"
 
 # 17: gaps an independent review found (Req 3.18, 3.19).
 # (a) The tag listing never answers: the check is ended with all it started.
