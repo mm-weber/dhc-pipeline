@@ -308,7 +308,8 @@ def replayed(name, old, n, was, tag, commit, date): # the base's file as the ref
     valid = {"verified": True, "reason": "valid"}
     for kind in ("commits", "git/tags"):
         put(f"api/repos/{was['repository'].decode()}/{kind}/{commit}",
-            json.dumps({"verification": valid, "commit": {"verification": valid}}).encode())
+            json.dumps({"verification": valid, "commit": {"verification": valid},
+                        "tag": tag.decode(), "object": {"type": "commit", "sha": commit}}).encode())
     output(f"{here}/refresh-definition.sh", f"{work}/replay/{name}", cwd=work, env={
         **os.environ, "DHC_GITHUB_API": f"file://{work}/api", "REFRESH_TODAY": date,
         "REFRESH_SHA_OVERRIDE": commit, "REFRESH_TAG_SHA_OVERRIDE": commit})

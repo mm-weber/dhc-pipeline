@@ -755,10 +755,10 @@ sources() { # <definition>...: these definitions, active, in the policy file, ea
 lists() { # <owner/repository> <ref> <commit or tag object>: the origin lists the ref there
   printf 'https://github.com/%s.git %s %s\n' "$1" "$2" "$3" >> "$SB/refs"
 }
-statement() { # <path below the API's root> <true or false> <reason>: GitHub's answer there, for a commit or a tag object
+statement() { # <path below the API's root> <true or false> <reason> [<tag> <commit>]: GitHub's answer there, for a commit or a tag object, which names both
   local verification="{\"verified\":$2,\"reason\":\"$3\"}"
   mkdir -p "$(dirname "$SB/api/$1")"
-  echo "{\"verification\":$verification,\"commit\":{\"verification\":$verification}}" > "$SB/api/$1"
+  echo "{\"tag\":\"${4:-}\",\"object\":{\"type\":\"commit\",\"sha\":\"${5:-}\"},\"verification\":$verification,\"commit\":{\"verification\":$verification}}" > "$SB/api/$1"
 }
 proposed() { # the pull request's one commit by the bot, then a later commit on main, where the checkout stays
   commit "a patch" "$BOT"
@@ -892,7 +892,7 @@ cert_manager_change() { # <version> <commit> <new version> <new commit> <date>: 
   cert_managers "$3" "$4" "$5"
   lists cert-manager/cert-manager "refs/tags/v$3" "$object"
   lists cert-manager/cert-manager "refs/tags/v$3^{}" "$4"
-  statement "$tag_statement" true valid
+  statement "$tag_statement" true valid "v$3" "$4"
 }
 tagged_commit=925c22283de556172d48d96a165dc2fa27f7a6ff
 cert_manager_patch() { # [date of the stamp]
@@ -1064,6 +1064,10 @@ fresh; sources valkey; valkey_patch; proposed
 lists valkey-io/valkey refs/tags/9.1.3 "$(printf '1%.0s' {1..40})"
 judged "the tag lists another commit" 1 "$VALKEY" "$line" \
   "$writes tag 9.1.3 now points at 111111111111, the definition pins ${valkey_commit:0:12}: the tag moved"
+fresh; sources cert-manager-webhook; cert_manager_patch; proposed
+statement "$tag_statement" true valid v1.21.1 "$tagged_commit"
+judged "an old release's signed tag under the new name" 1 "$WEBHOOK" "$(line_of "$WEBHOOK" checksum:)" \
+  "the change writes $tagged_commit; check-authenticity: tag object ${object:0:12} is not v1.21.3's: it names tag v1.21.1 at commit ${tagged_commit:0:12}"
 
 # (c) The origin cannot be read. curl's own message differs by version.
 fresh; sources valkey; valkey_patch; proposed

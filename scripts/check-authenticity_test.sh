@@ -26,8 +26,8 @@ fresh() {
 [ "$1" = ls-remote ] || { echo "stub git: unexpected $1" >&2; exit 2; }
 printf 'git %s\n' "$*" >> "${STUB_DIR}/git.log"
 ref="$3"
-while IFS='|' read -r r sha; do
-  if [ "$r" = "$ref" ]; then [ -n "$sha" ] && printf '%s\t%s\n' "$sha" "$ref"; exit 0; fi
+while IFS='|' read -r r sha listed; do
+  if [ "$r" = "$ref" ] && [ -n "$sha" ]; then printf '%s\t%s\n' "$sha" "${listed:-$ref}"; fi
 done < "${STUB_DIR}/refs"
 exit 0
 STUB
@@ -66,12 +66,12 @@ contents:
             # authenticity: cross-origin-checksum
 DEF
 }
-verification() { # tag|commit owner/repo sha verified reason
+verification() { # tag|commit owner/repo sha verified reason [the name and the commit inside the tag object]
   local dir="$SB/api/repos/$2"
-  if [ "$1" = tag ]; then mkdir -p "$dir/git/tags"; printf '{"object":{"sha":"x"},"verification":{"verified":%s,"reason":"%s"}}\n' "$4" "$5" > "$dir/git/tags/$3"
+  if [ "$1" = tag ]; then mkdir -p "$dir/git/tags"; printf '{"tag":"%s","object":{"type":"commit","sha":"%s"},"verification":{"verified":%s,"reason":"%s"}}\n' "${6:-v1.21.1}" "${7:-$COMMIT}" "$4" "$5" > "$dir/git/tags/$3"
   else mkdir -p "$dir/commits"; printf '{"commit":{"verification":{"verified":%s,"reason":"%s"}}}\n' "$4" "$5" > "$dir/commits/$3"; fi
 }
-refs() { printf '%s\n' "$@" >> "$SB/refs"; } # "refs/tags/v1|<sha>" lines; an empty sha means absent
+refs() { printf '%s\n' "$@" >> "$SB/refs"; } # "refs/tags/v1|<sha>[|<ref listed>]" lines; an empty sha means absent, the third field is another ref git lists for the same question
 statement() { # version amd64 arm64
   printf '{"packages":[{"os":"linux","arch":"amd64","url":"https://x/app_%s_linux_amd64.tar.gz","sha256":"%s"},{"os":"linux","arch":"arm64","url":"https://x/app_%s_linux_arm64.tar.gz","sha256":"%s"}]}\n' "$1" "$2" "$1" "$3" > "$SB/versions/$1"
 }
@@ -116,6 +116,31 @@ grep -q "app (signed-commit, v0.1.0): GitHub reports commit 4a12e725a55a (v0.1.0
 grep -q "lw (signed-tag, v1.0.0): declared signed-tag, but v1.0.0 is a lightweight tag" <<<"$out" && pass "a lightweight tag under signed-tag is a mismatch" || fail "lightweight" "$out"
 grep -q "gone (signed-commit, v2.0.0): tag v2.0.0 no longer exists" <<<"$out" && pass "a vanished tag is a mismatch" || fail "vanished" "$out"
 [ "$(rec 'select(.ok | not) | .definition' | wc -l)" -eq 3 ] && pass "three records, all not ok" || fail "records" "$(cat "$SB/out.jsonl")"
+
+# 3b: what the signed tag object says of itself (Req 3.10): GitHub verifies the
+#     signature, whatever ref the object hangs under. An old release's signed tag
+#     hung under a new name, and a signed tag of another commit, are mismatches.
+fresh
+git_def cm signed-tag cert-manager/cert-manager v1.21.4 "$COMMIT"; refs "refs/tags/v1.21.4^{}|$COMMIT" "refs/tags/v1.21.4|$TAGOBJ"; verification tag cert-manager/cert-manager "$TAGOBJ" true valid v1.21.2
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "::error::check-authenticity: cm (signed-tag, v1.21.4): tag object 5076ef469488 is not v1.21.4's: it names tag v1.21.2 at commit 4a12e725a55a (Req 3.10)" <<<"$out" && pass "an old signed tag under a new name is a mismatch, both names given" || fail "old tag, new name" "rc=$rc" "$out"
+[ "$(rec 'select(.ok == false) | .definition')" = "cm" ] && pass "and recorded as one" || fail "record" "$(cat "$SB/out.jsonl")"
+fresh
+git_def cm signed-tag cert-manager/cert-manager v1.21.1 "$COMMIT"; refs "refs/tags/v1.21.1^{}|$COMMIT" "refs/tags/v1.21.1|$TAGOBJ"; verification tag cert-manager/cert-manager "$TAGOBJ" true valid v1.21.1 "$OTHER"
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "tag object 5076ef469488 is not v1.21.1's: it names tag v1.21.1 at commit 111111111111 (Req 3.10)" <<<"$out" && pass "a signed tag of another commit is a mismatch" || fail "tag of another commit" "rc=$rc" "$out"
+
+# 3c: git lists every ref whose name ends in the one asked for, a branch named
+#     refs/tags/<tag> before the tag itself. Only the tag counts.
+fresh
+branch="refs/heads/refs/tags/9.1.2"
+git_def valkey signed-commit valkey-io/valkey 9.1.2 "$COMMIT"; refs "refs/tags/9.1.2|$OTHER|$branch" "refs/tags/9.1.2|$COMMIT"; verification commit valkey-io/valkey "$COMMIT" true valid
+out=$(run); rc=$?
+[ "$rc" -eq 0 ] && pass "a branch listed before the tag of its name is passed over" || fail "branch before tag" "rc=$rc" "$out"
+fresh
+git_def valkey signed-commit valkey-io/valkey 9.1.2 "$COMMIT"; refs "refs/tags/9.1.2|$COMMIT|$branch"; verification commit valkey-io/valkey "$COMMIT" true valid
+out=$(run); rc=$?
+[ "$rc" -eq 1 ] && grep -qF "valkey (signed-commit, 9.1.2): tag 9.1.2 no longer exists" <<<"$out" && pass "a branch does not stand in for a tag that is gone" || fail "branch, no tag" "rc=$rc" "$out"
 
 # 4: the cross-origin checksum: a sidecar that changed, a statement that disagrees, a statement that is missing
 fresh
