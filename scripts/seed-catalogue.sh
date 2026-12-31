@@ -87,22 +87,27 @@
 # One record of past events is no file of its own and no entry of the list:
 # the removed list, the pairs the source once published and then took out of
 # its tree, under the top-level key removed of catalogue-policy.yaml. So the
-# command empties it by its own rule. In the copy's policy file the key's line
-# and its whole value are replaced by 'removed: []' and a block of comment
-# lines: one example of an entry, made up and marked so, under the new
-# registry namespace. The key and the last line of its value are found by
-# their place in the YAML, as one-image-copy.sh finds an entry, so a comment
-# and an empty line behind the list stay. Every other line of the file stays
-# byte for byte, and a policy file without the key is left as it is.
+# command empties it by its own rule, in two steps. Before the rename, in the
+# copy's policy file the key's line and its whole value are replaced by the
+# one line 'removed: []', so the rename finds no pair in the list. The key and
+# the last line of its value are found by their place in the YAML, as
+# one-image-copy.sh finds an entry, so a comment and an empty line behind the
+# list stay. After the rename a block of comment lines is put below that
+# line: one example of an entry, made up and marked so, under the new registry
+# namespace. The example waits for the rename because the rename writes every
+# file the list does not name: a new namespace that lies under the former one,
+# ghcr.io/acme/dhc/next made from ghcr.io/acme/dhc, it would write over the
+# example a second time. Every other line of the file stays byte for byte, and
+# a policy file without the key is left as it is.
 #
-# The deletions, the records written anew and the policy file are committed,
+# The deletions, the records written anew and the emptied list are committed,
 # unsigned and under a made-up identity: rename-catalogue.sh refuses a tree
 # with a change that is not committed. Given the copy as its root, it then
 # writes the two new names into every file it does not leave as written. It
 # leaves the files the list names, so a record with seed: keep and a fixture
 # are byte for byte root's, and the log and the ledger still name the source
-# repository. The example of the removed list stands under the new namespace
-# already.
+# repository. The example of the removed list is written last. What the
+# rename and that last step write is not committed.
 #
 # Exit 0: the seed is written at <new directory>. The lines of
 # one-image-copy.sh and rename-catalogue.sh are passed on. Any other exit is
@@ -227,7 +232,7 @@ revocations: []
 """
 
 def removed(text):
-    # catalogue-policy.yaml: the top-level key removed and its whole value give way to an empty list and one example of an entry
+    # catalogue-policy.yaml: the top-level key removed and its whole value give way to an empty list
     lines = text.split("\n")
 
     def last_line(node):
@@ -251,15 +256,7 @@ def removed(text):
 
     for key, value in yaml.compose(text, Loader=yaml.SafeLoader).value:
         if key.value == "removed":
-            lines[key.start_mark.line:max(last_line(key), last_line(value)) + 1] = f"""\
-removed: []
-# An example of an entry, made up. A real entry stands under `removed:`
-# without the comment marks, and `[]` goes.
-#
-#  - definition: example-app
-#    repository: {namespace}/example-app
-#    date: 2027-01-15
-#    reason: replaced by example-service, pull request 12""".split("\n")
+            lines[key.start_mark.line:max(last_line(key), last_line(value)) + 1] = ["removed: []"]
             break
     return "\n".join(lines)
 
@@ -276,7 +273,7 @@ for entry in entries:
     if entry.get("seed") == "start-empty" and entry["path"] in FORMS:
         rewrite(entry["path"], FORMS[entry["path"]])
 # The removed list lies inside the policy file and is no entry of the list, so
-# this is the command's own rule.
+# this is the command's own rule. Its example is written after the rename.
 rewrite("catalogue-policy.yaml", removed)
 
 def names(path):
@@ -300,3 +297,32 @@ git -C "$1" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.inv
   -c commit.gpgsign=false commit -q -a -m "the records of past events as a seed starts with them"
 
 "$HERE/rename-catalogue.sh" "$2" "$3" "$1"
+
+# The example of the removed list, below the line 'removed: []'. Written
+# before the rename, a new namespace that lies under the former one would be
+# written over it a second time.
+python3 - "$1/catalogue-policy.yaml" "$3" <<'PY'
+import sys
+import yaml
+
+path, namespace = sys.argv[1:]
+# newline="": the line ends stay as they are, read and written
+with open(path, encoding="utf-8", newline="") as f:
+    text = f.read()
+lines = text.split("\n")
+for key, value in yaml.compose(text, Loader=yaml.SafeLoader).value:
+    if key.value == "removed":
+        # the value is [] by now, and a value in brackets ends on its own last line
+        below = value.end_mark.line + 1
+        lines[below:below] = f"""\
+# An example of an entry, made up. A real entry stands under `removed:`
+# without the comment marks, and `[]` goes.
+#
+#  - definition: example-app
+#    repository: {namespace}/example-app
+#    date: 2027-01-15
+#    reason: replaced by example-service, pull request 12""".split("\n")
+        break
+with open(path, "w", encoding="utf-8", newline="") as f:
+    f.write("\n".join(lines))
+PY

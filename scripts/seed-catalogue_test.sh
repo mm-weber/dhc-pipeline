@@ -33,7 +33,10 @@
 # seed's policy file: an empty list and one example of an entry, commented out
 # and marked as made up, under the new namespace, and every other line of the
 # file as copy and rename leave it. The list's own reader finds no pair in it,
-# and the example's pair alone with the comment marks taken away.
+# and the example's pair alone with the comment marks taken away. Case 7 holds
+# a new namespace that lies under the former one, ghcr.io/acme/dhc/next: the
+# seed declares it, the examples name it once and not twice over, and the text
+# next/next stands in no tracked file of the seed.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -540,6 +543,21 @@ EOF
     { value = 0; print }
   ' "$SB/trial-policy" > "$SB/want-policy"
 }
+# marks_away: the seed's policy file with the comment marks of the example
+# under removed taken away, as a person does who writes the first real entry.
+# "removed: []" becomes "removed:", and behind that line every line that
+# starts with "#" and two spaces loses its "#", up to the first line that is
+# no comment. The reader reads the policy file of a tree, so the result is
+# written as the policy file of a tree of its own, $SB/marks-taken-away,
+# outside the seed
+marks_away() {
+  mkdir -p "$SB/marks-taken-away" && awk '
+    /^removed: \[\]$/ { print "removed:"; behind = 1; next }
+    behind && !/^#/ { behind = 0 }
+    behind && /^#  / { sub(/^#/, "") }
+    { print }
+  ' "$SB/seed/catalogue-policy.yaml" > "$SB/marks-taken-away/catalogue-policy.yaml"
+}
 # checked: a revocation record held to its schema by yamale, run from a tree's
 # top directory as validate.yml runs it. The exit status is yamale's. What it
 # says is passed on, but for the lines of a Python traceback: yamale ends in
@@ -553,21 +571,24 @@ checked() { # the tree's top directory, the schema, the record
 # a trial copy of it, and rename-catalogue.sh, given that copy as its root,
 # writes the two new names into it. The stand-in render-verification.sh runs on
 # the root and adds its one line. The trial copy and that line are then
-# deleted. Of the trial copy its policy file is kept, as $SB/trial-policy.
+# deleted. Of the trial copy its policy file is kept, as $SB/trial-policy, and
+# trial_declares says what the renamed copy declares, in the four lines of
+# declared. The new registry namespace is $NEW_NAMESPACE, or the one given.
 # unsound is empty, or it says what did not hold
-sound() {
-  local said
+sound() { # the new registry namespace, when it is another one
+  local said namespace=${1:-$NEW_NAMESPACE}
   unsound=""
   said=$("$HERE/lint-seed-treatments.sh" "$SB/root" 2>&1) \
     || unsound+="lint-seed-treatments.sh does not pass on the root:$NL$said$NL"
   rm -rf "$SB/trial" "$SB/trial-policy"
   if ! said=$("$HERE/one-image-copy.sh" off "$SB/trial" "$SB/root" 2>&1); then
     unsound+="one-image-copy.sh off writes no copy of the root:$NL$said$NL"
-  elif ! said=$("$HERE/rename-catalogue.sh" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/trial" 2>&1); then
-    unsound+="rename-catalogue.sh does not write the two new names into a copy of the root:$NL$said$NL"
+  elif ! said=$("$HERE/rename-catalogue.sh" "$NEW_REPOSITORY" "$namespace" "$SB/trial" 2>&1); then
+    unsound+="rename-catalogue.sh does not write $NEW_REPOSITORY and $namespace into a copy of the root:$NL$said$NL"
   elif ! said=$(cp "$SB/trial/catalogue-policy.yaml" "$SB/trial-policy" 2>&1); then
     unsound+="the policy file of the trial copy cannot be kept:$NL$said$NL"
   fi
+  trial_declares=$(declared "$SB/trial")
   rm -rf "$SB/trial"
   rm -f "$SB/verification-ran"
   said=$("$SB/root/scripts/render-verification.sh" "$SB/root" 2>&1) \
@@ -578,10 +599,11 @@ sound() {
   unsound=${unsound%"$NL"}
 }
 # run: the command on the sandbox, with the two new names and the made-up day.
-# rc is its exit status, $SB/out its standard output, $SB/err its standard
-# error, seen both
-run() {
-  TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "$SEED" "$SB/seed" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root" > "$SB/out" 2> "$SB/err"; rc=$?
+# The new registry namespace is $NEW_NAMESPACE, or the one given. rc is its
+# exit status, $SB/out its standard output, $SB/err its standard error, seen
+# both
+run() { # the new registry namespace, when it is another one
+  TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "$SEED" "$SB/seed" "$NEW_REPOSITORY" "${1:-$NEW_NAMESPACE}" "$SB/root" > "$SB/out" 2> "$SB/err"; rc=$?
   seen=$(cat "$SB/out" "$SB/err")
 }
 # not_run: says in plain words that the script was never there to judge
@@ -1129,20 +1151,81 @@ else
     ' "$SB/seed/$policy_file"; then
       wrong+=("$policy_file: no comment line between the key removed and the example says that the example is made up")
     fi
-    # the comment marks taken away, on a copy outside the seed. The reader
-    # reads the policy file of a tree, so the copy lies in a directory of its
-    # own under the file's name
-    mkdir -p "$SB/marks-taken-away"
-    awk '
-      /^removed: \[\]$/ { print "removed:"; behind = 1; next }
-      behind && !/^#/ { behind = 0 }
-      behind && /^#  / { sub(/^#/, "") }
-      { print }
-    ' "$SB/seed/$policy_file" > "$SB/marks-taken-away/$policy_file"
+    # the comment marks taken away, on a copy outside the seed
+    marks_away
     found=$(pairs "$SB/seed" "$SB/marks-taken-away"); found_rc=$?
     if [ "$found_rc" -ne 0 ] || [ "$found" != "$example" ]; then
       wrong+=("$policy_file: with the comment marks taken away, the reader does not return the example's pair alone, example-app and $NEW_NAMESPACE/example-app (exit=$found_rc):" "$found")
     fi
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 7: a new registry namespace that lies under the former one (Req 7.38, 7.39).
+# A successor often takes a namespace under its source's: ghcr.io/acme/dhc/next
+# made from ghcr.io/acme/dhc. The rename writes the new namespace wherever the
+# former one stands as a whole name, in every file the list does not name, and
+# the policy file is such a file. An example of the removed list that is
+# written before the rename already stands under the new namespace, and the
+# rename finds the former one at its start and writes the new one over it once
+# more: ghcr.io/acme/dhc/next/next/example-app, with exit 0 and no warning. So
+# the contract takes two steps: the list is emptied before the rename, and the
+# example is put below it after the rename. The case runs the command once
+# with ghcr.io/acme/dhc/next. The seed's policy file declares that namespace.
+# The example names ghcr.io/acme/dhc/next/example-app on one line, and with
+# the comment marks taken away the list's reader returns that pair. The text
+# next/next stands in no file the seed's git tracks, so no other file was
+# written twice either. The two examples of the revocation record name
+# ghcr.io/acme/dhc/next/hardened-app: the list names that file and the rename
+# does not open it, so this half held before the two steps and stays as a
+# guard. The sandbox is held sound for these names first: the trial copy,
+# renamed once by rename-catalogue.sh with them, declares them, and the root
+# holds the text next/next nowhere.
+under="$FORMER_NAMESPACE/next"
+name="7: a new namespace under the former one: with $under the seed's policy file declares it, the example under removed names $under/example-app on one line and is that pair for the list's reader, the text next/next stands in no tracked file of the seed, and the two examples of the revocation record name $under/hardened-app"
+policy_file=catalogue-policy.yaml
+record=triage/revocations.yaml
+example="example-app$TAB$under/example-app" # what the reader prints for the example, once it is an entry
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound "$under"
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+[ "$trial_declares" = "$(names "$NEW_REPOSITORY" "$under" alpha)" ] \
+  || unfit+="a trial copy renamed with $NEW_REPOSITORY and $under does not declare them:$NL$trial_declares$NL"
+doubled=$(git -C "$SB/root" grep -nF -e next/next 2>&1)
+[ -z "$doubled" ] || unfit+="the root holds the text next/next before any run:$NL$doubled$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  run "$under"
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -f "$SB/seed/$policy_file" ]; then fail "$name" "the seed has no $policy_file" "$seen"
+  else
+    wrong=()
+    have=$(declared "$SB/seed")
+    [ "$have" = "$(names "$NEW_REPOSITORY" "$under" alpha)" ] \
+      || wrong+=("the seed does not declare $NEW_REPOSITORY and $under with alpha alone active, it declares:" "$have")
+    lines=$(grep -cxF -e "#    repository: $under/example-app" "$SB/seed/$policy_file")
+    [ "$lines" = 1 ] || wrong+=("$policy_file: $lines line(s) read '#    repository: $under/example-app', wanted 1. The example's repository reads:" \
+      "$(grep -n '^#    repository:' "$SB/seed/$policy_file")")
+    doubled=$(git -C "$SB/seed" grep -nF -e next/next 2>&1)
+    [ -z "$doubled" ] || wrong+=("the text next/next stands in a tracked file of the seed, the new namespace was written over itself:" "$doubled")
+    # the comment marks taken away, on a copy outside the seed
+    marks_away
+    found=$(pairs "$SB/seed" "$SB/marks-taken-away"); found_rc=$?
+    if [ "$found_rc" -ne 0 ] || [ "$found" != "$example" ]; then
+      wrong+=("$policy_file: with the comment marks taken away, the reader does not return the example's pair alone, example-app and $under/example-app (exit=$found_rc):" "$found")
+    fi
+    lines=$(grep -cxF -e "#  - image: $under/hardened-app" "$SB/seed/$record" 2>&1)
+    [ "$lines" = 2 ] || wrong+=("$record: $lines line(s) read '#  - image: $under/hardened-app', wanted 2. The examples' images read:" \
+      "$(grep -n '^#  - image:' "$SB/seed/$record" 2>&1)")
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi
