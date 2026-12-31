@@ -22,6 +22,14 @@
 #       a record of past events with no treatment in a seed: seed is one of
 #       keep, start-empty, leave-out (Req 7.37)'
 #     No other record is named, and the passing line is not printed.
+#   - A record whose 'seed' is none of the three words fails by its path and
+#     that word (exit 1, Req 7.37):
+#       '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
+#       seed '<word>' is none of keep, start-empty, leave-out (Req 7.37)'
+#     A value that is no word at all, a list for one, fails the same way,
+#     however it is written between the quotes. 'seed:' with nothing behind
+#     it is a record without 'seed' and never the word None. No other record
+#     is named, and the passing line is not printed.
 #
 # Every fixture is a sandbox root; the real list is not read here.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -37,6 +45,13 @@ expect() { local name="$1" want="$2" rc="$3" out="$4"; shift 4
   pass "$name"; }
 lacks() { # name, output, text that must not be in it
   grep -qF -- "$3" <<<"$2" && fail "$1" "unexpected '$3'" "$2" || pass "$1"; }
+line() { # name, output, text that must stand on a line of its own (an annotation starts at the first column)
+  grep -qxF -- "$3" <<<"$2" && pass "$1" || fail "$1" "no line reads exactly '$3'" "$2"; }
+begins() { # name, output, how a line must begin, text that same line must hold
+  local l; while IFS= read -r l; do
+    [[ $l == "$3"* && $l == *"$4"* ]] && { pass "$1"; return; }
+  done <<<"$2"
+  fail "$1" "no line begins '$3' and holds '$4'" "$2"; }
 
 # A list in a sandbox root that passes: three records, one of each treatment,
 # and one fixture.
@@ -74,14 +89,16 @@ PY
 }
 run() { OUT=$(timeout 30 "$LINT" "$R" </dev/null 2>&1); RC=$?; }
 GOOD='lint-seed-treatments: 3 records of past events in records-and-fixtures.yaml, each with its treatment in a seed (1 keep, 1 start-empty, 1 leave-out); 1 fixture kind, kept as written (Req 7.36)'
+# How a refusal begins, and what it says after the record's path.
+ERR='::error file=records-and-fixtures.yaml::lint-seed-treatments:'
+NOSEED='a record of past events with no treatment in a seed: seed is one of keep, start-empty, leave-out (Req 7.37)'
+NOWORD='is none of keep, start-empty, leave-out (Req 7.37)'
 
 # 1: a list whose every record carries one of the three words and whose fixtures carry none passes, and is counted
 fresh; run
 expect "a list whose every record carries one of the three words and whose fixtures carry none passes" 0 "$RC" "$OUT" "$GOOD"
-grep -qxF -- "$GOOD" <<<"$OUT" \
-  && pass "the count of the good list stands on a line of its own" \
-  || fail "the count of the good list stands on a line of its own" "no line reads exactly '$GOOD'" "$OUT"
-lacks "a good list refuses nothing" "$OUT" "::error::"
+line "the count of the good list stands on a line of its own" "$OUT" "$GOOD"
+lacks "a good list refuses nothing" "$OUT" "::error"
 fresh
 cat >> "$(list)" <<'EOF'
   - path: .specs/
@@ -99,11 +116,29 @@ expect "one more keep record and one more fixture are counted, not a fixed text"
 # 2: a record without a treatment fails naming that record, and the list is not called good
 fresh; swap $'docs/decisions/\n    kind: record\n    seed: keep\n' $'docs/decisions/\n    kind: record\n'
 run
-expect "a record without a treatment fails by its path" 1 "$RC" "$OUT" \
-  "::error file=records-and-fixtures.yaml::lint-seed-treatments: docs/decisions/: a record of past events with no treatment in a seed: seed is one of keep, start-empty, leave-out (Req 7.37)"
+expect "a record without a treatment fails by its path" 1 "$RC" "$OUT" "$ERR docs/decisions/: $NOSEED"
+line "the refusal of a record without a treatment stands on a line of its own" "$OUT" "$ERR docs/decisions/: $NOSEED"
 lacks "a list with a record in fault is not called good" "$OUT" "each with its treatment in a seed"
 lacks "a record without a treatment: triage/LOG.md is not named" "$OUT" "triage/LOG.md"
 lacks "a record without a treatment: docs/archive/ is not named" "$OUT" "docs/archive/"
+
+# 3: a treatment that is none of the three words fails naming that record and that word
+fresh; swap 'seed: keep' 'seed: reset'
+run
+expect "a treatment that is none of the three words fails by its path and that word" 1 "$RC" "$OUT" \
+  "$ERR docs/decisions/: seed 'reset' $NOWORD"
+line "the refusal of an unknown word stands on a line of its own" "$OUT" "$ERR docs/decisions/: seed 'reset' $NOWORD"
+lacks "a list with an unknown word is not called good" "$OUT" "each with its treatment in a seed"
+lacks "an unknown word: triage/LOG.md is not named" "$OUT" "triage/LOG.md"
+fresh; swap 'seed: keep' 'seed:'
+run
+expect "'seed:' with nothing behind it is a record with no treatment" 1 "$RC" "$OUT" "$ERR docs/decisions/: $NOSEED"
+lacks "'seed:' with nothing behind it is not reported as the word None" "$OUT" "seed 'None'"
+fresh; swap 'seed: keep' 'seed: [keep]'
+run
+expect "a list in place of a word fails" 1 "$RC" "$OUT"
+begins "a list in place of a word fails by its path as none of the three words" "$OUT" \
+  "$ERR docs/decisions/: seed " "$NOWORD"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

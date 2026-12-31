@@ -15,18 +15,24 @@
 #     '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
 #     a record of past events with no treatment in a seed: seed is one of
 #     keep, start-empty, leave-out (Req 7.37)'.
-#     Every entry is read in one run; any failure exits 1, and the counting
-#     line is not printed.
-#   - Otherwise the list is counted in one line, exit 0: its records, how
-#     many of them carry each of the three words, and its fixture kinds, e.g.
+#     'seed:' with nothing behind it is a record without 'seed'.
+#   - A record whose 'seed' is none of the three words fails by its path and
+#     that word (Req 7.37):
+#     '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
+#     seed '<word>' is none of keep, start-empty, leave-out (Req 7.37)'
+#     (e.g. 'reset'). A value that is no text, a list for one, fails the same
+#     way, written between the quotes as Python prints it.
+#   - Every entry is read in one run; any failure exits 1, and the counting
+#     line is not printed. Otherwise the list is counted in one line, exit 0:
+#     its records, how many of them carry each of the three words, and its
+#     fixture kinds, e.g.
 #     'lint-seed-treatments: 3 records of past events in
 #     records-and-fixtures.yaml, each with its treatment in a seed (1 keep,
 #     1 start-empty, 1 leave-out); 1 fixture kind, kept as written (Req 7.36)'.
 #   - With no argument the root is the script's parent.
 #
-# What it does not hold yet: a 'seed' that is none of the three words, a
-# fixture that carries 'seed' and an entry whose 'kind' is neither word are
-# not refused.
+# What it does not hold yet: a fixture that carries 'seed' and an entry whose
+# 'kind' is neither word are not refused.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -46,8 +52,12 @@ with open(os.path.join(root, rel), "rb") as f:
 records = [e for e in entries if e.get("kind") == "record"]
 bad = 0
 for e in records:
-    if "seed" not in e:
+    seed = e.get("seed")
+    if seed is None:
         print(f"::error file={rel}::lint-seed-treatments: {e.get('path')}: a record of past events with no treatment in a seed: seed is one of {', '.join(WORDS)} (Req 7.37)")
+        bad = 1
+    elif seed not in WORDS:
+        print(f"::error file={rel}::lint-seed-treatments: {e.get('path')}: seed '{seed}' is none of {', '.join(WORDS)} (Req 7.37)")
         bad = 1
 
 seeds = [e.get("seed") for e in records]
