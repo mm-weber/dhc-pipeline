@@ -60,7 +60,7 @@ leave:
     reason: decision records and proposals, each written on its day about the repository as it then stood
   - path: docs/archive/
     kind: record
-    seed: leave-out
+    seed: reset
     reason: documents that are no longer current and are kept as they were
   - path: data/
     kind: record
