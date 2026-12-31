@@ -546,6 +546,33 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      fan-in job, `one image gate`, is the required check. Not taken: a second list of suites for the copies (it would
      fall behind the first), and frozen copies of the example definitions (they would
      stop following the real files).
+     What a copy carries follows with task group 35 (7.36 to 7.42, 9.22, 9.23 and 6.80,
+     specified 2026-12-30). A copy written by those two commands still says of itself
+     what this catalogue says: 192 of 221 ledger rows exercised, 121 log entries, 12
+     files of VEX statements, one revoked digest, one entry of the removed list, and a
+     README that says it will be archived soon. Three kinds of file are told apart: the
+     machine is carried and renamed; a statement about an image and an event of this
+     catalogue are never carried; a record of why the machine is built as it is
+     (decisions, requirements, design) is carried as written. The list of records and
+     fixtures gains, for each record, what a seed does with it, and one command,
+     `scripts/seed-catalogue.sh`, writes the seed into a new directory from the
+     one-image copy and the rename: the log starts with one entry that names its
+     source, every ledger row starts unexercised, the decisions, the revocation record
+     and the removed list start empty, each list that starts empty with one example of
+     an entry below it, at most two, commented out and marked as made up (the owner's
+     word of 2026-12-31), the provenance mode is `required`, and the
+     README and the security policy are the two this repository keeps for a seed. One
+     more job of `validate.yml` writes a seed of every pull request's tree and runs
+     validation's steps on it. A catalogue that stops declares its closing in the
+     policy file, a date and its successor's address, and its README, its security
+     policy, its status issue and its catalogue page then say both. Drafted; the
+     owner's calls are the six open questions of the track's spec. Not taken: a
+     second copy command beside `scripts/one-image-copy.sh` (the seed is that copy with
+     its records treated, so it follows every change to the copy); deleting the
+     records by hand, as the manual asks today (measured: 271 ledger errors and 156
+     broken links when the folders go without their references); and a status
+     "exercised in the predecessor" (a copy's secrets, rulesets and settings are new,
+     and they are what a live exercise proves).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -3345,6 +3372,10 @@ ports:
 | A file the checksum command downloaded differs from a published checksum, or its signature does not hold (from task 34.5) | the command exits 1 naming both values and prints no line to record | 7.33 |
 | A publisher states neither a checksum nor a signature, or a statement cannot be read (from task 34.5) | the command says so for that file, never calls it verified and prints no ready line; a statement not read ends the run with exit 2 | 7.34 |
 | A manager of `renovate.json5` captures a checksum line of a pinned tool or a hash line of a Python package (from task 34.4) | validate.yml fails naming the manager and the pin | 7.35 |
+| A record of past events in the list of records and fixtures has no treatment for a seed, or one that is none of the three (from task 35.2) | validate.yml fails naming the record | 7.37 |
+| The seed command is given a directory that exists, or finds a record without a declared treatment (from task 35.3) | the command refuses before it writes anything, naming the cause; the root it reads is unchanged | 7.40 |
+| A check or a suite of validation fails on the seed of a pull request's tree (from task 35.5) | the seed's job fails naming the seed and each failing check or suite; the tree itself is unchanged | 7.42, 7.41 |
+| The policy file declares the catalogue closed and the README or the security policy lacks the date, the successor's address or the statement that nothing follows (from task 35.6) | validate.yml fails naming the document | 9.23 |
 
 ## Testing Strategy
 

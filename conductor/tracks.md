@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] seed-tree_20261230: What a copy carries: a seed without this catalogue's records, and a closing notice for the catalogue that stops
+
+**Description:** Task 12.1 starts the successor "from this repository's cleaned tree", and no file says what is cleaned. Measured on a copy of main 0b15105b written with today's two commands (one image switched on, then renamed to made-up names): its README says it "will be archived soon", its ledger shows 192 of 221 rows as exercised, and it holds 121 log entries, 12 files of VEX statements, one revoked digest and one entry of the removed list, all about images it never published. Each record's treatment in a seed is to be declared in `records-and-fixtures.yaml` (kept as written, started empty or left out), one command is to write a new catalogue's starting tree into a new directory, a job on each pull request is to write such a seed and run validation's checks and suites on it, and a declared closing is to make the README, the security policy, the status issue and the catalogue page of a catalogue that stops say since when and where its successor is (Req 7.36 to 7.42, 9.22, 9.23 and 6.80 new; task group 35). Six open questions put to the owner, each drafted to its recommendation
+**Priority:** medium (no clock; task 12.1, the successor's cut, is its first use)
+**Folder:** [./tracks/seed-tree_20261230/](./tracks/seed-tree_20261230/)
+
+---
+
 ### [x] one-image_20261229: A catalogue of one image passes every check and suite
 
 **Description:** A new catalogue starts with one image switched on (the owner, 2026-12-28), and an adopter removes the example images. Neither tree passes validation today. Measured on main 0eaa8993: with the other six definitions switched off, the suites of lint-policy-schema and lint-probes and the Renovate rule test fail; with them removed, the suite of lint-pins, the Go test of the probe registry and validate's list of four charts fail too. All 27 repository checks pass on both. The six places are to stop depending on the example images, and a job on each pull request is to run validation's checks and suites on both copies (Req 7.24 to 7.26 new; task group 33). Four open questions put to the owner, each drafted to its recommendation
