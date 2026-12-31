@@ -16,15 +16,21 @@
 #     ::error::seed-catalogue: <what> (Req 7.40)
 # The behaviours arrive one slice at a time, each with its numbered case.
 # Case 1 holds that a seed is written: the root's files are in the new
-# directory, under the two new names, with one active definition.
+# directory, under the two new names, with one active definition. Case 2 holds
+# each record as the list declares: a file a leave-out entry names is not in
+# the seed, be the entry a directory, a pattern or a whole path, a neighbour no
+# entry names stays, and a kept record and a fixture are byte for byte the
+# root's.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
 # alpha, beta and gamma, alpha first in the active set and so the kept one. Its
 # two names are acme/catalogue and ghcr.io/acme/dhc. The new ones are
 # globex/images and ghcr.io/globex/hardened, on the same host, since the rename
-# refuses another host. Its list, records-and-fixtures.yaml, has one record for
-# each of the three treatments and one fixture kind, with the files they name.
+# refuses another host. Its list, records-and-fixtures.yaml, has records of
+# each of the three treatments and one fixture kind, with the files they name
+# and some neighbours they do not name. Of the records a seed leaves out, two
+# are named by a directory, one by a pattern and one by its whole path.
 # scripts/render-tracking.sh and scripts/definition-lib.sh are the real ones,
 # copied in. scripts/render-verification.sh is a stand-in: the real one needs
 # far more of the policy file than a sandbox should carry. The stand-in renders
@@ -123,9 +129,15 @@ verification:
 EOF
 }
 # records: the sandbox's list of what the rename leaves as written and of what
-# a seed does with each record, and the files its entries name, all made up:
-# one record for each treatment and one fixture kind. The records name the
-# former names, as a record of past events does
+# a seed does with each record, and the files its entries name, all made up.
+# The list has a record that starts empty, one that is kept, four that are left
+# out and one fixture kind. The four are named in the three ways a path is
+# written: two directories, one pattern and one whole path. Beside the last two
+# stand files that no entry names: under triage/accepted-risk/ a README.md and
+# a .yaml file one directory deeper, and beside notes/old.md a file whose name
+# only starts with it. Those three hold neither former name, so no command
+# changes them. The records and the fixture hold the former names, as a record
+# of past events does
 records() {
   put records-and-fixtures.yaml <<'EOF' || return 1
 # the list of the sandbox, cut down
@@ -142,6 +154,18 @@ leave:
     kind: record
     seed: leave-out
     reason: documents that are no longer current
+  - path: conductor/tracks/
+    kind: record
+    seed: leave-out
+    reason: the tracks' specifications and plans, records of work done here
+  - path: triage/accepted-risk/*.yaml
+    kind: record
+    seed: leave-out
+    reason: time-boxed risk decisions, each about an image under the name it holds
+  - path: notes/old.md
+    kind: record
+    seed: leave-out
+    reason: a working note of its day
   - path: scripts/*_test.sh
     kind: fixture
     reason: a suite states its own values
@@ -162,17 +186,51 @@ EOF
   put docs/decisions/0001-one-namespace.md <<EOF || return 1
 # 0001: one registry namespace
 
-Decided on 2026-10-01: every image is published under $FORMER_NAMESPACE.
+Decided on 2026-10-01 for $FORMER_REPOSITORY: every image is published under $FORMER_NAMESPACE.
 EOF
   put docs/archive/first-plan.md <<EOF || return 1
 # The first plan
 
 No longer current. It was written for $FORMER_REPOSITORY before its first release.
 EOF
-  put scripts/hello_test.sh <<'EOF' || return 1
+  put conductor/tracks/first-track_20261101/spec.md <<EOF || return 1
+# Specification: the first track
+
+Made up. The work was done in $FORMER_REPOSITORY.
+EOF
+  put conductor/tracks/first-track_20261101/notes/review.md <<'EOF' || return 1
+# Review notes of the first track
+
+Made up. This file lies one directory deeper than the specification.
+EOF
+  put triage/accepted-risk/alpha.yaml <<EOF || return 1
+# the exceptions of alpha, made up
+exceptions:
+  - image: $FORMER_NAMESPACE/alpha
+    finding: CVE-0000-0001
+    expired_at: 2027-01-31
+EOF
+  put triage/accepted-risk/README.md <<'EOF' || return 1
+# Accepted risk
+
+One file for each definition, named after it. No entry of the list names this file.
+EOF
+  put triage/accepted-risk/old/alpha.yaml <<'EOF' || return 1
+# one directory deeper than the pattern reaches, made up
+exceptions: []
+EOF
+  put notes/old.md <<EOF || return 1
+# An old note
+
+A working note of its day about $FORMER_NAMESPACE.
+EOF
+  put notes/old.md.txt <<'EOF' || return 1
+A text file beside the old note. Its name only starts with the note's.
+EOF
+  put scripts/hello_test.sh <<EOF || return 1
 #!/bin/sh
-# a suite of the sandbox: it states its own value
-test "$(scripts/hello.sh)" = hello
+# a suite of the sandbox: it states its own values, the name $FORMER_REPOSITORY among them
+test "\$(scripts/hello.sh)" = hello
 EOF
   chmod 755 "$SB/root/scripts/hello_test.sh"
 }
@@ -245,6 +303,31 @@ names() { # the repository, the registry namespace, the active definitions
     "verification.provenance.expectations.source_repository: https://github.com/$1" \
     "active_set: $3" \
     "image/alpha/image.yaml, image: $2/alpha"
+}
+# treatments: what the root's list says of each file given, one line each: a
+# word, a space and the file. The word is a record's seed word, fixture for a
+# fixture, none for a file no entry names, and untracked for a file git does
+# not track in the root. A path of the list is read as the rename reads it: a
+# whole path, a directory with a closing slash at any depth, or a pattern whose
+# star crosses no slash
+treatments() { # the files, as paths under the root
+  python3 - "$SB/root" "$@" 2>&1 <<'PY'
+import os, re, subprocess, sys, yaml
+root, files = sys.argv[1], sys.argv[2:]
+def rule(path):
+    pattern = re.escape(path).replace(r"\*", "[^/]*")
+    return re.compile(pattern if path.endswith("/") else pattern + r"\Z")
+try:
+    with open(os.path.join(root, "records-and-fixtures.yaml"), encoding="utf-8") as f:
+        entries = yaml.safe_load(f)["leave"]
+    rules = [(rule(e["path"]), e["seed"] if e["kind"] == "record" else e["kind"]) for e in entries]
+    tracked = subprocess.run(["git", "-C", root, "ls-files", "-z"], stdout=subprocess.PIPE, check=True).stdout.decode().split("\0")
+    for name in files:
+        words = [word for found, word in rules if found.match(name)]
+        print(" ".join(words) or "none" if name in tracked else "untracked", name)
+except Exception as e:
+    print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
+PY
 }
 # sound: the commands the seed command builds on, run on the sandbox before the
 # command is judged. The lint passes on the root. one-image-copy.sh off writes
@@ -320,6 +403,80 @@ else
     [ "$mode" = 755 ] || wrong+=("scripts/hello.sh: mode $mode in the seed, wanted 755")
     differs=$(diff <(names "$NEW_REPOSITORY" "$NEW_NAMESPACE" alpha) <(declared "$SB/seed")) \
       || wrong+=("the seed does not declare the two new names with alpha alone active (< wanted, > in the seed)" "$differs")
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 2: each record is treated as the list declares (Req 7.38). The seed's list is
+# the copy's records-and-fixtures.yaml, and a path there is read as the rename
+# reads it, against the names git gives. A record with seed: leave-out is not
+# in the seed: its file is gone from the disk, and git no longer names it
+# there. The three ways to write a path are run. A directory with a closing
+# slash names every file under it at any depth: docs/archive/ with one file,
+# and conductor/tracks/ with one file in a track's directory and one a
+# directory deeper. A pattern's star crosses no slash:
+# triage/accepted-risk/*.yaml takes alpha.yaml, and leaves README.md beside it
+# and old/alpha.yaml one directory deeper. A whole path names that file alone:
+# notes/old.md goes and notes/old.md.txt stays. A record with seed: keep and a
+# fixture are byte for byte the root's. Each of those two holds the former
+# repository's name, so the case also shows that the rename left them as
+# written: a file it wrote would differ. The table below names every file the
+# case judges with what the list says of it, and the sandbox is held against
+# the table before the command runs. What becomes of a record that starts
+# empty, what the run prints and what the seed's history holds is held by later
+# cases.
+name="2: each record as the list declares: a leave-out file is gone from the seed's disk and from its git ls-files, named by a directory at any depth, by a pattern or by its whole path; a neighbour no entry names stays; a kept record and a fixture are byte for byte the root's, the former repository's name in them"
+table='leave-out docs/archive/first-plan.md
+leave-out conductor/tracks/first-track_20261101/spec.md
+leave-out conductor/tracks/first-track_20261101/notes/review.md
+leave-out triage/accepted-risk/alpha.yaml
+none triage/accepted-risk/README.md
+none triage/accepted-risk/old/alpha.yaml
+leave-out notes/old.md
+none notes/old.md.txt
+keep docs/decisions/0001-one-namespace.md
+fixture scripts/hello_test.sh'
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+files=()
+while read -r _ file; do files+=("$file"); done <<< "$table"
+have=$(treatments "${files[@]}")
+unnamed=""
+for file in docs/decisions/0001-one-namespace.md scripts/hello_test.sh; do
+  grep -qF -- "$FORMER_REPOSITORY" "$SB/root/$file" 2> /dev/null || unnamed+="$file does not hold the former repository's name, $FORMER_REPOSITORY$NL"
+done
+unnamed=${unnamed%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ "$have" != "$table" ] || [ -n "$unnamed" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  differs=$(diff <(echo "$table") <(echo "$have"))
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "what the root's list says of the case's files, against the case's table (< the table, > the list):" "${differs:-the same}" \
+    ${unnamed:+"$unnamed"} ${unsound:+"$unsound"}
+else
+  run
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  else
+    wrong=()
+    listed=$(git -C "$SB/seed" ls-files 2>&1) || wrong+=("git ls-files does not run in the seed:" "$listed")
+    while read -r word file; do
+      case "$word" in
+        leave-out)
+          where=""
+          if [ -e "$SB/seed/$file" ] || [ -L "$SB/seed/$file" ]; then where="on its disk"; fi
+          if grep -qxF -- "$file" <<< "$listed"; then where="${where:+$where and }in its git ls-files"; fi
+          [ -z "$where" ] || wrong+=("$file: listed as leave-out, but the seed holds it, $where") ;;
+        none)
+          cmp -s "$SB/root/$file" "$SB/seed/$file" || wrong+=("$file: no entry names it, but it is missing from the seed or its content differs") ;;
+        keep | fixture)
+          if [ ! -f "$SB/seed/$file" ]; then wrong+=("$file: listed as $word, but it is not in the seed")
+          elif ! cmp -s "$SB/root/$file" "$SB/seed/$file"; then
+            wrong+=("$file: listed as $word, but it is not byte for byte the root's (< root, > seed)" "$(diff "$SB/root/$file" "$SB/seed/$file" 2>&1)")
+          fi ;;
+      esac
+    done <<< "$table"
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi
