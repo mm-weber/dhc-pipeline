@@ -20,7 +20,8 @@
 # each record as the list declares: a file a leave-out entry names is not in
 # the seed, be the entry a directory, a pattern or a whole path, a neighbour no
 # entry names stays, and a kept record and a fixture are byte for byte the
-# root's.
+# root's. Case 3 holds the seed's log: the root's opening text, then one entry
+# that says where the seed comes from, and none of the source's own entries.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -37,7 +38,9 @@
 # nothing and adds one line to a file outside the tree: the directory it ran
 # from, the root it was given and the release.provenance it read there.
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
-# the sandbox, so a file it leaves behind goes when the sandbox goes. The
+# the sandbox, so a file it leaves behind goes when the sandbox goes. It runs
+# with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
+# the wall clock's. The
 # sandbox is read back before the command is judged, and the commands it builds
 # on are run on the sandbox first, so a failure says whether the sandbox or the
 # script is at fault.
@@ -48,6 +51,8 @@ FORMER_REPOSITORY=acme/catalogue
 FORMER_NAMESPACE=ghcr.io/acme/dhc
 NEW_REPOSITORY=globex/images
 NEW_NAMESPACE=ghcr.io/globex/hardened
+TODAY=2027-01-09 # the day every run is given as DHC_TODAY
+DATED='^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' # how a dated entry of a log starts: "## " and a day
 NL=$'\n'
 SB=$(mktemp -d) || exit 1
 trap 'rm -rf "$SB"' EXIT
@@ -128,6 +133,24 @@ verification:
       source_repository: https://github.com/$FORMER_REPOSITORY
 EOF
 }
+# log_opening: the opening text of the sandbox's log, every line before its
+# first dated entry. As in the real log, it holds a heading of level two that
+# has no day, and it ends with a rule and a blank line
+log_opening() {
+  cat <<'EOF'
+# Triage log
+
+Dated triage decisions, one entry for each pass.
+
+## Rules this log holds itself to
+
+Only a finding that cannot apply here is written down as not affected.
+A risk that is taken is written down as taken, with the person who takes it.
+
+---
+
+EOF
+}
 # records: the sandbox's list of what the rename leaves as written and of what
 # a seed does with each record, and the files its entries name, all made up.
 # The list has a record that starts empty, one that is kept, four that are left
@@ -170,19 +193,25 @@ leave:
     kind: fixture
     reason: a suite states its own values
 EOF
-  put triage/LOG.md <<EOF || return 1
-# Triage log
-
-Dated triage decisions, one entry for each pass.
-
+  # three dated entries behind the opening text, the second with no colon
+  # behind its day. Each holds a phrase no other file of the sandbox holds: "A
+  # quiet first scan", "the drill fixture goes" and "beta waits for its fix"
+  {
+    log_opening
+    cat <<EOF
 ## 2026-11-01: the first triage pass
 
-*Images: alpha.* The scan of https://github.com/$FORMER_REPOSITORY/actions/runs/101 left nothing to decide.
+*Images: alpha.* A quiet first scan: https://github.com/$FORMER_REPOSITORY/actions/runs/101 left nothing to decide.
 
-## 2026-11-08: the drill fixture is retired
+## 2026-11-08 the drill fixture goes
 
 *Images: drill-app.* $FORMER_NAMESPACE/drill-app left the tree with pull request 7.
+
+## 2026-11-15: beta waits for its fix
+
+*Images: beta.* CVE-0000-0002 is real and can be reached. The fix is expected with the next release.
 EOF
+  } | put triage/LOG.md || return 1
   put docs/decisions/0001-one-namespace.md <<EOF || return 1
 # 0001: one registry namespace
 
@@ -329,6 +358,11 @@ except Exception as e:
     print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
 PY
 }
+# opening: the opening text of a log as it stands in a file, every line before
+# the first dated entry
+opening() { # the log's file
+  awk -v dated="$DATED" '$0 ~ dated { exit } { print }' "$1"
+}
 # sound: the commands the seed command builds on, run on the sandbox before the
 # command is judged. The lint passes on the root. one-image-copy.sh off writes
 # a trial copy of it, and rename-catalogue.sh, given that copy as its root,
@@ -355,10 +389,11 @@ sound() {
   rm -f "$SB/verification-ran"
   unsound=${unsound%"$NL"}
 }
-# run: the command on the sandbox, with the two new names. rc is its exit
-# status, $SB/out its standard output, $SB/err its standard error, seen both
+# run: the command on the sandbox, with the two new names and the made-up day.
+# rc is its exit status, $SB/out its standard output, $SB/err its standard
+# error, seen both
 run() {
-  TMPDIR="$SB/tmp" "$SEED" "$SB/seed" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root" > "$SB/out" 2> "$SB/err"; rc=$?
+  TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "$SEED" "$SB/seed" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root" > "$SB/out" 2> "$SB/err"; rc=$?
   seen=$(cat "$SB/out" "$SB/err")
 }
 # not_run: says in plain words that the script was never there to judge
@@ -477,6 +512,94 @@ else
           fi ;;
       esac
     done <<< "$table"
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 3: the seed's log starts with one entry (Req 7.38, 7.39). The source's
+# entries tell what happened to the source's images, and a new catalogue has
+# published none, so its log holds none of them. It keeps the opening text,
+# every line before the first dated entry: the rules a log holds itself to
+# are no event. That text holds a heading of level two with no day, which
+# stays, so a log cut at its first "## " line would lose the rules. Behind the
+# opening text stands one entry, the contract's, word for word. It says where
+# the tree comes from: the day, the source repository and the source commit.
+# The day is DHC_TODAY and not the wall clock's. The repository is the former
+# name, acme/catalogue: the log is in the list, so the rename leaves it as
+# written. The commit is the root's HEAD, all 40 hex digits. The root has no
+# change that is not committed, so the sentence ends behind the commit. The
+# wanted file is built here from the sandbox's opening text and the contract's
+# wording, and held against the seed's file whole, so a difference shows as a
+# diff. Three more checks say plainly what a diff would leave to be worked
+# out: the opening text is the root's, there is one dated entry, and no phrase
+# of the source's three entries is left. What becomes of the ledger and of the
+# lists, and what the run prints, is held by later cases.
+name="3: the seed's log: the root's opening text with its heading without a day, then exactly one dated entry, the contract's, with the day, the source repository and the source commit, and no phrase of the source's own entries"
+phrases=("A quiet first scan" "the drill fixture goes" "beta waits for its fix")
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+commit=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+have=$(declared "$SB/root")
+said=$(treatments triage/LOG.md)
+unfit=""
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unfit+="the root's commit is no 40 hex digits: $commit$NL"
+[ "$said" = "start-empty triage/LOG.md" ] || unfit+="the root's list does not say start-empty of triage/LOG.md: $said$NL"
+differs=$(diff <(log_opening) <(opening "$SB/root/triage/LOG.md" 2>&1)) \
+  || unfit+="the root's log does not open with the text the sandbox writes (< written, > read back):$NL$differs$NL"
+log_opening | grep -qxF -- '## Rules this log holds itself to' || unfit+="the opening text holds no heading of level two without a day$NL"
+entries=$(grep -c -- "$DATED" "$SB/root/triage/LOG.md" 2>&1)
+[ "$entries" = 3 ] || unfit+="the root's log has $entries dated entries, wanted 3$NL"
+for phrase in "${phrases[@]}"; do
+  holders=$(git -C "$SB/root" grep -lF -e "$phrase" 2>&1 | paste -sd ' ' -)
+  [ "$holders" = triage/LOG.md ] || unfit+="'$phrase' is not held by the root's triage/LOG.md alone, but by: ${holders:-no file}$NL"
+done
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  # the wanted file: the opening text, then the contract's entry with its
+  # three values written in
+  {
+    log_opening
+    sed -e "s|<day>|$TODAY|g" -e "s|<source repository>|$FORMER_REPOSITORY|g" -e "s|<source commit>|$commit|g" <<'EOF'
+## <day>: this catalogue starts as a seed of <source repository>
+
+*Images: none. Req 7.38 and 7.39.*
+
+**The source.** `scripts/seed-catalogue.sh` wrote this tree on <day> from
+`<source repository>` at commit <source commit>. The log, the evidence of the ledger,
+the triage decisions and the tracks of that catalogue stay in that repository.
+
+**What a first release still has to make.** Four things stay a person's:
+
+- the control digest of the first release (`verification.control` in
+  `catalogue-policy.yaml`, Req 2.24): the one written there is the source's
+- the chart pins: they name tags and digests the source published
+- who reviews (`CODEOWNERS`)
+- the secrets and settings GitHub keeps, which `scripts/preflight.sh` reads
+EOF
+  } > "$SB/want-log"
+  run
+  log="$SB/seed/triage/LOG.md"
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -f "$log" ]; then fail "$name" "the seed has no triage/LOG.md" "$seen"
+  else
+    wrong=()
+    differs=$(diff <(opening "$SB/root/triage/LOG.md") <(opening "$log")) \
+      || wrong+=("triage/LOG.md: the lines before the first dated entry, the heading without a day among them, are not the root's (< root, > seed)" "$differs")
+    entries=$(grep -c -- "$DATED" "$log")
+    [ "$entries" = 1 ] || wrong+=("triage/LOG.md: $entries dated entries, wanted 1")
+    differs=$(diff "$SB/want-log" "$log") \
+      || wrong+=("triage/LOG.md: the file is not the opening text and then the seed's one entry (< wanted, > in the seed)" "$differs")
+    for phrase in "${phrases[@]}"; do
+      if grep -qF -e "$phrase" "$log"; then wrong+=("triage/LOG.md: still holds '$phrase', a phrase of the source's own entries"); fi
+    done
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi
