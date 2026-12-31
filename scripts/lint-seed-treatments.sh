@@ -11,6 +11,13 @@
 #     record of past events) or 'fixture' (a test's own fixture).
 #   - A record carries 'seed', one of the three words keep, start-empty and
 #     leave-out. A fixture carries no 'seed': a seed keeps every fixture.
+#   - An entry with no 'path' as text fails by its place in the list, counted
+#     from 1 as scripts/rename-catalogue.sh counts (Req 7.37):
+#     '::error file=records-and-fixtures.yaml::lint-seed-treatments: entry <n>
+#     under leave has no path as text, so it names no file (Req 7.37)'.
+#     That is an entry without 'path', one whose 'path' holds nothing, no text
+#     or an empty text, and an entry that is no mapping, a bare text for one.
+#     Such an entry is refused once: nothing else of it is judged.
 #   - An entry whose 'kind' is not written, 'kind:' with nothing behind it
 #     too, fails by its path (Req 7.37):
 #     '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
@@ -47,8 +54,8 @@
 #   - With no argument the root is the script's parent.
 #
 # What it does not hold yet: a list that cannot be read (no file, no YAML or
-# no 'leave' in it) ends in Python's own words, an entry without a path is
-# named None, and words after the root are not refused.
+# no 'leave' in it) ends in Python's own words, and words after the root are
+# not refused.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -64,26 +71,30 @@ rel = "records-and-fixtures.yaml"
 WORDS = ("keep", "start-empty", "leave-out")
 with open(os.path.join(root, rel), "rb") as f:
     entries = yaml.safe_load(f)["leave"]
+# An entry that is no mapping, a bare text for one, says nothing: no path.
+entries = [e if isinstance(e, dict) else {} for e in entries]
 
 records = [e for e in entries if e.get("kind") == "record"]
 bad = 0
-def refuse(path, why):
+def refuse(said):
     global bad
-    print(f"::error file={rel}::lint-seed-treatments: {path}: {why}")
+    print(f"::error file={rel}::lint-seed-treatments: {said}")
     bad = 1
 
-for e in entries:
+for number, e in enumerate(entries, 1):
     path, kind, seed = e.get("path"), e.get("kind"), e.get("seed")
-    if kind is None:
-        refuse(path, "kind is not written: an entry says under kind whether it is a record or a fixture (Req 7.37)")
+    if not (isinstance(path, str) and path):
+        refuse(f"entry {number} under leave has no path as text, so it names no file (Req 7.37)")
+    elif kind is None:
+        refuse(f"{path}: kind is not written: an entry says under kind whether it is a record or a fixture (Req 7.37)")
     elif kind not in ("record", "fixture"):
-        refuse(path, f"kind '{kind}' is neither record nor fixture (Req 7.37)")
+        refuse(f"{path}: kind '{kind}' is neither record nor fixture (Req 7.37)")
     elif kind == "record" and seed is None:
-        refuse(path, f"a record of past events with no treatment in a seed: seed is one of {', '.join(WORDS)} (Req 7.37)")
+        refuse(f"{path}: a record of past events with no treatment in a seed: seed is one of {', '.join(WORDS)} (Req 7.37)")
     elif kind == "record" and seed not in WORDS:
-        refuse(path, f"seed '{seed}' is none of {', '.join(WORDS)} (Req 7.37)")
+        refuse(f"{path}: seed '{seed}' is none of {', '.join(WORDS)} (Req 7.37)")
     elif kind == "fixture" and seed is not None:
-        refuse(path, "a fixture with a treatment in a seed: a seed keeps every fixture, so seed stands under a record alone (Req 7.36)")
+        refuse(f"{path}: a fixture with a treatment in a seed: a seed keeps every fixture, so seed stands under a record alone (Req 7.36)")
 
 seeds = [e.get("seed") for e in records]
 fixtures = sum(1 for e in entries if e.get("kind") == "fixture")

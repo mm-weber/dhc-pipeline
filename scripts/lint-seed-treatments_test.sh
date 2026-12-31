@@ -47,6 +47,13 @@
 #       kind '<word>' is neither record nor fixture (Req 7.37)'
 #     Such an entry is refused once: its 'seed' is not judged on top. The
 #     passing line is not printed.
+#   - An entry with no 'path' as text fails by its place in the list, counted
+#     from 1 as scripts/rename-catalogue.sh counts (exit 1, Req 7.37):
+#       '::error file=records-and-fixtures.yaml::lint-seed-treatments: entry
+#       <n> under leave has no path as text, so it names no file (Req 7.37)'
+#     That is an entry without 'path', 'path:' with nothing behind it, and an
+#     entry that is no mapping, a bare text for one. It is refused once, with
+#     no None and no traceback, and the passing line is not printed.
 #   - Every entry in fault is named in one run, in the order of the list.
 #
 # Every fixture is a sandbox root; the real list is not read here.
@@ -117,6 +124,8 @@ NOSEED='a record of past events with no treatment in a seed: seed is one of keep
 NOWORD='is none of keep, start-empty, leave-out (Req 7.37)'
 FIXSEED='a fixture with a treatment in a seed: a seed keeps every fixture, so seed stands under a record alone (Req 7.36)'
 NOKIND='kind is not written: an entry says under kind whether it is a record or a fixture (Req 7.37)'
+# What a refusal says after 'entry <n>' of an entry that has no path to be named by.
+NOPATH='under leave has no path as text, so it names no file (Req 7.37)'
 
 # 1: a list whose every record carries one of the three words and whose fixtures carry none passes, and is counted
 fresh; run
@@ -209,6 +218,22 @@ expect "three entries in fault are all named in one run" 1 "$RC" "$OUT" \
   "$ERR triage/LOG.md: seed 'reset' $NOWORD" "$ERR docs/decisions/: $NOSEED" "$ERR scripts/*_test.sh: $FIXSEED"
 refusals "three entries in fault are named in the order of the list" "$OUT" \
   "$ERR triage/LOG.md: seed 'reset' $NOWORD" "$ERR docs/decisions/: $NOSEED" "$ERR scripts/*_test.sh: $FIXSEED"
+
+# 6: an entry with no path as text fails naming its place in the list, counted from 1
+fresh; swap $'  - path: docs/decisions/\n    kind: record\n' $'  - kind: record\n'
+run
+expect "an entry without a path fails by its place in the list" 1 "$RC" "$OUT" "$ERR entry 2 $NOPATH"
+line "the refusal of an entry without a path stands on a line of its own" "$OUT" "$ERR entry 2 $NOPATH"
+refusals "an entry without a path is refused once" "$OUT" "$ERR entry 2 $NOPATH"
+lacks "a list with an entry of no path is not called good" "$OUT" "each with its treatment in a seed"
+lacks "an entry without a path is not named None" "$OUT" "None"
+fresh; swap $'  - path: docs/decisions/\n' $'  - path:\n'
+run
+expect "'path:' with nothing behind it reads as no path" 1 "$RC" "$OUT" "$ERR entry 2 $NOPATH"
+fresh; swap $'  - path: docs/decisions/\n    kind: record\n    seed: keep\n    reason: decision records, each written on its day\n' $'  - docs/decisions/\n'
+run
+expect "an entry that is a bare text reads as no path" 1 "$RC" "$OUT" "$ERR entry 2 $NOPATH"
+lacks "an entry that is a bare text ends in no traceback" "$OUT" "Traceback"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
