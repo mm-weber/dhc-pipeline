@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] renovate-45_20261231: Renovate 45, and the alerts version 42 brings with it
+
+**Description:** Dependabot lists well over a hundred alerts and nearly all have one cause. Measured on main 866ec919 against GitHub's advisory database: 139 advisories (11 critical) in test/renovate/package-lock.json, all from Renovate 42.68.5 and the packages it brings in, and 1 in test/go.mod. Validator and bot move together to Renovate 45, the two validation jobs that install it to ubuntu-26.04 for its Node version; #637 clears the Go one; what is left is fixed or dismissed with its reason, and a Renovate major is looked at monthly (Req 3.7, 3.14, 3.15, 7.5, 7.6; task group 36, no new criterion). Two open questions put to the owner, each drafted to its recommendation. A custom runner is a track of its own
+**Priority:** high (the bot holds write access to this repository and runs every four hours)
+**Folder:** [./tracks/renovate-45_20261231/](./tracks/renovate-45_20261231/)
+
+---
+
 ### [~] seed-tree_20261230: What a copy carries: a seed without this catalogue's records, and a closing notice for the catalogue that stops
 
 **Description:** Task 12.1 starts the successor "from this repository's cleaned tree", and no file says what is cleaned. Measured on a copy of main 0b15105b written with today's two commands (one image switched on, then renamed to made-up names): its README says it "will be archived soon", its ledger shows 192 of 221 rows as exercised, and it holds 121 log entries, 12 files of VEX statements, one revoked digest and one entry of the removed list, all about images it never published. Each record's treatment in a seed is to be declared in `records-and-fixtures.yaml` (kept as written, started empty or left out), one command is to write a new catalogue's starting tree into a new directory, a job on each pull request is to write such a seed and run validation's checks and suites on it, and a declared closing is to make the README, the security policy, the status issue and the catalogue page of a catalogue that stops say since when and where its successor is (Req 7.36 to 7.42, 9.22, 9.23 and 6.80 new; task group 35). Six open questions put to the owner, each drafted to its recommendation
