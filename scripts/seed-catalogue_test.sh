@@ -29,7 +29,11 @@
 # record: the root's lines before the key revocations, then an empty list and
 # two examples of an entry, commented out and marked as made up, under the two
 # new names. The file passes its own schema as written, and it passes again
-# with the comment marks taken away.
+# with the comment marks taken away. Case 6 holds the removed list of the
+# seed's policy file: an empty list and one example of an entry, commented out
+# and marked as made up, under the new namespace, and every other line of the
+# file as copy and rename leave it. The list's own reader finds no pair in it,
+# and the example's pair alone with the comment marks taken away.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -45,8 +49,11 @@
 # Its revocation record, triage/revocations.yaml, has one entry under the
 # former namespace, and triage/revocations.schema.yaml beside it is the real
 # schema, copied in. The record is held to it by yamale, as validate.yml does.
-# scripts/render-tracking.sh and scripts/definition-lib.sh are the real ones,
-# copied in. scripts/render-verification.sh is a stand-in: the real one needs
+# Its policy file has a removed list with one pair under the former namespace.
+# scripts/render-tracking.sh, scripts/definition-lib.sh and scripts/days.py are
+# the real ones, copied in: the library has the reader of the removed list, and
+# the reader reads an entry's date through days.py.
+# scripts/render-verification.sh is a stand-in: the real one needs
 # far more of the policy file than a sandbox should carry. The stand-in renders
 # nothing and adds one line to a file outside the tree: the directory it ran
 # from, the root it was given and the release.provenance it read there.
@@ -55,7 +62,9 @@
 # with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
 # the wall clock's. The sandbox is read back before the command is judged, and
 # the commands it builds on are run on the sandbox first, so a failure says
-# whether the sandbox or the script is at fault.
+# whether the sandbox or the script is at fault. That trial run also gives the
+# policy file as copy and rename leave it, which the wanted policy file is
+# built from.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SEED="$HERE/seed-catalogue.sh"
@@ -67,6 +76,7 @@ TODAY=2027-01-09 # the day every run is given as DHC_TODAY
 DATED='^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' # how a dated entry of a log starts: "## " and a day
 REVOKED=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4 # the digest the sandbox's revocation record holds, 64 hex digits, made up
 NL=$'\n'
+TAB=$'\t'
 SB=$(mktemp -d) || exit 1
 trap 'rm -rf "$SB"' EXIT
 CASES=0
@@ -93,7 +103,10 @@ EOF
 # policy: the sandbox's policy file in the shape of the real one, cut down: the
 # release switches, the active set, the removed list with one pair that was
 # published under the former namespace, the three sections keyed by definition,
-# and the two keys that declare the former names
+# and the two keys that declare the former names. The removed list stands as in
+# the real file: comment lines directly above its key, the entry on four lines,
+# then an empty line and the next section's comment. The pair's repository
+# stands nowhere else in the file
 policy() {
   put catalogue-policy.yaml <<EOF
 # a policy file of the sandbox, cut down
@@ -112,7 +125,8 @@ active_set:
   - beta
   - gamma
 
-# the published pairs that left the tree
+# the published pairs that left the tree, one entry for each pair. The daily
+# check asks every repository listed here for the tags it still serves
 removed:
   - definition: drill-app
     repository: $FORMER_NAMESPACE/drill-app
@@ -372,10 +386,10 @@ test "\$(scripts/hello.sh)" = hello
 EOF
   chmod 755 "$SB/root/scripts/hello_test.sh"
 }
-# tools: the scripts that run in a copy of the root. render-tracking.sh and
-# definition-lib.sh are the real ones, with the renovate.json5 the first one
-# renders into. render-verification.sh is the stand-in. hello.sh is a plain
-# script with its executable bit, which no command changes
+# tools: the scripts that run in a copy of the root. render-tracking.sh,
+# definition-lib.sh and days.py are the real ones, with the renovate.json5 the
+# first one renders into. render-verification.sh is the stand-in. hello.sh is a
+# plain script with its executable bit, which no command changes
 tools() {
   put renovate.json5 <<'EOF' || return 1
 {
@@ -386,7 +400,7 @@ tools() {
   customManagers: [],
 }
 EOF
-  { mkdir -p "$SB/root/scripts" && cp "$HERE/render-tracking.sh" "$HERE/definition-lib.sh" "$SB/root/scripts/"; } || return 1
+  { mkdir -p "$SB/root/scripts" && cp "$HERE/render-tracking.sh" "$HERE/definition-lib.sh" "$HERE/days.py" "$SB/root/scripts/"; } || return 1
   # the file the stand-in adds its line to is named in its second line
   {
     printf '#!/usr/bin/env bash\nran=%q\n' "$SB/verification-ran"
@@ -472,23 +486,59 @@ PY
 opening() { # the log's file
   awk -v dated="$DATED" '$0 ~ dated { exit } { print }' "$1"
 }
-# listed: what a revocation record holds, read as YAML: a first line that
-# counts the entries under its key revocations, then the image of each entry
-# on a line of its own
-listed() { # the record's file
-  python3 - "$1" 2>&1 <<'PY'
+# listed: what a list of a file holds, read as YAML: a first line that counts
+# the entries under a top-level key, then one field of each entry on a line of
+# its own. The revocation record is read so, by its key revocations and each
+# entry's image, and the policy file by its key removed and each entry's
+# repository
+listed() { # the file, the key, the field
+  python3 - "$@" 2>&1 <<'PY'
 import sys, yaml
+path, key, field = sys.argv[1:]
 try:
-    with open(sys.argv[1], encoding="utf-8") as f:
-        entries = yaml.safe_load(f)["revocations"]
+    with open(path, encoding="utf-8") as f:
+        entries = yaml.safe_load(f)[key]
     if not isinstance(entries, list):
-        raise ValueError("revocations is no list: %r" % (entries,))
+        raise ValueError("%s is no list: %r" % (key, entries))
     print("entries:", len(entries))
     for entry in entries:
-        print("image:", entry["image"])
+        print(field + ":", entry[field])
 except Exception as e:
     print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
 PY
+}
+# pairs: what the reader of the removed list says of a tree's policy file. The
+# reader is removed_pairs of scripts/definition-lib.sh, and the library is
+# sourced from a tree's own copy. For each entry it prints the definition and
+# its repository with a tab between them, for an empty list nothing. A list it
+# cannot read it refuses with one ::error line and exit 2
+pairs() { # the tree whose library is sourced, the tree whose policy file is read
+  (. "$1/scripts/definition-lib.sh" && removed_pairs "$2") 2>&1
+}
+# want_policy: the policy file a seed is wanted to hold, written to
+# $SB/want-policy. It starts from $SB/trial-policy, the policy file of the
+# trial copy that sound made: what one-image-copy.sh off and
+# rename-catalogue.sh make of the root's file, with nothing of the seed
+# command in it. Into it goes what the seed command writes by its own rule, in
+# the contract's wording. The key removed and its whole value, every line set
+# in behind the key's line, are replaced by an empty list and one example of
+# an entry, commented out, under the new registry namespace
+want_policy() {
+  sed -e "s|<registry namespace>|$NEW_NAMESPACE|g" > "$SB/want-removed" <<'EOF' || return 1
+removed: []
+# An example of an entry, made up. A real entry stands under `removed:`
+# without the comment marks, and `[]` goes.
+#
+#  - definition: example-app
+#    repository: <registry namespace>/example-app
+#    date: 2027-01-15
+#    reason: replaced by example-service, pull request 12
+EOF
+  awk -v block="$SB/want-removed" '
+    /^removed:/ { while ((getline line < block) > 0) print line; value = 1; next }
+    value && /^ / { next }
+    { value = 0; print }
+  ' "$SB/trial-policy" > "$SB/want-policy"
 }
 # checked: a revocation record held to its schema by yamale, run from a tree's
 # top directory as validate.yml runs it. The exit status is yamale's. What it
@@ -503,17 +553,20 @@ checked() { # the tree's top directory, the schema, the record
 # a trial copy of it, and rename-catalogue.sh, given that copy as its root,
 # writes the two new names into it. The stand-in render-verification.sh runs on
 # the root and adds its one line. The trial copy and that line are then
-# deleted. unsound is empty, or it says what did not hold
+# deleted. Of the trial copy its policy file is kept, as $SB/trial-policy.
+# unsound is empty, or it says what did not hold
 sound() {
   local said
   unsound=""
   said=$("$HERE/lint-seed-treatments.sh" "$SB/root" 2>&1) \
     || unsound+="lint-seed-treatments.sh does not pass on the root:$NL$said$NL"
-  rm -rf "$SB/trial"
+  rm -rf "$SB/trial" "$SB/trial-policy"
   if ! said=$("$HERE/one-image-copy.sh" off "$SB/trial" "$SB/root" 2>&1); then
     unsound+="one-image-copy.sh off writes no copy of the root:$NL$said$NL"
   elif ! said=$("$HERE/rename-catalogue.sh" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/trial" 2>&1); then
     unsound+="rename-catalogue.sh does not write the two new names into a copy of the root:$NL$said$NL"
+  elif ! said=$(cp "$SB/trial/catalogue-policy.yaml" "$SB/trial-policy" 2>&1); then
+    unsound+="the policy file of the trial copy cannot be kept:$NL$said$NL"
   fi
   rm -rf "$SB/trial"
   rm -f "$SB/verification-ran"
@@ -882,7 +935,7 @@ if ! command -v yamale > /dev/null 2>&1; then
 elif ! said=$(checked "$SB/root" "$schema" "$record"); then
   unfit+="yamale -s $schema $record does not pass on the root:$NL$said$NL"
 fi
-held=$(listed "$SB/root/$record")
+held=$(listed "$SB/root/$record" revocations image)
 [ "$held" = "entries: 1${NL}image: $FORMER_NAMESPACE/drill-app" ] \
   || unfit+="the root's record does not hold one entry under the former namespace:$NL$held$NL"
 keys=$(grep -c '^revocations:$' "$SB/root/$record" 2>&1)
@@ -931,7 +984,7 @@ else
     wrong=()
     differs=$(diff "$SB/want-record" "$SB/seed/$record") \
       || wrong+=("$record: the file is not the wanted one (< wanted, > in the seed)" "$differs")
-    held=$(listed "$SB/seed/$record")
+    held=$(listed "$SB/seed/$record" revocations image)
     [ "$held" = "entries: 0" ] || wrong+=("$record: read as YAML, revocations is not an empty list:" "$held")
     if grep -qF -e "$REVOKED" "$SB/seed/$record"; then wrong+=("$record: still holds the digest the source revoked, sha256:$REVOKED"); fi
     cmp -s "$SB/root/$schema" "$SB/seed/$schema" \
@@ -958,10 +1011,137 @@ else
     ' "$SB/seed/$record" > "$SB/marks-taken-away.yaml"
     said=$(checked "$SB/seed" "$schema" "$SB/marks-taken-away.yaml") \
       || wrong+=("$record: with the comment marks taken away, yamale with the seed's own $schema refuses the file" "$said")
-    held=$(listed "$SB/marks-taken-away.yaml")
+    held=$(listed "$SB/marks-taken-away.yaml" revocations image)
     elsewhere=$(awk -v under="image: $NEW_NAMESPACE/" 'NR > 1 && index($0, under) != 1 { n++ } END { print n + 0 }' <<< "$held")
     if [ "$(head -n 1 <<< "$held")" != "entries: 2" ] || [ "$elsewhere" != 0 ]; then
       wrong+=("$record: with the comment marks taken away, the file does not hold 2 entries, both under $NEW_NAMESPACE:" "$held")
+    fi
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 6: the removed list of the seed's policy file starts empty and shows its
+# shape (Req 7.38, 7.39). The list names the pairs of a definition and a
+# repository that the source once published and then took out of its tree, and
+# the daily check asks each of those repositories for the tags it still serves.
+# A new catalogue has published nothing, so it has taken nothing out. The list
+# is no file of its own and no entry of records-and-fixtures.yaml: it lies
+# inside catalogue-policy.yaml under the key removed, and the rename leaves a
+# pair's repository as written. So the seed command empties it by its own rule:
+# the key's line and its whole value are replaced by an empty list and one
+# example of an entry, commented out and marked as made up, under the new
+# namespace. Every other line of the file stays as copy and rename leave it:
+# the wanted file is the trial copy's policy file with that one block written
+# in, and it is held against the seed's file, so a difference shows as a diff.
+# The checks behind it say in plain words what a diff only shows. Read as
+# YAML, the list is empty, and the repository of the source's pair is nowhere
+# in the file. The list's own reader, run from the seed's own copy of the
+# library, finds no pair. One example stands below the key, no more, and a
+# comment line between the key and the example says it is made up. The
+# contract writes one example for this list, so exactly one is held, and a
+# second one fails the case. And the example has to be an entry the reader
+# takes, or it teaches a wrong shape. So the comment marks are taken away on a scratch
+# copy, as a person does who writes the first real entry, and the reader must
+# then find the example's pair and no other. The marks are taken away by
+# rule: "removed: []" becomes "removed:", and behind that line every line that
+# starts with "#" and two spaces loses its "#", up to the first line that is
+# no comment. The lines that explain start with "# " and a letter and stay
+# comments. What becomes of release.provenance in the same file and what the
+# run prints are held by later cases.
+name="6: the seed's removed list: in the policy file the key removed holds an empty list and one example of an entry, commented out and marked as made up, under the new namespace; every other line is as copy and rename leave it; the list's own reader finds no pair, and the example's pair alone with the comment marks taken away"
+policy_file=catalogue-policy.yaml
+pair="drill-app$TAB$FORMER_NAMESPACE/drill-app" # what the reader prints for the root's one entry
+example="example-app$TAB$NEW_NAMESPACE/example-app" # and for the example, once it is an entry
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+have=$(declared "$SB/root")
+unfit=""
+shape=$(awk '
+  /^removed:$/ { key = NR }
+  { line[NR] = $0 }
+  END {
+    if (!key) { print "no line reads removed:"; exit }
+    if (line[key - 2] !~ /^# / || line[key - 1] !~ /^# /) print "no two comment lines directly above the key"
+    if (line[key + 1] !~ /^  - definition: / || line[key + 2] !~ /^    repository: / || line[key + 3] !~ /^    date: / || line[key + 4] !~ /^    reason: /)
+      print "the entry is not written on four lines"
+    if (line[key + 5] != "" || line[key + 6] !~ /^# /) print "no empty line and then a comment behind the entry"
+  }
+' "$SB/root/$policy_file" 2>&1)
+[ -z "$shape" ] || unfit+="the removed list of the root's policy file is not in the shape of the real one:$NL$shape$NL"
+lines=$(grep -cF -e "$FORMER_NAMESPACE/drill-app" "$SB/root/$policy_file" 2>&1)
+[ "$lines" = 1 ] || unfit+="the root's policy file holds $FORMER_NAMESPACE/drill-app on $lines line(s), wanted 1$NL"
+found=$(pairs "$SB/root" "$SB/root"); found_rc=$?
+if [ "$found_rc" -ne 0 ] || [ "$found" != "$pair" ]; then
+  unfit+="the reader of the removed list, run from the root's own library, does not return the root's one pair (exit=$found_rc):$NL$found$NL"
+fi
+# the wanted file, and what it is built from: the trial copy's policy file
+# still holds the pair, for neither the copy nor the rename empties the list
+if [ ! -f "$SB/trial-policy" ]; then
+  unfit+="no policy file of a trial copy to build the wanted file from$NL"
+else
+  lines=$(grep -cF -e "$FORMER_NAMESPACE/drill-app" "$SB/trial-policy" 2>&1)
+  [ "$lines" = 1 ] || unfit+="the trial copy's policy file holds $FORMER_NAMESPACE/drill-app on $lines line(s), wanted 1$NL"
+  want_policy || unfit+="the wanted policy file cannot be written$NL"
+  held=$(listed "$SB/want-policy" removed repository)
+  [ "$held" = "entries: 0" ] || unfit+="the wanted policy file does not hold an empty removed list:$NL$held$NL"
+  if grep -qF -e "drill-app" "$SB/want-policy"; then unfit+="the wanted policy file still names drill-app$NL"; fi
+fi
+unfit=${unfit%"$NL"}
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  run
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -f "$SB/seed/$policy_file" ]; then fail "$name" "the seed has no $policy_file" "$seen"
+  else
+    wrong=()
+    differs=$(diff "$SB/want-policy" "$SB/seed/$policy_file") \
+      || wrong+=("$policy_file: the file is not the wanted one (< wanted, > in the seed)" "$differs")
+    held=$(listed "$SB/seed/$policy_file" removed repository)
+    [ "$held" = "entries: 0" ] || wrong+=("$policy_file: read as YAML, removed is not an empty list:" "$held")
+    if grep -qF -e "$FORMER_NAMESPACE/drill-app" "$SB/seed/$policy_file"; then
+      wrong+=("$policy_file: still holds $FORMER_NAMESPACE/drill-app, the repository of the source's pair")
+    fi
+    found=$(pairs "$SB/seed" "$SB/seed"); found_rc=$?
+    if [ "$found_rc" -ne 0 ] || [ -n "$found" ]; then
+      wrong+=("$policy_file: the reader of the removed list, run from the seed's own library, finds a pair or refuses the list (exit=$found_rc, wanted 0 and no line):" "$found")
+    fi
+    # an example is looked for where it belongs: in the comment lines that
+    # stand directly behind the key's line
+    examples=$(awk '
+      /^removed:/ { behind = 1; next }
+      behind && !/^#/ { exit }
+      behind && /^#  - definition:/ { n++ }
+      END { print n + 0 }
+    ' "$SB/seed/$policy_file")
+    [ "$examples" = 1 ] || wrong+=("$policy_file: $examples example(s) of an entry below the key removed (lines that start '#  - definition:'), wanted 1")
+    if [ "$examples" -gt 0 ] && ! awk '
+      /^removed:/ { behind = 1; next }
+      behind && (!/^#/ || /^#  - definition:/) { exit }
+      behind && /made up/ { found = 1 }
+      END { exit !found }
+    ' "$SB/seed/$policy_file"; then
+      wrong+=("$policy_file: no comment line between the key removed and the example says that the example is made up")
+    fi
+    # the comment marks taken away, on a copy outside the seed. The reader
+    # reads the policy file of a tree, so the copy lies in a directory of its
+    # own under the file's name
+    mkdir -p "$SB/marks-taken-away"
+    awk '
+      /^removed: \[\]$/ { print "removed:"; behind = 1; next }
+      behind && !/^#/ { behind = 0 }
+      behind && /^#  / { sub(/^#/, "") }
+      { print }
+    ' "$SB/seed/$policy_file" > "$SB/marks-taken-away/$policy_file"
+    found=$(pairs "$SB/seed" "$SB/marks-taken-away"); found_rc=$?
+    if [ "$found_rc" -ne 0 ] || [ "$found" != "$example" ]; then
+      wrong+=("$policy_file: with the comment marks taken away, the reader does not return the example's pair alone, example-app and $NEW_NAMESPACE/example-app (exit=$found_rc):" "$found")
     fi
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi

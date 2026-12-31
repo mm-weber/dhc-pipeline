@@ -3,11 +3,12 @@
 #
 # Writes a seed into <new directory>: the tree a new catalogue starts from
 # (Req 7.38, 7.39; task 35.3). A seed is root's files without the records of
-# past events its list says a seed leaves out, with a log, a ledger and a
-# revocation record that start anew, under the new catalogue's two names. root
-# is the repository the seed is made from, the source, and it is only read.
-# The two words between them are the new names: the repository, such as
-# globex/images, and the registry namespace, such as ghcr.io/globex/hardened.
+# past events its list says a seed leaves out, with a log, a ledger, a
+# revocation record and a removed list that start anew, under the new
+# catalogue's two names. root is the repository the seed is made from, the
+# source, and it is only read. The two words between them are the new names:
+# the repository, such as globex/images, and the registry namespace, such as
+# ghcr.io/globex/hardened.
 #
 # Three things are read before anything is written. The day is DHC_TODAY, a
 # plain YYYY-MM-DD, or without it the UTC day of the wall clock, read through
@@ -83,12 +84,25 @@
 # is written, and nothing stands behind the examples. A record without the
 # key ends the run in python3's own error.
 #
-# The deletions and the records written anew are committed, unsigned and under
-# a made-up identity: rename-catalogue.sh refuses a tree with a change that is
-# not committed. Given the copy as its root, it then writes the two new names
-# into every file it does not leave as written. It leaves the files the list
-# names, so a record with seed: keep and a fixture are byte for byte root's,
-# and the log and the ledger still name the source repository.
+# One record of past events is no file of its own and no entry of the list:
+# the removed list, the pairs the source once published and then took out of
+# its tree, under the top-level key removed of catalogue-policy.yaml. So the
+# command empties it by its own rule. In the copy's policy file the key's line
+# and its whole value are replaced by 'removed: []' and a block of comment
+# lines: one example of an entry, made up and marked so, under the new
+# registry namespace. The key and the last line of its value are found by
+# their place in the YAML, as one-image-copy.sh finds an entry, so a comment
+# and an empty line behind the list stay. Every other line of the file stays
+# byte for byte, and a policy file without the key is left as it is.
+#
+# The deletions, the records written anew and the policy file are committed,
+# unsigned and under a made-up identity: rename-catalogue.sh refuses a tree
+# with a change that is not committed. Given the copy as its root, it then
+# writes the two new names into every file it does not leave as written. It
+# leaves the files the list names, so a record with seed: keep and a fixture
+# are byte for byte root's, and the log and the ledger still name the source
+# repository. The example of the removed list stands under the new namespace
+# already.
 #
 # Exit 0: the seed is written at <new directory>. The lines of
 # one-image-copy.sh and rename-catalogue.sh are passed on. Any other exit is
@@ -122,9 +136,9 @@ COMMIT=$(git -C "$4" rev-parse HEAD)
 
 "$HERE/one-image-copy.sh" off "$1" "$4"
 
-# The records that start empty are written in place, and the names of the
-# files to delete go to git rm, which takes each name as it is written, no
-# sign in it read as a pattern.
+# The records that start empty and the policy file are written in place, and
+# the names of the files to delete go to git rm, which takes each name as it
+# is written, no sign in it read as a pattern.
 python3 - "$1" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" <<'PY' | git -C "$1" --literal-pathspecs rm -q --pathspec-from-file=- --pathspec-file-nul
 import os, re, subprocess, sys
 import yaml
@@ -212,14 +226,58 @@ revocations: []
 #    date: 2027-02-03
 """
 
+def removed(text):
+    # catalogue-policy.yaml: the top-level key removed and its whole value give way to an empty list and one example of an entry
+    lines = text.split("\n")
+
+    def last_line(node):
+        # As one-image-copy.sh finds the end of an entry. A block collection's
+        # end_mark sits at the next token, past the comments and blank lines
+        # behind it, so its last line is that of its parts. The key's own line
+        # counts too: an alias has the position of its anchor.
+        if isinstance(node, yaml.CollectionNode) and not node.flow_style:
+            parts = node.value
+            if isinstance(node, yaml.MappingNode):
+                parts = [n for pair in parts for n in pair]
+            return max([node.start_mark.line] + [last_line(n) for n in parts])
+        end = node.end_mark
+        if end.column > 0:
+            return end.line
+        # a block scalar ends at the start of a line, past any blank lines
+        line = end.line - 1
+        while not lines[line].strip():
+            line -= 1
+        return line
+
+    for key, value in yaml.compose(text, Loader=yaml.SafeLoader).value:
+        if key.value == "removed":
+            lines[key.start_mark.line:max(last_line(key), last_line(value)) + 1] = f"""\
+removed: []
+# An example of an entry, made up. A real entry stands under `removed:`
+# without the comment marks, and `[]` goes.
+#
+#  - definition: example-app
+#    repository: {namespace}/example-app
+#    date: 2027-01-15
+#    reason: replaced by example-service, pull request 12""".split("\n")
+            break
+    return "\n".join(lines)
+
+def rewrite(path, form):
+    # A file of the seed, read as UTF-8 text and written as the form gives it.
+    # newline="": the line ends stay as they are, read and written.
+    with open(os.path.join(seed, path), encoding="utf-8", newline="") as f:
+        text = f.read()
+    with open(os.path.join(seed, path), "w", encoding="utf-8", newline="") as f:
+        f.write(form(text))
+
 FORMS = {"triage/LOG.md": log, "docs/live-evidence.md": ledger, "triage/revocations.yaml": revocations}
 for entry in entries:
     if entry.get("seed") == "start-empty" and entry["path"] in FORMS:
-        # newline="": the line ends stay as they are, read and written
-        with open(os.path.join(seed, entry["path"]), encoding="utf-8", newline="") as f:
-            text = f.read()
-        with open(os.path.join(seed, entry["path"]), "w", encoding="utf-8", newline="") as f:
-            f.write(FORMS[entry["path"]](text))
+        rewrite(entry["path"], FORMS[entry["path"]])
+# The removed list lies inside the policy file and is no entry of the list, so
+# this is the command's own rule.
+rewrite("catalogue-policy.yaml", removed)
 
 def names(path):
     # An entry's path as rename-catalogue.sh reads it, held against the start
@@ -237,7 +295,7 @@ for name in tracked.split(b"\0"):
     if name and any(entry.match(name) for entry in left_out):
         sys.stdout.buffer.write(name + b"\0")
 PY
-# -a: the records that start empty are tracked files with a change
+# -a: the files written in place are tracked files with a change
 git -C "$1" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
   -c commit.gpgsign=false commit -q -a -m "the records of past events as a seed starts with them"
 
