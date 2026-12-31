@@ -60,7 +60,7 @@
 4. **A step before Renovate asks GitHub whether this identity can bypass.** `scripts/check-no-bypass.sh` reads each ruleset of the default branch with the run's token. Anything but `current_user_can_bypass: "never"` fails the run before Renovate starts, and so does an answer without that field (3.17).
 5. **An approval by rule.** A second workflow runs when a pull request of that identity opens or gains commits. It runs `main`'s code alone (GitHub's trigger `pull_request_target` starts the workflow file of the default branch, not the one in the pull request), fetches the pull request as files to read, never to run, and decides with `scripts/admit-renovate.sh`:
    - **A chart digest (3.12):** a file the chart-pin managers read; each changed line differs from its old line in the 64 hex digits of a `sha256:` value alone; the image lies in the registry namespace; its tag is unchanged. The value is right when the registry states that digest for that tag.
-   - **A from-source patch (3.5):** an `image/<name>/image.yaml` whose product record is of the from-source kind; the version rises in its patch part alone, or stays while its pinned commit changes (the digest update of 3.5; open question f). The file is admitted when it equals, byte for byte, what `main`'s own `scripts/refresh-definition.sh` writes from the base's file for that version. The value is right when `main`'s `scripts/check-authenticity.sh`, run on the pull request's files, reports that definition's signal as verified (the owner's decision e).
+   - **A from-source patch (3.5):** an `image/<name>/image.yaml` whose product record is of the from-source kind; the version rises in its patch part alone. A commit that changes while the version stays is not admitted (open question f, decided by the owner on 2026-12-31). The file is admitted when it equals, byte for byte, what `main`'s own `scripts/refresh-definition.sh` writes from the base's file for that version. The value is right when `main`'s `scripts/check-authenticity.sh`, run on the pull request's files, reports that definition's signal as verified (the owner's decision e).
    - **Never admitted:** an added, deleted or renamed file, a changed file mode, a second commit or a commit of another author, any other file.
 6. **Three outcomes, as every check here has them.** Approved: an approving review on the head commit. Not admitted: no approval, an earlier one withdrawn, the file and line named, the job green, since the pull request simply waits for a maintainer. A value that differs from its origin, or a read that failed: no approval, the job red, exit 1 and exit 2.
 7. **The approval comes from a second, small App** whose key sits in an environment of its own, `renovate-approve`, that serves `main` alone. Open question d says why not GitHub's own token.
@@ -236,7 +236,7 @@ Eight of the sixteen criteria are the owner's words unchanged: 3.20, 3.21, 3.22,
 | 7.30 (the owner's 7.27) | "IF a required check fails, is missing or has not ended within that command's declared time, a required approval is missing, or an update meets a conflict THEN ..." | the approval is "not given within that time"; adds "or that pull request's branch has moved since that command read it" | Finding: with `dismiss_stale_reviews_on_push` on, the command's own rebase can withdraw the approval, and the approval job gives it again a minute later; "missing" read at once would stop every run. Finding: a Renovate run every four hours can move a branch between the command's read and its push |
 | 7.32 (the owner's 7.29) | "... and, where its publisher signs it, whether that signature holds ..." | "... and, for a file its publisher signs, whether that signature holds ..." | Validator: lowercase "where". The meaning is unchanged |
 
-**Neighbouring criteria are unchanged.** 3.5 and 3.12 say what merges without a person; 3.18 and 3.19 say who approves it. 7.7 and 7.10 already ask that each secret and each environment a job names is declared. 9.1 names the "single-maintainer bypass posture"; it stays true for the owner's own pull requests.
+**Neighbouring criteria are unchanged, except 3.5 since 2026-12-31** ("digest or patch" became "patch", open question f). 3.5 and 3.12 say what merges without a person; 3.18 and 3.19 say who approves it. 7.7 and 7.10 already ask that each secret and each environment a job names is declared. 9.1 names the "single-maintainer bypass posture"; it stays true for the owner's own pull requests.
 
 ## The owner's actions
 
@@ -401,6 +401,8 @@ Each is drafted as answered. Merging this pull request confirms the six recommen
 - **The other choice:** check the shape of the lines alone. Any 64 hex digits would pass, the digest of an older build of the same image among them (made up). Not recommended.
 
 ### f. A tag that moved (3.5's "digest" update of a from-source upstream)
+
+**Decided by the owner on 2026-12-31: the other choice below. The job never admits it, 3.5 says "patch", and the rule in `renovate.json5` lost its word `digest` (#645).** What follows is the question as it was asked on 2026-12-29.
 
 **Recommendation: the job admits what 3.5 admits, a moved tag included, under both conditions (the replay is equal, the signal verifies at the origin).** New in this spec; the owner has not been asked before.
 

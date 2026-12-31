@@ -786,7 +786,7 @@
     - _Requirements: Req 3.17_
   - [x] 34.8 What an approval admits, the chart's digest line, test-first: `scripts/admit-renovate.sh` compares a pull request's change with Req 3.12 and asks the registry whether it states each new digest for its tag; an added, deleted or renamed file, a changed mode, a second commit, a commit of another author and a change it cannot read whole are never admitted. Seen on #566's diff (approved) and #504's (not admitted, by file and line)
     - _Requirements: Req 3.18, Req 3.19_
-  - [ ] 34.9 What an approval admits, the from-source patch, test-first: a definition is admitted when it equals what `main`'s `scripts/refresh-definition.sh` writes from the base's file, and its value is right when `main`'s `scripts/check-authenticity.sh` records the signal as verified. Seen on #350's two files (approved) and #572's three (a minor, not admitted). After 34.8
+  - [x] 34.9 What an approval admits, the from-source patch, test-first: a definition is admitted when it equals what `main`'s `scripts/refresh-definition.sh` writes from the base's file, and its value is right when `main`'s `scripts/check-authenticity.sh` records the signal as verified. Seen on #350's two files (approved) and #572's three (a minor, not admitted). After 34.8
     - _Requirements: Req 3.18, Req 3.19, Req 3.5, Req 3.8_
   - [x] 34.10 `scripts/review-renovate.sh`, test-first: writes an approving review on the commit a verdict names, withdraws its own earlier approval on a verdict that does not admit, leaves a person's review alone, writes nothing when the head has moved (#624)
     - _Requirements: Req 3.18, Req 3.19_

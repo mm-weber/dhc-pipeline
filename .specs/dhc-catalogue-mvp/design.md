@@ -128,8 +128,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      measured against the stable line's 14).
      Further surfaces: the dhi.io build layer (docker datasource), chart image pins and the
      pinned toolchain (both below). Monorepo grouping, Dependency Dashboard for majors (Req 3.4);
-     automerge covers digest **and patch** updates on the github-tags datasource, gated on CI,
-     exactly Req 3.5's scope since the cluster C amendment; repackage bumps never automerge
+     automerge covers patch updates on the github-tags datasource, gated on CI, exactly
+     Req 3.5's scope since 2026-12-31 (before, digest updates too: a tag that moved to another
+     commit, which a person now decides); repackage bumps never automerge
      (they swap a binary we did not build), nor do Action bumps (review D4).
    - **Trade-offs**: We own the runner config; slower than hosted app to first PR.
    - **Specified 2026-12-29 (task group 34, conductor track own-identity_20261229), not built
@@ -153,8 +154,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      file the chart-pin managers read, each changed line differing from its old line in the
      64 hex digits of a digest alone, the image in the catalogue's namespace, the tag
      unchanged; the registry is asked whether it states that digest for that tag. A
-     from-source definition: the version rises in its patch part alone, or stays while the
-     pinned commit changes; the file equals, byte for byte, what `main`'s own
+     from-source definition: the version rises in its patch part alone; the file equals, byte for byte, what `main`'s own
      `scripts/refresh-definition.sh` writes from the base's file; `main`'s
      `scripts/check-authenticity.sh` over the pull request's files records the signal as
      verified. An added, deleted or renamed file, a changed mode, a second commit, a commit
