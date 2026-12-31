@@ -3,11 +3,11 @@
 #
 # Writes a seed into <new directory>: the tree a new catalogue starts from
 # (Req 7.38, 7.39; task 35.3). A seed is root's files without the records of
-# past events its list says a seed leaves out, with a log and a ledger that
-# start anew, under the new catalogue's two names. root is the repository the
-# seed is made from, the source, and it is only read. The two words between
-# them are the new names: the repository, such as globex/images, and the
-# registry namespace, such as ghcr.io/globex/hardened.
+# past events its list says a seed leaves out, with a log, a ledger and a
+# revocation record that start anew, under the new catalogue's two names. root
+# is the repository the seed is made from, the source, and it is only read.
+# The two words between them are the new names: the repository, such as
+# globex/images, and the registry namespace, such as ghcr.io/globex/hardened.
 #
 # Three things are read before anything is written. The day is DHC_TODAY, a
 # plain YYYY-MM-DD, or without it the UTC day of the wall clock, read through
@@ -34,10 +34,10 @@
 # git rm, which takes a directory left with nothing in it too.
 #
 # A record with seed: start-empty is written anew where the command has a form
-# for it: an entry whose path is the very text triage/LOG.md or
-# docs/live-evidence.md. The file is read and written as UTF-8 text, its line
-# ends as they are. Every other file stays as the copy holds it, any other
-# record with seed: start-empty among them.
+# for it: an entry whose path is the very text triage/LOG.md,
+# docs/live-evidence.md or triage/revocations.yaml. The file is read and
+# written as UTF-8 text, its line ends as they are. Every other file stays as
+# the copy holds it, any other record with seed: start-empty among them.
 #
 # triage/LOG.md, the log. Its opening text stays byte for byte: every line
 # before the first dated entry, a line that starts with '## ' and a day,
@@ -71,8 +71,20 @@
 # line stays byte for byte. A row with more or fewer than six cells ends the
 # run in python3's own error.
 #
-# The deletions, the log and the ledger are committed, unsigned and under a
-# made-up identity: rename-catalogue.sh refuses a tree with a change that is
+# triage/revocations.yaml, the revocation record. Every line before the
+# top-level key revocations stays byte for byte. The key is found by its place
+# in the YAML, as PyYAML's composer gives it, so the word in a comment is not
+# taken for it. Behind those lines stands 'revocations: []' and a block of
+# comment lines: two examples of an entry, made up and marked so, one for each
+# shape, a digest that was replaced and one that was withdrawn. The examples
+# are written under the two new names, the registry namespace before the
+# image's name and the repository in the advisory's address: the list names
+# the file, so the rename does not write there. None of the source's entries
+# is written, and nothing stands behind the examples. A record without the
+# key ends the run in python3's own error.
+#
+# The deletions and the records written anew are committed, unsigned and under
+# a made-up identity: rename-catalogue.sh refuses a tree with a change that is
 # not committed. Given the copy as its root, it then writes the two new names
 # into every file it does not leave as written. It leaves the files the list
 # names, so a record with seed: keep and a fixture are byte for byte root's,
@@ -113,11 +125,11 @@ COMMIT=$(git -C "$4" rev-parse HEAD)
 # The records that start empty are written in place, and the names of the
 # files to delete go to git rm, which takes each name as it is written, no
 # sign in it read as a pattern.
-python3 - "$1" "$TODAY" "$SOURCE" "$COMMIT" <<'PY' | git -C "$1" --literal-pathspecs rm -q --pathspec-from-file=- --pathspec-file-nul
+python3 - "$1" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" <<'PY' | git -C "$1" --literal-pathspecs rm -q --pathspec-from-file=- --pathspec-file-nul
 import os, re, subprocess, sys
 import yaml
 
-seed, day, source, commit = sys.argv[1:]
+seed, day, source, commit, repository, namespace = sys.argv[1:]
 with open(os.path.join(seed, "records-and-fixtures.yaml"), "rb") as f:
     entries = yaml.safe_load(f)["leave"]
 
@@ -176,7 +188,31 @@ pull request or a LOG entry a row still names is the source's."""
         lines.append(line)
     return "\n".join(lines)
 
-FORMS = {"triage/LOG.md": log, "docs/live-evidence.md": ledger}
+def revocations(text):
+    # triage/revocations.yaml: every line before the top-level key revocations, then an empty list and two examples of an entry
+    key = next(key for key, _ in yaml.compose(text, Loader=yaml.SafeLoader).value if key.value == "revocations")
+    return text[:key.start_mark.index] + f"""\
+revocations: []
+# Two examples of an entry, made up, one for each shape. A real entry stands
+# under `revocations:` without the comment marks, and `[]` goes.
+#
+#  - image: {namespace}/hardened-app
+#    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+#    reason: "example: built with a leaked key, the fix published through the release path"
+#    replacement: sha256:2222222222222222222222222222222222222222222222222222222222222222
+#    advisory: https://github.com/{repository}/security/advisories/GHSA-xxxx-xxxx-xxxx
+#    date: 2027-01-15
+#
+#  - image: {namespace}/hardened-app
+#    digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+#    reason: "example: published by mistake, nothing replaces it"
+#    replacement: none
+#    withdrawal: delete-version
+#    advisory: https://github.com/{repository}/security/advisories/GHSA-yyyy-yyyy-yyyy
+#    date: 2027-02-03
+"""
+
+FORMS = {"triage/LOG.md": log, "docs/live-evidence.md": ledger, "triage/revocations.yaml": revocations}
 for entry in entries:
     if entry.get("seed") == "start-empty" and entry["path"] in FORMS:
         # newline="": the line ends stay as they are, read and written

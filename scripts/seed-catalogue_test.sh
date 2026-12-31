@@ -25,7 +25,11 @@
 # Case 4 holds the seed's ledger: every row reads unexercised, with the
 # evidence the contract gives its kind, the paragraph that says where the
 # ledger was seeded from is the seed's, every other line is the root's, and the
-# ledger's own check passes on the seed.
+# ledger's own check passes on the seed. Case 5 holds the seed's revocation
+# record: the root's lines before the key revocations, then an empty list and
+# two examples of an entry, commented out and marked as made up, under the two
+# new names. The file passes its own schema as written, and it passes again
+# with the comment marks taken away.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -38,6 +42,9 @@
 # are named by a directory, one by a pattern and one by its whole path. Its
 # ledger, docs/live-evidence.md, has a row of every kind, and
 # .specs/dhc-catalogue-mvp/requirements.md names the criteria of those rows.
+# Its revocation record, triage/revocations.yaml, has one entry under the
+# former namespace, and triage/revocations.schema.yaml beside it is the real
+# schema, copied in. The record is held to it by yamale, as validate.yml does.
 # scripts/render-tracking.sh and scripts/definition-lib.sh are the real ones,
 # copied in. scripts/render-verification.sh is a stand-in: the real one needs
 # far more of the policy file than a sandbox should carry. The stand-in renders
@@ -58,6 +65,7 @@ NEW_REPOSITORY=globex/images
 NEW_NAMESPACE=ghcr.io/globex/hardened
 TODAY=2027-01-09 # the day every run is given as DHC_TODAY
 DATED='^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' # how a dated entry of a log starts: "## " and a day
+REVOKED=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4 # the digest the sandbox's revocation record holds, 64 hex digits, made up
 NL=$'\n'
 SB=$(mktemp -d) || exit 1
 trap 'rm -rf "$SB"' EXIT
@@ -158,7 +166,7 @@ EOF
 }
 # records: the sandbox's list of what the rename leaves as written and of what
 # a seed does with each record, and the files its entries name, all made up.
-# The list has two records that start empty, two that are kept, four that are
+# The list has three records that start empty, two that are kept, four that are
 # left out and one fixture kind. The four are named in the three ways a path is
 # written: two directories, one pattern and one whole path. Beside the last two
 # stand files that no entry names: under triage/accepted-risk/ a README.md and
@@ -178,6 +186,10 @@ leave:
     kind: record
     seed: start-empty
     reason: the ledger of live exercises, each row about the repository it happened in
+  - path: triage/revocations.yaml
+    kind: record
+    seed: start-empty
+    reason: the revoked digests, each an event in the registry of the repository it names
   - path: .specs/
     kind: record
     seed: keep
@@ -279,6 +291,36 @@ EOF
 3. IF a thing is wrong THEN THE CI Pipeline SHALL fail validation naming it.
 4. WHILE a drill is declared THE CI Pipeline SHALL run it.
 EOF
+  # the revocation record, in the shape of the real one, cut down: a head
+  # comment of several lines, three of them set in by more than one space,
+  # then the key revocations with a comment under it and one entry. The entry
+  # is under the former namespace, and its digest stands nowhere else in the
+  # root
+  put triage/revocations.yaml <<EOF || return 1
+# triage/revocations.yaml: the revocation record of the sandbox, cut down.
+#
+# One entry per revoked digest. validate checks each entry's shape against
+# triage/revocations.schema.yaml. Two shapes:
+#
+#   replaced   the fix was published; the tags moved to \`replacement\`
+#   withdrawn  nothing replaces it (\`replacement: none\`); \`withdrawal\`
+#              records the move taken
+#
+# Nothing is ever removed from this list.
+revocations:
+  # A drill: the digest of the drill fixture, withdrawn by its own maintainer
+  # to walk through the runbook. Nothing was compromised.
+  - image: $FORMER_NAMESPACE/drill-app
+    digest: sha256:$REVOKED
+    reason: "drill: the runbook walked through on the drill fixture; nothing was compromised"
+    replacement: none
+    withdrawal: delete-version
+    advisory: https://github.com/$FORMER_REPOSITORY/security/advisories/GHSA-abcd-ef01-2345
+    date: 2026-11-08
+EOF
+  # the record's schema is the real one, the file validate.yml holds this
+  # repository's record to, copied in
+  cp "$HERE/../triage/revocations.schema.yaml" "$SB/root/triage/" || return 1
   put docs/decisions/0001-one-namespace.md <<EOF || return 1
 # 0001: one registry namespace
 
@@ -429,6 +471,32 @@ PY
 # the first dated entry
 opening() { # the log's file
   awk -v dated="$DATED" '$0 ~ dated { exit } { print }' "$1"
+}
+# listed: what a revocation record holds, read as YAML: a first line that
+# counts the entries under its key revocations, then the image of each entry
+# on a line of its own
+listed() { # the record's file
+  python3 - "$1" 2>&1 <<'PY'
+import sys, yaml
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        entries = yaml.safe_load(f)["revocations"]
+    if not isinstance(entries, list):
+        raise ValueError("revocations is no list: %r" % (entries,))
+    print("entries:", len(entries))
+    for entry in entries:
+        print("image:", entry["image"])
+except Exception as e:
+    print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
+PY
+}
+# checked: a revocation record held to its schema by yamale, run from a tree's
+# top directory as validate.yml runs it. The exit status is yamale's. What it
+# says is passed on, but for the lines of a Python traceback: yamale ends in
+# one when the file is no YAML, and the error's own lines behind it say why
+checked() { # the tree's top directory, the schema, the record
+  (cd "$1" && yamale -s "$2" "$3" 2>&1) | grep -v -e '^Traceback' -e '^  File ' -e '^    '
+  return "${PIPESTATUS[0]}"
 }
 # sound: the commands the seed command builds on, run on the sandbox before the
 # command is judged. The lint passes on the root. one-image-copy.sh off writes
@@ -764,6 +832,136 @@ else
     linted=$("$HERE/lint-live-evidence.sh" "$SB/seed" 2>&1); lint_rc=$?
     if [ "$lint_rc" -ne 0 ] || [ "$(tail -n 1 <<< "$linted")" != "$counted (0 exercised, 0 defect, 0 drill, 6 unexercised)" ]; then
       wrong+=("lint-live-evidence.sh on the seed: exit=$lint_rc, wanted 0 and a last line that counts 0 exercised, 0 defect, 0 drill, 6 unexercised" "$linted")
+    fi
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 5: the seed's revocation record starts empty and shows its shape (Req 7.38,
+# 7.39). The record lists the digests the source revoked in its own registry,
+# and a new catalogue has revoked none. So the list is empty: the head comment,
+# every line before the key revocations, stays the root's, and behind
+# "revocations: []" stands nothing of the source. An empty list does not show
+# what an entry looks like, so the command writes two examples behind it, one
+# for each shape of an entry, commented out and marked as made up, under the
+# two new names. The wanted file is built here: the head comment from the
+# root's file, the rest from the contract's wording, written out below. The
+# whole is held against the seed's file, so a difference shows as a diff.
+# The checks behind it say in plain words what a diff only shows. Read as
+# YAML, the list is empty, and the digest the root's record holds is nowhere
+# in the file. The file as written passes the seed's own schema, which is the
+# root's byte for byte. That is held first: a schema yamale does not find
+# where it is named, it looks for in the directories above the record, so a
+# seed without its schema could pass by one that is not its own. Two examples
+# stand in the file, no more, and a comment line above them says they are made
+# up. And an example has to be an entry the schema takes, or it teaches a
+# wrong shape. So the comment marks are taken away on a scratch copy, as a
+# person does who writes the first real entry, and the copy must pass the
+# schema and hold two entries, both under the new namespace. The marks are
+# taken away by rule:
+# "revocations: []" becomes "revocations:", and behind that line every line
+# that starts with "#" and two spaces loses its "#". The lines that explain
+# start with "# " and a letter and stay comments. The head comment is not
+# touched: as in the real record, it has lines set in by more than one space,
+# and without their "#" the file would no longer be YAML. The removed list of
+# the policy file and what the run prints are held by later cases.
+name="5: the seed's revocation record: the root's lines before the key revocations, then an empty list and two examples of an entry, commented out and marked as made up, under the two new names; the file passes its own schema as written and with the comment marks taken away"
+record=triage/revocations.yaml
+schema=triage/revocations.schema.yaml
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+said=$(treatments "$record")
+unfit=""
+[ "$said" = "start-empty $record" ] || unfit+="the root's list does not say start-empty of $record: $said$NL"
+cmp -s "$HERE/../$schema" "$SB/root/$schema" || unfit+="the root's $schema is not this repository's, byte for byte$NL"
+if ! command -v yamale > /dev/null 2>&1; then
+  unfit+="yamale is not on PATH, so the record cannot be held to its schema (validate.yml installs it before the suites run)$NL"
+elif ! said=$(checked "$SB/root" "$schema" "$record"); then
+  unfit+="yamale -s $schema $record does not pass on the root:$NL$said$NL"
+fi
+held=$(listed "$SB/root/$record")
+[ "$held" = "entries: 1${NL}image: $FORMER_NAMESPACE/drill-app" ] \
+  || unfit+="the root's record does not hold one entry under the former namespace:$NL$held$NL"
+keys=$(grep -c '^revocations:$' "$SB/root/$record" 2>&1)
+[ "$keys" = 1 ] || unfit+="the root's record has $keys line(s) that read 'revocations:', wanted 1$NL"
+set_in=$(awk '/^revocations:/ { exit } /^#  / { n++ } END { print n + 0 }' "$SB/root/$record" 2>&1)
+[ "$set_in" = 3 ] || unfit+="the head comment of the root's record has $set_in line(s) that start with '#' and two spaces, wanted 3$NL"
+holders=$(git -C "$SB/root" grep -lF -e "$REVOKED" 2>&1 | paste -sd ' ' -)
+[ "$holders" = "$record" ] || unfit+="the digest of the root's record is held by: ${holders:-no file}, wanted $record alone$NL"
+unfit=${unfit%"$NL"}
+# the wanted file: the root's lines before the key, then the contract's text
+# with the two new names written in
+{
+  awk '/^revocations:/ { exit } { print }' "$SB/root/$record"
+  sed -e "s|<registry namespace>|$NEW_NAMESPACE|g" -e "s|<owner>/<repository>|$NEW_REPOSITORY|g" <<'EOF'
+revocations: []
+# Two examples of an entry, made up, one for each shape. A real entry stands
+# under `revocations:` without the comment marks, and `[]` goes.
+#
+#  - image: <registry namespace>/hardened-app
+#    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+#    reason: "example: built with a leaked key, the fix published through the release path"
+#    replacement: sha256:2222222222222222222222222222222222222222222222222222222222222222
+#    advisory: https://github.com/<owner>/<repository>/security/advisories/GHSA-xxxx-xxxx-xxxx
+#    date: 2027-01-15
+#
+#  - image: <registry namespace>/hardened-app
+#    digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+#    reason: "example: published by mistake, nothing replaces it"
+#    replacement: none
+#    withdrawal: delete-version
+#    advisory: https://github.com/<owner>/<repository>/security/advisories/GHSA-yyyy-yyyy-yyyy
+#    date: 2027-02-03
+EOF
+} > "$SB/want-record" 2> /dev/null
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  run
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -f "$SB/seed/$record" ]; then fail "$name" "the seed has no $record" "$seen"
+  else
+    wrong=()
+    differs=$(diff "$SB/want-record" "$SB/seed/$record") \
+      || wrong+=("$record: the file is not the wanted one (< wanted, > in the seed)" "$differs")
+    held=$(listed "$SB/seed/$record")
+    [ "$held" = "entries: 0" ] || wrong+=("$record: read as YAML, revocations is not an empty list:" "$held")
+    if grep -qF -e "$REVOKED" "$SB/seed/$record"; then wrong+=("$record: still holds the digest the source revoked, sha256:$REVOKED"); fi
+    cmp -s "$SB/root/$schema" "$SB/seed/$schema" \
+      || wrong+=("$schema: the seed's schema is not the root's, byte for byte, or the seed has none")
+    said=$(checked "$SB/seed" "$schema" "$record") \
+      || wrong+=("$record: yamale with the seed's own $schema refuses the file as written" "$said")
+    examples=$(grep -c '^#  - image:' "$SB/seed/$record")
+    [ "$examples" = 2 ] || wrong+=("$record: $examples example(s) of an entry (lines that start '#  - image:'), wanted 2")
+    # the line that marks the examples as made up is looked for where a reader
+    # meets it: behind the key's line and before the first example
+    if [ "$examples" -gt 0 ] && ! awk '
+      /^revocations:/ { behind = 1; next }
+      /^#  - image:/ { exit }
+      behind && /^#/ && /made up/ { found = 1 }
+      END { exit !found }
+    ' "$SB/seed/$record"; then
+      wrong+=("$record: no comment line between the key revocations and the first example says that the examples are made up")
+    fi
+    # the comment marks taken away, on a copy outside the seed
+    awk '
+      /^revocations: \[\]$/ { print "revocations:"; behind = 1; next }
+      behind && /^#  / { sub(/^#/, "") }
+      { print }
+    ' "$SB/seed/$record" > "$SB/marks-taken-away.yaml"
+    said=$(checked "$SB/seed" "$schema" "$SB/marks-taken-away.yaml") \
+      || wrong+=("$record: with the comment marks taken away, yamale with the seed's own $schema refuses the file" "$said")
+    held=$(listed "$SB/marks-taken-away.yaml")
+    elsewhere=$(awk -v under="image: $NEW_NAMESPACE/" 'NR > 1 && index($0, under) != 1 { n++ } END { print n + 0 }' <<< "$held")
+    if [ "$(head -n 1 <<< "$held")" != "entries: 2" ] || [ "$elsewhere" != 0 ]; then
+      wrong+=("$record: with the comment marks taken away, the file does not hold 2 entries, both under $NEW_NAMESPACE:" "$held")
     fi
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
