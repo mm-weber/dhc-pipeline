@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lint-seed-treatments.sh [root]
 #
-# Req 7.36 (task 35.2): each record of past events that
+# Req 7.36, 7.37 (task 35.2): each record of past events that
 # records-and-fixtures.yaml names declares what a seed, the tree a new
 # catalogue starts from, does with it.
 #
@@ -11,14 +11,22 @@
 #     record of past events) or 'fixture' (a test's own fixture).
 #   - A record carries 'seed', one of the three words keep, start-empty and
 #     leave-out. A fixture carries no 'seed': a seed keeps every fixture.
-#   - The list is counted in one line, exit 0: its records, how many of them
-#     carry each of the three words, and its fixture kinds, e.g.
+#   - A record without 'seed' fails by its path (Req 7.37):
+#     '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
+#     a record of past events with no treatment in a seed: seed is one of
+#     keep, start-empty, leave-out (Req 7.37)'.
+#     Every entry is read in one run; any failure exits 1, and the counting
+#     line is not printed.
+#   - Otherwise the list is counted in one line, exit 0: its records, how
+#     many of them carry each of the three words, and its fixture kinds, e.g.
 #     'lint-seed-treatments: 3 records of past events in
 #     records-and-fixtures.yaml, each with its treatment in a seed (1 keep,
 #     1 start-empty, 1 leave-out); 1 fixture kind, kept as written (Req 7.36)'.
 #   - With no argument the root is the script's parent.
 #
-# What it does not hold yet: no list is refused for its shape.
+# What it does not hold yet: a 'seed' that is none of the three words, a
+# fixture that carries 'seed' and an entry whose 'kind' is neither word are
+# not refused.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -35,9 +43,18 @@ WORDS = ("keep", "start-empty", "leave-out")
 with open(os.path.join(root, rel), "rb") as f:
     entries = yaml.safe_load(f)["leave"]
 
-seeds = [e.get("seed") for e in entries if e.get("kind") == "record"]
+records = [e for e in entries if e.get("kind") == "record"]
+bad = 0
+for e in records:
+    if "seed" not in e:
+        print(f"::error file={rel}::lint-seed-treatments: {e.get('path')}: a record of past events with no treatment in a seed: seed is one of {', '.join(WORDS)} (Req 7.37)")
+        bad = 1
+
+seeds = [e.get("seed") for e in records]
 fixtures = sum(1 for e in entries if e.get("kind") == "fixture")
 treatments = ", ".join(f"{seeds.count(w)} {w}" for w in WORDS)
 kinds = "1 fixture kind" if fixtures == 1 else f"{fixtures} fixture kinds"
-print(f"lint-seed-treatments: {len(seeds)} records of past events in {rel}, each with its treatment in a seed ({treatments}); {kinds}, kept as written (Req 7.36)")
+if not bad:
+    print(f"lint-seed-treatments: {len(seeds)} records of past events in {rel}, each with its treatment in a seed ({treatments}); {kinds}, kept as written (Req 7.36)")
+sys.exit(bad)
 PY
