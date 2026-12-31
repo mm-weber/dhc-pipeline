@@ -821,6 +821,16 @@
   - [ ] 35.6 The closing: `release.closed`, a date and the successor's address, in the policy file's schema and absent until the cut; a lint holds the README and the security policy to it; the status issue and the catalogue page open with it, test-first in `triage/rescan`; the manual names the cut's order (the closing merged, one last rescan, the archive). Before it starts, what GitHub does to an archived repository is read from GitHub's documentation by the owner or measured on a throwaway repository
     - _Requirements: Req 9.22, Req 9.23, Req 6.80, Req 7.11_
 
+- [ ] 36. Renovate 45, and the alerts version 42 brings with it (the owner's go of 2026-12-31, after the owner's question what fixes the Dependabot alerts). Measured on main 866ec919 against GitHub's advisory database: 139 advisories, 11 of them critical, in `test/renovate/package-lock.json`, all from Renovate 42.68.5 and the packages it brings in, and 1 in `test/go.mod`. The bot runs the same version. Conductor track renovate-45_20261231, three pull requests after the spec. A custom runner is a track of its own (the owner, 2026-12-31). The number 35 is the group of track seed-tree_20261230 (pull request #643)
+  - [ ] 36.1 The track: its spec and its plan; this group; two open questions, each drafted to its recommendation (what Req 3.14 promises for packages a dependency brings in; how version 45 is tried before the merge)
+    - _Requirements: Req 3.14_
+  - [ ] 36.2 The Go alert: #637 rebased and merged, which moves `golang.org/x/text` past 0.39.0 (CVE-2026-56852)
+    - _Requirements: Req 3.14, Req 3.21_
+  - [ ] 36.3 Validator and bot on one release of Renovate 45 at least three days old, test-first; the two validation jobs that install it on `ubuntu-26.04` for its Node version; the dry runs of both versions compared before the merge; #503 closed
+    - _Requirements: Req 3.7, Req 7.5, Req 7.6, Req 7.25_
+  - [ ] 36.4 What is left counted again, each alert fixed or dismissed with its reason; Req 3.14 reworded and a register row for a monthly look at Renovate's majors, as the owner decides open question 1
+    - _Requirements: Req 3.14, Req 3.15, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -870,6 +880,8 @@ Task group 33 (a catalogue of one image) adds 7.24, 7.25 and 7.26 with its first
 Task group 34 (pull requests that do not pile up) adds 3.16 to 3.22 and 7.27 to 7.35 with its first task and rewords none: 3.5 and 3.12 say what merges without a person and the new 3.18 and 3.19 say who approves it, 7.7 and 7.10 already ask that each secret and each environment a job names is declared, and 9.1's single-maintainer bypass stays true for the owner's own pull requests. They are built by tasks 34.2 to 34.16. The numbers 7.24 to 7.26 and the group number 33 belong to the track one-image_20261229 (pull request #623).
 
 Task group 35 (what a copy carries) adds 7.36 to 7.42, 9.22, 9.23 and 6.80 with its first task and rewords none: 7.19 and 7.20 already write a copy's two names and 7.24 to 7.26 already hold validation to a tree with one image, and the new ten say what a new catalogue's starting tree leaves behind, hold every pull request to one, and have a catalogue that stops say so. Task 12.1's sentence on renumbering the rulebook is left as written; it is open question 4 of the track's spec.
+
+Task group 36 (Renovate 45) adds no criterion; it rewords 3.14 with its last task, as the owner decides the first open question of its track.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than
