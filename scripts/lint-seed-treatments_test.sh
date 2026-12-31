@@ -30,6 +30,12 @@
 #     however it is written between the quotes. 'seed:' with nothing behind
 #     it is a record without 'seed' and never the word None. No other record
 #     is named, and the passing line is not printed.
+#   - A fixture that carries 'seed' fails by its path, whatever the word
+#     (exit 1, Req 7.36):
+#       '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
+#       a fixture with a treatment in a seed: a seed keeps every fixture, so
+#       seed stands under a record alone (Req 7.36)'
+#     No record is named, and the passing line is not printed.
 #
 # Every fixture is a sandbox root; the real list is not read here.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -89,10 +95,11 @@ PY
 }
 run() { OUT=$(timeout 30 "$LINT" "$R" </dev/null 2>&1); RC=$?; }
 GOOD='lint-seed-treatments: 3 records of past events in records-and-fixtures.yaml, each with its treatment in a seed (1 keep, 1 start-empty, 1 leave-out); 1 fixture kind, kept as written (Req 7.36)'
-# How a refusal begins, and what it says after the record's path.
+# How a refusal begins, and what it says after the entry's path.
 ERR='::error file=records-and-fixtures.yaml::lint-seed-treatments:'
 NOSEED='a record of past events with no treatment in a seed: seed is one of keep, start-empty, leave-out (Req 7.37)'
 NOWORD='is none of keep, start-empty, leave-out (Req 7.37)'
+FIXSEED='a fixture with a treatment in a seed: a seed keeps every fixture, so seed stands under a record alone (Req 7.36)'
 
 # 1: a list whose every record carries one of the three words and whose fixtures carry none passes, and is counted
 fresh; run
@@ -139,6 +146,18 @@ run
 expect "a list in place of a word fails" 1 "$RC" "$OUT"
 begins "a list in place of a word fails by its path as none of the three words" "$OUT" \
   "$ERR docs/decisions/: seed " "$NOWORD"
+
+# 4: a fixture that carries a treatment fails naming that fixture, whatever the word
+fresh; swap $'    kind: fixture\n' $'    kind: fixture\n    seed: keep\n'
+run
+expect "a fixture with a treatment fails by its path" 1 "$RC" "$OUT" "$ERR scripts/*_test.sh: $FIXSEED"
+line "the refusal of a fixture with a treatment stands on a line of its own" "$OUT" "$ERR scripts/*_test.sh: $FIXSEED"
+lacks "a list with a fixture in fault is not called good" "$OUT" "each with its treatment in a seed"
+lacks "a fixture with a treatment: docs/decisions/ is not named" "$OUT" "docs/decisions/"
+lacks "a fixture with a treatment: triage/LOG.md is not named" "$OUT" "triage/LOG.md"
+fresh; swap $'    kind: fixture\n' $'    kind: fixture\n    seed: leave-out\n'
+run
+expect "a fixture with another of the three words fails the same way" 1 "$RC" "$OUT" "$ERR scripts/*_test.sh: $FIXSEED"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi

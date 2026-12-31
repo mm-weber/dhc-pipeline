@@ -22,6 +22,12 @@
 #     seed '<word>' is none of keep, start-empty, leave-out (Req 7.37)'
 #     (e.g. 'reset'). A value that is no text, a list for one, fails the same
 #     way, written between the quotes as Python prints it.
+#   - A fixture that carries 'seed' fails by its path, whatever the word
+#     (Req 7.36):
+#     '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
+#     a fixture with a treatment in a seed: a seed keeps every fixture, so
+#     seed stands under a record alone (Req 7.36)'.
+#     'seed:' with nothing behind it is a fixture without 'seed'.
 #   - Every entry is read in one run; any failure exits 1, and the counting
 #     line is not printed. Otherwise the list is counted in one line, exit 0:
 #     its records, how many of them carry each of the three words, and its
@@ -31,8 +37,8 @@
 #     1 start-empty, 1 leave-out); 1 fixture kind, kept as written (Req 7.36)'.
 #   - With no argument the root is the script's parent.
 #
-# What it does not hold yet: a fixture that carries 'seed' and an entry whose
-# 'kind' is neither word are not refused.
+# What it does not hold yet: an entry whose 'kind' is neither word is not
+# refused.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -51,13 +57,16 @@ with open(os.path.join(root, rel), "rb") as f:
 
 records = [e for e in entries if e.get("kind") == "record"]
 bad = 0
-for e in records:
-    seed = e.get("seed")
-    if seed is None:
+for e in entries:
+    kind, seed = e.get("kind"), e.get("seed")
+    if kind == "record" and seed is None:
         print(f"::error file={rel}::lint-seed-treatments: {e.get('path')}: a record of past events with no treatment in a seed: seed is one of {', '.join(WORDS)} (Req 7.37)")
         bad = 1
-    elif seed not in WORDS:
+    elif kind == "record" and seed not in WORDS:
         print(f"::error file={rel}::lint-seed-treatments: {e.get('path')}: seed '{seed}' is none of {', '.join(WORDS)} (Req 7.37)")
+        bad = 1
+    elif kind == "fixture" and seed is not None:
+        print(f"::error file={rel}::lint-seed-treatments: {e.get('path')}: a fixture with a treatment in a seed: a seed keeps every fixture, so seed stands under a record alone (Req 7.36)")
         bad = 1
 
 seeds = [e.get("seed") for e in records]
