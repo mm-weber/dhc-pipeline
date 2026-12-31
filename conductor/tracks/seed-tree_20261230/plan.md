@@ -3,7 +3,7 @@
 **Track ID:** seed-tree_20261230
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-30
-**Status:** [~] in progress (phase 0 merged as #643 on 2026-12-31; phase 1 is #649)
+**Status:** [~] in progress (phase 0 merged as #643 and phase 1 as #649, both on 2026-12-31; phase 2 is in work)
 
 ## Overview
 
@@ -26,7 +26,7 @@ Dependency: phase 0 merged.
 - [x] **1.1 RED and GREEN, one slice per behaviour:** a record without a treatment fails; a word that is none of the three fails; a fixture kind with a treatment fails (FR-1). Built: 9afe2e8a the passing line that counts, eda752fd a record without a treatment, 62667820 a word that is none of the three, ee6129f8 a fixture with a treatment; then 637e77e4 an entry that says no kind, 0d481d83 an entry with no path, 6c3ad3f2 a run that judged nothing (exit 2); e6c9b398 six cases written after their behaviour, each seen red on a scratch copy of the script broken in one line. 82 checks
 - [x] **1.2** The treatments of this tree's records, `conductor/` split into its tracks, its two registries and its other files; the exception files entered and left out; the hand-written Go advisory entered with the treatment the owner chooses, put with its example in this pull request; the rename command's suite unchanged (c479c725: 21 records, 11 kept, 5 started empty, 5 left out; the Go advisory drafted as kept)
 - [x] **1.3** One validate step; the manual's row; ledger rows 7.36 and 7.37; one LOG entry (3afd2d0a the two steps, the manual's row and the design note; the ledger rows and the LOG entry cite the runs of #649 and of the drill #650)
-- [ ] **1.4** The pull request; the owner merges (checkpoint)
+- [x] **1.4** The pull request; the owner merges (checkpoint): #649, merged on 2026-12-31 as 63d66e8e; its drill #650 closed without a merge
 
 ## Phase 2: the seed command (task 35.3, one pull request)
 
@@ -34,7 +34,7 @@ Dependency: phase 1 merged.
 
 ### Tasks
 
-- [ ] **2.1 RED and GREEN, one slice per thing of the design's table:** the log; the ledger's rows, a carried row among them; the decisions; the revocation record and the removed list, each started empty with its commented examples (one, at most two, each held to the list's own check once the comment marks are taken away); the provenance mode with the rendered policy and recipe; the tracks and the two registries; the folders left out (FR-2, FR-3)
+- [~] **2.1 RED and GREEN, one slice per thing of the design's table:** the log; the ledger's rows, a carried row among them; the decisions; the revocation record and the removed list, each started empty with its commented examples (one, at most two, each held to the list's own check once the comment marks are taken away); the provenance mode with the rendered policy and recipe; the tracks and the two registries; the folders left out (FR-2, FR-3)
 - [ ] **2.2 RED and GREEN:** each refusal of FR-4, nothing left behind
 - [ ] **2.3 RED and GREEN:** the root is read alone; a link from a carried file to a file left out is written as that file's address in the source repository at the source commit
 - [ ] **2.4** Measured: `scripts/one-image-checks.sh` on a seed of this tree, every step; what the daily admission proof says of a control digest the registry does not hold (Risks, row 2)
