@@ -17,6 +17,7 @@
 #       written (Req 7.36)'
 #     The numbers are the list's own counts, and two fixtures read '2 fixture
 #     kinds'.
+#     A list with no entry passes too: '0 records' and '0 fixture kinds'.
 #   - A record without 'seed' fails by its path (exit 1, Req 7.37):
 #       '::error file=records-and-fixtures.yaml::lint-seed-treatments: <path>:
 #       a record of past events with no treatment in a seed: seed is one of
@@ -69,6 +70,7 @@
 #       with nothing behind it, or a mapping in the list's place: '::error
 #       file=records-and-fixtures.yaml::lint-seed-treatments: no list under
 #       leave, so no record was judged'.
+#       The same for a top level that is no mapping: empty, a list, a text.
 #     None of these runs ends in a traceback or prints the passing line.
 #   - With no argument the root is the script's parent.
 #
@@ -274,8 +276,8 @@ run
 expect "a list that does not parse as YAML exits 2" 2 "$RC" "$OUT" "$ERR $NOYAML"
 line "a list that does not parse as YAML: the cause stands on a line of its own" "$OUT" "$ERR $NOYAML"
 quiet "a list that does not parse as YAML"
-nolist() { # name, what the file holds in the good list's place
-  fresh; printf '%s\n' "$2" > "$(list)"; run
+nolist() { # name, what the file holds in the good list's place ('' for a file that holds nothing)
+  fresh; printf '%s' "${2:+$2$'\n'}" > "$(list)"; run
   expect "$1 exits 2 as no list under leave" 2 "$RC" "$OUT" "$ERR $NOLIST"
   line "$1: the cause stands on a line of its own" "$OUT" "$ERR $NOLIST"
   quiet "$1"; }
@@ -295,6 +297,18 @@ expect "a path that is an empty text reads as no path" 1 "$RC" "$OUT" "$ERR entr
 fresh; mkdir -p "$R/scripts" && cp "$LINT" "$R/scripts/"
 OUT=$(cd "$SB" && timeout 30 "$R/scripts/lint-seed-treatments.sh" </dev/null 2>&1); RC=$?
 expect "no argument reads the script's own repository" 0 "$RC" "$OUT" "$GOOD"
+
+# Pinned after it was built: a file whose top level is no mapping holds no list under leave
+nolist "an empty file" ''
+nolist "a list at the top level" $'- path: a/\n  kind: record\n  seed: keep\n  reason: x'
+nolist "a bare text at the top level" 'leave'
+
+# Pinned after it was built: a list with no entry passes and is counted as none
+fresh; echo 'leave: []' > "$(list)"
+run
+expect "a list with no entry passes" 0 "$RC" "$OUT" "0 records of past events" "0 fixture kinds"
+begins "a list with no entry is counted as none in one line" "$OUT" \
+  "lint-seed-treatments: 0 records of past events" "0 fixture kinds"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
