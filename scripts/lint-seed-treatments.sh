@@ -51,15 +51,36 @@
 #     'lint-seed-treatments: 3 records of past events in
 #     records-and-fixtures.yaml, each with its treatment in a seed (1 keep,
 #     1 start-empty, 1 leave-out); 1 fixture kind, kept as written (Req 7.36)'.
-#   - With no argument the root is the script's parent.
+#   - Exit 2 when nothing could be judged, so a step can tell a fault in the
+#     list (1) from a check that did not run (2). On usage: more than one
+#     argument ('usage: lint-seed-treatments.sh [root]'), or a root without
+#     the list ('::error::lint-seed-treatments: no records-and-fixtures.yaml
+#     under <root>, so no record was judged (usage: lint-seed-treatments.sh
+#     [root])'). And when the list cannot be read:
+#     '::error file=records-and-fixtures.yaml::lint-seed-treatments: the file
+#     does not parse as YAML, so no record was judged', or
+#     '::error file=records-and-fixtures.yaml::lint-seed-treatments: no list
+#     under leave, so no record was judged' for a file whose top level is no
+#     mapping (an empty file, a list, a bare text), a file without 'leave',
+#     and a 'leave' that holds nothing or anything but a list.
+#     With no argument the root is the script's parent.
 #
-# What it does not hold yet: a list that cannot be read (no file, no YAML or
-# no 'leave' in it) ends in Python's own words, and words after the root are
-# not refused.
+# What it does not hold: whether a path names a file git tracks, whether two
+# entries name one file, nor an entry's reason (scripts/rename-catalogue.sh
+# reads it); a list with no entry passes, counted as 0 records. What the
+# command that writes a seed does with a treatment is task 35.3.
 set -euo pipefail
 
+if [ "$#" -gt 1 ]; then
+  echo "usage: lint-seed-treatments.sh [root]" >&2
+  exit 2
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${1:-$(cd "$HERE/.." && pwd)}"
+if [ ! -f "$ROOT/records-and-fixtures.yaml" ]; then
+  echo "::error::lint-seed-treatments: no records-and-fixtures.yaml under $ROOT, so no record was judged (usage: lint-seed-treatments.sh [root])" >&2
+  exit 2
+fi
 
 exec python3 - "$ROOT" <<'PY'
 import os, sys
@@ -69,8 +90,20 @@ import yaml
 root = sys.argv[1]
 rel = "records-and-fixtures.yaml"
 WORDS = ("keep", "start-empty", "leave-out")
-with open(os.path.join(root, rel), "rb") as f:
-    entries = yaml.safe_load(f)["leave"]
+
+def unjudged(why):
+    # Exit 2, not 1: the check did not run, which is no fault in the list.
+    print(f"::error file={rel}::lint-seed-treatments: {why}, so no record was judged")
+    sys.exit(2)
+
+try:
+    with open(os.path.join(root, rel), "rb") as f:
+        entries = yaml.safe_load(f)
+except yaml.YAMLError:
+    unjudged("the file does not parse as YAML")
+entries = entries.get("leave") if isinstance(entries, dict) else None
+if not isinstance(entries, list):
+    unjudged("no list under leave")
 # An entry that is no mapping, a bare text for one, says nothing: no path.
 entries = [e if isinstance(e, dict) else {} for e in entries]
 

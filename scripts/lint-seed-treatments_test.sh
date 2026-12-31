@@ -54,7 +54,23 @@
 #     That is an entry without 'path', 'path:' with nothing behind it, and an
 #     entry that is no mapping, a bare text for one. It is refused once, with
 #     no None and no traceback, and the passing line is not printed.
+#     A 'path' that is a number, or an empty text, reads the same.
 #   - Every entry in fault is named in one run, in the order of the list.
+#   - Exit 2, naming the cause, when nothing could be judged, so a step can
+#     tell a fault in the list (1) from a check that did not run (2):
+#       more than one argument: 'usage: lint-seed-treatments.sh [root]';
+#       a root without the list: '::error::lint-seed-treatments: no
+#       records-and-fixtures.yaml under <root>, so no record was judged
+#       (usage: lint-seed-treatments.sh [root])';
+#       a list that is no YAML: '::error file=records-and-fixtures.yaml::
+#       lint-seed-treatments: the file does not parse as YAML, so no record
+#       was judged';
+#       no list under 'leave', which is a file without that key, 'leave:'
+#       with nothing behind it, or a mapping in the list's place: '::error
+#       file=records-and-fixtures.yaml::lint-seed-treatments: no list under
+#       leave, so no record was judged'.
+#     None of these runs ends in a traceback or prints the passing line.
+#   - With no argument the root is the script's parent.
 #
 # Every fixture is a sandbox root; the real list is not read here.
 # shellcheck disable=SC2015  # 'test && pass || fail': pass never fails, so the idiom is exact here
@@ -126,6 +142,10 @@ FIXSEED='a fixture with a treatment in a seed: a seed keeps every fixture, so se
 NOKIND='kind is not written: an entry says under kind whether it is a record or a fixture (Req 7.37)'
 # What a refusal says after 'entry <n>' of an entry that has no path to be named by.
 NOPATH='under leave has no path as text, so it names no file (Req 7.37)'
+# What a run that could judge nothing says (exit 2).
+USAGE='usage: lint-seed-treatments.sh [root]'
+NOYAML='the file does not parse as YAML, so no record was judged'
+NOLIST='no list under leave, so no record was judged'
 
 # 1: a list whose every record carries one of the three words and whose fixtures carry none passes, and is counted
 fresh; run
@@ -234,6 +254,47 @@ fresh; swap $'  - path: docs/decisions/\n    kind: record\n    seed: keep\n    r
 run
 expect "an entry that is a bare text reads as no path" 1 "$RC" "$OUT" "$ERR entry 2 $NOPATH"
 lacks "an entry that is a bare text ends in no traceback" "$OUT" "Traceback"
+
+# 7: what cannot be judged exits 2, naming the cause
+quiet() { # name: the run before it ended in no traceback and called no list good
+  lacks "$1: no traceback" "$OUT" "Traceback"
+  lacks "$1: no list is called good" "$OUT" "each with its treatment in a seed"; }
+fresh
+OUT=$(timeout 30 "$LINT" "$R" extra </dev/null 2>&1); RC=$?
+expect "two arguments are a usage error" 2 "$RC" "$OUT" "$USAGE"
+quiet "two arguments"
+fresh; rm "$(list)"
+run
+NOFILE="::error::lint-seed-treatments: no records-and-fixtures.yaml under $R, so no record was judged ($USAGE)"
+expect "a root without the list exits 2 naming that root" 2 "$RC" "$OUT" "$NOFILE"
+line "a root without the list: the cause stands on a line of its own" "$OUT" "$NOFILE"
+quiet "a root without the list"
+fresh; echo 'leave: [' > "$(list)"
+run
+expect "a list that does not parse as YAML exits 2" 2 "$RC" "$OUT" "$ERR $NOYAML"
+line "a list that does not parse as YAML: the cause stands on a line of its own" "$OUT" "$ERR $NOYAML"
+quiet "a list that does not parse as YAML"
+nolist() { # name, what the file holds in the good list's place
+  fresh; printf '%s\n' "$2" > "$(list)"; run
+  expect "$1 exits 2 as no list under leave" 2 "$RC" "$OUT" "$ERR $NOLIST"
+  line "$1: the cause stands on a line of its own" "$OUT" "$ERR $NOLIST"
+  quiet "$1"; }
+nolist "a file without the key leave" 'other: 1'
+nolist "'leave:' with nothing behind it" 'leave:'
+nolist "a mapping in the list's place" 'leave: {a: 1}'
+
+# Pinned after it was built: a path that is a number, or an empty text, reads as no path
+fresh; swap $'  - path: docs/decisions/\n' $'  - path: 5\n'
+run
+expect "a path that is a number reads as no path" 1 "$RC" "$OUT" "$ERR entry 2 $NOPATH"
+fresh; swap $'  - path: docs/decisions/\n' $'  - path: ""\n'
+run
+expect "a path that is an empty text reads as no path" 1 "$RC" "$OUT" "$ERR entry 2 $NOPATH"
+
+# Pinned after it was built: with no argument the root is the script's parent
+fresh; mkdir -p "$R/scripts" && cp "$LINT" "$R/scripts/"
+OUT=$(cd "$SB" && timeout 30 "$R/scripts/lint-seed-treatments.sh" </dev/null 2>&1); RC=$?
+expect "no argument reads the script's own repository" 0 "$RC" "$OUT" "$GOOD"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
