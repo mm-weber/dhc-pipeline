@@ -120,11 +120,11 @@ IF a record of past events in that list carries no such treatment, or one other 
 
 **Acceptance criteria:**
 
-- [ ] Each record of `records-and-fixtures.yaml` on this tree carries one of the three words (11 records today; `conductor/` is split, since its tracks, its two registries and its other files are treated differently); the 2 fixture kinds carry none, since a seed keeps every fixture
-- [ ] The exception files are entered in the list and left out of a seed, as the manual asks of a person today
-- [ ] The hand-written Go advisory is entered with a treatment the owner chooses in that pull request, shown with its example: it states a fact about openfga's fix and not about an image, and a new catalogue's verdicts would rest on it once grafana is switched on
-- [ ] Seen failing first, each: a record without a treatment; a record with a word that is none of the three; a fixture kind with a treatment
-- [ ] The rename command reads the list as before: its suite passes unchanged
+- [x] Each record of `records-and-fixtures.yaml` on this tree carries one of the three words (11 records today; `conductor/` is split, since its tracks, its two registries and its other files are treated differently); the 2 fixture kinds carry none, since a seed keeps every fixture. As built (#649): 21 records, since `conductor/` became nine entries and two kinds of file were entered; 11 kept, 5 started empty, 5 left out
+- [x] The exception files are entered in the list and left out of a seed, as the manual asks of a person today (`triage/accepted-risk/*.yaml`, 1 file)
+- [x] The hand-written Go advisory is entered with a treatment the owner chooses in that pull request, shown with its example: it states a fact about openfga's fix and not about an image, and a new catalogue's verdicts would rest on it once grafana is switched on. Drafted in #649 as kept, with the other choice shown beside it
+- [x] Seen failing first, each: a record without a treatment; a record with a word that is none of the three; a fixture kind with a treatment. Four more behaviours were held the same way: an entry that says no kind, an entry with no path, a run that judged nothing (exit 2), and the passing line that counts
+- [x] The rename command reads the list as before: its suite passes unchanged (16 of 16), and two scratch copies renamed with the former and the new list had the same 66 files written
 
 ### FR-2: The seed command (Req 7.38, new)
 

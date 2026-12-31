@@ -88,6 +88,18 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-catalogue-name.sh
 
+      # Req 7.36, 7.37 (task 35.2): each record of past events in
+      # records-and-fixtures.yaml says what a seed, the tree a new catalogue
+      # starts from, does with it: keep, start-empty or leave-out. A record
+      # without a treatment, or with a word that is none of the three, fails
+      # naming the record; so do a fixture that carries one and an entry that
+      # says no kind. The command that writes a seed (task 35.3) is not built
+      # yet, so this step is the one reader of those words. PyYAML from the
+      # yamllint step above.
+      - name: each record's treatment in a seed is declared (Req 7.36, 7.37)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/lint-seed-treatments.sh
+
       # Req 7.16 (task 21.6): every active definition is held to its record
       # under products in catalogue-policy.yaml, its kind and its proof of
       # origin. Each kind brings the Renovate rule that sees a new version
@@ -483,6 +495,10 @@ jobs:
       - name: catalogue rename command unit tests (Req 7.19, 7.20)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/rename-catalogue_test.sh
+
+      - name: seed treatment lint unit tests (Req 7.36, 7.37)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/lint-seed-treatments_test.sh
 
       - name: copy of the tree with one image, unit tests (Req 7.25)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}

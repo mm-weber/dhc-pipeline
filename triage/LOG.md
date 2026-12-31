@@ -8331,3 +8331,53 @@ readable with the token here.
 two results, both `js/incomplete-url-substring-sanitization` in
 `test/renovate/managers.test.mjs` (lines 151 and 179): string comparisons in a
 test, no address is opened. Go was not run locally.
+
+## 2026-12-31: each record says what a seed does with it, and a check holds it (task 35.2)
+
+*Images: none (the catalogue's own list). Req 7.36, 7.37 and 7.11. #649; the
+drill #650, never merged.*
+
+**What changed.** Every entry of `records-and-fixtures.yaml` says its `kind`,
+`record` or `fixture`. Each record says under `seed` what a seed, the tree a new
+catalogue starts from, does with it: `keep`, `start-empty` or `leave-out`. 21
+records (11 kept, 5 started empty, 5 left out) and 2 fixture kinds, which say no
+word. `conductor/` is entered by its parts. Two kinds of file are new in the
+list: the exception files under `triage/accepted-risk/` (left out) and the
+hand-written Go advisories under `triage/go-advisories/` (kept).
+`scripts/lint-seed-treatments.sh` holds the list in validation. No command
+writes a seed yet (task 35.3).
+
+**Seen failing.** Seven behaviours, each written as a failing case first
+(`scripts/lint-seed-treatments_test.sh`, 82 checks):
+
+- A record without a treatment: named by its path.
+- A word that is none of the three: named by its path and that word.
+- A fixture that carries a treatment: named by its path.
+- An entry that says no kind, or one that is neither word: named by its path.
+- An entry with no path: named by its place in the list.
+- A run that judged nothing (no list, no YAML, no list under `leave`): exit 2.
+- The passing line that counts the records by word.
+
+On main's list as it stood (278beedc) the check failed with 13 lines, one for
+each entry. Six cases were written after their behaviour was built; each turned
+red against a scratch copy of the script broken in the one line it rests on.
+
+**The rename command reads the list as before.** Two scratch copies of the tree
+were renamed to the made-up names `globex/images` and
+`ghcr.io/globex/hardened`, one with the former list and one with this one: 66
+files written each time, and the two results differ in the list alone. The list
+named 723 tracked files and names 725. The two more are the exception file and
+the Go advisory, and neither holds a name the rename writes.
+
+**Live.** On #649 (0beb6fac, validate run 52971185681) the step "each record's
+treatment in a seed is declared" was green. The drill #650 has two commits:
+
+- 234c141b takes `seed: leave-out` from `triage/vex/`. Validate run 52971249271:
+  the job `yamllint, pin lint, policy tests` red at that one step, with
+  "triage/vex/: a record of past events with no treatment in a seed: seed is
+  one of keep, start-empty, leave-out (Req 7.37)".
+- fb4671cd gives `docs/archive/` the word `reset`. Validate run 52971367437: the
+  same step red with that line and "docs/archive/: seed 'reset' is none of
+  keep, start-empty, leave-out (Req 7.37)". Both one-image jobs red too, each
+  naming the step, since each copy holds the same list, and `one image gate`
+  red.
