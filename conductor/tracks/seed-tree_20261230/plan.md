@@ -23,7 +23,7 @@ Dependency: phase 0 merged.
 
 ### Tasks
 
-- [ ] **1.1 RED and GREEN, one slice per behaviour:** a record without a treatment fails; a word that is none of the three fails; a fixture kind with a treatment fails (FR-1)
+- [~] **1.1 RED and GREEN, one slice per behaviour:** a record without a treatment fails; a word that is none of the three fails; a fixture kind with a treatment fails (FR-1)
 - [ ] **1.2** The treatments of this tree's records, `conductor/` split into its tracks, its two registries and its other files; the exception files entered and left out; the hand-written Go advisory entered with the treatment the owner chooses, put with its example in this pull request; the rename command's suite unchanged
 - [ ] **1.3** One validate step; the manual's row; ledger rows 7.36 and 7.37; one LOG entry
 - [ ] **1.4** The pull request; the owner merges (checkpoint)
