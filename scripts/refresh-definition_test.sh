@@ -128,9 +128,9 @@ assert_line() { # label file 'exact-full-line' — substring matches don't count
 
 # GitHub's verification statement, served from a file:// tree (Req 3.8): the
 # tag object cert-manager signs, and the commits valkey and hardened-app tag.
-verification_fixture() { # verified(true|false) reason
+verification_fixture() { # verified(true|false) reason [the name inside the tag object]
   mkdir -p "$SB/api/repos/cert-manager/cert-manager/git/tags" "$SB/api/repos/mm-weber/hardened-app/commits" "$SB/api/repos/valkey-io/valkey/commits"
-  printf '{"tag":"v1","object":{"sha":"%s"},"verification":{"verified":%s,"reason":"%s"}}\n' "$NEW_SHA" "$1" "$2" > "$SB/api/repos/cert-manager/cert-manager/git/tags/$TAG_SHA"
+  printf '{"tag":"%s","object":{"type":"commit","sha":"%s"},"verification":{"verified":%s,"reason":"%s"}}\n' "${3:-v1.21.0}" "$NEW_SHA" "$1" "$2" > "$SB/api/repos/cert-manager/cert-manager/git/tags/$TAG_SHA"
   for repo in mm-weber/hardened-app valkey-io/valkey; do
     printf '{"sha":"%s","commit":{"verification":{"verified":%s,"reason":"%s"}}}\n' "$NEW_SHA" "$1" "$2" > "$SB/api/repos/$repo/commits/$NEW_SHA"
   done
@@ -139,7 +139,7 @@ verification_fixture() { # verified(true|false) reason
 # run the refresh on a sandbox dir after simulating a Renovate ref bump to $newtag
 run_bump() { # deffn old_ver newtag
   SB=$(mktemp -d); mkdir -p "$SB/image/x"
-  verification_fixture true valid
+  verification_fixture true valid "$3"
   # cert-manager tags are annotated and signed; the others are lightweight tags
   # on signed commits.
   tagsha=""; [ "$1" = cert_def ] && tagsha="$TAG_SHA"
@@ -265,6 +265,37 @@ sed -i -E "s@(url: git\\+https://github.com/[^#]+#).*@\\1v1.21.0@" "$SB/image/x/
 out=$(REFRESH_SHA_OVERRIDE="$NEW_SHA" REFRESH_TAG_SHA_OVERRIDE="$TAG_SHA" DHC_GITHUB_API="file://$SB/nowhere" "$SCRIPT" "$SB/image/x" 2>&1); rc=$?
 [ "$rc" -ne 0 ] && grep -q "could not be read" <<<"$out" && echo "ok   an unreadable statement is a refusal, not a pass" || { echo "FAIL unreadable statement: rc=$rc"; echo "$out"; FAILURES=$((FAILURES+1)); }
 refute "unreadable statement: nothing written" "$SB/image/x/image.yaml" "$NEW_SHA"
+
+# 13: the signed tag object is an old release's, hung under the new name: refused, nothing written
+SB=$(mktemp -d); mkdir -p "$SB/image/x"; verification_fixture true valid v1.20.1
+cert_def 1.20.3 1.20 1 > "$SB/image/x/image.yaml"
+sed -i -E "s@(url: git\\+https://github.com/[^#]+#).*@\\1v1.21.0@" "$SB/image/x/image.yaml"
+out=$(REFRESH_SHA_OVERRIDE="$NEW_SHA" REFRESH_TAG_SHA_OVERRIDE="$TAG_SHA" DHC_GITHUB_API="file://$SB/api" "$SCRIPT" "$SB/image/x" 2>&1); rc=$?
+[ "$rc" -ne 0 ] && grep -qF "authenticity signed-tag declared, but tag object ${TAG_SHA:0:12} is not v1.21.0's: it names tag v1.20.1 at commit ${NEW_SHA:0:12}" <<<"$out" && echo "ok   an old signed tag under a new name is refused, both names given" || { echo "FAIL old tag, new name: rc=$rc"; echo "$out"; FAILURES=$((FAILURES+1)); }
+refute "old tag, new name: nothing written" "$SB/image/x/image.yaml" "$NEW_SHA"
+
+# 14: git lists a branch named refs/tags/<tag> before the tag itself (a stub
+#     answers as git does): the commit written is the tag's, annotated or not.
+listing_stub() { # "<sha> <ref>" lines: what git answers when asked for the tag, peeled or not
+  mkdir -p "$SB/bin"; printf '%s\n' "$@" > "$SB/refs"
+  cat > "$SB/bin/git" <<STUB
+#!/usr/bin/env bash
+[ "\$1" = ls-remote ] || { echo "stub git: unexpected \$1" >&2; exit 2; }
+while read -r sha ref; do [[ "/\$ref" != */"\$3" ]] || printf '%s\t%s\n' "\$sha" "\$ref"; done < "$SB/refs"
+STUB
+  chmod +x "$SB/bin/git"
+}
+BRANCH_SHA="dddddddddddddddddddddddddddddddddddddddd"
+SB=$(mktemp -d); mkdir -p "$SB/image/x"; verification_fixture true valid
+listing_stub "$BRANCH_SHA refs/heads/refs/tags/9.0.6" "$NEW_SHA refs/tags/9.0.6"
+valkey_def 9.0.5 9.0 9 > "$SB/image/x/image.yaml"; sed -i 's/\.git#9\.0\.5/.git#9.0.6/' "$SB/image/x/image.yaml"
+out=$(PATH="$SB/bin:$PATH" REFRESH_TAG_SHA_OVERRIDE="" DHC_GITHUB_API="file://$SB/api" "$SCRIPT" "$SB/image/x" 2>&1)
+assert "a branch before a lightweight tag: the tag's commit is written" "$SB/image/x/image.yaml" "checksum: $NEW_SHA"
+SB=$(mktemp -d); mkdir -p "$SB/image/x"; verification_fixture true valid
+listing_stub "$BRANCH_SHA refs/heads/refs/tags/v1.21.0" "$TAG_SHA refs/tags/v1.21.0" "$NEW_SHA refs/tags/v1.21.0^{}"
+cert_def 1.20.3 1.20 1 > "$SB/image/x/image.yaml"; sed -i 's/\.git#v1\.20\.3/.git#v1.21.0/' "$SB/image/x/image.yaml"
+out=$(PATH="$SB/bin:$PATH" REFRESH_TAG_SHA_OVERRIDE="" DHC_GITHUB_API="file://$SB/api" "$SCRIPT" "$SB/image/x" 2>&1)
+assert "a branch before a signed tag: the tag's commit is written" "$SB/image/x/image.yaml" "checksum: $NEW_SHA"
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all refresh-definition tests passed"

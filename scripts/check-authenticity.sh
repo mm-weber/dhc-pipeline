@@ -9,8 +9,9 @@
 # summary line):
 #
 #   signed-tag       the pinned tag still points at the pinned commit, is an
-#                    annotated tag, and GitHub's verification statement for
-#                    the tag object says verified
+#                    annotated tag, GitHub's verification statement for the
+#                    tag object says verified, and the object itself names
+#                    that tag and that commit
 #   signed-commit    the pinned tag still points at the pinned commit, and
 #                    GitHub's verification statement for that commit says
 #                    verified
@@ -82,7 +83,7 @@ tag_listing() {
   local out err attempt=1 total rest reason
   err=$(mktemp); total=$(retry_total)
   while :; do
-    if out=$(git ls-remote "$1" "$2" 2>"$err"); then rm -f "$err"; printf '%s' "$out" | awk '{print $1; exit}'; return 0; fi
+    if out=$(git ls-remote "$1" "$2" 2>"$err"); then rm -f "$err"; listed_sha "$2" <<<"$out"; return 0; fi
     reason=$(tr -d '\n' < "$err")
     if ! rest=$(retry_rest "$attempt"); then rm -f "$err"; printf '%s, after %s attempts' "$reason" "$attempt"; return 1; fi
     attempt=$((attempt + 1))
@@ -110,7 +111,8 @@ for f in "$ROOT"/image/*/image.yaml; do
       if [ "$commit" != "$pinned" ]; then fail "$name" "$class" "$tag" "tag ${tag} now points at ${commit:0:12}, the definition pins ${pinned:0:12}: the tag moved"; continue; fi
       if [ "$class" = signed-tag ]; then
         if [ -z "$peeled" ] || [ "$unpeeled" = "$peeled" ]; then fail "$name" "$class" "$tag" "declared signed-tag, but ${tag} is a lightweight tag with no tag object to verify"; continue; fi
-        if ! v=$(github_verification tag "$owner_repo" "$unpeeled"); then unmeasured "$name" "$class" "$tag" "GitHub's verification statement for tag ${tag} (${unpeeled:0:12}) at ${v}"; continue; fi
+        if ! v=$(github_verification tag "$owner_repo" "$unpeeled" "$tag" "$commit"); then unmeasured "$name" "$class" "$tag" "GitHub's verification statement for tag ${tag} (${unpeeled:0:12}) at ${v}"; continue; fi
+        if [ "${v%% *}" = other ]; then fail "$name" "$class" "$tag" "tag object ${unpeeled:0:12} is not ${tag}'s: ${v#* }"; continue; fi
         if [ "${v%% *}" != "true" ]; then fail "$name" "$class" "$tag" "GitHub reports tag ${tag} as not verified (${v#* })"; continue; fi
         pass "$name" "$class" "$tag" "tag object ${unpeeled:0:12} on commit ${pinned:0:12}, GitHub verification: ${v#* }"
       else

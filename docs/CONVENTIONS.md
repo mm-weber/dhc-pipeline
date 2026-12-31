@@ -108,7 +108,8 @@ with both, with a `Check:` naming no file in the repository, or with a
   Check: `scripts/lint-pins.sh`.
 - Every definition declares, beside its source url, how its upstream's
   authenticity is established: `# authenticity: signed-tag` (an annotated tag
-  GitHub verifies: cert-manager), `signed-commit` (a lightweight tag on a
+  GitHub verifies and whose signed text names that tag and that commit, so an
+  old release's tag cannot stand under a new name: cert-manager), `signed-commit` (a lightweight tag on a
   commit GitHub verifies: valkey, hardened-app) or `cross-origin-checksum`
   (two origins state the same per-architecture checksum: grafana). `none` or
   a missing marker fails `lint-pins.sh` (Req 1.10, 1.11); a refresh verifies

@@ -1287,7 +1287,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      (grafana); `none` and a missing marker fail lint. The refresh scripts verify the
      declared signal before writing any field: GitHub's verification statement for a
      resolved tag or commit (measured verified for cert-manager v1.21.1 and valkey
-     9.1.1), per-architecture agreement of the versions-API sha256 with the
+     9.1.1), and a signed tag object has to name that tag and that commit itself, per-architecture agreement of the versions-API sha256 with the
      `dl.grafana.com` sidecar for the repackage archetype (measured equal in all 20
      cases, five versions by four architectures). `verify-arch-pins.sh` re-verifies at
      PR time with the API statement included, closing the hand-feed seam; the rescan's
