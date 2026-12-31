@@ -23,15 +23,18 @@
 # Each missing item is one '::error::check-pr-body: ...' line naming it, and
 # the check exits 1. An empty body fails. Otherwise exit 0.
 #
-# One line may stand above the heading (owner's decision of 2026-12-08):
-# Renovate's truncation note, exactly
+# One note may stand above the heading (owner's decision of 2026-12-08):
+# Renovate's truncation note, exactly the one line of Renovate 42
 #   > **Note:** This PR body was truncated due to platform limits.
-# Renovate 42 (smartTruncate) puts it above a body it cut for GitHub's size
+# or the two of Renovate 45, one directly under the other (task 36.3)
+#   > [!NOTE]
+#   > This PR body was truncated due to platform limits.
+# Renovate (smartTruncate) puts it above a body it cut for GitHub's size
 # limit, so such a body opens with the note and not with the prHeader. When
-# the first non-empty line, trimmed like the heading, is that line, it is
-# passed over and the next non-empty line must be the heading. The line is
-# compared as a literal, so no other text above the heading is passed over,
-# and it is passed over once: a second note line is not the heading.
+# the first non-empty line or lines, trimmed like the heading, are that note,
+# it is passed over and the next non-empty line must be the heading. The lines
+# are compared as literals, so no other text above the heading is passed over,
+# and it is passed over once: a second note is not the heading.
 #
 # No author is exempt (review 3.15, blocker 1), Renovate's GitHub App
 # (Req 3.16) no more than a person. Renovate bodies carry a
@@ -86,17 +89,34 @@ sys.stdout.buffer.write(text)
 PY
 )
 
-# The first non-empty line, CR and surrounding blanks stripped. Renovate's
-# truncation note as that line is passed over, once, and the next non-empty
-# line is taken (a literal comparison, no pattern).
-note='> **Note:** This PR body was truncated due to platform limits.'
+# Sets trimmed to $1 without its CR and surrounding blanks.
+trim() {
+  trimmed=${1%$'\r'}
+  trimmed=${trimmed#"${trimmed%%[![:space:]]*}"}
+  trimmed=${trimmed%"${trimmed##*[![:space:]]}"}
+}
+
+# The first non-empty line, trimmed. Renovate's truncation note, in either of
+# its forms, is passed over there, once, and the next non-empty line is taken
+# (literal comparisons, no pattern).
+note42='> **Note:** This PR body was truncated due to platform limits.'
+note45=('> [!NOTE]' '> This PR body was truncated due to platform limits.')
 first='' passed=0
 while IFS= read -r line || [ -n "$line" ]; do
-  line=${line%$'\r'}
-  trimmed=${line#"${line%%[![:space:]]*}"}
-  trimmed=${trimmed%"${trimmed##*[![:space:]]}"}
-  if [ "$passed" -eq 0 ] && [ "$trimmed" = "$note" ]; then passed=1; continue; fi
-  if [ -n "$trimmed" ]; then first=$trimmed; break; fi
+  trim "$line"
+  [ -n "$trimmed" ] || continue
+  if [ "$passed" -eq 0 ]; then
+    passed=1
+    if [ "$trimmed" = "$note42" ]; then continue; fi
+    if [ "$trimmed" = "${note45[0]}" ]; then
+      IFS= read -r line || true
+      trim "$line"
+      if [ "$trimmed" = "${note45[1]}" ]; then continue; fi
+      trimmed=${note45[0]} # not the note: the body opens with this line
+    fi
+  fi
+  first=$trimmed
+  break
 done <<<"$body"
 
 failed=0

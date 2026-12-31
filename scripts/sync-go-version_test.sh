@@ -176,5 +176,67 @@ commit_tree
 refused "a go.mod without a go line" test
 verdict
 
+# 6: the bot image of Renovate 45 gives this script a Python without PyYAML,
+#    which the pin check's listing reads YAML with (task 36.3). A python3 that
+#    stands in for that one, first in PATH, hides the machine's packages and
+#    answers 'python3 -m pip install' itself: it notes the call and puts the
+#    machine's PyYAML into the directory the call names. The run installs from
+#    the hash-pinned requirements file of its own tree, outside the tree, and
+#    writes both lines as in case 1 (Req 3.20, 7.5)
+REAL_PYTHON=$(command -v python3)
+YAML_DIR=$(python3 -c 'import os, yaml; print(os.path.dirname(yaml.__file__))')
+bot_python() { # <pip's exit code>
+  mkdir -p "$ROOT/$CASE/bin"
+  {
+    printf '#!/usr/bin/env bash\nlog=%q yaml=%q real=%q rc=%q\n' "$ROOT/$CASE/pip.log" "$YAML_DIR" "$REAL_PYTHON" "$1"
+    cat <<'STUB'
+if [ "${1:-} ${2:-}" = "-m pip" ]; then
+  printf '%s\n' "$*" >> "$log"
+  while [ $# -gt 0 ]; do [ "$1" = --target ] && dir=$2; shift; done
+  [ "$rc" -ne 0 ] || { mkdir -p "$dir" && ln -s "$yaml" "$dir/yaml"; }
+  exit "$rc"
+fi
+exec "$real" -S "$@"
+STUB
+  } > "$ROOT/$CASE/bin/python3"
+  chmod +x "$ROOT/$CASE/bin/python3"
+}
+NAME="a Python without PyYAML: it is installed from the hash-pinned requirements file and both lines follow"
+fresh
+cp "$HERE/../.github/requirements-ci.txt" "$SB/.github/"
+raise
+commit_tree
+bot_python 0
+PATH="$ROOT/$CASE/bin:$PATH" run_sync test
+problems=()
+[ "$rc" -eq 0 ] || problems+=("exit $rc, expected 0; stderr: $err")
+[ "$(git -C "$SB" status --porcelain)" = $' M .github/workflows/e2e.yml\n M .github/workflows/validate.yml' ] \
+  || problems+=("files, expected the two workflows changed and nothing else, actual:" "$(git -C "$SB" status --porcelain)")
+grep -qE -- "--require-hashes .*-r .*/\.github/requirements-ci\.txt$" "$ROOT/$CASE/pip.log" 2>/dev/null \
+  || problems+=("pip, expected one install with --require-hashes from the tree's requirements file, actual:" "$(cat "$ROOT/$CASE/pip.log" 2>/dev/null)")
+dir=$(sed -nE 's/.*--target ([^ ]+).*/\1/p' "$ROOT/$CASE/pip.log" 2>/dev/null)
+[ -n "$dir" ] && [ ! -e "$dir" ] || problems+=("the directory pip installed into, expected gone after the run: '$dir'")
+verdict
+
+# 7: a refused install (a hash that does not match, say) ends the run and
+#    nothing is written; where PyYAML is there, pip is not called (Req 7.5)
+NAME="a refused install fails the run with no file changed; with PyYAML there pip is not called"
+fresh
+cp "$HERE/../.github/requirements-ci.txt" "$SB/.github/"
+raise
+commit_tree
+bot_python 1
+PATH="$ROOT/$CASE/bin:$PATH" run_sync test
+problems=()
+[ "$rc" -ne 0 ] || problems+=("exit 0 after a refused install")
+[ -s "$ROOT/$CASE/pip.log" ] || problems+=("pip was not called")
+unchanged "after a refused install, "
+sed -i 's/ -S / /' "$ROOT/$CASE/bin/python3"
+rm -f "$ROOT/$CASE/pip.log"
+PATH="$ROOT/$CASE/bin:$PATH" run_sync test
+[ "$rc" -eq 0 ] || problems+=("with PyYAML there, exit $rc, expected 0; stderr: $err")
+[ ! -e "$ROOT/$CASE/pip.log" ] || problems+=("with PyYAML there, pip was called:" "$(cat "$ROOT/$CASE/pip.log")")
+verdict
+
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

@@ -11,7 +11,9 @@ permissions:
 jobs:
   conventions:
     name: yamllint, pin lint, policy tests
-    runs-on: ubuntu-latest
+    # The Renovate validator below needs Node 24.22.3 or newer, which this
+    # image brings; declared in catalogue-policy.yaml (task 36.3, Req 7.10).
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
@@ -869,7 +871,7 @@ jobs:
 
       # Renovate config: validate the schema, then prove the custom managers
       # actually extract the right deps from the definitions (Req 3.2).
-      # The validator's tree (about 830 packages) installs from the committed
+      # The validator's tree (about 600 packages) installs from the committed
       # test/renovate/package-lock.json (review F29, Req 7.5): npm ci checks
       # each tarball against the lockfile's integrity hash, and npm audit
       # signatures then checks the registry signatures and provenance
@@ -1069,7 +1071,7 @@ jobs:
   # step "go version is the GOTOOLCHAIN version" shows that it did.
   one-image:
     name: one image, ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04 # it repeats the steps of the job conventions, Renovate's among them
     strategy:
       fail-fast: false # both copies report, whichever fails
       matrix:

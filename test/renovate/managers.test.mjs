@@ -419,6 +419,7 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
   // workflows, the go.mod files and test/renovate/package.json, the one file
   // npm may read (renovate's own extraction; their supportedDatasources is
   // wider, gitea-tags among it, than what this repository makes them produce).
+  const { GlobalConfig } = require("renovate/dist/config/global.js");
   const used = new Set();
   for (const mgr of config.customManagers) if (mgr.datasourceTemplate) used.add(mgr.datasourceTemplate);
   const { execSync } = require("node:child_process");
@@ -440,14 +441,19 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
       check(`release age: renovate manager ${m} module loadable`, false, `${e.message}: path moved on a renovate major?`);
       continue;
     }
-    for (const f of execSync("git ls-files -z", { cwd: root }).toString().split("\0").filter(Boolean).filter(filter)) {
-      const res = await mod.extractPackageFile(read(f), f, {});
-      for (const d of res?.deps ?? []) if (d.datasource && !d.skipReason) used.add(d.datasource);
+    // Since Renovate 45 github-actions looks for its lockfile under localDir.
+    GlobalConfig.set({ localDir: root });
+    try {
+      for (const f of execSync("git ls-files -z", { cwd: root }).toString().split("\0").filter(Boolean).filter(filter)) {
+        const res = await mod.extractPackageFile(read(f), f, {});
+        for (const d of res?.deps ?? []) if (d.datasource && !d.skipReason) used.add(d.datasource);
+      }
+    } finally {
+      GlobalConfig.reset();
     }
   }
   check("release age: npm is an enabled manager", config.enabledManagers.includes("npm"));
   {
-    const { GlobalConfig } = require("renovate/dist/config/global.js");
     const { getConfig } = require("renovate/dist/config/defaults.js");
     const { mergeChildConfig, getManagerConfig } = require("renovate/dist/config/index.js");
     GlobalConfig.set({ localDir: root });
@@ -1408,11 +1414,18 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
     (await applyPackageRules({ packageRules: config.packageRules, packageName: update.depName, ...update })).postUpgradeTasks;
 
   const gomod = await tasksFor({ depName: "github.com/onsi/gomega", manager: "gomod", datasource: "go", depType: "require", packageFile: "test/go.mod", updateType: "minor" });
-  const wanted = { commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"], fileFilters: [".github/workflows/*.yml"], executionMode: "update" };
+  // The bot image has no Python since Renovate 45, so the task names it.
+  const wanted = { commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"], fileFilters: [".github/workflows/*.yml"], executionMode: "update", installTools: { python: {} } };
   check(
     "go version sync: a gomod update of test/go.mod (github.com/onsi/gomega, minor) runs sync-go-version.sh on its directory (Req 3.20)",
     Object.entries(wanted).every(([k, v]) => JSON.stringify(gomod?.[k]) === JSON.stringify(v)),
     `expected ${JSON.stringify(wanted)}, got ${JSON.stringify(gomod)}`,
+  );
+  const { constraints } = await applyPackageRules({ packageRules: config.packageRules, depName: "github.com/onsi/gomega", packageName: "github.com/onsi/gomega", manager: "gomod", datasource: "go", packageFile: "test/go.mod", updateType: "minor" });
+  check(
+    "go version sync: the Python that task installs is one exact version (Req 7.5)",
+    /^\d+\.\d+\.\d+$/.test(constraints?.python ?? ""),
+    JSON.stringify(constraints),
   );
   const source = await tasksFor({ depName: "mm-weber/hardened-app", manager: "custom.regex", datasource: "github-tags", packageFile: "image/hardened-app/image.yaml", updateType: "patch" });
   check(
@@ -1791,7 +1804,7 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
   const { getPrHeader } = require("renovate/dist/workers/repository/update/pr/body/header.js");
   const template = require("renovate/dist/util/template/index.js");
   const tableSrc = readFileSync(require.resolve("renovate/dist/workers/repository/update/pr/body/updates-table.js"), "utf8");
-  const opening = /let res = '((?:\\n)*)([^'\\]+?)((?:\\n)*)';/.exec(tableSrc)?.[2];
+  const opening = /let res = (['"])(?:\\n)*([^'"\\]+?)(?:\\n)*\1;/.exec(tableSrc)?.[2];
   check(
     "pr body: the pinned renovate's updates table opens with 'This PR contains the following updates:'",
     opening === "This PR contains the following updates:",
@@ -1871,14 +1884,14 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
   // A body Renovate cut for GitHub's size limit (Req 7.4; owner's decision
   // of 2026-12-08). Renovate passes every body through its platform's
   // massageMarkdown before it writes it, and the github platform cuts there
-  // (smartTruncate) once a body reaches maxBodyLength(). Renovate 42 puts one
-  // line of its own, the truncation note, and a blank line above a body it
+  // (smartTruncate) once a body reaches maxBodyLength(). Renovate puts a note
+  // of its own, one line in 42 and two in 45, and a blank line above a body it
   // cut, so that body no longer opens with the prHeader. The required check
   // failed pull request #411 on that line on 2026-12-08, after the bump to
   // 42.68.5 (#495) had passed every check above: their bodies are a few
   // hundred characters long and never go through massageMarkdown, so none of
   // them is a cut body. scripts/check-pr-body.sh now passes over exactly that
-  // line, as a literal, once.
+  // note, as literals, once.
   //
   // These checks tie that literal to the pinned Renovate. A body longer than
   // the limit is composed as above, cut by the platform's own function and

@@ -24,14 +24,16 @@
 # The heading line is exactly '## TL;DR' once blanks and CR are trimmed on
 # both sides: '## TL;DR: x' and '##TL;DR' are not it.
 #
-# One line may stand above the heading (owner's decision of 2026-12-08):
-# Renovate's truncation note, '> **Note:** This PR body was truncated due to
-# platform limits.', which Renovate 42 puts above a body it cut for GitHub's
-# size limit. As the first non-empty line it is passed over, and the next
-# non-empty line must be the heading. The line is compared as a literal (a
-# note that differs in a word, a mark or the case of a letter is another
-# line), trimmed like the heading, and passed over once: any other line above
-# the heading fails, a second note included.
+# One note may stand above the heading (owner's decision of 2026-12-08):
+# Renovate's truncation note, which it puts above a body it cut for GitHub's
+# size limit, in one of the two forms it writes: '> **Note:** This PR body was
+# truncated due to platform limits.' (Renovate 42), or the line '> [!NOTE]' and
+# directly under it '> This PR body was truncated due to platform limits.'
+# (Renovate 45). As the first non-empty line or lines it is passed over, and
+# the next non-empty line must be the heading. Each line is compared as a
+# literal (a note that differs in a word, a mark or the case of a letter is
+# another line), trimmed like the heading, and the note is passed over once:
+# any other line above the heading fails, a second note included.
 #
 # The ids that count: a requirement as the requirements document numbers it,
 # both numbers ('Req 7.4', 'Req 1.16'; 'Req 7' alone is not one) and a review
@@ -350,6 +352,42 @@ fresh; run "  $NOTE"$' \t\n\n## TL;DR\n\nReq 7.4.' mm-weber
 expect "the truncation note with blanks around it on its line passes" 0 "$RC" "$OUT"
 fresh; run $'\n\n'"$NOTE"$'\n\n\n\n## TL;DR\n\nReq 7.4.' mm-weber
 expect "blank lines above the truncation note and several below it pass" 0 "$RC" "$OUT"
+
+# 14j: the note as Renovate 45 writes it (task 36.3), two lines of a GitHub
+# note block, is passed over like the one line of Renovate 42, which stays:
+# #528 and #637, open on 2026-12-31, carry that one. Both forms are held to
+# the pinned Renovate by test/renovate/managers.test.mjs. The two lines stand
+# directly under each other; CRLF, blanks and blank lines around them change
+# nothing
+NOTE45=$'> [!NOTE]\n> This PR body was truncated due to platform limits.'
+BODY45="$NOTE45"$'\n\n## TL;DR\n\nDependency update by Renovate (Req 3.2).'
+fresh; run "$BODY45" mm-weber
+expect "Renovate 45's two-line truncation note above the heading passes" 0 "$RC" "$OUT"
+fresh; run "$(printf '%s\n' "$BODY45" | sed 's/$/\r/')" mm-weber
+expect "Renovate 45's note with CRLF line ends passes" 0 "$RC" "$OUT"
+fresh; run $'\n\n  > [!NOTE] \t\n > This PR body was truncated due to platform limits. \n\n\n## TL;DR\n\nReq 7.4.' mm-weber
+expect "Renovate 45's note with blanks and blank lines around it passes" 0 "$RC" "$OUT"
+
+# 14k: and nothing that resembles it: another text in the note block, the
+# block's first or second line alone, a blank line between the two, a third
+# line, another kind of block, either note after the other, no heading
+for opening in \
+  $'> [!NOTE]\n> This PR body was shortened.\n\n## TL;DR' \
+  $'> [!NOTE]\n\n## TL;DR' \
+  $'> [!NOTE]\n## TL;DR' \
+  $'> This PR body was truncated due to platform limits.\n\n## TL;DR' \
+  $'> [!NOTE]\n\n> This PR body was truncated due to platform limits.\n\n## TL;DR' \
+  "$NOTE45"$'\n> See the release notes.\n\n## TL;DR' \
+  $'> [!WARNING]\n> This PR body was truncated due to platform limits.\n\n## TL;DR' \
+  "$NOTE45"$'\n\n'"$NOTE45"$'\n\n## TL;DR' \
+  "$NOTE45"$'\n\n'"$NOTE"$'\n\n## TL;DR' \
+  "$NOTE"$'\n\n'"$NOTE45"$'\n\n## TL;DR' \
+  "$NOTE45" \
+  "$NOTE45"$'\n\n## Summary'; do
+  fresh; run "$opening"$'\n\nReq 7.4.' mm-weber
+  shown=${opening//$'\n'/\\n}
+  expect "the opening '$shown' fails on the heading" 1 "$RC" "$OUT" "::error::check-pr-body: " "TL;DR"
+done
 
 # 15, 16: the body is inert: command substitution, backticks and expansions
 # in it run nothing, in a passing body and in a failing one

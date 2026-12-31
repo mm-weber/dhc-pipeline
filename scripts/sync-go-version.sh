@@ -25,6 +25,16 @@ if [ $# -ne 1 ] || ! grep -qs '^[[:space:]]*go[[:space:]]' "$ROOT/$module/go.mod
   exit 2
 fi
 
+# The listing reads YAML with PyYAML, which the bot image of Renovate 45 lacks
+# (task 36.3): it is taken for this run from the hash-pinned requirements file
+# (Req 7.5), into a directory outside the tree.
+if ! python3 -c 'import yaml' 2>/dev/null; then
+  deps=$(mktemp -d)
+  trap 'rm -rf "$deps"' EXIT
+  python3 -m pip install --quiet --disable-pip-version-check --require-hashes --target "$deps" -r "$ROOT/.github/requirements-ci.txt" >&2
+  export PYTHONPATH="$deps"
+fi
+
 # on its own, not in the pipe below, so nothing is written from half a listing
 listing=$("$ROOT/scripts/lint-pins.sh" --go-versions "$ROOT")
 
