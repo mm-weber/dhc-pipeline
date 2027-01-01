@@ -18,9 +18,9 @@ Five phases, five pull requests: this one and four that build. Phase 0 is docume
 ## Phase 1: the pins we have, used everywhere (task 37.2, one pull request)
 
 - [ ] **1.1** Measured on GitHub's machine: which PyYAML each job imports before and after the install, and the seconds the install takes
-- [~] **1.2 RED and GREEN:** `scripts/setup-tools.sh` installs `.github/requirements-ci.txt` with `--require-hashes --only-binary :all:` and ends by naming the version and the file Python imports; a PyYAML other than the pinned one is a failure
-- [ ] **1.3 RED and GREEN:** the check of Req 7.44, in `scripts/lint-workflow-policy.sh`; then the step in the 14 jobs, in place of the four `pip install` lines
-- [ ] **1.4** The comparison: the OpenVEX documents, the release switches and the tag lists of all definitions, old against new, byte by byte
+- [x] **1.2 RED and GREEN:** `scripts/setup-tools.sh` installs `.github/requirements-ci.txt` with `--require-hashes --only-binary :all:` and ends by naming the version and the file Python imports; a PyYAML other than the pinned one is a failure
+- [x] **1.3 RED and GREEN:** the check of Req 7.44, in `scripts/lint-workflow-policy.sh`; then the step in the 14 jobs, in place of the four `pip install` lines
+- [x] **1.4** The comparison: the OpenVEX documents, the release switches and the tag lists of all definitions, old against new, byte by byte; old against new: PyYAML 6.0.1, 6.0.2 and 6.0.3 against 6.0.4, 44 files the same
 - [ ] **1.5** The manual, the conventions, the trust table; one LOG entry
 - [ ] **1.6** The pull request; the owner merges (checkpoint); the first release and the first rescan after it read
 
@@ -50,5 +50,6 @@ Five phases, five pull requests: this one and four that build. Phase 0 is docume
 ## Deviations log
 
 | Date | Task | Deviation | Reason | Resolution |
-| --- | --- | --- | --- |
-| 2027-01-01 | 1.2 | The packages go into a fresh virtual environment, `$RUNNER_TEMP/tools-python`, and not beside the machine's own | `pip` skips a package whose version the machine already has, so the machine's copy would be used and its checksum never checked | The environment's `bin` directory is put first on the path of every later step | --- |
+| --- | --- | --- | --- | --- |
+| 2027-01-01 | 1.2 | The packages go into a fresh virtual environment, `$RUNNER_TEMP/tools-python`, and not beside the machine's own | `pip` skips a package whose version the machine already has, so the machine's copy would be used and its checksum never checked | The environment's `bin` directory is put first on the path of every later step |
+| 2027-01-01 | 1.3 | 15 jobs and not 14 | #678 added `renovate-approve.yml`, whose job `approve` runs our scripts; the check named it on the rebase | The job got the step. Where the install fails it judges nothing and writes "not-admitted", or a patch of a definition could be approved with the machine's PyYAML (Req 3.19) |

@@ -916,7 +916,7 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         if any(str(label).endswith("-arm") for label in (runner if isinstance(runner, list) else [runner])):
             continue
         steps = [step if isinstance(step, dict) else {} for step in spec["steps"]]
-        checkout = next((i for i, step in enumerate(steps) if str(step.get("uses")).startswith("actions/checkout@")), None)
+        checkout = next((i for i, step in enumerate(steps) if str(step.get("uses")).lower().startswith("actions/checkout@")), None)
         if checkout is None:
             continue
         runs = [step["run"] if isinstance(step.get("run"), str) else "" for step in steps[checkout + 1:]]
