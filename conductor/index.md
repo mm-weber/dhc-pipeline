@@ -24,6 +24,7 @@ Navigation for the project context and the work tracks. Context first, then spec
 
 | Track | Status | Priority | Spec | Plan |
 | --- | --- | --- | --- | --- |
+| tool-pins_20270101 | in progress | medium | [spec](./tracks/tool-pins_20270101/spec.md) | [plan](./tracks/tool-pins_20270101/plan.md) |
 | renovate-45_20261231 | in progress | high | [spec](./tracks/renovate-45_20261231/spec.md) | [plan](./tracks/renovate-45_20261231/plan.md) |
 | seed-tree_20261230 | in progress | medium | [spec](./tracks/seed-tree_20261230/spec.md) | [plan](./tracks/seed-tree_20261230/plan.md) |
 | one-image_20261229 | completed | medium | [spec](./tracks/one-image_20261229/spec.md) | [plan](./tracks/one-image_20261229/plan.md) |
@@ -179,3 +180,4 @@ Navigation for the project context and the work tracks. Context first, then spec
 | 2026-12-31 | seed-tree_20261230 | Phase 1 built (task 35.2, #649): each entry of `records-and-fixtures.yaml` says its kind, and each of the 21 records what a seed does with it (11 kept, 5 started empty, 5 left out); `scripts/lint-seed-treatments.sh` holds it in validation, seven behaviours each seen failing first; the rename command's result unchanged, measured on two scratch copies. The drill #650, never merged, takes one treatment away and gives another record a word that is none of the three |
 | 2026-12-31 | renovate-45_20261231 | Track created at the owner's go: 139 of 140 advisories on this repository's own dependencies come from Renovate 42.68.5 and the packages it brings in. Validator and bot move to 45 together, on `ubuntu-26.04` for its Node version; #637 clears the one Go advisory. Two open questions, each drafted. A custom runner is left to a track of its own |
 | 2026-12-31 | renovate-45_20261231 | Phase 2 built: validator and bot on 45.57.0, 139 advisories down to 40 and no critical one. The new bot image has no Python, so the task that keeps the Go versions equal is shell only now; both dry runs propose the same updates |
+| 2027-01-01 | tool-pins_20270101 | Track created at the owner's yes: Python, jq and yq come with GitHub's machine, and the release job reads YAML with the machine's PyYAML past the pin this repository has. Req 7.43 to 7.46 specified, 7.5 amended, task group 37; three open questions, each drafted. An Alpine or other image of our own for the jobs was weighed and is not part of it |
