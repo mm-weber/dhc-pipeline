@@ -71,7 +71,10 @@
 # line, and what appeared stays as it is. Case 16 holds the refusal of the
 # arguments: fewer than three words, more than four, or a new directory that
 # is the empty word are refused before anything is done, with exit 2 and the
-# usage line, and the count is looked at before the place.
+# usage line, and the count is looked at before the place. Case 17 holds the
+# default root: called with three words, the command writes a seed of the
+# repository it sits in, the same seed, file for file, as where that root is
+# given as the fourth word, and the root is only read.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -106,6 +109,10 @@
 # a seed is made: when the mode it reads is required, it adds its line, writes
 # one more to standard error and exits 3. Another case builds a root whose
 # stand-in puts something at the place of the new directory at that moment.
+# One more builds a root that holds the real seed command too, with the real
+# commands beside it that it builds on, and calls that copy: the command is
+# part of the tree it makes a seed of. That root has two names of its own,
+# initech/catalogue and ghcr.io/initech/dhc.
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
 # the sandbox, so a file it leaves behind goes when the sandbox goes. It runs
 # with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
@@ -135,6 +142,7 @@ DATED='^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' # how a dated entry of a 
 REVOKED=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4 # the digest the sandbox's revocation record holds, 64 hex digits, made up
 HOOK_LINE="a hook of the git configuration wrote this line" # what the sandbox's hook adds to a commit's message
 FAILED_LINE="render-verification: this stand-in fails where the mode reads required" # what the stand-in that fails writes to standard error
+COMMANDS="seed-catalogue.sh lint-seed-treatments.sh one-image-copy.sh rename-catalogue.sh" # the real commands one case puts into the root's scripts directory: the seed command and the ones beside it that it builds on
 NL=$'\n'
 TAB=$'\t'
 SB=$(mktemp -d) || exit 1
@@ -640,8 +648,13 @@ EOF
 # one that takes the place of the new directory while a seed is made: when the
 # mode it reads is required, it puts at $SB/seed what the environment variable
 # SEED_TEST_APPEARS names, a file with some bytes, a directory that holds one
-# file, or a link that leads nowhere, and goes on as the usual one
-tools() { # fails, for the stand-in that fails where a seed is made; takes, for the one that takes the new directory's place
+# file, or a link that leads nowhere, and goes on as the usual one. Given the
+# word commands, the root's scripts directory holds the real seed command as
+# well, and the real commands beside it that it builds on, the ones $COMMANDS
+# names. The command can then be called as the root's own copy. The stand-in
+# is the usual one there. A command the seed command comes to build on later
+# is added to $COMMANDS
+tools() { # fails, for the stand-in that fails where a seed is made; takes, for the one that takes the new directory's place; commands, for a root that holds the real seed command and the real ones it builds on
   put renovate.json5 <<'EOF' || return 1
 {
   // the tracking scope, rendered
@@ -652,6 +665,10 @@ tools() { # fails, for the stand-in that fails where a seed is made; takes, for 
 }
 EOF
   { mkdir -p "$SB/root/scripts" && cp "$HERE/render-tracking.sh" "$HERE/definition-lib.sh" "$HERE/days.py" "$SB/root/scripts/"; } || return 1
+  if [ "${1:-}" = commands ]; then
+    local file
+    for file in $COMMANDS; do cp "$HERE/$file" "$SB/root/scripts/" 2> /dev/null || return 1; done
+  fi
   # the file the stand-in adds its line to is named in its second line
   {
     printf '#!/usr/bin/env bash\nran=%q\n' "$SB/verification-ran"
@@ -698,8 +715,9 @@ EOF
 # $SB/seed, where the seed goes, is not there yet, and $SB/tmp, which a run
 # gets as TMPDIR, is empty. Given the word fails, the root's stand-in is the
 # one that fails where a seed is made, and given the word takes, the one that
-# takes the place of the new directory there
-fresh() { # fails or takes, for a root with that stand-in, as tools says
+# takes the place of the new directory there. Given the word commands, the
+# root holds the real seed command and the real commands it builds on
+fresh() { # fails, takes or commands, for a root as tools makes it with that word
   rm -rf "$SB/root" "$SB/seed" "$SB/trial" "$SB/trial-md" "$SB/tmp" "$SB/verification-ran"
   mkdir -p "$SB/root" "$SB/tmp" || return 1
   { definition alpha && definition beta && definition gamma && policy && records && pages && tools "${1:-}"; } || return 1
@@ -1105,11 +1123,13 @@ spied() { # as run
 # with_words: the command called through the directory beside wrote, with the
 # words given and no other, each as it is, an empty one too. The caller stands
 # in $SB/stand, so a name that is no whole path is read from there. The day
-# and TMPDIR are run's, and so are rc, $SB/out, $SB/err and seen
+# and TMPDIR are run's, and so are rc, $SB/out, $SB/err and seen. Where
+# CALLED_AS is set for the call, the command is called by the path it names
+# and not through the directory of beside
 with_words() { # the words for the command, as the caller writes them
   (
     cd "$SB/stand" || exit 1
-    TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "$SB/beside/seed-catalogue.sh" "$@"
+    TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "${CALLED_AS:-$SB/beside/seed-catalogue.sh}" "$@"
   ) > "$SB/out" 2> "$SB/err"; rc=$?
   seen=$(cat "$SB/out" "$SB/err")
 }
@@ -2757,6 +2777,153 @@ else
   rm -rf "$SB/stand"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
   elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 17: the root defaults to the repository the command sits in (Req 7.38). The
+# command is part of the tree it makes a seed of: it sits in the root's
+# scripts directory, with the commands it builds on beside it. Called with
+# three words, it takes as its root the directory above the one it sits in.
+# So this case builds a root that holds the real command, tracked and
+# committed like every other file, and beside it the real commands it builds
+# on. The root's scripts/render-verification.sh stays the stand-in. This root
+# has two names of its own, initech/catalogue and ghcr.io/initech/dhc. The
+# real rename-catalogue.sh explains itself with the usual two, acme/catalogue
+# and ghcr.io/acme/dhc, some of them in spellings it refuses to write, so a
+# root under those names that holds it cannot be renamed. The case
+# calls that copy, $SB/root/scripts/seed-catalogue.sh, by its whole path, and
+# the caller stands in $SB/stand, which is neither the root nor inside it: a
+# default taken from where the caller stands finds no repository there. Two
+# runs are made. The first gives the root as the fourth word and writes its
+# seed to $SB/seed. It shows that the copy works where it sits, and its seed
+# is what the second is held against. The second gives three words, with the
+# new directory as the one word seed, which leads to $SB/stand/seed. Each run
+# exits 0 and says nothing on standard error. Its seed is whole, a repository
+# of its own with one commit and nothing uncommitted, under the two new
+# names. It is a seed of that root: the entry of its log and the message of
+# its commit name the root's repository and the root's commit, all 40 hex
+# digits, and the closing line names them too, the commit by its first 8. The
+# root is only read: after each run its commit, its git status and the
+# checksums of its files are what they were, though the command and the
+# commands beside it run from inside it. TMPDIR is empty after each run. Then
+# the two seeds are held against each other. They are the same file for file,
+# by checksum and path, .git aside, and the two commits hold the same tree.
+# The commits themselves may differ, for each carries the time it was made.
+# Standard output is the same too, but for the new directory's name in the
+# closing line. And the directory the caller stands in holds the seed and
+# nothing else. A command called by a link that leads to the root's copy from
+# elsewhere is not judged here. A command that reads a fourth word without
+# asking whether one was given ends in bash's own words there.
+name="17: the default root: called as the root's own copy, scripts/seed-catalogue.sh in the root, with three words from a directory outside the root, the command exits 0 and writes a whole seed of that root: the log's entry, the commit's message and the closing line name the root's repository and the root's commit; the seed is file for file the one the same copy writes where the root is given as the fourth word, with the same tree in its commit and the same standard output but for the new directory's name; after each run the root is as it was in its commit, its git status and every file's bytes, and TMPDIR is empty; the directory the caller stands in holds the seed and nothing else"
+copy="$SB/root/scripts/seed-catalogue.sh" # the root's own copy of the command
+former_repository=initech/catalogue # the two names of this case's root
+former_namespace=ghcr.io/initech/dhc
+sandbox_ok=1
+# the two assignments hold for this one call: the builders write these names
+FORMER_REPOSITORY=$former_repository FORMER_NAMESPACE=$former_namespace fresh commands || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+commit=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+[ -e "$SEED" ] || unfit+="the script is missing: no $SEED$NL"
+[ "$FORMER_REPOSITORY" != "$former_repository" ] || unfit+="the suite's usual former names did not come back after the root was built: FORMER_REPOSITORY reads $FORMER_REPOSITORY$NL"
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unfit+="the root's commit is no 40 hex digits: $commit$NL"
+for file in $COMMANDS; do
+  { cmp -s "$HERE/$file" "$SB/root/scripts/$file" && [ -x "$SB/root/scripts/$file" ] \
+    && git -C "$SB/root" ls-files --error-unmatch "scripts/$file" > /dev/null 2>&1; } \
+    || unfit+="the root does not hold scripts/$file as the real one: byte for byte, executable and tracked$NL"
+done
+rm -rf "$SB/stand"
+mkdir "$SB/stand" 2> /dev/null
+said=$(there "$SB/stand")
+[ "$said" = "a directory, and under it:" ] || unfit+="the directory the caller stands in is not new and empty:$NL$said$NL"
+left=$(left_in_tmp)
+[ -z "$left" ] || unfit+="the directory the runs get as TMPDIR is not empty before them:$NL$left$NL"
+sums "$SB/root" > "$SB/root-sums"
+grep -q ' \./scripts/seed-catalogue.sh$' "$SB/root-sums" || unfit+="the list of the root's checksums does not name the root's copy of the command$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$former_repository" "$former_namespace" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  printed=()
+  missing=0
+  for given in "with the root as the fourth word" "with three words"; do
+    # the words of the run, where its seed lies, and the file its standard
+    # output is kept in
+    case "$given" in
+      "with the root as the fourth word") words=("$SB/seed" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root"); seed="$SB/seed"; kept="$SB/out-given" ;;
+      "with three words") words=(seed "$NEW_REPOSITORY" "$NEW_NAMESPACE"); seed="$SB/stand/seed"; kept="$SB/out-default" ;;
+    esac
+    # the assignment holds for this one call: the root's own copy is called
+    CALLED_AS="$copy" with_words "${words[@]}"
+    if [ "$rc" -eq 127 ]; then missing=1; break; fi
+    cp "$SB/out" "$kept"
+    printed+=("what the run $given printed:" "$seen")
+    [ "$rc" -eq 0 ] || wrong+=("$given: exit=$rc, wanted 0")
+    [ ! -s "$SB/err" ] || wrong+=("$given: standard error is not empty:" "$(cat "$SB/err")")
+    top=$(git -C "$seed" rev-parse --show-toplevel 2>&1)
+    if [ ! -f "$seed/catalogue-policy.yaml" ]; then
+      wrong+=("$given: there is no seed at $seed")
+    elif [ ! -d "$seed/.git" ] || [ "$(cd "$top" 2> /dev/null && pwd -P)" != "$(cd "$seed" 2> /dev/null && pwd -P)" ]; then
+      wrong+=("$given: the seed at $seed is no git repository of its own: $top")
+    else
+      # --no-optional-locks: the question writes nothing into the repository it asks
+      open=$(git --no-optional-locks -C "$seed" status --porcelain --untracked-files=all 2>&1)
+      count=$(git -C "$seed" rev-list --all --count 2>&1)
+      { [ -z "$open" ] && [ "$count" = 1 ]; } \
+        || wrong+=("$given: the seed is not whole: $count commit(s), wanted 1, and git status there says:" "$open")
+      differs=$(diff <(names "$NEW_REPOSITORY" "$NEW_NAMESPACE" alpha) <(declared "$seed")) \
+        || wrong+=("$given: the seed does not declare the two new names with alpha alone active (< wanted, > in the seed)" "$differs")
+      { grep -qxF -e "## $TODAY: this catalogue starts as a seed of $former_repository" "$seed/triage/LOG.md" \
+        && grep -qF -e "\`$former_repository\` at commit $commit." "$seed/triage/LOG.md"; } 2> /dev/null \
+        || wrong+=("$given: the entry of the seed's log does not name the root's repository, $former_repository, and the root's commit, $commit. The entry starts:" "$(grep -A 5 -- "$DATED" "$seed/triage/LOG.md" 2>&1 | head -n 6)")
+      message=$(git -C "$seed" log -1 --format=%B 2>&1)
+      [ "$message" = "a seed of $former_repository at commit $commit" ] \
+        || wrong+=("$given: the commit's message is not the one line 'a seed of $former_repository at commit $commit':" "$message")
+      start="seed-catalogue: wrote ${words[0]}, a seed of '$former_repository' at commit ${commit:0:8} as '$NEW_REPOSITORY' under '$NEW_NAMESPACE': "
+      closing=$(tail -n 1 "$SB/out")
+      [[ "$closing" == "$start"* ]] \
+        || wrong+=("$given: the closing line does not start with the new directory as the caller wrote it, the root's repository and the first 8 hex of the root's commit (the start wanted, then the line printed):" "$start" "$closing")
+    fi
+    after=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+    [ "$after" = "$commit" ] || wrong+=("$given: the root's commit is $after afterwards, it was $commit")
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    [ -z "$state" ] || wrong+=("$given: git status in the root is not empty afterwards:" "$state")
+    differs=$(sums "$SB/root" | diff "$SB/root-sums" - 2>&1) \
+      || wrong+=("$given: the root's files are not as they were, by checksum and path (< before, > after)" "$differs")
+    left=$(left_in_tmp)
+    if [ -n "$left" ]; then
+      wrong+=("$given: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$left") path(s), the first of them:" "$(head -n 6 <<< "$left")")
+      # made new, so that the next run is judged by what it leaves itself
+      rm -rf "$SB/tmp"
+      mkdir "$SB/tmp"
+    fi
+  done
+  # the two seeds against each other, where both are there
+  if [ "$missing" -eq 0 ] && [ -f "$SB/seed/catalogue-policy.yaml" ] && [ -f "$SB/stand/seed/catalogue-policy.yaml" ]; then
+    differs=$(diff <(sums "$SB/seed") <(sums "$SB/stand/seed") 2>&1) \
+      || wrong+=("the seed written with three words is not, file for file, the seed written with the root as the fourth word, by checksum and path, .git aside: $(grep -c '^[<>]' <<< "$differs") line(s) differ, the first of them (< the root as the fourth word, > three words):" "$(grep '^[<>]' <<< "$differs" | head -n 6)")
+    given_tree=$(git -C "$SB/seed" rev-parse 'HEAD^{tree}' 2>&1)
+    default_tree=$(git -C "$SB/stand/seed" rev-parse 'HEAD^{tree}' 2>&1)
+    { [[ "$given_tree" =~ ^[0-9a-f]{40}$ ]] && [ "$default_tree" = "$given_tree" ]; } \
+      || wrong+=("the commits of the two seeds do not hold the same tree (git rev-parse HEAD^{tree}): $given_tree with the root as the fourth word, $default_tree with three words")
+    # standard output wanted: the first run's, its closing line with the new
+    # directory as the second run's caller wrote it
+    closing=$(tail -n 1 "$SB/out-given")
+    { sed '$d' "$SB/out-given"; printf '%s\n' "seed-catalogue: wrote seed, ${closing#"seed-catalogue: wrote $SB/seed, "}"; } > "$SB/want-out"
+    differs=$(diff "$SB/want-out" "$SB/out-default" 2>&1) \
+      || wrong+=("standard output with three words is not that of the run with the root as the fourth word, but for the new directory's name in the closing line (< wanted, > printed)" "$differs")
+  fi
+  extra=$(ls -A "$SB/stand" 2>&1 | grep -vxF -e seed)
+  [ -z "$extra" ] || wrong+=("the directory the caller stands in holds more than the seed:" "$extra")
+  rm -rf "$SB/seed" "$SB/stand"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "${printed[@]}"
   else pass "$name"; fi
 fi
 

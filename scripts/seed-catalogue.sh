@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> <root>
+# seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root]
 #
 # Writes a seed into <new directory>: the tree a new catalogue starts from
 # (Req 7.38, 7.39; task 35.3). A seed is root's files without the records of
@@ -11,6 +11,12 @@
 # words between them are the new names: the repository, such as globex/images,
 # and the registry namespace, such as ghcr.io/globex/hardened.
 #
+# Without a fourth word, or with an empty one, root is the repository this
+# script sits in: the directory above the script's own. The script's own
+# directory is that of the path it was called by. Called through a link that
+# lies elsewhere, the command looks for the commands beside the link and for
+# its root above the link, so it is to be called by its own path.
+#
 # The words are counted first, before anything is read or looked at
 # (Req 7.40). Fewer than three, more than four, or a <new directory> that is
 # the empty word once a closing slash is taken off are refused: exit 2,
@@ -18,8 +24,6 @@
 # one, folded here:
 #   ::error::seed-catalogue: usage: seed-catalogue.sh <new directory>
 #   <owner>/<repository> <registry namespace> [root] (Req 7.40)
-# Three words pass the count, but the root has no default yet: such a run ends
-# in bash's own words, an unbound variable, with exit 1.
 #
 # Three things are read before anything is written. The day is DHC_TODAY, a
 # plain YYYY-MM-DD, or without it the UTC day of the wall clock, read through
@@ -311,14 +315,16 @@ free() {
 # the first look, before anything is done
 free
 
-SOURCE=$(python3 - "$4/catalogue-policy.yaml" <<'PY'
+# The root: the fourth word, or without one the repository this script sits in
+ROOT="${4:-$(cd "$HERE/.." && pwd)}"
+SOURCE=$(python3 - "$ROOT/catalogue-policy.yaml" <<'PY'
 import sys, yaml
 with open(sys.argv[1], "rb") as f:
     declared = yaml.safe_load(f)["verification"]["provenance"]["expectations"]["source_repository"]
 print(declared.removeprefix("https://github.com/"))
 PY
 )
-COMMIT=$(git -C "$4" rev-parse HEAD)
+COMMIT=$(git -C "$ROOT" rev-parse HEAD)
 
 # The script's own directory, which goes on every exit with all it holds. The
 # seed is built in it, and the last step moves it to the new directory.
@@ -339,7 +345,7 @@ quiet() {
   return "$status"
 }
 
-quiet "$HERE/one-image-copy.sh" off "$SEED" "$4"
+quiet "$HERE/one-image-copy.sh" off "$SEED" "$ROOT"
 
 # The records that start empty and the policy file are written in place, and
 # the names of the files to delete are printed. What the closing line says of
