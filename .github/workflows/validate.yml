@@ -502,6 +502,10 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-seed-treatments_test.sh
 
+      - name: seed command unit tests (Req 7.38, 7.39, 7.40)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/seed-catalogue_test.sh
+
       - name: copy of the tree with one image, unit tests (Req 7.25)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/one-image-copy_test.sh

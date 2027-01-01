@@ -8381,3 +8381,172 @@ treatment in a seed is declared" was green. The drill #650 has two commits:
   keep, start-empty, leave-out (Req 7.37)". Both one-image jobs red too, each
   naming the step, since each copy holds the same list, and `one image gate`
   red.
+
+## 2027-01-01: one command writes a seed of this tree, and refuses what would make it guess (task 35.3)
+
+*Images: none (the catalogue's own tree). Req 7.38, 7.39 and 7.40, and 7.11.
+#657.*
+
+**What changed.** `scripts/seed-catalogue.sh <new directory>
+<owner>/<repository> <registry namespace> [root]` writes a seed, the tree a new
+catalogue starts from, into a directory that is not there yet. It builds on
+three commands of this tree: `lint-seed-treatments.sh` judges the list,
+`one-image-copy.sh off` makes the copy, `rename-catalogue.sh` writes the two
+new names. Between them it treats each record as `records-and-fixtures.yaml`
+says, empties the removed list, sets `release.provenance` to `required` and
+renders the policy and the recipe to it. The seed is one commit with none of
+this repository's history. Two things are not built: the seed's own
+`README.md` and `SECURITY.md` (task 35.4; the seed holds this repository's, and
+the command's last line says so), and a job that writes a seed on every pull
+request (task 35.5).
+
+**Run on this tree.** On 2027-01-01 in the devcontainer, on branch
+`seed-command` at 7ab3f6a4, under the made-up names `globex/images` and
+`ghcr.io/globex/hardened`: exit 0 after 3.6 seconds, standard error empty. The
+rename's four lines (397 files left as written, 24 addresses of past events, 5
+lines of `CODEOWNERS` that ask the former owner, 66 files written), then:
+
+    seed-catalogue: wrote <new directory>, a seed of 'mm-weber/dhc-pipeline' at commit 7ab3f6a4 as 'globex/images' under 'ghcr.io/globex/hardened': one active definition, hardened-app, 6 other(s) switched off; of 21 record(s) of past events 11 kept as written, 5 started empty, 5 left out (334 file(s)); 8 link(s) to what was left out now lead to the source; README.md and SECURITY.md are still the source's own (Req 7.38)
+
+Counted in that seed:
+
+- 689 tracked files in one commit on `main`, by `seed-catalogue`, unsigned.
+  `git status` is empty there, and in the root as before the run.
+- No statement under `triage/vex/`, no exception file, no track folder, no file
+  under `tasks/` or `docs/archive/`.
+- `revocations: []` and `removed: []`, and `release.provenance: required`.
+- 231 ledger rows, each `unexercised`.
+- One dated log entry, `2027-01-01: this catalogue starts as a seed of
+  mm-weber/dhc-pipeline`, with the commit in full.
+- One commented example below the removed list and in each of the two track
+  registries, two below the revocation record, each marked as made up.
+
+**Every step of validation on that seed.** `scripts/one-image-checks.sh` in
+the devcontainer: 158 steps ran and 12 were left out, as the command leaves them
+out for any copy. 146 passed and 12 failed, each for a reason of the
+devcontainer that says nothing of the seed:
+
+- The yamllint step stops at its `pip install --require-hashes`: the Python
+  here is externally managed. `yamllint` run by hand on the seed's tracked
+  YAML files: exit 0.
+- `renovate validator signatures`: sigstore's TUF mirror cannot be reached
+  from here.
+- 10 Go steps: Go's checksum host, `sum.golang.org`, was out of reach, so the
+  Go 1.27.5 toolchain the two modules ask for could not be verified. The same
+  step fails on this tree itself. Run by hand on the seed through a local
+  relay to that host, all ten pass: the toolchain check, `go mod tidy -diff`,
+  `go vet`, `go build` and `go test` in `test/`; the first three and
+  `go test` in `triage/rescan/`; and the advisory check (`all 17 functions
+  found`). The seed's module path is `github.com/globex/images`.
+
+The link check passes on the seed (lychee 0.24.2: 803 links, 675 checked, 128
+excluded, 0 errors), and so does `scripts/render-verification.sh --check`.
+
+**A seed of that seed.** The seed's own copy of the command, with the seed as
+its root and the made-up names `initech/wares` and `ghcr.io/initech/sealed`:
+exit 0 after 3.1 seconds. Its five entries to leave out name no file there (0
+files left out). Each example stands once, the two track registries are the
+first seed's byte for byte, and the log's one entry names `globex/images` and
+the first seed's commit.
+
+**Refused, nothing written.** Four runs, each exit 2 with nothing at the new
+directory:
+
+- The first call a second time: `'<new directory>' is already there, and a
+  seed is written to a new directory only`.
+- On a scratch clone of this tree, never pushed, with `seed: leave-out` taken
+  from `triage/vex/` and committed there: the lint's own line naming
+  `triage/vex/`, then `scripts/lint-seed-treatments.sh does not pass on
+  '<root>', so what a seed does with each record is not declared`.
+- On that clone with the list sound and one file git does not track,
+  `notes.txt`: `'<root>' differs from its own commit in 'notes.txt', which git
+  status names first`.
+- On that clone with `README.md` edited: the same line, naming `README.md`.
+
+**Seen failing.** 25 behaviours, each written as one failing case first and
+seen red before its code (`scripts/seed-catalogue_test.sh`, 25 cases):
+
+- What a seed holds (cases 1 to 11): the copy under the two names; each record
+  as the list declares; the log; the ledger; the revocation record; the removed
+  list; a new namespace that lies under the former one; the provenance mode;
+  the two track registries; links to what is left out; one commit.
+- How a run ends (12, 13, 16, 17): a failed write leaves nothing behind; the
+  lines it prints; the arguments; the default root.
+- Refusals (14, 15, 18 to 23): a new directory already there, taken while the
+  run works, or inside the root; a record without a treatment; a record to
+  start empty with no empty form; one file under two treatments; a refusal of
+  the copy or the rename; a root that differs from its commit.
+- A tree whose list names more than it holds (24, 25): an entry that names no
+  tracked file; a seed of a seed.
+
+Three things the cases found in the code, not in the plan:
+
+- The copy takes every file git does not ignore as it stands on disk. A root
+  with an edited file or a stray untracked one gave a seed whose log said "at
+  commit X" of other bytes. Such a root is now refused (case 23).
+- With a new namespace under the former one (`ghcr.io/acme/dhc/next` from
+  `ghcr.io/acme/dhc`) the rename wrote the example under `removed` a second
+  time: `.../dhc/next/next/example-app`. The example is now written after the
+  rename (case 7).
+- A cleanup I had allowed after a failed move deleted what another had put at
+  the new directory in the meantime. The command now deletes nothing there
+  (case 15).
+
+**One suite of this tree changed.** `scripts/lint-policy-schema_test.sh` took
+its removed entry from the tree's own policy file, and a seed has none. It now
+brings an entry of its own: 103 of 103 on this tree and on a tree with
+`removed: []`.
+
+**A control digest the new registry does not hold.** `verification.control`
+in a seed still names a digest this catalogue published. Measured on
+2026-12-31 with kyverno 1.18.2 and 1.20.0 and this tree's policy, one image
+at a time:
+
+- `ghcr.io/mm-weber/dhc/grafana@sha256:1111...` (64 ones, a digest the
+  registry does not hold): `error`, `MANIFEST_UNKNOWN: manifest unknown`.
+- `ghcr.io/mm-weber/dhc/no-such-image` (a repository it does not hold):
+  `error`, `DENIED: requested access to the resource is denied`.
+
+`scripts/verify-catalogue.sh` takes `fail` alone for a rejection and reports
+any other verdict as `control <image>: <verdict> (<message>); not a
+rejection`. So the daily admission proof of a new catalogue fails by name
+until it has released an image and names a digest of its own. The manual says
+so under what stays a person's.
+
+**Decided while building, each open to overrule.**
+
+- A root that differs from its commit is refused, stray untracked files
+  included. The other choice, to say so in the seed's log and go on, leaves a
+  seed that no commit describes.
+- Three mistakes end in the words of the tool that found them, with nothing
+  written, and are no refusal of this command: a day `DHC_TODAY` does not
+  hold, a root that is no git repository, a new directory whose parent is not
+  there.
+- The one ledger row that reads `harms consumers:` (2.36) keeps its reason in
+  a seed, where the spec says every row reads `awaiting:`. The reason holds in
+  any catalogue.
+- The 8 links to what is left out lead to this repository at the seed's
+  commit: 3 in a kept record under `data/`, 5 in `README.md`, `docs/lanes.md`
+  and `docs/user-manual.md`. So those three files name `mm-weber/dhc-pipeline`
+  in a seed, beside the addresses of past events the rename leaves as written
+  (24 on this tree).
+- Ledger row 7.38 stays `unexercised` until task 35.4: the seed does not hold
+  its own two texts yet.
+
+**Not held by a case.** Known, and left for a later task unless one bites:
+
+- The new directory on another filesystem than `TMPDIR`: the move is a copy
+  there, and a run killed during it can leave part of a seed.
+- The caller's git environment: `GIT_AUTHOR_NAME` and its kin win over the
+  command's made-up author, and `core.autocrlf` changes line ends.
+- Link shapes other than `[text](target)`: a title, angle brackets, a
+  reference.
+- The bare name `dhc-pipeline`, without its owner, stays in 23 files of the
+  seed, 12 of them outside the list: the rename writes whole names only, as
+  before this task.
+
+**Live.** The command's suite ran first on a pull request in validate run
+53147704511 on 8ab2c0c6 (#657): the step "seed command unit tests (Req 7.38,
+7.39, 7.40)" was green, and no check of that commit failed. That suite counts
+the examples and holds those of the revocation record and the removed list to
+each list's own reader once the comment marks are taken away.

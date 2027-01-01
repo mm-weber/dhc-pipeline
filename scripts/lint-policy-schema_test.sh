@@ -21,11 +21,15 @@
 # the root holds, or to the PATH the script runs under) and runs the script
 # with the sandbox, or a directory in it, as root.
 # The suite carries no copy of either file, so it cannot fall behind them.
+# The one thing it brings is an entry of removed, for a tree whose own list
+# is written []: three assertions of case 10 copy this repository's policy
+# file with that entry in it, made when the suite runs.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 LINT="$HERE/lint-policy-schema.sh"
 FAILURES=0
+POLICY="" # empty but in front of the three calls of case 10 that set it, each for its own call alone: a value from the environment must not reach fresh
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; shift; [ $# -gt 0 ] && printf '%s\n' "$@" | sed 's/^/    /'; FAILURES=$((FAILURES+1)); }
 expect() { # name, expected rc, actual rc, output, needles...
@@ -66,6 +70,8 @@ cannot_judge() { # name, actual rc, output, the file that is not missing ('' whe
 fresh() { # a sandbox holding this repository's policy file and its schema, unchanged
   SB=$(mktemp -d)
   cp "$REPO/catalogue-policy.yaml" "$REPO/catalogue-policy.schema.yaml" "$SB/"
+  # the one exception, the three assertions of case 10 at removed: with POLICY set, the sandbox holds that file as its policy copy (see there)
+  [ -z "$POLICY" ] || cp "$POLICY" "$SB/catalogue-policy.yaml"
 }
 # edit: a fault made by changing ONE line of the sandbox's policy copy, with a sed expression anchored to the
 # line meant. The policy file moves on, and an expression that no longer matches would leave a copy with no
@@ -351,13 +357,23 @@ added_passes "an added workflow, docs.yaml with a null schedule, passes: a new e
 # compat_ceiling a duration, feeds, consumers and governance fixed maps, feeds of four named feeds (case 13), consumers with a list of entries of one shape. A value its
 # key does not admit fails by the key's path, a misspelled key fails twice by name, a new entry of proofs or of removed passes. Each fault is one line inside its section
 # and replaces whatever value is there; in a list it is the first entry's, found from the section's own line through the first line of that kind.
+# removed is a list that a tree may hold without an entry: in a seed, the tree a new catalogue starts from, its line reads removed: [] (Req 7.39; task 35.3), and
+# a list without an entry holds no line of an entry to change. So the three assertions at removed do not build on what the tree's own list holds: they start from
+# with_entry (below), this repository's policy file in which a line removed: [] has become the key and one made-up entry under it. Each of the three is then one
+# line changed or added in a copy of that file, under its helper's own check, as every other fault of this case is.
 # scripts/definition-lib.sh's active_definitions refuses an entry that is no text, by name
 not_admitted "a number where a definition's name belongs fails naming active_set.0" '/^active_set:$/,/^[a-z]/ { /^active_set:$/,/^  - / s/^  - .*/  - 42/ }' active_set.0 1
+# with_entry: the made-up entry stands on four lines, as an entry of the list is written, so the edits below find its lines as they find a real entry's. Where the
+# list holds entries, no line reads removed: [] and with_entry is the policy file byte for byte: the faults are then the first real entry's, as they always were.
+# A list that is empty and written another way, removed: [ ] for one, gets no entry, and each of the three then fails under its own name, its helper saying that
+# the line did not go in. POLICY in front of a call lasts for that call alone: fresh, which the helper calls, then hands out a copy of with_entry
+with_entry=$(mktemp)
+sed 's|^removed: \[\]$|removed:\n  - definition: gone-app\n    repository: ghcr.io/example/dhc/gone-app\n    date: 2026-01-01\n    reason: made up, so that the list holds an entry|' "$REPO/catalogue-policy.yaml" > "$with_entry"
 # definition-lib.sh's removed_pairs asks an entry for its four keys by name and refuses one it does not know
-misspelled "repositry for repository in the first removed entry fails twice by name: removed.0.repositry unexpected, removed.0.repository missing" '/^removed:$/,/^[a-z]/ { /^removed:$/,/^    repository:/ s/^    repository:/    repositry:/ }' removed.0.repositry removed.0.repository
+POLICY="$with_entry" misspelled "repositry for repository in the first removed entry fails twice by name: removed.0.repositry unexpected, removed.0.repository missing" '/^removed:$/,/^[a-z]/ { /^removed:$/,/^    repository:/ s/^    repository:/    repositry:/ }' removed.0.repositry removed.0.repository
 # the parser makes a date of 2026-11-08 written bare and text of these words. removed_pairs takes the day with or without its quotes, and yamale has one validator
 # for a date and another for text: a schema that admits both names this fault once for each, so the ::error lines are not counted
-not_admitted "a removed entry's date written in words fails naming removed.0.date" '/^removed:$/,/^[a-z]/ { /^removed:$/,/^    date:/ s/^    date: .*/    date: 8 November 2026/ }' removed.0.date ''
+POLICY="$with_entry" not_admitted "a removed entry's date written in words fails naming removed.0.date" '/^removed:$/,/^[a-z]/ { /^removed:$/,/^    date:/ s/^    date: .*/    date: 8 November 2026/ }' removed.0.date ''
 # the map is written {} today, so the fault is that line with one entry in it, keyed by a definition's name. definition-lib.sh's proof_entries refuses the kind by
 # name: chart and none are the two it implements. One fault, one violation: a schema that writes the two kinds as two shapes names this one three times
 not_admitted "a proof of kind smoke, neither chart nor none, fails naming proofs.hardened-app.kind" 's/^proofs: .*/proofs: {hardened-app: {kind: smoke}}/' proofs.hardened-app.kind 1
@@ -385,9 +401,10 @@ if edit "$name" 's/^proofs: .*/proofs: {hardened-app: {kind: none, reason: "the 
   else expect "$name" 0 "$rc" "$out"; fi
 fi
 # served_by is the one field of a removed entry that the file does not hold today: removed_pairs takes it with the one value upstream, for a repository that is
-# upstream's in a fork (its header). A schema written from today's entry refuses it as a field it does not name. The entry is written on one line, as a flow map
+# upstream's in a fork (its header). A schema written from today's entry refuses it as a field it does not name. The entry is written on one line, as a flow map,
+# and goes into a copy of with_entry (above) right behind the key's line, before the entry that is there: a line put behind removed: [] is a file that does not parse
 added='  - {definition: old-app, repository: ghcr.io/example/dhc/old-app, date: 2026-01-01, reason: upstream serves it, served_by: upstream}'
-added_passes "an added removed entry marked served_by: upstream passes: the one optional field its reader names" "s|^removed:\$|&\\n$added|" "$added"
+POLICY="$with_entry" added_passes "an added removed entry marked served_by: upstream passes: the one optional field its reader names" "s|^removed:\$|&\\n$added|" "$added"
 
 # 11: verification.rekor, the transparency log's address (task 21.3): a plain key of verification, beside issuer, that the schema requires and holds to issuer's
 # rule, an https:// address. An address that is not https:// fails naming the key, and so does a file without the key, as a required field that is missing;
