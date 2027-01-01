@@ -30,7 +30,8 @@
 # It builds on the two commands beside it, each called with an explicit root.
 # one-image-copy.sh off writes a copy of root into <work>/seed: one active
 # definition, the first of root's active_set, and the others switched off. The
-# copy is a git repository of its own, with one commit.
+# copy is a git repository of its own, with one commit. Its line on standard
+# output is held back, as the closing paragraphs say.
 #
 # Each record is then treated as the copy's records-and-fixtures.yaml
 # declares, read with python3 + PyYAML. Under its key leave stand the entries,
@@ -145,8 +146,8 @@
 # own scripts/render-verification.sh runs once on the seed, as
 # one-image-copy.sh runs the copy's own render-tracking.sh, so the
 # verification policy and the consumer recipe follow the mode. Its line on
-# standard output is not shown. Its errors are, and a failure of it ends the
-# run with its exit code.
+# standard output is held back too, and a failure of it ends the run with its
+# exit code.
 #
 # The deletions and what was written into tracked files by then, the records
 # written anew, the policy file and the rendered files, are committed,
@@ -195,17 +196,39 @@
 # the name seed.
 #
 # Exit 0: the seed is written at <new directory>, a git repository with that
-# one commit and nothing uncommitted. The lines of one-image-copy.sh and
-# rename-catalogue.sh on standard output are passed on, and the first of them
-# names <work>/seed, where the copy was written. Any other exit is the exit of
-# the command that failed: <work> is gone, and nothing was written at
-# <new directory>. Only a move that fails halfway can leave a part of the seed
-# there, such as one onto another filesystem that is full. A list whose
-# leave-out entries name no tracked file ends that way too: git rm is given no
-# file and says so. A list that cannot be read and a file that is to be
-# written anew and is no UTF-8 text end in python3's own error. A DHC_TODAY
-# that is no plain day and a policy file that declares no source repository
-# end in python3's own error as well, before <work> is made.
+# one commit and nothing uncommitted. Standard output then holds the lines of
+# rename-catalogue.sh as it printed them, and one closing line, the last. It
+# is one line, folded here:
+#   seed-catalogue: wrote <new directory>, a seed of '<source repository>' at
+#   commit <first 8 hex> as '<owner>/<repository>' under '<registry
+#   namespace>': one active definition, <its name>, <n> other(s) switched off;
+#   of <R> record(s) of past events <K> kept as written, <E> started empty,
+#   <L> left out (<F> file(s)); <X> link(s) to what was left out now lead to
+#   the source; README.md and SECURITY.md are still the source's own (Req 7.38)
+# <new directory> reads as the caller wrote it, a closing slash taken off. The
+# active definition is the one the seed's policy file names under active_set,
+# and n counts the other directories under the seed's image/ that hold an
+# image.yaml. R counts the list's entries of kind record, and K, E and L those
+# of them with seed: keep, start-empty and leave-out, whether or not the
+# command has a form for a record that starts empty. F is the number of names
+# given to git rm, and X the number of links written anew, to files and to
+# directories. Each number is taken where the command read or did the thing,
+# none is counted a second time for the line.
+#
+# What one-image-copy.sh and the seed's render-verification.sh say on standard
+# output is held back. Where one of the two fails, what it had said there is
+# printed after all. The command writes nothing of its own to standard error,
+# and what a step writes there is passed on as it is written.
+#
+# Any other exit is the exit of the command that failed: <work> is gone, and
+# nothing was written at <new directory>. The closing line is not printed.
+# Only a move that fails halfway can leave a part of the seed there, such as
+# one onto another filesystem that is full. A list whose leave-out entries
+# name no tracked file ends that way too: git rm is given no file and says so.
+# A list that cannot be read and a file that is to be written anew and is no
+# UTF-8 text end in python3's own error. A DHC_TODAY that is no plain day and
+# a policy file that declares no source repository end in python3's own error
+# as well, before <work> is made.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -237,15 +260,26 @@ SEED="$WORK/seed"
 # step that writes the links reads them again.
 LEFT_OUT="$WORK/left-out"
 
-"$HERE/one-image-copy.sh" off "$SEED" "$4"
+# quiet: a command whose lines on standard output are not shown on a run that
+# succeeds. They are held back, and printed where the command fails, so
+# nothing the command said is lost. The exit status is the command's own.
+quiet() {
+  local said status=0
+  said=$("$@") || status=$?
+  [ "$status" -eq 0 ] || [ -z "$said" ] || printf '%s\n' "$said"
+  return "$status"
+}
+
+quiet "$HERE/one-image-copy.sh" off "$SEED" "$4"
 
 # The records that start empty and the policy file are written in place, and
-# the names of the files to delete are printed.
-python3 - "$SEED" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" > "$LEFT_OUT" <<'PY'
+# the names of the files to delete are printed. What the closing line says of
+# the records is written to a file in the script's own directory.
+python3 - "$SEED" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" "$WORK/records" > "$LEFT_OUT" <<'PY'
 import os, re, subprocess, sys
 import yaml
 
-seed, day, source, commit, repository, namespace = sys.argv[1:]
+seed, day, source, commit, repository, namespace, told = sys.argv[1:]
 with open(os.path.join(seed, "records-and-fixtures.yaml"), "rb") as f:
     entries = yaml.safe_load(f)["leave"]
 
@@ -461,16 +495,25 @@ left_out = [names(entry["path"]) for entry in entries if entry.get("seed") == "l
 # The names of the files git tracks in the copy, as bytes: a name does not
 # have to be UTF-8 text.
 tracked = subprocess.run(["git", "-C", seed, "ls-files", "-z"], stdout=subprocess.PIPE, check=True).stdout
+deleted = 0
 for name in tracked.split(b"\0"):
     if name and any(entry.match(name) for entry in left_out):
         sys.stdout.buffer.write(name + b"\0")
+        deleted += 1
+
+# For the closing line: the list's entries of kind record, counted by their
+# word under seed, and the number of names just printed.
+records = [entry.get("seed") for entry in entries if entry.get("kind") == "record"]
+with open(told, "w", encoding="utf-8") as f:
+    f.write(f"of {len(records)} record(s) of past events {records.count('keep')} kept as written,"
+            f" {records.count('start-empty')} started empty, {records.count('leave-out')} left out"
+            f" ({deleted} file(s))")
 PY
 # git rm takes each name as it is written, no sign in it read as a pattern
 git -C "$SEED" --literal-pathspecs rm -q --pathspec-from-file="$LEFT_OUT" --pathspec-file-nul
 # The seed's own script renders the verification policy and the consumer
-# recipe from the mode just written. Its line on standard output is not shown,
-# its errors are.
-"$SEED/scripts/render-verification.sh" "$SEED" > /dev/null
+# recipe from the mode just written.
+quiet "$SEED/scripts/render-verification.sh" "$SEED"
 # -a: the files written in place are tracked files with a change
 git -C "$SEED" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
   -c commit.gpgsign=false commit -q -a -m "the records of past events as a seed starts with them"
@@ -480,21 +523,24 @@ git -C "$SEED" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.
 # What is written after the rename, because the rename would write over it:
 # the example of the removed list, where a new namespace that lies under the
 # former one would be written a second time, and the links to what the seed
-# leaves out, whose addresses name the source repository.
-python3 - "$SEED" "$3" "$SOURCE" "$COMMIT" "$LEFT_OUT" <<'PY'
-import os, re, subprocess, sys
+# leaves out, whose addresses name the source repository. The block prints the
+# middle of the closing line, which is kept in the script's own directory
+# until the seed stands.
+python3 - "$SEED" "$3" "$SOURCE" "$COMMIT" "$LEFT_OUT" "$WORK/records" > "$WORK/told" <<'PY'
+import glob, os, re, subprocess, sys
 import yaml
 
-seed, namespace, source, commit, left_out = sys.argv[1:]
+seed, namespace, source, commit, left_out, records = sys.argv[1:]
 
 def rewrite(path, form):
     # A file of the seed, read as UTF-8 text and written as the form gives it,
     # where that is another text. newline="": the line ends stay as they are.
     with open(os.path.join(seed, path), encoding="utf-8", newline="") as f:
         text = f.read()
-    if form(text) != text:
+    new = form(text)
+    if new != text:
         with open(os.path.join(seed, path), "w", encoding="utf-8", newline="") as f:
-            f.write(form(text))
+            f.write(new)
 
 def example(text):
     # catalogue-policy.yaml: the example of an entry below the line 'removed: []'
@@ -542,12 +588,28 @@ def links(name):
             return link.group()
         path = os.path.normpath(os.path.join(os.path.dirname(name), path))
         kind = "blob" if path in files else "tree" if path in directories else None
-        return f"](https://github.com/{source}/{kind}/{commit}/{path}{mark}{fragment})" if kind else link.group()
+        if not kind:
+            return link.group()
+        anew.append(path)
+        return f"](https://github.com/{source}/{kind}/{commit}/{path}{mark}{fragment})"
     return lambda text: re.sub(r"\]\(([^)\s]+)\)", address, text)
 
+anew = []  # the links written anew, one entry for each
 for name in tracked:
     if name.endswith(".md"):
         rewrite(name, links(name))
+
+# The middle of the closing line. The one active definition is the one the
+# seed's policy file names, and the others are the definitions its tree holds
+# beside it: a directory under image/ with an image.yaml.
+with open(os.path.join(seed, "catalogue-policy.yaml"), "rb") as f:
+    kept, = yaml.safe_load(f)["active_set"]
+others = [path for path in glob.glob(os.path.join(glob.escape(seed), "image", "*", "image.yaml"))
+          if os.path.basename(os.path.dirname(path)) != kept]
+with open(records, encoding="utf-8") as f:
+    of_records = f.read()
+print(f"one active definition, {kept}, {len(others)} other(s) switched off; {of_records};"
+      f" {len(anew)} link(s) to what was left out now lead to the source")
 PY
 
 # The seed's repository is made anew: a left-out file could otherwise be read
@@ -563,3 +625,7 @@ git -C "$SEED" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.
 
 # The move comes last: nothing is written in the new directory after it stands
 mv -- "$SEED" "$1"
+
+# The closing line, the last on standard output. The new directory reads as
+# the caller wrote it, a closing slash taken off.
+echo "seed-catalogue: wrote ${1%/}, a seed of '$SOURCE' at commit ${COMMIT:0:8} as '$2' under '$3': $(cat "$WORK/told"); README.md and SECURITY.md are still the source's own (Req 7.38)"

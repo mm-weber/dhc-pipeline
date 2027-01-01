@@ -56,7 +56,12 @@
 # step's own status, the new directory is not there, the directory given as
 # TMPDIR is empty and the root is as it was. A run that succeeds leaves
 # TMPDIR empty too. Both runs build the seed in a directory under TMPDIR and
-# not in the new directory.
+# not in the new directory. Case 13 holds what a run that succeeds prints:
+# nothing on standard error, and on standard output the rename's lines as the
+# rename printed them and then one closing line, which names the new directory
+# as the caller wrote it, the source and its commit, the two new names, and
+# counts the definitions, the records by their treatment, the files left out
+# and the links written anew.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -86,7 +91,8 @@
 # nothing and adds one line to a file outside the tree: the directory it ran
 # from, the root it was given and the release.provenance it read there. So a
 # case can tell whose copy of the script ran, on which tree, and whether the
-# mode was written by then. One case builds a root whose stand-in fails where
+# mode was written by then. It also says one line on standard output, as the
+# real one does. One case builds a root whose stand-in fails where
 # a seed is made: when the mode it reads is required, it adds its line, writes
 # one more to standard error and exits 3.
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
@@ -95,7 +101,12 @@
 # the wall clock's. One case gives the run a git configuration of the
 # sandbox's own in the place of the caller's, by GIT_CONFIG_GLOBAL: another
 # default branch, every commit signed, by a stand-in for gpg that needs no
-# key, and a hook that adds a line to every commit's message. The sandbox is
+# key, and a hook that adds a line to every commit's message. One case calls
+# the command as a caller standing in the sandbox would, with the new
+# directory written as a relative path, and through a directory of the
+# sandbox's own in which every command beside the real one is linked and
+# rename-catalogue.sh is wrapped, so that what the rename printed in that very
+# run is kept. The sandbox is
 # read back before the command is judged, and
 # the commands it builds on are run on the sandbox first, so a failure says
 # whether the sandbox or the script is at fault. That trial run also gives the
@@ -585,9 +596,31 @@ An old note on the namespace: [the note](../notes/old.md#an-old-note).
 [One namespace](decisions/0001-one-namespace.md), [the README](../README.md) and [how a risk is accepted](../triage/accepted-risk/README.md).
 EOF
 }
+# links_out: the table of the sandbox's links that lead into what a seed
+# leaves out, the ones a seed writes anew. One row for each link: the file
+# that holds it, the target as the root writes it, blob for a file or tree for
+# a directory, and the path from the top of the tree. Eleven stand in the two
+# files pages writes and one in the second kept decision record
+links_out() {
+  cat <<'EOF'
+README.md docs/archive/ tree docs/archive
+README.md conductor/tracks tree conductor/tracks
+README.md triage/accepted-risk/alpha.yaml blob triage/accepted-risk/alpha.yaml
+README.md docs/archive/first-plan.md blob docs/archive/first-plan.md
+README.md docs/archive/first-plan.md#scope blob docs/archive/first-plan.md#scope
+README.md conductor/tracks/first-track_20261101/spec.md blob conductor/tracks/first-track_20261101/spec.md
+README.md ./conductor/tracks/first-track_20261101/notes/review.md blob conductor/tracks/first-track_20261101/notes/review.md
+docs/guide.md archive/first-plan.md blob docs/archive/first-plan.md
+docs/guide.md ../conductor/tracks/first-track_20261101/spec.md blob conductor/tracks/first-track_20261101/spec.md
+docs/guide.md ../conductor/tracks/ tree conductor/tracks
+docs/guide.md ../notes/old.md#an-old-note blob notes/old.md#an-old-note
+docs/decisions/0002-after-the-first-plan.md ../archive/first-plan.md blob docs/archive/first-plan.md
+EOF
+}
 # tools: the scripts that run in a copy of the root. render-tracking.sh,
 # definition-lib.sh and days.py are the real ones, with the renovate.json5 the
-# first one renders into. render-verification.sh is the stand-in. hello.sh is a
+# first one renders into. render-verification.sh is the stand-in, which says
+# one line on standard output as the real one does. hello.sh is a
 # plain script with its executable bit, which no command changes. Given the
 # word fails, the stand-in is one that fails where a seed is made: when the
 # mode it reads is required, it adds its line as always, then writes
@@ -611,13 +644,15 @@ EOF
 # the sandbox's stand-in for scripts/render-verification.sh [root]. It renders
 # nothing and adds one line to the file above: the directory it ran from, the
 # root it was given, both with every link followed, and the
-# release.provenance it read there
+# release.provenance it read there. Like the real one it says one line on
+# standard output
 set -euo pipefail
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 mode=$(python3 -c 'import sys, yaml
 with open(sys.argv[1], encoding="utf-8") as f:
     print((yaml.safe_load(f).get("release") or {}).get("provenance"))' "$root/catalogue-policy.yaml")
 printf '%s\t%s\t%s\n' "$(cd "$(dirname "$0")" && pwd -P)" "$(cd "$root" && pwd -P)" "$mode" >> "$ran"
+echo "render-verification: the stand-in rendered nothing, at the mode $mode"
 EOF
     [ "${1:-}" != fails ] || cat <<EOF
 # this root's copy fails where a seed is made: there the mode reads required
@@ -903,6 +938,9 @@ apart() {
 # deleted. Of the trial copy its policy file is kept, as $SB/trial-policy, and
 # the Markdown files git tracks in it, under $SB/trial-md by their paths:
 # what copy and rename make of each, with nothing of the seed command in it.
+# What the rename printed on standard output there is kept as
+# $SB/trial-renamed: the shape of its lines, not their counts, for a seed has
+# fewer files than the trial copy by the time it is renamed.
 # trial_declares says what the renamed copy declares, in the four lines of
 # declared. The new registry namespace is $NEW_NAMESPACE, or the one given.
 # unsound is empty, or it says what did not hold
@@ -911,11 +949,11 @@ sound() { # the new registry namespace, when it is another one
   unsound=""
   said=$("$HERE/lint-seed-treatments.sh" "$SB/root" 2>&1) \
     || unsound+="lint-seed-treatments.sh does not pass on the root:$NL$said$NL"
-  rm -rf "$SB/trial" "$SB/trial-policy" "$SB/trial-md"
+  rm -rf "$SB/trial" "$SB/trial-policy" "$SB/trial-md" "$SB/trial-renamed"
   if ! said=$("$HERE/one-image-copy.sh" off "$SB/trial" "$SB/root" 2>&1); then
     unsound+="one-image-copy.sh off writes no copy of the root:$NL$said$NL"
-  elif ! said=$("$HERE/rename-catalogue.sh" "$NEW_REPOSITORY" "$namespace" "$SB/trial" 2>&1); then
-    unsound+="rename-catalogue.sh does not write $NEW_REPOSITORY and $namespace into a copy of the root:$NL$said$NL"
+  elif ! said=$("$HERE/rename-catalogue.sh" "$NEW_REPOSITORY" "$namespace" "$SB/trial" 2>&1 > "$SB/trial-renamed"); then
+    unsound+="rename-catalogue.sh does not write $NEW_REPOSITORY and $namespace into a copy of the root:$NL$(cat "$SB/trial-renamed" 2> /dev/null)$NL$said$NL"
   elif ! said=$(cp "$SB/trial/catalogue-policy.yaml" "$SB/trial-policy" 2>&1); then
     unsound+="the policy file of the trial copy cannot be kept:$NL$said$NL"
   elif ! said=$(mkdir "$SB/trial-md" && cd "$SB/trial" && git ls-files -z -- '*.md' | xargs -0 cp --parents -t "$SB/trial-md" 2>&1); then
@@ -963,12 +1001,55 @@ EOF
     && git config --file "$SB/gitconfig" gpg.program "$SB/signer" \
     && git config --file "$SB/gitconfig" core.hooksPath "$SB/hooks"
 }
+# tally: the records of the root's list counted, read as YAML, on one line:
+# the entries of kind record, then those of them whose seed word is keep,
+# start-empty and leave-out
+tally() {
+  python3 - "$SB/root/records-and-fixtures.yaml" 2>&1 <<'PY'
+import sys, yaml
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        records = [entry for entry in yaml.safe_load(f)["leave"] if entry["kind"] == "record"]
+    print(len(records), *(sum(1 for entry in records if entry["seed"] == word) for word in ("keep", "start-empty", "leave-out")))
+except Exception as e:
+    print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
+PY
+}
+# beside: a directory of the sandbox's own, $SB/beside, that stands in for the
+# directory the command sits in. Every file beside the real command is linked
+# there, the command itself too, so the command called through it finds the
+# commands it builds on as it does at home. One is not linked but wrapped:
+# rename-catalogue.sh there calls the real one with what it was given, passes
+# on what that prints and its exit status, and adds its standard output to
+# $SB/rename-said as well. So a case can hold what the command prints against
+# the rename's own lines of that very run
+beside() {
+  rm -rf "$SB/beside" "$SB/rename-said"
+  { mkdir "$SB/beside" && ln -s "$HERE"/* "$SB/beside/" && rm -f "$SB/beside/rename-catalogue.sh"; } || return 1
+  {
+    printf '#!/usr/bin/env bash\nreal=%q\nsaid=%q\n' "$HERE/rename-catalogue.sh" "$SB/rename-said"
+    cat <<'EOF'
+# Stands in the place of rename-catalogue.sh beside the seed command: the
+# real one runs with the same arguments, and its standard output goes on to
+# the caller and into the file above. pipefail: the exit status is the real
+# one's
+set -o pipefail
+"$real" "$@" | tee -a "$said"
+EOF
+  } > "$SB/beside/rename-catalogue.sh" || return 1
+  chmod +x "$SB/beside/rename-catalogue.sh"
+}
 # run: the command on the sandbox, with the two new names and the made-up day.
-# The new registry namespace is $NEW_NAMESPACE, or the one given. rc is its
-# exit status, $SB/out its standard output, $SB/err its standard error, seen
-# both
-run() { # the new registry namespace, when it is another one
-  TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "$SEED" "$SB/seed" "$NEW_REPOSITORY" "${1:-$NEW_NAMESPACE}" "$SB/root" > "$SB/out" 2> "$SB/err"; rc=$?
+# The new registry namespace is $NEW_NAMESPACE, or the one given. The new
+# directory is given by its whole path, $SB/seed. With a second word it is
+# given as that word, as a caller standing in $SB writes it, and the run
+# starts in $SB. rc is its exit status, $SB/out its standard output, $SB/err
+# its standard error, seen both
+run() { # the new registry namespace, when it is another one; the new directory as a caller in $SB writes it
+  (
+    if [ -n "${2:-}" ]; then cd "$SB" || exit 1; fi
+    TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "$SEED" "${2:-$SB/seed}" "$NEW_REPOSITORY" "${1:-$NEW_NAMESPACE}" "$SB/root"
+  ) > "$SB/out" 2> "$SB/err"; rc=$?
   seen=$(cat "$SB/out" "$SB/err")
 }
 # not_run: says in plain words that the script was never there to judge
@@ -1864,20 +1945,8 @@ fi
 name="10: links to what the seed leaves out: in a Markdown file the seed keeps, a relative link to a left-out file or to a wholly left-out directory reads as that path's address in the source repository at the root's commit, a fragment kept; every other link and every other byte stays, in a kept record too; no relative link of the seed leads nowhere"
 holders="README.md docs/guide.md docs/decisions/0002-after-the-first-plan.md" # the three files with links into what the seed leaves out
 address='https://github\.com/[^) ]+/(blob|tree)/[^) ]*' # how an address of a file or a folder at a commit reads
-# the links written anew: the file, the target as the root writes it, blob for
-# a file or tree for a directory, and the path from the top of the tree
-links="README.md docs/archive/ tree docs/archive
-README.md conductor/tracks tree conductor/tracks
-README.md triage/accepted-risk/alpha.yaml blob triage/accepted-risk/alpha.yaml
-README.md docs/archive/first-plan.md blob docs/archive/first-plan.md
-README.md docs/archive/first-plan.md#scope blob docs/archive/first-plan.md#scope
-README.md conductor/tracks/first-track_20261101/spec.md blob conductor/tracks/first-track_20261101/spec.md
-README.md ./conductor/tracks/first-track_20261101/notes/review.md blob conductor/tracks/first-track_20261101/notes/review.md
-docs/guide.md archive/first-plan.md blob docs/archive/first-plan.md
-docs/guide.md ../conductor/tracks/first-track_20261101/spec.md blob conductor/tracks/first-track_20261101/spec.md
-docs/guide.md ../conductor/tracks/ tree conductor/tracks
-docs/guide.md ../notes/old.md#an-old-note blob notes/old.md#an-old-note
-docs/decisions/0002-after-the-first-plan.md ../archive/first-plan.md blob docs/archive/first-plan.md"
+# the links written anew, as the table of links_out names them
+links=$(links_out)
 sandbox_ok=1
 fresh || sandbox_ok=0
 sound
@@ -2219,6 +2288,103 @@ else
         fail "$name" "${wrong[@]}" "what the run that fails printed:" "$failed" "what the run that succeeds printed:" "$seen"
       else pass "$name"; fi
     fi
+  fi
+fi
+
+# 13: what the command prints (Req 7.38). A run that succeeds says nothing on
+# standard error. On standard output it passes on the lines of
+# rename-catalogue.sh, as the rename printed them and in their order, and then
+# says one line of its own, the last. It is one line, folded here:
+#   seed-catalogue: wrote <new directory>, a seed of '<source repository>' at
+#   commit <first 8 hex> as '<owner>/<repository>' under '<registry
+#   namespace>': one active definition, <its name>, <n> other(s) switched off;
+#   of <R> record(s) of past events <K> kept as written, <E> started empty,
+#   <L> left out (<F> file(s)); <X> link(s) to what was left out now lead to
+#   the source; README.md and SECURITY.md are still the source's own (Req 7.38)
+# Nothing else is printed. The lines of lint-seed-treatments.sh, of
+# one-image-copy.sh and of the seed's render-verification.sh are not shown,
+# and no line names a path under the run's TMPDIR, where the seed was built
+# and which holds nothing by then. The new directory reads as the caller wrote
+# it. So this run is made as a caller standing in the sandbox would make it,
+# with the new directory written as the one word seed, and the seed has to
+# lie where that word leads from there. The rename's lines are taken from the
+# run itself: the command is called through the directory beside writes, in
+# which rename-catalogue.sh is wrapped and its standard output is kept. The
+# trial rename of sound cannot give them: it renames a copy that still holds
+# the files a seed leaves out and the root's removed list, so it counts more
+# files and says one line more. It does show that the rename names no tree in
+# its lines. The closing line is built here from the sandbox's own truth, and
+# no number in it is taken from the command. The commit is the root's. The
+# active definition is read from the seed's policy file, and n is the number
+# of the other definitions under the seed's image directory. R, K, E and L are
+# counted in the root's list: its entries of kind record, and those of them
+# by their seed word. F is the number of files git tracks in the root that a
+# leave-out entry names, and X the number of rows in the table of links_out.
+# As the sandbox stands, K, E, L, F and X are 2, 5, 4, 10 and 12: all
+# different, which is checked, so two of them swapped show. n is 2, as K is.
+name="13: what the command prints: on a run that succeeds standard error is empty, and standard output is the rename's lines as the rename printed them, then one closing line, the last, which names the new directory as the caller wrote it, the source and the first 8 hex of its commit, the two new names, the one active definition and the count of the others, the records by their treatment, the files left out and the links written anew; no line of lint-seed-treatments.sh, one-image-copy.sh or render-verification.sh, and no path under the run's TMPDIR"
+written=seed # the new directory as the caller writes it, standing in $SB
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+commit=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unfit+="the root's commit is no 40 hex digits: $commit$NL"
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+# the rename names no tree in its lines: read on the trial rename of sound
+{ [ -s "$SB/trial-renamed" ] && ! grep -qF -e "$SB" "$SB/trial-renamed"; } \
+  || unfit+="the trial rename printed nothing, or a line of it names a path of the sandbox:$NL$(cat "$SB/trial-renamed" 2>&1)$NL"
+grep -q '^echo "render-verification: ' "$SB/root/scripts/render-verification.sh" 2> /dev/null \
+  || unfit+="the root's stand-in scripts/render-verification.sh says no line on standard output$NL"
+# the numbers of the closing line, each counted in the sandbox
+read -r R K E L <<< "$(tally)"
+# shellcheck disable=SC2046  # one name on each line, none with a space
+F=$(treatments $(git -C "$SB/root" ls-files 2>&1) | grep -c '^leave-out ')
+X=$(links_out | grep -c .)
+if [[ "$R $K $E $L $F $X" =~ ^[0-9]+(\ [0-9]+){5}$ ]]; then
+  [ "$((K + E + L))" -eq "$R" ] || unfit+="the root's list has $R record(s), and $K kept, $E started empty and $L left out do not add up to that$NL"
+  [ "$(printf '%s\n' "$K" "$E" "$L" "$F" "$X" | sort -u | grep -c .)" = 5 ] \
+    || unfit+="K, E, L, F and X are not all different, so two of them swapped would not show: $K, $E, $L, $F and $X$NL"
+else
+  unfit+="the sandbox's numbers cannot be counted: R, K, E and L of the list read '$(tally)', F '$F', X '$X'$NL"
+fi
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  # the command is called through $SB/beside, from $SB, with the new directory
+  # as the one word. SEED names the real command again right after
+  real=$SEED
+  SEED="$SB/beside/seed-catalogue.sh"
+  run "$NEW_NAMESPACE" "$written"
+  SEED=$real
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -f "$SB/seed/catalogue-policy.yaml" ]; then
+    fail "$name" "there is no seed at $SB/seed, where the word '$written' leads from the directory the run started in" "$seen"
+  else
+    wrong=()
+    [ ! -s "$SB/err" ] || wrong+=("standard error is not empty:" "$(cat "$SB/err")")
+    [ -s "$SB/rename-said" ] \
+      || wrong+=("the rename-catalogue.sh beside the command printed nothing in this run: the command did not call the one beside it, or the rename said no line")
+    active=$(declared "$SB/seed" | sed -n 's/^active_set: //p')
+    [[ "$active" =~ ^[a-z0-9-]+$ ]] || wrong+=("the seed's policy file does not name one active definition: '$active'")
+    others=$(find "$SB/seed/image" -mindepth 2 -maxdepth 2 -name image.yaml 2> /dev/null | grep -cvF -e "/image/$active/image.yaml")
+    closing="seed-catalogue: wrote $written, a seed of '$FORMER_REPOSITORY' at commit ${commit:0:8} as '$NEW_REPOSITORY' under '$NEW_NAMESPACE': one active definition, $active, $others other(s) switched off; of $R record(s) of past events $K kept as written, $E started empty, $L left out ($F file(s)); $X link(s) to what was left out now lead to the source; README.md and SECURITY.md are still the source's own (Req 7.38)"
+    { cat "$SB/rename-said" 2> /dev/null; printf '%s\n' "$closing"; } > "$SB/want-out"
+    differs=$(diff "$SB/want-out" "$SB/out" 2>&1) \
+      || wrong+=("standard output is not the rename's lines as the rename printed them and then the closing line, the last (< wanted, > printed)" "$differs")
+    shown=$(grep -E '^(lint-seed-treatments|one-image-copy|render-verification):' "$SB/out")
+    [ -z "$shown" ] || wrong+=("standard output holds a line of a command whose lines are not shown on a run that succeeds:" "$shown")
+    tmp=$(cd "$SB/tmp" 2> /dev/null && pwd -P)
+    named=$(cat "$SB/out" "$SB/err" | grep -F -e "$SB/tmp" -e "${tmp:-$SB/tmp}")
+    [ -z "$named" ] || wrong+=("a line names a path under the run's TMPDIR, which holds nothing by then:" "$named")
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi
 
