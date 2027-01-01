@@ -100,23 +100,38 @@
 # example a second time. Every other line of the file stays byte for byte, and
 # a policy file without the key is left as it is.
 #
-# The deletions, the records written anew and the emptied list are committed,
+# The provenance mode is the command's own rule too: a new catalogue has
+# released no digest without a provenance statement, so it starts with
+# required. In the copy's policy file the value of release.provenance is
+# written required. Only the value's own text gives way, found by its place in
+# the YAML. Two comment lines are put directly above the key's line, set in as
+# it is: they say that this command set the value, and that what the lines
+# above say of this repository's mode they say of the source. A value that
+# reads required already stays as it is, and no line is added. Then the seed's
+# own scripts/render-verification.sh runs once on the seed, as
+# one-image-copy.sh runs the copy's own render-tracking.sh, so the
+# verification policy and the consumer recipe follow the mode. Its line on
+# standard output is not shown. Its errors are, and a failure of it ends the
+# run with its exit code.
+#
+# The deletions and what was written into tracked files by then, the records
+# written anew, the policy file and the rendered files, are committed,
 # unsigned and under a made-up identity: rename-catalogue.sh refuses a tree
 # with a change that is not committed. Given the copy as its root, it then
-# writes the two new names into every file it does not leave as written. It
-# leaves the files the list names, so a record with seed: keep and a fixture
-# are byte for byte root's, and the log and the ledger still name the source
-# repository. The example of the removed list is written last. What the
-# rename and that last step write is not committed.
+# writes the two new names into every file it does not leave as written, the
+# rendered files among them. It leaves the files the list names, so a record
+# with seed: keep and a fixture are byte for byte root's, and the log and the
+# ledger still name the source repository. The example of the removed list is
+# written last. What the rename and that last step write is not committed.
 #
 # Exit 0: the seed is written at <new directory>. The lines of
-# one-image-copy.sh and rename-catalogue.sh are passed on. Any other exit is
-# the exit of the command that failed, and what was written by then stays. A
-# list whose leave-out entries name no tracked file ends that way too: git rm
-# is given no file and says so. A list that cannot be read ends the same,
-# behind python3's own error. A DHC_TODAY that is no plain day and a policy
-# file that declares no source repository end in python3's own error as well,
-# before anything is written.
+# one-image-copy.sh and rename-catalogue.sh on standard output are passed on.
+# Any other exit is the exit of the command that failed, and what was written
+# by then stays. A list whose leave-out entries name no tracked file ends that
+# way too: git rm is given no file and says so. A list that cannot be read
+# ends the same, behind python3's own error. A DHC_TODAY that is no plain day
+# and a policy file that declares no source repository end in python3's own
+# error as well, before anything is written.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -260,6 +275,22 @@ def removed(text):
             break
     return "\n".join(lines)
 
+def provenance(text):
+    # catalogue-policy.yaml: release.provenance reads required, and two comment lines above the key say who set it
+    for section, body in yaml.compose(text, Loader=yaml.SafeLoader).value:
+        if section.value == "release" and isinstance(body, yaml.MappingNode):
+            for key, value in body.value:
+                if key.value == "provenance" and value.value != "required":
+                    # Only the value's own text gives way. The two lines
+                    # stand above the key's line, set in as it is.
+                    indent = " " * key.start_mark.column
+                    line = key.start_mark.index - key.start_mark.column
+                    return (text[:line]
+                        + f"{indent}# Set to required by scripts/seed-catalogue.sh: what the lines above say of this\n"
+                        + f"{indent}# repository's mode, they say of the catalogue this seed was made from.\n"
+                        + text[line:value.start_mark.index] + "required" + text[value.end_mark.index:])
+    return text
+
 def rewrite(path, form):
     # A file of the seed, read as UTF-8 text and written as the form gives it.
     # newline="": the line ends stay as they are, read and written.
@@ -275,6 +306,7 @@ for entry in entries:
 # The removed list lies inside the policy file and is no entry of the list, so
 # this is the command's own rule. Its example is written after the rename.
 rewrite("catalogue-policy.yaml", removed)
+rewrite("catalogue-policy.yaml", provenance)
 
 def names(path):
     # An entry's path as rename-catalogue.sh reads it, held against the start
@@ -292,6 +324,10 @@ for name in tracked.split(b"\0"):
     if name and any(entry.match(name) for entry in left_out):
         sys.stdout.buffer.write(name + b"\0")
 PY
+# The seed's own script renders the verification policy and the consumer
+# recipe from the mode just written. Its line on standard output is not shown,
+# its errors are.
+"$1/scripts/render-verification.sh" "$1" > /dev/null
 # -a: the files written in place are tracked files with a change
 git -C "$1" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
   -c commit.gpgsign=false commit -q -a -m "the records of past events as a seed starts with them"

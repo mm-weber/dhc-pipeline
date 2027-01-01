@@ -36,7 +36,11 @@
 # and the example's pair alone with the comment marks taken away. Case 7 holds
 # a new namespace that lies under the former one, ghcr.io/acme/dhc/next: the
 # seed declares it, the examples name it once and not twice over, and the text
-# next/next stands in no tracked file of the seed.
+# next/next stands in no tracked file of the seed. Case 8 holds the provenance
+# mode: the seed's policy file says required where the root's says report,
+# with two comment lines above the key that say who set it, and the seed's own
+# scripts/render-verification.sh ran once, on the seed, after the value was
+# written.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -59,7 +63,9 @@
 # scripts/render-verification.sh is a stand-in: the real one needs
 # far more of the policy file than a sandbox should carry. The stand-in renders
 # nothing and adds one line to a file outside the tree: the directory it ran
-# from, the root it was given and the release.provenance it read there.
+# from, the root it was given and the release.provenance it read there. So a
+# case can tell whose copy of the script ran, on which tree, and whether the
+# mode was written by then.
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
 # the sandbox, so a file it leaves behind goes when the sandbox goes. It runs
 # with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
@@ -117,8 +123,9 @@ policy() {
 release:
   # whether the images are public
   public: true
-  # the provenance mode, one of off, report and required. This repository
-  # stands at report: its first digests carry no provenance statement
+  # the provenance mode, one of off, report and required. A new catalogue
+  # starts with required. This repository stands at report: the digests it
+  # released first carry no provenance statement, so required would refuse them
   provenance: report
 
 # the definitions the catalogue builds
@@ -410,13 +417,14 @@ EOF
     cat <<'EOF'
 # the sandbox's stand-in for scripts/render-verification.sh [root]. It renders
 # nothing and adds one line to the file above: the directory it ran from, the
-# root it was given and the release.provenance it read there
+# root it was given, both with every link followed, and the
+# release.provenance it read there
 set -euo pipefail
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 mode=$(python3 -c 'import sys, yaml
 with open(sys.argv[1], encoding="utf-8") as f:
     print((yaml.safe_load(f).get("release") or {}).get("provenance"))' "$root/catalogue-policy.yaml")
-printf '%s\t%s\t%s\n' "$(cd "$(dirname "$0")" && pwd -P)" "$root" "$mode" >> "$ran"
+printf '%s\t%s\t%s\n' "$(cd "$(dirname "$0")" && pwd -P)" "$(cd "$root" && pwd -P)" "$mode" >> "$ran"
 EOF
   } | put scripts/render-verification.sh || return 1
   printf '#!/bin/sh\necho hello\n' | put scripts/hello.sh || return 1
@@ -523,9 +531,12 @@ pairs() { # the tree whose library is sourced, the tree whose policy file is rea
 # trial copy that sound made: what one-image-copy.sh off and
 # rename-catalogue.sh make of the root's file, with nothing of the seed
 # command in it. Into it goes what the seed command writes by its own rule, in
-# the contract's wording. The key removed and its whole value, every line set
-# in behind the key's line, are replaced by an empty list and one example of
-# an entry, commented out, under the new registry namespace
+# the contract's wording, in two places. The key removed and its whole value,
+# every line set in behind the key's line, are replaced by an empty list and
+# one example of an entry, commented out, under the new registry namespace.
+# And under the key release the value of provenance, report in the sandbox,
+# reads required: only the value's own text changes, and two comment lines
+# that say who set it stand directly above the key's line, set in as it is
 want_policy() {
   sed -e "s|<registry namespace>|$NEW_NAMESPACE|g" > "$SB/want-removed" <<'EOF' || return 1
 removed: []
@@ -537,11 +548,33 @@ removed: []
 #    date: 2027-01-15
 #    reason: replaced by example-service, pull request 12
 EOF
-  awk -v block="$SB/want-removed" '
+  cat > "$SB/want-mode" <<'EOF' || return 1
+# Set to required by scripts/seed-catalogue.sh: what the lines above say of this
+# repository's mode, they say of the catalogue this seed was made from.
+EOF
+  awk -v block="$SB/want-removed" -v note="$SB/want-mode" '
+    /^[^ #]/ { top = $1 }
     /^removed:/ { while ((getline line < block) > 0) print line; value = 1; next }
     value && /^ / { next }
+    top == "release:" && /^ +provenance: report$/ {
+      match($0, /^ +/)
+      while ((getline line < note) > 0) print substr($0, 1, RLENGTH) line
+      sub(/report$/, "required")
+    }
     { value = 0; print }
   ' "$SB/trial-policy" > "$SB/want-policy"
+}
+# mode: the provenance mode a policy file declares under release.provenance,
+# read as YAML
+mode() { # the policy file
+  python3 - "$1" 2>&1 <<'PY'
+import sys, yaml
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        print(yaml.safe_load(f)["release"]["provenance"])
+except Exception as e:
+    print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
+PY
 }
 # marks_away: the seed's policy file with the comment marks of the example
 # under removed taken away, as a person does who writes the first real entry.
@@ -1226,6 +1259,89 @@ else
     lines=$(grep -cxF -e "#  - image: $under/hardened-app" "$SB/seed/$record" 2>&1)
     [ "$lines" = 2 ] || wrong+=("$record: $lines line(s) read '#  - image: $under/hardened-app', wanted 2. The examples' images read:" \
       "$(grep -n '^#  - image:' "$SB/seed/$record" 2>&1)")
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 8: the seed's provenance mode is required (Req 7.38, 7.39). The mode stands
+# in the policy file under release.provenance, one of off, report and
+# required. A source may stand at report for a reason of its own past: digests
+# it released before it could attest provenance. A new catalogue has no such
+# past. Every digest it releases carries provenance from its first release on,
+# so it starts with required. The command writes the value: report becomes
+# required, and nothing else of that line changes. The comment above the key
+# still speaks of "this repository" and its reason, which is the source's, so
+# two comment lines go directly above the key's line, set in as it is, and say
+# who set the value and whom the lines above speak of. The whole file is held
+# against the wanted one, the same file case 6 holds, so a difference shows as
+# a diff, and the mode is read as YAML too. The verification policy and the
+# consumer recipe are rendered from this value, so after it is written the
+# seed's own scripts/render-verification.sh has to run, once, on the seed. The
+# stand-in says so in the one line it adds: it ran from a scripts directory
+# that is not the root's, the root it was given is the directory above that
+# one, and the mode it read there is required. A script that ran before the
+# value was written would have read report. Where that directory lies is not
+# held: the command may build the seed elsewhere and move it to the new
+# directory at the end. A root that already says required and what the run
+# prints are held by later cases.
+name="8: the seed's provenance mode: release.provenance reads required where the root's reads report, only the value's own text changes and two comment lines above the key say who set it, and the seed's own scripts/render-verification.sh ran once, on the seed, after the value was written"
+policy_file=catalogue-policy.yaml
+ran="$SB/verification-ran"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+said=$(mode "$SB/root/$policy_file")
+[ "$said" = report ] || unfit+="the root's release.provenance does not read report: $said$NL"
+lines=$(grep -c '^  # .*This repository stands at report' "$SB/root/$policy_file" 2>&1)
+[ "$lines" = 1 ] || unfit+="the root's policy file has $lines comment line(s) that say 'This repository stands at report', wanted 1$NL"
+if [ ! -f "$SB/trial-policy" ]; then
+  unfit+="no policy file of a trial copy to build the wanted file from$NL"
+else
+  lines=$(grep -cx -e '  provenance: report' "$SB/trial-policy" 2>&1)
+  [ "$lines" = 1 ] || unfit+="the trial copy's policy file has $lines line(s) that read '  provenance: report', wanted 1$NL"
+  want_policy || unfit+="the wanted policy file cannot be written$NL"
+  said=$(mode "$SB/want-policy")
+  [ "$said" = required ] || unfit+="the wanted policy file's release.provenance does not read required: $said$NL"
+  lines=$(grep -c '^  # Set to required by scripts/seed-catalogue.sh' "$SB/want-policy" 2>&1)
+  [ "$lines" = 1 ] || unfit+="the wanted policy file has $lines line(s) that start '  # Set to required by scripts/seed-catalogue.sh', wanted 1$NL"
+fi
+if [ -e "$ran" ]; then unfit+="the stand-in's line of the sandbox's own run is still there$NL"; fi
+root_scripts=$(cd "$SB/root/scripts" && pwd -P) || unfit+="the root has no scripts directory$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  run
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -f "$SB/seed/$policy_file" ]; then fail "$name" "the seed has no $policy_file" "$seen"
+  else
+    wrong=()
+    said=$(mode "$SB/seed/$policy_file")
+    [ "$said" = required ] || wrong+=("$policy_file: read as YAML, release.provenance is $said, wanted required")
+    differs=$(diff "$SB/want-policy" "$SB/seed/$policy_file") \
+      || wrong+=("$policy_file: the file is not the wanted one (< wanted, > in the seed)" "$differs")
+    # the stand-in's line: where it ran from, the root it was given, the mode it read
+    if [ ! -f "$ran" ]; then
+      wrong+=("scripts/render-verification.sh did not run: the stand-in added no line")
+    elif [ "$(wc -l < "$ran")" != 1 ]; then
+      wrong+=("scripts/render-verification.sh ran $(wc -l < "$ran") times, wanted once. From where, on which root, and the mode it read:" "$(cat "$ran")")
+    else
+      IFS=$TAB read -r ran_from given read_there < "$ran"
+      if [ "$(basename "$ran_from")" != scripts ] || [ "$ran_from" = "$root_scripts" ]; then
+        wrong+=("scripts/render-verification.sh ran from $ran_from, wanted the seed's own scripts directory and not the root's")
+      fi
+      [ "$given" = "$(dirname "$ran_from")" ] \
+        || wrong+=("scripts/render-verification.sh was given the root $given, wanted the directory above the one it ran from, $(dirname "$ran_from")")
+      [ "$read_there" = required ] \
+        || wrong+=("scripts/render-verification.sh read release.provenance $read_there, wanted required: it has to run after the value is written")
+    fi
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi
