@@ -187,11 +187,16 @@
 # nothing else, as the run text of the step directly after its first
 # checkout, so the script runs with the pinned tools and not with those the
 # runner image brings. A job without that step fails once, naming the
-# workflow and the job. A script is run where a run text, without its whole
-# comment lines, holds a path `scripts/<name>.sh` or `scripts/<name>.py`, in
-# whatever form. The search is of the text, so a mere mention, as in an
-# `echo`, counts as a run too. Not judged: a job with a runner label that
-# ends in `-arm`, a job without a checkout and a job that runs no script.
+# workflow and the job. That step may be skipped by no condition but
+# `${{ !cancelled() && steps.checkout.outcome != 'failure' }}`, the one
+# scripts/lint-validate-steps.sh requires, and may not fail unseen: another
+# `if:`, or a `continue-on-error` other than a literal false, fails naming
+# the workflow, the job and the key. A script is run where a run text,
+# without its whole comment lines, holds a path `scripts/<name>.sh` or
+# `scripts/<name>.py`, in whatever form. The search is of the
+# text, so a mere mention, as in an `echo`, counts as a run too. Not judged:
+# a job with a runner label that ends in `-arm`, a job without a checkout and
+# a job that runs no script.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
 # validate.yml's yamllint step, present in the devcontainer).
@@ -915,8 +920,17 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         if checkout is None:
             continue
         runs = [step["run"] if isinstance(step.get("run"), str) else "" for step in steps[checkout + 1:]]
-        if any(repo_script.search(code_of(run)) for run in runs) and runs[0].strip() != "scripts/setup-tools.sh":
+        if not any(repo_script.search(code_of(run)) for run in runs):
+            continue
+        if runs[0].strip() != "scripts/setup-tools.sh":
             err(wf, f"job '{job}' runs a script of this repository, but the step directly after its checkout is not 'run: scripts/setup-tools.sh', which installs the pinned tools", "Req 7.44")
+            continue
+        # A step that may be skipped or may fail unseen installs nothing for certain.
+        install = steps[checkout + 1]
+        if "if" in install and str(install["if"]).strip() != "${{ !cancelled() && steps.checkout.outcome != 'failure' }}":
+            err(wf, f"job '{job}' installs the pinned tools in a step whose if: may skip it: workflow says {install['if']!r}, allowed is only the condition scripts/lint-validate-steps.sh requires", "Req 7.44")
+        if install.get("continue-on-error", False) is not False:
+            err(wf, f"job '{job}' installs the pinned tools in a step that may fail unseen: its continue-on-error is {install['continue-on-error']!r}, allowed is only false", "Req 7.44")
 
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)

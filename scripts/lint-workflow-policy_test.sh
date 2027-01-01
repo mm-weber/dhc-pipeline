@@ -19,7 +19,9 @@
 # the block and without a declared `env` passes. A job on a GitHub-hosted
 # linux/amd64 runner that checks the repository out and runs one of its
 # scripts, and whose first step after the checkout is not
-# `scripts/setup-tools.sh`, fails naming the workflow and the job (Req 7.44).
+# `scripts/setup-tools.sh`, fails naming the workflow and the job (Req 7.44),
+# and so does one whose install step an `if:` can skip or whose failure
+# `continue-on-error` lets pass.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-workflow-policy.sh"
@@ -3112,6 +3114,80 @@ elif [ "$rc" -eq 1 ] && grep -F "::error file=.github/workflows/plain.yml::lint-
 else
   fail "$t" "exit=$rc" "$out"
 fi
+
+# 56 to 65 (Req 7.44) share one sandbox job: plain.yml's job a, with the steps
+# a case names. The steps are written as a YAML flow list that Python reads
+# the same, so each run is read back as parsed YAML before the lint is judged.
+CHECKOUT='{"uses": "actions/checkout@0123456789abcdef0123456789abcdef01234567", "id": "checkout"}'
+INSTALL='{"run": "scripts/setup-tools.sh"}'
+SCRIPT='{"run": "scripts/lint-pins.sh"}'
+ALLOWED_IF='${{ !cancelled() && steps.checkout.outcome != '"'failure'"' }}'
+run_job_a() {  # run_job_a <steps> [runner]: lints a fresh sandbox whose job a holds these steps on this runner, declared when it is given; sets out and rc; false, with out saying so, when the job did not go in
+  fresh
+  sed -i '/^    runs-on: /,$d' "$SB/.github/workflows/plain.yml"
+  printf '    runs-on: %s\n    steps: %s\n' "${2:-ubuntu-latest}" "$1" >> "$SB/.github/workflows/plain.yml"
+  if [ $# -gt 1 ]; then
+    sed -i "/^  plain\.yml:$/a\\    jobs: {a: {runs-on: $2}}" "$SB/catalogue-policy.yaml"
+  fi
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  reads_as "$SB/.github/workflows/plain.yml" 'y["jobs"] == {"a": {"runs-on": "'"${2:-ubuntu-latest}"'", "steps": '"$1"'}}' \
+    || { out="the sandbox edit did not go in: plain.yml's job a does not hold the steps $1"; rc=none; return 1; }
+}
+tools_line() {  # tools_line <pattern>: true when an ::error line of $out holds plain.yml, job 'a', the extended pattern and Req 7.44
+  grep -F "::error file=.github/workflows/plain.yml::lint-workflow-policy: " <<<"$out" | grep -F "job 'a'" | grep -E -e "$1" | grep -qF "Req 7.44"
+}
+job_a_passes() {  # job_a_passes <title> <steps> [runner]
+  local t=$1; shift
+  if run_job_a "$@" && [ "$rc" -eq 0 ]; then pass "$t"; else fail "$t" "exit=$rc" "$out"; fi
+}
+job_a_lacks_install() {  # job_a_lacks_install <title> <steps>...: each list of steps fails with one ::error line, which names the missing install step
+  local t=$1 steps wrong=""; shift
+  for steps in "$@"; do
+    if ! run_job_a "$steps" || [ "$rc" -ne 1 ] || [ "$(grep -c '^::error' <<<"$out")" -ne 1 ] || ! tools_line 'scripts/setup-tools\.sh'; then
+      wrong="$wrong""steps $steps: exit=$rc"$'\n'"$out"$'\n'
+    fi
+  done
+  if [ -z "$wrong" ]; then pass "$t"; else fail "$t" "$wrong"; fi
+}
+
+# 56: an install step that may not install. It stands in the right place with
+# the right run text, but an if: can skip it and continue-on-error: true lets
+# the job go on after it failed, so the scripts run with the machine's tools.
+# Each fails naming the key. Cases 58 and 59 hold what stays allowed.
+t="an install step that may not install fails naming the workflow, the job and the key: an if: of another text, and continue-on-error: true"
+wrong=""
+run_job_a "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\", \"if\": \"github.event_name == 'push'\"}, $SCRIPT]"
+if [ "$rc" != 1 ] || ! tools_line "(^|[^a-z])if:"; then wrong="if: of another text: exit=$rc"$'\n'"$out"$'\n'; fi
+run_job_a "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\", \"continue-on-error\": True}, $SCRIPT]"
+if [ "$rc" != 1 ] || ! tools_line "continue-on-error"; then wrong="$wrong""continue-on-error: true: exit=$rc"$'\n'"$out"$'\n'; fi
+if [ -z "$wrong" ]; then pass "$t"; else fail "$t" "$wrong"; fi
+
+# 57 to 59: the install step as it should be, and the two keys it may carry:
+# the one condition that lint-validate-steps.sh requires in validate.yml, and
+# continue-on-error: false, which is GitHub's default.
+job_a_passes "the install step directly after the checkout passes" "[$CHECKOUT, $INSTALL, $SCRIPT]"
+job_a_passes "the install step with exactly validate.yml's condition passes" \
+  "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\", \"if\": \"$ALLOWED_IF\"}, $SCRIPT]"
+job_a_passes "the install step with continue-on-error: false passes" \
+  "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\", \"continue-on-error\": False}, $SCRIPT]"
+
+# 60 and 61: the install step in the wrong place, and with more in its text.
+job_a_lacks_install "an install step that comes second after the checkout fails" \
+  "[$CHECKOUT, {\"run\": \"echo first\"}, $INSTALL, $SCRIPT]"
+job_a_lacks_install "an install step whose run text holds a second command fails, on a line of its own or on the same line" \
+  "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\\necho done\"}, $SCRIPT]" \
+  "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh || true\"}, $SCRIPT]"
+
+# 62 to 64: the jobs that are not judged. None has an install step.
+job_a_passes "a job on an arm runner is not asked for the install step" "[$CHECKOUT, $SCRIPT]" ubuntu-24.04-arm
+job_a_passes "a job without a checkout is not asked for the install step" "[$SCRIPT]"
+job_a_passes "a job that names a script only in a shell comment is not asked for the install step" \
+  "[$CHECKOUT, {\"run\": \"# see scripts/lint-pins.sh\\necho done\"}]"
+
+# 65: the forms in which a run text runs a script, beside case 55's bare path.
+for form in '. scripts/x.sh' 'out=$(scripts/x.sh)' 'if ! scripts/x.sh; then exit 1; fi' 'python3 scripts/x.py'; do
+  job_a_lacks_install "a job that runs a script as '$form' without the install step fails" "[$CHECKOUT, {\"run\": \"$form\"}]"
+done
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
