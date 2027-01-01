@@ -135,6 +135,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25.7' # go line of triage/rescan/go.mod
@@ -776,11 +779,7 @@ jobs:
         if: always() # reads the exception files, nothing from this run
         run: |
           set -uo pipefail
-          # Explicit rather than transitive: unlike validate.yml this workflow
-          # installs no yamllint, so PyYAML is not already here by accident.
-          # Exact pins + hashes (Req 7.5, #74) — one pin surface for every
-          # python package CI installs, even though only pyyaml is used here.
-          pip install --quiet --require-hashes -r .github/requirements-ci.txt
+          # PyYAML from the pinned tools step at the start of this job.
           # Three outcomes of the lint (finding F20): exit 0, the lane was read
           # and holds no violation; exit 1, it was read and holds at least one
           # (a lapsed entry is one, and validate already fails every pull
@@ -825,7 +824,7 @@ jobs:
       # step only reports and never fails the run on its own: exit 0 and 1
       # are a judged register (its warnings and failures are listed), any
       # other exit judged nothing and the summary says "not evaluated".
-      # PyYAML (the policy window) from the expiries step's pip install.
+      # PyYAML (the policy window) from the pinned tools step.
       - name: register review dates (F92; Req 9.14)
         if: always() # reads docs/CONVENTIONS.md, nothing from this run
         run: |
@@ -1560,6 +1559,9 @@ jobs:
         with:
           ssh-key: ${{ secrets.STATUS_DATA_DEPLOY_KEY }}
 
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
+
       - name: the status data of the rescan job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1599,6 +1601,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
 
       - name: the decided actions of the rescan job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

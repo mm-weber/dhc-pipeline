@@ -25,6 +25,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
+
       # Body and login reach the script through env only, never interpolated
       # into run:, so the body is data and runs nothing.
       - name: PR body opens with a TL;DR and names requirement ids (F28; Req 7.4)
