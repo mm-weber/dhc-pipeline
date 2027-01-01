@@ -241,6 +241,10 @@
 # lines that start with '|' down to the rule line, and loses every row behind
 # it. Behind the rule line under '## Active tracks' stands one example of a
 # row inside a comment, made up and marked so, one empty line between them.
+# Where the file holds that example already, since root is a seed, it goes
+# with the rows, whole: the very lines this command writes, the comment's
+# opening line, the row and its closing line, with the empty line before
+# them, are taken out first, wherever they stand. So the example stands once.
 # Every other line stays byte for byte, the other sections with their links
 # to the documents a seed keeps among them.
 #
@@ -253,14 +257,18 @@
 # copy's policy file the key's line and its whole value are replaced by the
 # one line 'removed: []', so the rename finds no pair in the list. The key and
 # the last line of its value are found by their place in the YAML, as
-# one-image-copy.sh finds an entry, so a comment and an empty line behind the
-# list stay. After the rename a block of comment lines is put below that
-# line: one example of an entry, made up and marked so, under the new registry
-# namespace. The example waits for the rename because the rename writes every
-# file the list does not name: a new namespace that lies under the former one,
-# ghcr.io/acme/dhc/next made from ghcr.io/acme/dhc, it would write over the
-# example a second time. Every other line of the file stays byte for byte, and
-# a policy file without the key is left as it is.
+# one-image-copy.sh finds an entry. Comment lines that stand right behind the
+# value, with no empty line between, belong to it and give way with it: that
+# is where the command puts its example, so where root is a seed its example
+# goes with the list. From the first line behind them that is no comment on,
+# an empty line too, every line stays. After the rename a block of comment
+# lines is put below that line: one example of an entry, made up and marked
+# so, under the new registry namespace. So the example stands once, under the
+# newest names. The example waits for the rename because the rename writes
+# every file the list does not name: a new namespace that lies under the
+# former one, ghcr.io/acme/dhc/next made from ghcr.io/acme/dhc, it would
+# write over the example a second time. Every other line of the file stays
+# byte for byte, and a policy file without the key is left as it is.
 #
 # The provenance mode is the command's own rule too: a new catalogue has
 # released no digest without a provenance statement, so it starts with
@@ -565,7 +573,13 @@ def removed(text):
 
     for key, value in yaml.compose(text, Loader=yaml.SafeLoader).value:
         if key.value == "removed":
-            lines[key.start_mark.line:max(last_line(key), last_line(value)) + 1] = ["removed: []"]
+            last = max(last_line(key), last_line(value))
+            # Comment lines right behind the value, no empty line between,
+            # belong to it and give way with it. There the command puts its
+            # example, so the example of an earlier seed does not stay.
+            while last + 1 < len(lines) and lines[last + 1].lstrip().startswith("#"):
+                last += 1
+            lines[key.start_mark.line:last + 1] = ["removed: []"]
             break
     return "\n".join(lines)
 
@@ -619,8 +633,15 @@ def tracks(text):
 
 def index(text):
     # conductor/index.md: the tables under Active tracks and Recent activity keep their head and lose every row, and one example of a row
+    shown = """
+
+<!-- An example of a row, made up. A real row stands in the table above without the comment marks.
+| example-track_20270115 | pending | low | [spec](./tracks/example-track_20270115/spec.md) | [plan](./tracks/example-track_20270115/plan.md) |
+-->"""
     lines, active, emptied, head = [], False, False, False
-    for line in text.split("\n"):
+    # The example an earlier seed shows goes with the rows, whole: the very
+    # lines written below, with the empty line before them.
+    for line in text.replace(shown, "").split("\n"):
         if line.startswith("## "):
             active = line == "## Active tracks"
             emptied = head = active or line == "## Recent activity"
@@ -630,11 +651,7 @@ def index(text):
             if line.startswith("| --- |"):
                 head = False
                 if active:
-                    line += """
-
-<!-- An example of a row, made up. A real row stands in the table above without the comment marks.
-| example-track_20270115 | pending | low | [spec](./tracks/example-track_20270115/spec.md) | [plan](./tracks/example-track_20270115/plan.md) |
--->"""
+                    line += shown
         lines.append(line)
     return "\n".join(lines)
 

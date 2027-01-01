@@ -101,7 +101,12 @@
 # list that names no tracked file: it deletes nothing and writes nothing, be
 # it leave-out, start-empty, keep or a fixture, so a root in which entries
 # name nothing, as a seed is one, gives a whole seed. And a leave-out entry
-# whose file git will not delete still ends the run.
+# whose file git will not delete still ends the run. Case 25 holds a seed of
+# a seed: given a first seed as its root and two more new names, the command
+# writes a whole seed again, each example the command puts below an emptied
+# list stands there once, under the newest names, with the first seed's
+# example gone, and the log's one entry and the closing line name the first
+# seed and its commit as the source.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -139,7 +144,9 @@
 # One more builds a root that holds the real seed command too, with the real
 # commands beside it that it builds on, and calls that copy: the command is
 # part of the tree it makes a seed of. That root has two names of its own,
-# initech/catalogue and ghcr.io/initech/dhc.
+# initech/catalogue and ghcr.io/initech/dhc. One case makes a seed of a seed,
+# and gives that second seed two more names, hooli/wares and
+# ghcr.io/hooli/sealed.
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
 # the sandbox, so a file it leaves behind goes when the sandbox goes. It runs
 # with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
@@ -4087,6 +4094,209 @@ else
     root_kept "$given"
   done
   rm -rf "$SB/seed"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 25: a seed of a seed (Req 7.38, 7.39). A catalogue that started as a seed is
+# a source in its turn: the command is to run on it as on any root, and task
+# 35.5 will do so on every pull request of such a catalogue. The case makes
+# two runs. The first writes a seed of the usual root under globex/images and
+# ghcr.io/globex/hardened. Then the usual root is moved aside, to $SB/aside,
+# and the first seed is moved to its place, $SB/root: the helpers of the
+# frame read the root there, and a git repository does not mind where it
+# lies. The second run is given that root as its fourth word, and two more
+# made-up names, hooli/wares and ghcr.io/hooli/sealed, on the same host
+# again. Before each run the case reads back that the root declares the
+# names it is to have, that it has one commit and nothing in git status,
+# and, with sound, that the lint, the copy and the rename pass on it under
+# the run's new names. Before the second run it also reads back that there
+# is something a second run could double or leave behind: the first seed
+# shows one example in each of four files, names its own two names in the
+# examples of the policy file and of the revocation record, and names the
+# usual root and its commit in its log. Both runs are held to the frame of a
+# run that writes a seed: exit 0, nothing on standard error, a seed that
+# declares the run's new names and is a repository of its own with one
+# commit and nothing in git status, TMPDIR empty, and the root as it was,
+# which on the second run is the first seed. Both say where the seed comes
+# from: the log has one dated entry, which names the root's repository, and
+# the closing line names that repository, the first 8 hex of the root's
+# commit and the run's new names. The second run is held further. A list
+# the command empties shows its example once: the first seed's example
+# gives way with the list and does not stay beside the new one. So in each
+# of the four files one line opens an example. The policy file is the one a
+# first seed holds under the second names. The wanted file is built as case
+# 6 builds it, with nothing of the seed command in it: a trial copy of the
+# usual root, renamed to the second names, with the contract's block under
+# the key removed and the mode required. The file holds "removed: []" once
+# and no line under the first seed's namespace. The two track registries
+# are the first seed's byte for byte: the list names them, so the rename
+# does not open them, and their examples name no catalogue. The revocation
+# record is the first seed's with the second names in the place of the
+# first's. And the log is the first seed's opening text, byte for byte, and
+# then the one entry as the first seed holds it, with globex/images and the
+# first seed's commit, all 40 hex digits, in the place of the usual root's.
+name="25: a seed of a seed: given a first seed as its root and two more new names, the command exits 0 with nothing on standard error and writes a whole seed under those names, one commit and an empty git status, with TMPDIR empty and the first seed as it was; each of the four files that show an example shows one; the policy file is the one a first seed holds under the second names, with 'removed: []' once and no line under the first seed's namespace; the two track registries are the first seed's byte for byte; the revocation record is the first seed's under the second names; the log is the first seed's opening text and one entry; and that entry and the closing line name the first seed and its commit as the source"
+second=hooli/wares # the two names of the seed of the seed, made up. The rename refuses another host, so ghcr.io again
+second_ns=ghcr.io/hooli/sealed
+policy_file=catalogue-policy.yaml
+record=triage/revocations.yaml
+tracks=conductor/tracks.md
+index=conductor/index.md
+log=triage/LOG.md
+opens='(An example|Two examples) of an? (entry|row), made up' # how the line reads that opens an example, in each of the four files
+rm -rf "$SB/aside"
+sandbox_ok=1
+fresh || sandbox_ok=0
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+said=$(git -C "$SB/root" grep -l -F -e "$second" -e "$second_ns" 2>&1)
+[ -z "$said" ] || unfit+="the usual root names $second or $second_ns before any run, so the second names are not new to it:$NL$said$NL"
+# the wanted policy file of the seed of the seed, written to $SB/want-policy:
+# sound gives the policy file of a trial copy of the usual root under the
+# second names, and want_policy writes the contract's two places into it
+NEW_REPOSITORY=$second sound "$second_ns"
+if [ -n "$unsound" ]; then
+  unfit+="$unsound$NL"
+elif [ "$trial_declares" != "$(names "$second" "$second_ns" alpha)" ]; then
+  unfit+="a trial copy of the usual root, renamed, does not declare $second and $second_ns:$NL$trial_declares$NL"
+elif ! NEW_NAMESPACE=$second_ns want_policy; then
+  unfit+="the wanted policy file cannot be written$NL"
+else
+  held=$(listed "$SB/want-policy" removed repository)
+  shown=$(grep -c -F -e "$second_ns/example-app" "$SB/want-policy" 2>&1)
+  if [ "$held" != "entries: 0" ] || [ "$shown" != 1 ] || [ "$(mode "$SB/want-policy")" != required ]; then
+    unfit+="the wanted policy file does not hold an empty removed list, one line with $second_ns/example-app and the mode required: $held, $shown line(s), the mode $(mode "$SB/want-policy")$NL"
+  fi
+fi
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"}
+else
+  wrong=()
+  missing=0
+  commit=""
+  for given in "the first seed" "the seed of the seed"; do
+    # from and from_ns are the two names the root of this run is to declare,
+    # active is its active set, and new and new_ns are the names the run is
+    # given. earlier is the commit of the root of the run before
+    earlier=$commit
+    moved=1
+    case "$given" in
+      "the first seed")
+        from=$FORMER_REPOSITORY; from_ns=$FORMER_NAMESPACE; active="alpha beta gamma"
+        new=$NEW_REPOSITORY; new_ns=$NEW_NAMESPACE ;;
+      "the seed of the seed")
+        # the usual root goes aside, and the first seed takes its place
+        { mv "$SB/root" "$SB/aside" && mv "$SB/seed" "$SB/root"; } > /dev/null 2>&1 || moved=0
+        from=$NEW_REPOSITORY; from_ns=$NEW_NAMESPACE; active=alpha
+        new=$second; new_ns=$second_ns ;;
+    esac
+    rm -rf "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called" "$SB/lint-called"
+    # read back: the root is as this run needs it, and the commands the seed
+    # command builds on pass on it under the run's new names
+    NEW_REPOSITORY=$new sound "$new_ns"
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    commits=$(git -C "$SB/root" rev-list --count HEAD 2>&1)
+    commit=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+    have=$(declared "$SB/root")
+    lacks=""
+    [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || lacks+="the root's commit is no 40 hex digits: $commit$NL"
+    if [ "$given" = "the seed of the seed" ]; then
+      for file in "$policy_file" "$record" "$tracks" "$index"; do
+        shown=$(grep -c -E -e "$opens" "$SB/root/$file" 2>&1)
+        [ "$shown" = 1 ] || lacks+="in the first seed's $file $shown line(s) open an example, wanted 1$NL"
+      done
+      shown=$(grep -c -F -e "$from_ns/example-app" "$SB/root/$policy_file" 2>&1)
+      [ "$shown" = 1 ] || lacks+="the first seed's $policy_file names $from_ns/example-app on $shown line(s), wanted 1$NL"
+      shown=$(grep -c -F -e "$from_ns/hardened-app" -e "https://github.com/$from/" "$SB/root/$record" 2>&1)
+      [ "$shown" = 4 ] || lacks+="the first seed's $record names $from_ns/hardened-app or https://github.com/$from/ on $shown line(s), wanted 4$NL"
+      shown=$(grep -c -F -e "\`$FORMER_REPOSITORY\` at commit $earlier" "$SB/root/$log" 2>&1)
+      [ "$shown" = 1 ] || lacks+="the first seed's $log names $FORMER_REPOSITORY at commit $earlier on $shown line(s), wanted 1$NL"
+    fi
+    before_refusal "$SB/seed"
+    if [ "$moved" -ne 1 ] || [ -n "$unsound" ] || [ -n "$lacks" ] || [ -n "$state" ] || [ "$commits" != 1 ] \
+      || [ "$have" != "$(names "$from" "$from_ns" "$active")" ] \
+      || [ "$(cat "$SB/noted-place")" != nothing ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$given: the root is not as the run needs it, the script was not run: $commits commit(s), git status says: ${state:-nothing}. The root declares:" "$have" ${lacks:+"${lacks%"$NL"}"} ${unsound:+"$unsound"})
+      break
+    fi
+    NEW_REPOSITORY=$new spied "$new_ns"
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    # the frame of a run that writes a seed
+    [ "$rc" -eq 0 ] || wrong+=("$given: exit=$rc, wanted 0. The last lines of standard error:" "$(tail -n 3 "$SB/err")")
+    [ ! -s "$SB/err" ] || [ "$rc" -ne 0 ] || wrong+=("$given: standard error is not empty, $(wc -l < "$SB/err") line(s), the first of them:" "$(head -n 2 "$SB/err")")
+    top=$(git -C "$SB/seed" rev-parse --show-toplevel 2>&1)
+    whole=0
+    if [ ! -f "$SB/seed/$policy_file" ]; then
+      wrong+=("$given: there is no seed at $SB/seed")
+    elif [ ! -d "$SB/seed/.git" ] || [ "$(cd "$top" 2> /dev/null && pwd -P)" != "$(cd "$SB/seed" 2> /dev/null && pwd -P)" ]; then
+      wrong+=("$given: the seed at $SB/seed is no git repository of its own: $top")
+    else
+      whole=1
+      # --no-optional-locks: the question writes nothing into the repository it asks
+      open=$(git --no-optional-locks -C "$SB/seed" status --porcelain --untracked-files=all 2>&1)
+      count=$(git -C "$SB/seed" rev-list --all --count 2>&1)
+      { [ -z "$open" ] && [ "$count" = 1 ]; } \
+        || wrong+=("$given: the seed is not whole: $count commit(s), wanted 1, and git status there says:" "$open")
+      said=$(declared "$SB/seed")
+      [ "$said" = "$(names "$new" "$new_ns" alpha)" ] \
+        || wrong+=("$given: the seed does not declare $new and $new_ns with alpha as its one active definition. It declares:" "$said")
+      # where the seed comes from: the log's one entry and the closing line
+      said=$(grep -- "$DATED" "$SB/seed/$log" 2>&1)
+      [ "$said" = "## $TODAY: this catalogue starts as a seed of $from" ] \
+        || wrong+=("$given: the seed's log does not hold exactly one dated entry, which names $from. Its dated headings:" "${said:-none}")
+      said=$(tail -n 1 "$SB/out")
+      [[ "$said" == "seed-catalogue: wrote $SB/seed, a seed of '$from' at commit ${commit:0:8} as '$new' under '$new_ns': "* ]] \
+        || wrong+=("$given: the closing line does not name $from at commit ${commit:0:8} as the source, and $new and $new_ns as the new names:" "$said")
+    fi
+    said=$(left_in_tmp)
+    [ -z "$said" ] || wrong+=("$given: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$said") path(s), the first of them:" "$(head -n 6 <<< "$said")")
+    root_kept "$given"
+    if [ "$given" = "the first seed" ]; then
+      # a first seed that does not hold is nothing to make a seed of
+      if [ "${#wrong[@]}" -gt 0 ]; then wrong+=("the seed of the seed: the run was not made, for the first seed does not hold"); break; fi
+      continue
+    fi
+    [ "$whole" -eq 1 ] || continue
+    # the seed of the seed, held further. $SB/root is the first seed
+    for file in "$policy_file" "$record" "$tracks" "$index"; do
+      shown=$(grep -c -E -e "$opens" "$SB/seed/$file" 2>&1)
+      [ "$shown" = 1 ] || wrong+=("$given: in $file $shown line(s) open an example, wanted 1: each emptied list shows its example once. The lines:" "$(grep -n -E -e "$opens" "$SB/seed/$file" 2>&1)")
+    done
+    differs=$(diff "$SB/want-policy" "$SB/seed/$policy_file" 2>&1) \
+      || wrong+=("$given: $policy_file is not the file a first seed holds under $new and $new_ns (< wanted, > in the seed of the seed)" "$differs")
+    shown=$(grep -c -x -F -e 'removed: []' "$SB/seed/$policy_file" 2>&1)
+    [ "$shown" = 1 ] || wrong+=("$given: $policy_file holds the line 'removed: []' $shown time(s), wanted once")
+    said=$(grep -n -F -e "$from_ns" "$SB/seed/$policy_file" 2>&1)
+    [ -z "$said" ] || wrong+=("$given: $policy_file still names $from_ns, the first seed's namespace:" "$said")
+    for file in "$tracks" "$index"; do
+      differs=$(diff "$SB/root/$file" "$SB/seed/$file" 2>&1) \
+        || wrong+=("$given: $file is not the first seed's, byte for byte (< in the first seed, > in the seed of the seed)" "$differs")
+    done
+    # the wanted record: the first seed's, its two names given way to the second
+    sed -e "s|$from_ns|$new_ns|g" -e "s|$from|$new|g" "$SB/root/$record" > "$SB/want-record" 2> /dev/null
+    differs=$(diff "$SB/want-record" "$SB/seed/$record" 2>&1) \
+      || wrong+=("$given: $record is not the first seed's with $new and $new_ns in the place of $from and $from_ns (< wanted, > in the seed of the seed)" "$differs")
+    differs=$(diff <(opening "$SB/root/$log" 2>&1) <(opening "$SB/seed/$log" 2>&1)) \
+      || wrong+=("$given: $log: the lines before the first dated entry are not the first seed's, byte for byte (< in the first seed, > in the seed of the seed)" "$differs")
+    # the wanted log: the first seed's, and in its one entry the first seed's
+    # name and commit in the place of the usual root's
+    awk -v dated="$DATED" -v repo_was="$FORMER_REPOSITORY" -v repo_is="$from" -v commit_was="$earlier" -v commit_is="$commit" '
+      $0 ~ dated { entry = 1 }
+      entry { gsub(repo_was, repo_is); gsub(commit_was, commit_is) }
+      { print }
+    ' "$SB/root/$log" > "$SB/want-log" 2> /dev/null
+    differs=$(diff "$SB/want-log" "$SB/seed/$log" 2>&1) \
+      || wrong+=("$given: $log is not the first seed's opening text and then the one entry, which names $from at commit $commit (< wanted, > in the seed of the seed)" "$differs")
+  done
+  rm -rf "$SB/seed" "$SB/aside"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
   elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
   else pass "$name"; fi
