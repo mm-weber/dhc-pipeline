@@ -60,6 +60,20 @@
 # Both names read as the caller wrote them, and root as the command took it
 # where none was given.
 #
+# What a seed does with each record is the list's to say, in the record's
+# word under seed. So when those refusals are passed, and before root's policy
+# file is read, the command runs the lint-seed-treatments.sh beside it once,
+# with root as its one word. Where the lint passes, its line is not shown.
+# Where it does not, whatever its exit code, everything it said goes to
+# standard error, what it printed on its standard output too, and the run is
+# refused (Req 7.40): exit 2, nothing on standard output, and the last line on
+# standard error is this one, folded here:
+#   ::error::seed-catalogue: scripts/lint-seed-treatments.sh does not pass on
+#   '<root>', so what a seed does with each record is not declared: nothing
+#   was written (Req 7.40)
+# A root that holds no records-and-fixtures.yaml is refused this way, one that
+# is not there too.
+#
 # The seed is built in a directory of the script's own, <work>, which a plain
 # mktemp -d makes, under TMPDIR where that is set. Every step below works on
 # <work>/seed, and the last step moves that directory to <new directory>. So
@@ -267,7 +281,7 @@
 # of its own to standard error, and what a step writes there is passed on as
 # it is written.
 #
-# Exit 2 with one of the three lines above is a refusal. Any other exit, an
+# Exit 2 with one of the four lines above is a refusal. Any other exit, an
 # exit 2 of a step too, is the exit of the command that failed: <work> is gone
 # and the closing line is not printed. Nothing was written at <new directory>
 # then, unless it was the move that failed halfway, or the run was killed
@@ -277,19 +291,18 @@
 # the command that finds it, with that command's exit code and nothing
 # written. A DHC_TODAY that is no plain day ends in python3's error, whose
 # last line is the words of days.py, with exit 1, when the words are counted
-# and before anything else is read. A root that is no git repository ends in
-# git's own words, with exit 128, before <work> is made; one that is a
-# directory inside a repository and not its top ends in the refusal of
-# one-image-copy.sh, with exit 2. And where the directory that would hold
-# <new directory> is not there, the move fails in mv's own words, with
-# exit 1, after all the work.
+# and before anything else is read. A root that holds the list and a policy
+# file and is no git repository ends in git's own words, with exit 128, before
+# <work> is made; one that is a directory inside a repository and not its top
+# ends in the refusal of one-image-copy.sh, with exit 2. And where the
+# directory that would hold <new directory> is not there, the move fails in
+# mv's own words, with exit 1, after all the work.
 #
 # Other failures end the same way. A root without a catalogue-policy.yaml, and
 # one whose policy file declares no source repository, end in python3's own
 # error before <work> is made. A list whose leave-out entries name no tracked
-# file ends in git's: git rm is given no file and says so. A list that cannot
-# be read and a file that is to be written anew and is no UTF-8 text end in
-# python3's own error.
+# file ends in git's: git rm is given no file and says so. A file that is to
+# be written anew and is no UTF-8 text ends in python3's own error.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -336,6 +349,15 @@ ROOT="${4:-$(cd "$HERE/.." && pwd)}"
 real_root=$(realpath -m -- "$ROOT")
 if [[ "$(realpath -m -- "$NEW")" == "${real_root%/}"/* ]]; then
   refuse "'$NEW' lies inside '$ROOT', the repository it would be a seed of: nothing was written"
+fi
+
+# What a seed does with each record is the list's to say, and the lint beside
+# this script holds that every record says it. 2>&1: the lint prints a fault
+# of the list on its standard output, and everything it said goes to standard
+# error where it does not pass.
+if ! said=$("$HERE/lint-seed-treatments.sh" "$ROOT" 2>&1); then
+  [ -z "$said" ] || printf '%s\n' "$said" >&2
+  refuse "scripts/lint-seed-treatments.sh does not pass on '$ROOT', so what a seed does with each record is not declared: nothing was written"
 fi
 
 SOURCE=$(python3 - "$ROOT/catalogue-policy.yaml" <<'PY'

@@ -77,7 +77,11 @@
 # given as the fourth word, and the root is only read. Case 18 holds the
 # refusal of a new directory inside the root: judged by where its path leads,
 # through .., a relative path or a link too, it is refused before anything is
-# done, and a sibling whose name begins with the root's is not.
+# done, and a sibling whose name begins with the root's is not. Case 19 holds
+# the refusal of a record without a declared treatment: the command calls
+# lint-seed-treatments.sh beside it on the root before anything is done, and
+# where that does not pass, it hands the lint's lines on to standard error and
+# refuses.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -1069,16 +1073,31 @@ PY
 # beside: a directory of the sandbox's own, $SB/beside, that stands in for the
 # directory the command sits in. Every file beside the real command is linked
 # there, the command itself too, so the command called through it finds the
-# commands it builds on as it does at home. Two are not linked but wrapped.
+# commands it builds on as it does at home. Three are not linked but wrapped.
 # rename-catalogue.sh there calls the real one with what it was given, passes
 # on what that prints and its exit status, and adds its standard output to
 # $SB/rename-said as well. So a case can hold what the command prints against
 # the rename's own lines of that very run. one-image-copy.sh there adds a line
 # to $SB/copy-called and then is the real one. Each of the two files is there
-# only when its command was called, so a case can tell that a run did no work
+# only when its command was called, so a case can tell that a run did no work.
+# lint-seed-treatments.sh there adds a line to $SB/lint-called and then is the
+# real one. The line says whether the copy had been called by then, and behind
+# a tab the words the lint was given. So a case can tell that the lint was
+# called, how often, on which root, and that it came before the copy
 beside() {
-  rm -rf "$SB/beside" "$SB/rename-said" "$SB/copy-called"
-  { mkdir "$SB/beside" && ln -s "$HERE"/* "$SB/beside/" && rm -f "$SB/beside/rename-catalogue.sh" "$SB/beside/one-image-copy.sh"; } || return 1
+  rm -rf "$SB/beside" "$SB/rename-said" "$SB/copy-called" "$SB/lint-called"
+  { mkdir "$SB/beside" && ln -s "$HERE"/* "$SB/beside/" && rm -f "$SB/beside/rename-catalogue.sh" "$SB/beside/one-image-copy.sh" "$SB/beside/lint-seed-treatments.sh"; } || return 1
+  {
+    printf '#!/usr/bin/env bash\nreal=%q\ncalled=%q\ncopied=%q\n' "$HERE/lint-seed-treatments.sh" "$SB/lint-called" "$SB/copy-called"
+    cat <<'EOF'
+# Stands in the place of lint-seed-treatments.sh beside the seed command: it
+# says in the first file above that it was called, before or after the copy,
+# and with which words, and then it is the real one, with the same words
+if [ -e "$copied" ]; then when="after the copy"; else when="before the copy"; fi
+printf '%s\t%s\n' "$when" "$*" >> "$called"
+exec "$real" "$@"
+EOF
+  } > "$SB/beside/lint-seed-treatments.sh" || return 1
   {
     printf '#!/usr/bin/env bash\nreal=%q\ncalled=%q\n' "$HERE/one-image-copy.sh" "$SB/copy-called"
     cat <<'EOF'
@@ -1100,7 +1119,7 @@ set -o pipefail
 "$real" "$@" | tee -a "$said"
 EOF
   } > "$SB/beside/rename-catalogue.sh" || return 1
-  chmod +x "$SB/beside/rename-catalogue.sh" "$SB/beside/one-image-copy.sh"
+  chmod +x "$SB/beside/rename-catalogue.sh" "$SB/beside/one-image-copy.sh" "$SB/beside/lint-seed-treatments.sh"
 }
 # run: the command on the sandbox, with the two new names and the made-up day.
 # The new registry namespace is $NEW_NAMESPACE, or the one given. The new
@@ -1209,6 +1228,15 @@ nothing_done() { # a word for the run
   [ ! -e "$SB/copy-called" ] || wrong+=("$1: one-image-copy.sh was called before the refusal: $(cat "$SB/copy-called")")
   [ ! -e "$SB/rename-said" ] || wrong+=("$1: rename-catalogue.sh was called before the refusal")
   [ ! -e "$SB/verification-ran" ] || wrong+=("$1: the seed's scripts/render-verification.sh ran before the refusal")
+}
+# linted: the run called lint-seed-treatments.sh beside the command once,
+# before the copy, with the root as its one word. Held on a run made by spied.
+# What does not hold is added to wrong, led by the word
+linted() { # a word for the run
+  local said
+  said=$(cat "$SB/lint-called" 2> /dev/null)
+  [ "$said" = "before the copy$TAB$SB/root" ] \
+    || wrong+=("$1: lint-seed-treatments.sh beside the command was not called once, before the copy, with the root as its one word. Its calls, each with when it came and its words:" "${said:-none}")
 }
 # not_run: says in plain words that the script was never there to judge
 not_run() { # case name -> true, the case failed, when the script could not run
@@ -3067,6 +3095,118 @@ else
     fi
   fi
   rm -rf "$SB/root-seed" "$SB/stand"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 19: a record without a declared treatment is refused (Req 7.40). What a seed
+# does with a record of past events is the list's to say, in the record's seed
+# word, and scripts/lint-seed-treatments.sh holds that every record says one
+# of the three. The command does not judge the list itself. Before anything is
+# done it calls the lint beside it with the root, and where the lint does not
+# exit 0 it writes nothing. The lint's own lines are handed on to standard
+# error as the lint printed them, and the line behind them, the last, is whole:
+#   ::error::seed-catalogue: scripts/lint-seed-treatments.sh does not pass on '<root>', so what a seed does with each record is not declared: nothing was written (Req 7.40)
+# <root> reads as the caller wrote it. The lint prints a fault of the list on
+# its standard output, and the command's standard output stays empty on a
+# refusal, so the lines change sides. The case makes four runs on one sandbox,
+# each through the directory of beside, whose wrapped lint notes every call.
+# The first is on the root as fresh wrote it and succeeds. linted holds that
+# the lint was called once, before the copy, with the root as its one word.
+# That the lint's line is not printed on a run that succeeds is held by case
+# 13. The three others are refused, each on a root whose list is faulty in one
+# way. The record notes/old.md says no seed word. The record triage/LOG.md
+# says reset, which is none of the three. And the key leave is written left,
+# so the file holds no list under leave and the lint can judge no record: it
+# exits 2 there, and 1 in the two runs before. sound holds the lint green, so
+# it is run on the root as fresh wrote it. Each faulty list is then written
+# from that root's list by one change and taken into the root's one commit.
+# The read-back for such a root is the real lint, run on it: its exit status
+# and its one line are what the run names, and git status in the root is
+# empty. Each refused run has the frame of before_refusal and refused, did no
+# work by nothing_done, and called the lint as linted says. Standard error is
+# held whole: the lint's lines of the read-back, then the refusal's line. A
+# command that never asks the lint takes a record without a word, or with a
+# word it does not know, for one to keep, writes the seed and says all went
+# well. On a file without a list under leave it ends in python3's own error
+# after the copy was made.
+name="19: a record without a declared treatment: on a root whose list names a record with no seed word, a record whose word is none of the three, or holds no list under leave, the command calls lint-seed-treatments.sh beside it once, before the copy, with the root, hands the lint's own lines on to standard error and refuses: exit 2 before anything is done, standard output empty, the refusal's line the last on standard error, nothing at the place, TMPDIR empty and the root as it was; on the usual root the lint is called the same way and the run succeeds"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+cp "$SB/root/records-and-fixtures.yaml" "$SB/list-as-written" 2> /dev/null || unfit+="the root's list cannot be kept for the faulty ones to be written from$NL"
+# read back: the wrapped lint is the real one, and it notes its call
+said=$("$SB/beside/lint-seed-treatments.sh" "$SB/root" 2>&1); probed=$?
+{ [ "$probed" -eq 0 ] && [ "$(cat "$SB/lint-called" 2> /dev/null)" = "before the copy$TAB$SB/root" ]; } \
+  || unfit+="the lint in the directory that stands in for the command's own does not pass on the root and note its one call: exit=$probed, it said: $said$NL"
+rm -f "$SB/lint-called"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  # the run that succeeds, on the root as fresh wrote it
+  given="the usual root"
+  spied
+  if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1
+  else
+    [ "$rc" -eq 0 ] || wrong+=("$given: exit=$rc, wanted 0. The last line of standard error:" "$(tail -n 1 "$SB/err")")
+    linted "$given"
+  fi
+  refusal="::error::seed-catalogue: scripts/lint-seed-treatments.sh does not pass on '$SB/root', so what a seed does with each record is not declared: nothing was written (Req 7.40)"
+  for given in "a record with no seed word" "a record whose word is none of the three" "no list under leave"; do
+    [ "$missing" -eq 0 ] || break
+    # the one change that makes the list faulty, the exit status of the lint
+    # on such a list, and the lint's one line
+    case "$given" in
+      "a record with no seed word")
+        change='/^  - path: notes\/old\.md$/,/^    seed: /{/^    seed: /d}'
+        lint_exit=1
+        line="::error file=records-and-fixtures.yaml::lint-seed-treatments: notes/old.md: a record of past events with no treatment in a seed: seed is one of keep, start-empty, leave-out (Req 7.37)" ;;
+      "a record whose word is none of the three")
+        change='/^  - path: triage\/LOG\.md$/,/^    seed: /s/^    seed: .*/    seed: reset/'
+        lint_exit=1
+        line="::error file=records-and-fixtures.yaml::lint-seed-treatments: triage/LOG.md: seed 'reset' is none of keep, start-empty, leave-out (Req 7.37)" ;;
+      "no list under leave")
+        change='s/^leave:$/left:/'
+        lint_exit=2
+        line="::error file=records-and-fixtures.yaml::lint-seed-treatments: no list under leave, so no record was judged" ;;
+    esac
+    rm -rf "$SB/seed" "$SB/tmp" "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called" "$SB/lint-called"
+    mkdir "$SB/tmp"
+    # the list written that way, from the one fresh wrote, and taken into the
+    # root's one commit
+    { sed -e "$change" "$SB/list-as-written" > "$SB/root/records-and-fixtures.yaml" \
+      && git -C "$SB/root" -c user.name=sandbox -c user.email=sandbox@example.invalid \
+        -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -a --amend -m "the sandbox"; } > /dev/null 2>&1
+    # read back: the real lint on this root, its exit status and its lines
+    "$HERE/lint-seed-treatments.sh" "$SB/root" > "$SB/lint-said" 2>&1; lint_rc=$?
+    before_refusal "$SB/seed"
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    commits=$(git -C "$SB/root" rev-list --count HEAD 2>&1)
+    if [ "$lint_rc" -ne "$lint_exit" ] || [ "$(cat "$SB/lint-said")" != "$line" ] || [ -n "$state" ] || [ "$commits" != 1 ] \
+      || [ "$(cat "$SB/noted-place")" != nothing ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$given: the root could not be made as the run needs it, the script was not run: the lint exits $lint_rc on it, wanted $lint_exit, with the one line '$line'. It said:" "$(cat "$SB/lint-said")" "commits in the root: $commits, and git status there says: ${state:-nothing}")
+      continue
+    fi
+    spied
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    refused "$given" "$refusal"
+    nothing_done "$given"
+    linted "$given"
+    differs=$({ cat "$SB/lint-said"; printf '%s\n' "$refusal"; } | diff - "$SB/err" 2>&1) \
+      || wrong+=("$given: standard error is not the lint's own lines and then the refusal's line, $(grep -c '^[<>]' <<< "$differs") line(s) differ, the first of them (< wanted, > printed):" "$(grep '^[<>]' <<< "$differs" | head -n 6)")
+  done
+  rm -rf "$SB/seed"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
   elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
   else pass "$name"; fi
