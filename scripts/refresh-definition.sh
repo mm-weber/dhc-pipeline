@@ -18,9 +18,10 @@
 #
 # Req 3.8 (task 11.2): before any field is written, the definition's declared
 # authenticity signal is verified against GitHub's verification statement:
-# signed-tag needs an annotated tag whose tag object GitHub verifies,
-# signed-commit needs the commit the tag points at verified. A signal that
-# fails, or a class that does not fit, refuses by name and writes nothing.
+# signed-tag needs an annotated tag whose tag object GitHub verifies and which
+# names that tag and that commit itself, signed-commit needs the commit the tag
+# points at verified. A signal that fails, or a class that does not fit, refuses
+# by name and writes nothing.
 # What was verified, and when, is written beside the pin
 # ("# authenticity: signed-tag, verified v1.21.2 (GitHub verification:
 # valid), 2026-09-06"): the diff carries the evidence, since a
@@ -61,11 +62,11 @@ if [ -n "${REFRESH_SHA_OVERRIDE:-}" ]; then
   new_sha="$REFRESH_SHA_OVERRIDE"
   tag_obj="${REFRESH_TAG_SHA_OVERRIDE:-}"
 else
-  new_sha=$(git ls-remote "$repo_url" "refs/tags/${new_tag}^{}" | awk '{print $1; exit}')
+  new_sha=$(git ls-remote "$repo_url" "refs/tags/${new_tag}^{}" | listed_sha "refs/tags/${new_tag}^{}")
   if [ -n "$new_sha" ]; then
-    tag_obj=$(git ls-remote "$repo_url" "refs/tags/${new_tag}" | awk '{print $1; exit}')
+    tag_obj=$(git ls-remote "$repo_url" "refs/tags/${new_tag}" | listed_sha "refs/tags/${new_tag}")
   else
-    new_sha=$(git ls-remote "$repo_url" "refs/tags/${new_tag}" | awk '{print $1; exit}')
+    new_sha=$(git ls-remote "$repo_url" "refs/tags/${new_tag}" | listed_sha "refs/tags/${new_tag}")
   fi
 fi
 [ -n "$new_sha" ] || { echo "refresh: could not resolve sha for ${new_tag} at ${repo_url}" >&2; exit 1; }
@@ -78,7 +79,8 @@ class=$(authenticity_class "$f")
 case "$class" in
   signed-tag)
     [ -n "$tag_obj" ] || refuse "authenticity signed-tag declared, but ${new_tag} is a lightweight tag with no tag object to verify"
-    v=$(github_verification tag "$owner_repo" "$tag_obj") || refuse "authenticity signed-tag declared, but GitHub's verification statement for tag ${new_tag} (${tag_obj:0:12}) could not be read: ${v}"
+    v=$(github_verification tag "$owner_repo" "$tag_obj" "$new_tag" "$new_sha") || refuse "authenticity signed-tag declared, but GitHub's verification statement for tag ${new_tag} (${tag_obj:0:12}) could not be read: ${v}"
+    [ "${v%% *}" != other ] || refuse "authenticity signed-tag declared, but tag object ${tag_obj:0:12} is not ${new_tag}'s: ${v#* }"
     [ "${v%% *}" = "true" ] || refuse "authenticity signed-tag declared, but GitHub reports tag ${new_tag} as not verified (${v#* })"
     stamp="signed-tag, verified ${new_tag} (GitHub verification: ${v#* }), ${today}" ;;
   signed-commit)

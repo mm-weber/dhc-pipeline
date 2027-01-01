@@ -637,9 +637,27 @@ origin_message() {
     });' < "$1" 2>/dev/null || true
 }
 
-# github_verification <tag|commit> <owner/repo> <sha> -> "true valid" or
-# "false <reason>" on stdout, exit 0; exit 1 when the statement could not be
-# read, the reason on stdout as read_origin names it, for the caller to record.
+# listed_sha <ref> -> the sha of exactly that ref in a `git ls-remote` listing
+# on stdin, empty when it is not listed. git lists every ref whose name ends in
+# the one asked for, and refs/heads/refs/tags/1.0.0, a branch, comes before
+# refs/tags/1.0.0, the tag.
+listed_sha() { awk -v ref="$1" '$2 == ref { print $1; exit }'; }
+
+# github_read <path> -> read_origin's answer for that path of GitHub's API, with
+# the token and the base that github_verification's comment below names.
+github_read() {
+  local auth=() token="${GITHUB_TOKEN:-${GH_TOKEN:-${RENOVATE_TOKEN:-}}}"
+  [ -n "$token" ] && auth=(-H "Authorization: Bearer ${token}")
+  read_origin "${DHC_GITHUB_API:-https://api.github.com}/$1" -H 'Accept: application/vnd.github+json' "${auth[@]}"
+}
+
+# github_verification <tag|commit> <owner/repo> <sha> [<tag name> <commit>]
+# -> "true valid" or "false <reason>" on stdout, exit 0; exit 1 when the
+# statement could not be read, the reason on stdout as read_origin names it,
+# for the caller to record. A tag object is asked with the name and the commit
+# it has to carry: GitHub verifies its signature whatever ref it hangs under, so
+# an old release's signed tag under a new name is "true valid" too. One that
+# names another tag or commit prints "other <what it names>", exit 0.
 # GitHub's verification statement is the signal: it checks the signature
 # against the keys the signer registered. DHC_GITHUB_API overrides the API
 # base (the tests hand it a file:// tree or a localhost server). The token is
@@ -647,22 +665,25 @@ origin_message() {
 # RENOVATE_TOKEN; until 2026-09-17 GH_TOKEN was not read, so the daily check
 # ran on the anonymous budget of a hosted runner's shared address (Req 3.13).
 github_verification() {
-  local kind="$1" repo="$2" sha="$3" api="${DHC_GITHUB_API:-https://api.github.com}" url body
-  local auth=() token="${GITHUB_TOKEN:-${GH_TOKEN:-${RENOVATE_TOKEN:-}}}"
+  local kind="$1" repo="$2" sha="$3" path body
   case "$kind" in
-    tag) url="$api/repos/$repo/git/tags/$sha" ;;
-    commit) url="$api/repos/$repo/commits/$sha" ;;
+    tag) path="repos/$repo/git/tags/$sha" ;;
+    commit) path="repos/$repo/commits/$sha" ;;
     *) return 2 ;;
   esac
-  [ -n "$token" ] && auth=(-H "Authorization: Bearer ${token}")
-  body=$(read_origin "$url" -H 'Accept: application/vnd.github+json' "${auth[@]}") || { printf '%s\n' "$body"; return 1; }
+  body=$(github_read "$path") || { printf '%s\n' "$body"; return 1; }
   # shellcheck disable=SC2016  # a JavaScript template literal, not shell expansion
   printf '%s' "$body" | node -e '
     let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-      const o = JSON.parse(s);
+      const o = JSON.parse(s), [, kind, tag, commit] = process.argv;
       const v = (o.verification ?? (o.commit && o.commit.verification)) || {};
-      console.log(`${v.verified === true} ${v.reason || "unknown"}`);
-    });'
+      const { type, sha } = o.object || {};
+      if (kind === "tag" && v.verified === true && !(o.tag === tag && sha === commit)) {
+        // Whoever made the tag chose these words; they end up in a log line.
+        const plain = (x, n) => String(x || "none").replace(/[^\w.+\/-]/g, "?").slice(0, n);
+        console.log(`other it names tag ${plain(o.tag, 80)} at ${plain(type, 10)} ${plain(sha, 12)}`);
+      } else console.log(`${v.verified === true} ${v.reason || "unknown"}`);
+    });' "$kind" "${4:-}" "${5:-}"
 }
 
 # --- the cross-origin checksum, shared by three checkpoints (Req 3.8 to 3.10) --

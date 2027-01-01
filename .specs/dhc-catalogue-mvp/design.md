@@ -157,7 +157,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      from-source definition: the version rises in its patch part alone; the file equals, byte for byte, what `main`'s own
      `scripts/refresh-definition.sh` writes from the base's file; `main`'s
      `scripts/check-authenticity.sh` over the pull request's files records the signal as
-     verified. An added, deleted or renamed file, a changed mode, a second commit, a commit
+     verified; and GitHub's comparison says that the new commit builds on the present one,
+     since a signed commit names no version (one that does not is no patch, and a maintainer
+     decides). An added, deleted or renamed file, a changed mode, a second commit, a commit
      of another author and a change that cannot be read whole are never admitted. Three
      outcomes: an approving review on the head commit; no approval, an earlier one
      withdrawn, file and line named, the job green and the pull request left to a
@@ -1287,7 +1289,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      (grafana); `none` and a missing marker fail lint. The refresh scripts verify the
      declared signal before writing any field: GitHub's verification statement for a
      resolved tag or commit (measured verified for cert-manager v1.21.1 and valkey
-     9.1.1), per-architecture agreement of the versions-API sha256 with the
+     9.1.1), and a signed tag object has to name that tag and that commit itself, per-architecture agreement of the versions-API sha256 with the
      `dl.grafana.com` sidecar for the repackage archetype (measured equal in all 20
      cases, five versions by four architectures). `verify-arch-pins.sh` re-verifies at
      PR time with the API statement included, closing the hand-feed seam; the rescan's
