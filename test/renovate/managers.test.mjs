@@ -2109,9 +2109,11 @@ const resolveUpdate = (dep) =>
   }
   const job = flow.jobs?.approve ?? { steps: [] };
   const start = flow.on?.pull_request_target;
-  check("approve: starts when a pull request against main opens, reopens or gains commits (Req 3.18)",
-    JSON.stringify(Object.keys(flow.on ?? {})) === '["pull_request_target"]' && JSON.stringify(start?.branches) === '["main"]' &&
-      JSON.stringify([...(start?.types ?? [])].sort()) === '["opened","reopened","synchronize"]', JSON.stringify(flow.on));
+  // "edited" is also GitHub's word for a changed base. With a filter on the base,
+  // commits pushed while the base is another branch would leave an approval standing.
+  check("approve: starts when a pull request opens, reopens, gains commits or changes its base, whatever the base is (Req 3.18, 3.19)",
+    JSON.stringify(Object.keys(flow.on ?? {})) === '["pull_request_target"]' && JSON.stringify(Object.keys(start ?? {})) === '["types"]' &&
+      JSON.stringify([...(start?.types ?? [])].sort()) === '["edited","opened","reopened","synchronize"]', JSON.stringify(flow.on));
   check("approve: one run for one pull request, the newer commit ends the older run",
     flow.concurrency?.group === "renovate-approve-$" + "{{ github.event.pull_request.number }}" && flow.concurrency?.["cancel-in-progress"] === true, JSON.stringify(flow.concurrency));
   check("approve: GitHub's own token reads and writes nothing", JSON.stringify(flow.permissions) === '{"contents":"read","statuses":"read"}' && job.permissions === undefined, JSON.stringify(flow.permissions));

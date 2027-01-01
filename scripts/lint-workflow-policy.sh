@@ -720,9 +720,12 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                 if spec.get("if") != condition:
                     err(wf, f"job '{job}' does not run under the condition {condition}, the login catalogue-policy.yaml declares at renovate.login", "Req 3.18")
                 for step in spec.get("steps") or []:
-                    if str(step.get("uses")).startswith("actions/checkout@") and {"ref", "repository"} & set(step.get("with") or {}):
+                    # GitHub reads an action's name and its inputs in any case.
+                    inputs = {str(name).lower() for name in step.get("with") or {}}
+                    if str(step.get("uses")).lower().startswith("actions/checkout@") and {"ref", "repository"} & inputs:
                         err(wf, f"job '{job}' has a checkout with a ref or a repository of its own; it takes main and nothing else", "Req 3.18")
-                    if re.search(r"\bgit\b.*\b(fetch|pull|clone|checkout|switch)\b|\bgh pr checkout\b", str(step.get("run"))):
+                    command = str(step.get("run")).replace("\\\n", " ")
+                    if re.search(r"\bgit\b.*\b(fetch|pull|clone|checkout|switch)\b|\bgh\s+pr\s+(checkout|diff)\b", command):
                         err(wf, f"job '{job}' fetches in a step; the pull request is data for scripts/judge-renovate.sh alone", "Req 3.18")
 
     # Environments (task 32.2, Req 7.10 as amended): an environment is

@@ -208,6 +208,9 @@ image under `chart/`, and a patch of a definition compiled from source.
 `renovate-approve.yml` runs `main`'s scripts on the change as data, and the review
 comes from a second App that can neither push nor merge (Req 3.18, 3.19). A
 patch is merged by the maintainer until two were approved that way (Req 3.5).
+That wait and the three days a release ages hold against what Renovate does by
+itself, not against someone who holds its one-hour token: that token can set the
+age status and merge what is approved.
 What the approval does not show: that a signed commit was meant as a release. For
 valkey, GitHub itself signs the commits, which proves write access to that
 repository and not who released. `CODEOWNERS` names the maintainer per lane.

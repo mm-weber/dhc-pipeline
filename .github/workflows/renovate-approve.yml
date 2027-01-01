@@ -16,13 +16,17 @@ name: renovate-approve
 # environment renovate-approve, which serves main alone (docs/user-manual.md,
 # operator setup): APPROVE_APP_CLIENT_ID, APPROVE_APP_PRIVATE_KEY.
 #
+# GitHub blocks this trigger in a public repository since 2026-12-02 unless an
+# Actions policy of the repository allows it for this file (operator setup).
+#
 # To switch it off: Actions, renovate-approve, "Disable workflow". An approval
 # already given stands until the change moves or a person dismisses it.
 
 on:
+  # "edited" covers a changed base, and no filter names one: commits pushed while
+  # the base is another branch would otherwise leave an approval standing.
   pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize]
+    types: [opened, reopened, synchronize, edited]
 
 permissions:
   contents: read

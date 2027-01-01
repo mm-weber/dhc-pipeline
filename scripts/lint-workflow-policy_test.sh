@@ -3070,7 +3070,14 @@ for key in 'ref: refs/pull/1/head' 'repository: someone/fork'; do
   sed -i "s|^          fetch-depth: 0\$|          $key|" "$AP"
   approval_fault "a checkout with '$key' fails" renovate-approve.yml "checkout"
 done
-for line in 'git fetch origin refs/pull/1/head' 'gh pr checkout 1'; do
+# GitHub reads an action's name and its inputs without regard to case.
+approval; AP="$SB/.github/workflows/renovate-approve.yml"
+sed -i 's|uses: actions/checkout@|uses: Actions/Checkout@|; s|^          fetch-depth: 0$|          Ref: refs/pull/1/head|' "$AP"
+approval_fault "a checkout written 'Actions/Checkout' with 'Ref:' fails" renovate-approve.yml "checkout"
+approval; AP="$SB/.github/workflows/renovate-approve.yml"
+sed -i 's|^      - run: .*|      - run: \|\n          git -C x \\\n            fetch origin refs/pull/1/head|' "$AP"
+approval_fault "a fetch written over two lines fails" renovate-approve.yml "scripts/judge-renovate.sh"
+for line in 'git fetch origin refs/pull/1/head' 'gh pr checkout 1' 'gh pr diff 1'; do
   approval; AP="$SB/.github/workflows/renovate-approve.yml"
   sed -i "s|^      - run: .*|      - run: $line|" "$AP"
   approval_fault "a step that runs '$line' fails" renovate-approve.yml "scripts/judge-renovate.sh"

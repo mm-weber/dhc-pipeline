@@ -1087,7 +1087,8 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   digest-only bumps of catalogue image pins under `chart/`, after asking each
   new value's origin (Req 3.18, 3.19); every other one waits for the
   maintainer's review. It is the one workflow started by `pull_request_target`
-  and never checks out or runs a file of the pull request.
+  and never checks out or runs a file of the pull request; GitHub runs it
+  solely while the repository's Actions policy allows that trigger for it.
   Check: `scripts/lint-workflow-policy.sh`; Check: `scripts/judge-renovate_test.sh`.
 - Digest-only bumps of catalogue image pins under `chart/` automerge on green
   required checks, and so do patch bumps of a from-source upstream once the
