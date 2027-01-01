@@ -61,7 +61,11 @@
 # rename printed them and then one closing line, which names the new directory
 # as the caller wrote it, the source and its commit, the two new names, and
 # counts the definitions, the records by their treatment, the files left out
-# and the links written anew.
+# and the links written anew. Case 14 holds the first refusal: a new directory
+# that is already there, be it a directory, a file or a link, is refused
+# before anything is done, with exit 2, one line that names it, and what was
+# there left as it was. The frame every refusal has is held by two helpers,
+# before_refusal and refused, which the later refusals use too.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -1018,14 +1022,26 @@ PY
 # beside: a directory of the sandbox's own, $SB/beside, that stands in for the
 # directory the command sits in. Every file beside the real command is linked
 # there, the command itself too, so the command called through it finds the
-# commands it builds on as it does at home. One is not linked but wrapped:
+# commands it builds on as it does at home. Two are not linked but wrapped.
 # rename-catalogue.sh there calls the real one with what it was given, passes
 # on what that prints and its exit status, and adds its standard output to
 # $SB/rename-said as well. So a case can hold what the command prints against
-# the rename's own lines of that very run
+# the rename's own lines of that very run. one-image-copy.sh there adds a line
+# to $SB/copy-called and then is the real one. Each of the two files is there
+# only when its command was called, so a case can tell that a run did no work
 beside() {
-  rm -rf "$SB/beside" "$SB/rename-said"
-  { mkdir "$SB/beside" && ln -s "$HERE"/* "$SB/beside/" && rm -f "$SB/beside/rename-catalogue.sh"; } || return 1
+  rm -rf "$SB/beside" "$SB/rename-said" "$SB/copy-called"
+  { mkdir "$SB/beside" && ln -s "$HERE"/* "$SB/beside/" && rm -f "$SB/beside/rename-catalogue.sh" "$SB/beside/one-image-copy.sh"; } || return 1
+  {
+    printf '#!/usr/bin/env bash\nreal=%q\ncalled=%q\n' "$HERE/one-image-copy.sh" "$SB/copy-called"
+    cat <<'EOF'
+# Stands in the place of one-image-copy.sh beside the seed command: it says
+# in the file above that it was called, and then it is the real one, with the
+# same arguments
+echo "one-image-copy.sh $*" >> "$called"
+exec "$real" "$@"
+EOF
+  } > "$SB/beside/one-image-copy.sh" || return 1
   {
     printf '#!/usr/bin/env bash\nreal=%q\nsaid=%q\n' "$HERE/rename-catalogue.sh" "$SB/rename-said"
     cat <<'EOF'
@@ -1037,7 +1053,7 @@ set -o pipefail
 "$real" "$@" | tee -a "$said"
 EOF
   } > "$SB/beside/rename-catalogue.sh" || return 1
-  chmod +x "$SB/beside/rename-catalogue.sh"
+  chmod +x "$SB/beside/rename-catalogue.sh" "$SB/beside/one-image-copy.sh"
 }
 # run: the command on the sandbox, with the two new names and the made-up day.
 # The new registry namespace is $NEW_NAMESPACE, or the one given. The new
@@ -1051,6 +1067,77 @@ run() { # the new registry namespace, when it is another one; the new directory 
     TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "$SEED" "${2:-$SB/seed}" "$NEW_REPOSITORY" "${1:-$NEW_NAMESPACE}" "$SB/root"
   ) > "$SB/out" 2> "$SB/err"; rc=$?
   seen=$(cat "$SB/out" "$SB/err")
+}
+# spied: run, with the command called through the directory beside wrote. The
+# words are run's. SEED names the real command again right after
+spied() { # as run
+  local real=$SEED
+  SEED="$SB/beside/seed-catalogue.sh"
+  run "$@"
+  SEED=$real
+}
+# there: what stands at a path, said so that two sayings are the same only
+# when the thing is of the same kind and holds the same bytes. A file is said
+# by its checksum. A directory is said by every path under it, .git too, a
+# file with its checksum and anything else with its kind in one letter. A
+# link is said by the text it holds, and below that by what it leads to, or
+# that it leads nowhere. A path with nothing at it is said so
+there() { # the path
+  if [ -L "$1" ]; then
+    echo "a link that holds the text $(readlink "$1")"
+    if [ -e "$1" ]; then there "$(realpath "$1")" | sed 's/^/  /'; else echo "  which leads nowhere"; fi
+  elif [ -d "$1" ]; then
+    echo "a directory, and under it:"
+    (cd "$1" && find . -mindepth 1 \( -type f -exec sha256sum {} + \) -o -printf '%y  %p\n' | LC_ALL=C sort -k 2) 2>&1
+  elif [ -f "$1" ]; then echo "a file with the checksum $(sha256sum < "$1" 2>&1)"
+  elif [ -e "$1" ]; then echo "neither a file, a directory nor a link"
+  else echo "nothing"; fi
+}
+# before_refusal and refused: the frame every refusal has, held around one
+# run. A case calls before_refusal with the place of the new directory right
+# before the run, then makes the run, then calls refused with a word for the
+# run and the refusal's line, whole:
+#   before_refusal "$SB/seed"; run; refused "the word" "::error::seed-catalogue: ... (Req 7.40)"
+# before_refusal notes the root's commit, the checksums of its files, and what
+# stands at the place. refused holds the run just made against the frame:
+# exit 2, standard output empty, the last line of standard error is the line
+# given, the place holds what it held, be that something or nothing, the
+# directory the run had as TMPDIR is empty, and the root is as it was in its
+# commit, its git status and its files. What does not hold is added to wrong,
+# each line led by the word
+before_refusal() { # the place of the new directory
+  place=$1
+  noted=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+  sums "$SB/root" > "$SB/noted-root"
+  there "$place" > "$SB/noted-place"
+}
+refused() { # a word for the run; the refusal's line, whole
+  local said
+  [ "$rc" -eq 2 ] || wrong+=("$1: exit=$rc, wanted 2, a refusal")
+  [ ! -s "$SB/out" ] || wrong+=("$1: standard output is not empty, $(wc -l < "$SB/out") line(s), the first of them:" "$(head -n 2 "$SB/out")")
+  said=$(tail -n 1 "$SB/err")
+  [ "$said" = "$2" ] || wrong+=("$1: the last line of standard error is not the refusal's line (wanted, then printed):" "$2" "$said")
+  said=$(there "$place" | diff "$SB/noted-place" - 2>&1) \
+    || wrong+=("$1: what stood at the place of the new directory is not as it was, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< before, > after):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
+  said=$(left_in_tmp)
+  [ -z "$said" ] || wrong+=("$1: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$said") path(s), the first of them:" "$(head -n 6 <<< "$said")")
+  said=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+  [ "$said" = "$noted" ] || wrong+=("$1: the root's commit is $said afterwards, it was $noted")
+  # --no-optional-locks: the question writes nothing into the repository it asks
+  said=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+  [ -z "$said" ] || wrong+=("$1: git status in the root is not empty afterwards:" "$said")
+  said=$(sums "$SB/root" | diff "$SB/noted-root" - 2>&1) \
+    || wrong+=("$1: the root's files are not as they were, by checksum and path (< before, > after)" "$said")
+}
+# nothing_done: a refusal that comes before anything is written did no work.
+# Held on a run made by spied, on a root with the usual stand-in: the copy was
+# not made, the rename was not called, and the seed's
+# scripts/render-verification.sh added no line. What does not hold is added to
+# wrong, led by the word
+nothing_done() { # a word for the run
+  [ ! -e "$SB/copy-called" ] || wrong+=("$1: one-image-copy.sh was called before the refusal: $(cat "$SB/copy-called")")
+  [ ! -e "$SB/rename-said" ] || wrong+=("$1: rename-catalogue.sh was called before the refusal")
+  [ ! -e "$SB/verification-ran" ] || wrong+=("$1: the seed's scripts/render-verification.sh ran before the refusal")
 }
 # not_run: says in plain words that the script was never there to judge
 not_run() { # case name -> true, the case failed, when the script could not run
@@ -2358,11 +2445,8 @@ if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unf
     "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
 else
   # the command is called through $SB/beside, from $SB, with the new directory
-  # as the one word. SEED names the real command again right after
-  real=$SEED
-  SEED="$SB/beside/seed-catalogue.sh"
-  run "$NEW_NAMESPACE" "$written"
-  SEED=$real
+  # as the one word
+  spied "$NEW_NAMESPACE" "$written"
   if not_run "$name"; then :
   elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
   elif [ ! -f "$SB/seed/catalogue-policy.yaml" ]; then
@@ -2386,6 +2470,90 @@ else
     [ -z "$named" ] || wrong+=("a line names a path under the run's TMPDIR, which holds nothing by then:" "$named")
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
+fi
+
+# 14: a new directory that is already there is refused (Req 7.40). A seed is
+# written to a new directory only. Where the name the caller gives is taken,
+# by a directory, by a file or by a link, the command writes nothing and says
+# so in one line, the last on standard error, whole:
+#   ::error::seed-catalogue: '<new directory>' is already there, and a seed is written to a new directory only: nothing was written (Req 7.40)
+# <new directory> reads as the caller wrote it, a closing slash taken off. The
+# run has the frame of every refusal, which before_refusal and refused hold:
+# exit 2, nothing on standard output, what stood at the place still there, of
+# the same kind and with the same bytes, nothing under TMPDIR, and the root as
+# it was. And it comes before anything is done: the copy is not made, the
+# rename is not called and the seed's scripts/render-verification.sh adds no
+# line, which nothing_done holds on a run made through the directory of
+# beside. The case makes six runs on one sandbox. A refusal leaves the root as
+# it was, and that is held after each run, so the next one starts from the
+# same root. The place is made new before each: a directory that holds one
+# file; an empty directory; a file; a link to a directory elsewhere, where the
+# link itself stays and the directory it leads to gets no new entry; a link
+# that leads nowhere, where nothing appears at the path it names; and a
+# directory again, named as a caller standing in the sandbox writes it, with a
+# closing slash, seed/, where the line names it as seed. A command that does
+# not look first moves the seed into a directory that is there, through a
+# link too, and fails late on a file, with the whole seed built by then.
+name="14: a new directory that is already there: be it a directory with a file in it, an empty directory, a file, a link to a directory elsewhere, a link that leads nowhere, or a directory named with a closing slash, the command exits 2 before anything is done, standard output is empty, the last line of standard error names it as the caller wrote it, without the slash, what was there is there still, of the same kind and byte for byte, TMPDIR is empty and the root is as it was"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  for taken in "a directory that holds one file" "an empty directory" "a file" "a link to a directory elsewhere" "a link that leads nowhere" "a directory, named with a closing slash"; do
+    # the place made new: what takes the name, the first line there says of
+    # it, and the name as the caller writes it where that is not the whole path
+    rm -rf "$SB/seed" "$SB/elsewhere" "$SB/nowhere" "$SB/tmp" "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called"
+    mkdir "$SB/tmp"
+    given=""
+    case "$taken" in
+      "a directory that holds one file")
+        mkdir "$SB/seed" && echo "a file that was there" > "$SB/seed/kept.txt"
+        first="a directory, and under it:" ;;
+      "an empty directory")
+        mkdir "$SB/seed"
+        first="a directory, and under it:" ;;
+      "a file")
+        echo "a file that was there" > "$SB/seed"
+        first="a file with the checksum "* ;;
+      "a link to a directory elsewhere")
+        mkdir "$SB/elsewhere" && echo "a file that was there" > "$SB/elsewhere/kept.txt" && ln -s "$SB/elsewhere" "$SB/seed"
+        first="a link that holds the text $SB/elsewhere" ;;
+      "a link that leads nowhere")
+        ln -s "$SB/nowhere" "$SB/seed"
+        first="a link that holds the text $SB/nowhere" ;;
+      "a directory, named with a closing slash")
+        mkdir "$SB/seed" && echo "a file that was there" > "$SB/seed/kept.txt"
+        first="a directory, and under it:"
+        given=seed/ ;;
+    esac
+    before_refusal "$SB/seed"
+    # shellcheck disable=SC2053  # the right side is a pattern where it ends in a star
+    if [[ "$(head -n 1 "$SB/noted-place")" != $first ]] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$taken: the place could not be made as the run needs it, the script was not run:" "$(cat "$SB/noted-place")")
+      continue
+    fi
+    if [ -n "$given" ]; then spied "$NEW_NAMESPACE" "$given"; else spied; fi
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    written=${given:-$SB/seed}
+    refused "$taken" "::error::seed-catalogue: '${written%/}' is already there, and a seed is written to a new directory only: nothing was written (Req 7.40)"
+    nothing_done "$taken"
+  done
+  rm -rf "$SB/seed" "$SB/elsewhere" "$SB/nowhere"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
 fi
 
 echo

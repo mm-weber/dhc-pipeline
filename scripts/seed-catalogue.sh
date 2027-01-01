@@ -19,6 +19,16 @@
 # https://github.com/ before it. The source commit is root's HEAD, all 40 hex
 # digits, as git rev-parse gives it.
 #
+# A <new directory> that is already there is refused (Req 7.40), when the day
+# is read and before anything else is done. The name is taken as the caller
+# wrote it, a closing slash taken off. Where a directory, a file or a link
+# stands there, a link that leads nowhere too, the run ends with exit 2 and
+# nothing on standard output, and the last line on standard error is this
+# one, folded here:
+#   ::error::seed-catalogue: '<new directory>' is already there, and a seed
+#   is written to a new directory only: nothing was written (Req 7.40)
+# What stands there stays as it is.
+#
 # The seed is built in a directory of the script's own, <work>, which a plain
 # mktemp -d makes, under TMPDIR where that is set. Every step below works on
 # <work>/seed, and the last step moves that directory to <new directory>. So
@@ -191,9 +201,9 @@
 # though commit.gpgsign is true, and no hook of core.hooksPath runs.
 #
 # The move comes last, with mv, when that commit is made: nothing is written
-# in <new directory> after it stands. A <new directory> that is there already
-# is not refused: where it is a directory, mv puts the seed inside it, under
-# the name seed.
+# in <new directory> after it stands. Where the move fails, what it left at
+# <new directory> is removed, and the run ends with mv's exit code: nothing
+# stood there when the run began, so it is the run's own.
 #
 # Exit 0: the seed is written at <new directory>, a git repository with that
 # one commit and nothing uncommitted. Standard output then holds the lines of
@@ -217,18 +227,20 @@
 #
 # What one-image-copy.sh and the seed's render-verification.sh say on standard
 # output is held back. Where one of the two fails, what it had said there is
-# printed after all. The command writes nothing of its own to standard error,
-# and what a step writes there is passed on as it is written.
+# printed after all. But for the line of a refusal, the command writes nothing
+# of its own to standard error, and what a step writes there is passed on as
+# it is written.
 #
-# Any other exit is the exit of the command that failed: <work> is gone, and
-# nothing was written at <new directory>. The closing line is not printed.
-# Only a move that fails halfway can leave a part of the seed there, such as
-# one onto another filesystem that is full. A list whose leave-out entries
-# name no tracked file ends that way too: git rm is given no file and says so.
-# A list that cannot be read and a file that is to be written anew and is no
-# UTF-8 text end in python3's own error. A DHC_TODAY that is no plain day and
-# a policy file that declares no source repository end in python3's own error
-# as well, before <work> is made.
+# Exit 2 with the line above is the refusal. Any other exit, an exit 2 of a
+# step too, is the exit of the command that failed: <work> is gone, and
+# nothing is left at <new directory>. The closing line is not printed. Only a
+# run that is killed while mv copies the seed onto another filesystem can
+# leave a part of it there. A list whose leave-out entries name no tracked
+# file ends that way too: git rm is given no file and says so. A list that
+# cannot be read and a file that is to be written anew and is no UTF-8 text
+# end in python3's own error. A DHC_TODAY that is no plain day ends in
+# python3's own error before anything else is done, and a policy file that
+# declares no source repository in the same, before <work> is made.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -242,6 +254,21 @@ import days
 print(days.today(os.environ))
 PY
 )
+
+# refuse: a refusal. What is wrong goes to standard error as one line, and the
+# run ends with 2 before anything is written.
+refuse() {
+  echo "::error::seed-catalogue: $1 (Req 7.40)" >&2
+  exit 2
+}
+
+# The new directory as the caller wrote it, a closing slash taken off.
+NEW="${1%/}"
+# -L: a link that leads nowhere stands there too
+if [ -e "$NEW" ] || [ -L "$NEW" ]; then
+  refuse "'$NEW' is already there, and a seed is written to a new directory only: nothing was written"
+fi
+
 SOURCE=$(python3 - "$4/catalogue-policy.yaml" <<'PY'
 import sys, yaml
 with open(sys.argv[1], "rb") as f:
@@ -623,9 +650,10 @@ git -C "$SEED" add -A -f
 git -C "$SEED" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
   -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "a seed of $SOURCE at commit $COMMIT"
 
-# The move comes last: nothing is written in the new directory after it stands
-mv -- "$SEED" "$1"
+# The move comes last: nothing is written in the new directory after it
+# stands. Nothing stood there when the run began, so what a move that fails
+# left there is the run's own and is removed.
+mv -- "$SEED" "$NEW" || { status=$?; rm -rf -- "$NEW"; exit "$status"; }
 
-# The closing line, the last on standard output. The new directory reads as
-# the caller wrote it, a closing slash taken off.
-echo "seed-catalogue: wrote ${1%/}, a seed of '$SOURCE' at commit ${COMMIT:0:8} as '$2' under '$3': $(cat "$WORK/told"); README.md and SECURITY.md are still the source's own (Req 7.38)"
+# The closing line, the last on standard output.
+echo "seed-catalogue: wrote $NEW, a seed of '$SOURCE' at commit ${COMMIT:0:8} as '$2' under '$3': $(cat "$WORK/told"); README.md and SECURITY.md are still the source's own (Req 7.38)"
