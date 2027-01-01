@@ -603,6 +603,22 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      put there in the meantime), and refusal lines of the command's own for a day
      that is none, a missing parent directory and a root that is no git
      repository, which end in the words of the tool that found them.
+
+     The tools that decide a verdict follow with task group 37 (7.43 to 7.46, and 7.5
+     amended, specified 2027-01-01). Python, jq and yq come with GitHub's machine, and
+     the release job takes PyYAML from it too, past the pin this repository has. One
+     script, `scripts/setup-tools.sh`, installs the pinned ones right after the
+     checkout of each of the 14 jobs that run this repository's scripts on an amd64
+     machine, and validation fails a job without that step. jq and yq are pinned as the
+     other tools are. Python comes through uv, one pinned program that holds the
+     checksum of each Python it fetches. Each job names its Ubuntu version, and a
+     release and a rescan say which machine image they ran on, which names every
+     program that stays unpinned. Drafted; the owner's calls are the three open
+     questions of the track's spec. Not taken: `actions/setup-python` (it checks no
+     checksum and takes none); an Alpine or other image of our own for the jobs (the
+     Docker service, the kernel and the runner program stay unpinned under it, and it
+     would be one more image to build, scan, sign and update); and pinning Docker, git,
+     curl and the rest (GitHub patches them about weekly, and a stale pin is worse).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -3406,6 +3422,8 @@ ports:
 | The seed command is given a directory that exists, or finds a record without a declared treatment (from task 35.3) | the command refuses before it writes anything, naming the cause; the root it reads is unchanged | 7.40 |
 | A check or a suite of validation fails on the seed of a pull request's tree (from task 35.5) | the seed's job fails naming the seed and each failing check or suite; the tree itself is unchanged | 7.42, 7.41 |
 | The policy file declares the catalogue closed and the README or the security policy lacks the date, the successor's address or the statement that nothing follows (from task 35.6) | validate.yml fails naming the document | 9.23 |
+| A job that runs this repository's scripts does not install the pinned tools right after its checkout (from task 37.2) | validate.yml fails naming the workflow and the job | 7.44 |
+| A job's runner label names no operating system version, such as `ubuntu-latest` (from task 37.5) | validate.yml fails naming the workflow and the job | 7.46 |
 
 ## Testing Strategy
 
