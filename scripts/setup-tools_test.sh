@@ -65,12 +65,33 @@ print(path)
 EOF
 }
 
+write_pin() { # root, package file: pins PyYAML $VERSION to the file's sha256
+  mkdir -p "$1/.github"
+  printf 'pyyaml==%s \\\n    --hash=sha256:%s\n' \
+    "$VERSION" "$(sha256sum "$2" | cut -d' ' -f1)" > "$1/.github/requirements-ci.txt"
+}
+
+check_refused() { # name, text the output must hold...: judges the last run_setup
+  local name="$1" why="" text got
+  shift
+  if [ "$RC" -ne 1 ]; then why="exit $RC, expected 1"; fi
+  for text in "$@"; do
+    grep -qF -- "$text" <<<"$OUT" || why="$why${why:+; }the output lacks '$text'"
+  done
+  if [ -z "$why" ]; then pass "$name is a failure, for that reason"
+  else fail "$name is a failure, for that reason" "$why" "$OUT"; fi
+
+  got=$(cat "$SB/github-path")
+  if [ -z "$got" ]; then pass "GITHUB_PATH stays empty after $name"
+  else fail "GITHUB_PATH stays empty after $name" "it holds '$got'"; fi
+}
+
 # --- the sandbox every case shares ------------------------------------------
 
-mkdir -p "$SB/root/.github" "$SB/wheels"
+mkdir "$SB/wheels"
 WHEEL=$(make_wheel "$SB/wheels" "$VERSION")
-printf 'pyyaml==%s \\\n    --hash=sha256:%s\n' \
-  "$VERSION" "$(sha256sum "$WHEEL" | cut -d' ' -f1)" > "$SB/root/.github/requirements-ci.txt"
+ROOT="$SB/root"
+write_pin "$ROOT" "$WHEEL"
 TOOLS="$SB/runner-temp/tools-python"
 
 run_setup() { # [VAR=value...]: runs the script as a fresh job, sets OUT and RC
@@ -78,7 +99,7 @@ run_setup() { # [VAR=value...]: runs the script as a fresh job, sets OUT and RC
   mkdir "$SB/runner-temp"
   : > "$SB/github-path"
   OUT=$(env "RUNNER_TEMP=$SB/runner-temp" "GITHUB_PATH=$SB/github-path" \
-    PIP_NO_INDEX=1 "PIP_FIND_LINKS=$SB/wheels" "$@" "$SETUP" "$SB/root" 2>&1); RC=$?
+    PIP_NO_INDEX=1 "PIP_FIND_LINKS=$SB/wheels" "$@" "$SETUP" "$ROOT" 2>&1); RC=$?
 }
 
 # --- 1: the success path ----------------------------------------------------
@@ -132,6 +153,86 @@ fi
 got=$(cat "$SB/github-path")
 if [ -z "$got" ]; then pass "GITHUB_PATH stays empty when the PyYAML is not the pinned one"
 else fail "GITHUB_PATH stays empty when the PyYAML is not the pinned one" "it holds '$got'"; fi
+
+# --- 3: a package that is not the recorded one ------------------------------
+
+# The same wheel with a comment in the zip: it installs, but its sha256 differs.
+mkdir "$SB/tampered"
+python3 - "$(make_wheel "$SB/tampered" "$VERSION")" <<'EOF'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "a") as wheel:
+    wheel.comment = b"tampered"
+EOF
+run_setup "PIP_FIND_LINKS=$SB/tampered"
+check_refused "a wheel whose sha256 is not the recorded one" "DO NOT MATCH THE HASHES"
+
+# pip checks a recorded sha256 on its own; only --require-hashes refuses a
+# package that has none.
+mkdir -p "$SB/root-no-hash/.github"
+echo "pyyaml==$VERSION" > "$SB/root-no-hash/.github/requirements-ci.txt"
+ROOT="$SB/root-no-hash" run_setup
+check_refused "a package with no recorded sha256" "Hashes are required"
+
+# --- 4: a package that exists only as source --------------------------------
+
+# The source package would build and install offline: its build step hands over
+# the finished wheel it carries. So only the ban on source packages stops it.
+mkdir "$SB/source"
+SDIST="$SB/source/pyyaml-$VERSION.tar.gz"
+python3 - "$SDIST" "$WHEEL" <<'EOF'
+import io, os, sys, tarfile
+sdist, wheel = sys.argv[1:]
+name = os.path.basename(wheel)
+version = name.split("-")[1]
+files = {
+    "PKG-INFO": f"Metadata-Version: 2.1\nName: PyYAML\nVersion: {version}\n".encode(),
+    "pyproject.toml": b'[build-system]\nrequires = []\n'
+                      b'build-backend = "backend"\nbackend-path = ["."]\n',
+    "backend.py": f"""import shutil
+def build_wheel(directory, config_settings=None, metadata_directory=None):
+    shutil.copy({name!r}, directory)
+    return {name!r}
+""".encode(),
+    name: open(wheel, "rb").read(),
+}
+with tarfile.open(sdist, "w:gz") as tar:
+    for path, data in files.items():
+        entry = tarfile.TarInfo(f"pyyaml-{version}/{path}")
+        entry.size = len(data)
+        tar.addfile(entry, io.BytesIO(data))
+EOF
+write_pin "$SB/root-source" "$SDIST"
+# PIP_VERBOSE=2: pip then says why it passes over the source package.
+ROOT="$SB/root-source" run_setup "PIP_FIND_LINKS=$SB/source" PIP_VERBOSE=2
+check_refused "a package available only as source" \
+  "No sources permitted for pyyaml" "No matching distribution found for pyyaml==$VERSION"
+
+# --- 5: another PyYAML with the pinned version number -----------------------
+
+# Unpacked from a wheel, so it has the dist-info that makes pip call the pin
+# satisfied. Only the file's place tells the two apart.
+python3 -m zipfile -e "$WHEEL" "$SB/same-version"
+run_setup "PYTHONPATH=$SB/same-version"
+check_refused "a PyYAML from elsewhere with the pinned version number" \
+  "::error::setup-tools: python imports PyYAML $VERSION from $SB/same-version/yaml/__init__.py"
+
+# --- 6: an environment left over from an earlier run ------------------------
+
+# A RUNNER_TEMP of its own, because run_setup empties the usual one.
+mkdir "$SB/reused"
+LEFTOVER="$SB/reused/tools-python/bin/python3"
+run_setup "RUNNER_TEMP=$SB/reused"
+touch "$("$LEFTOVER" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/leftover_marker.py"
+if "$LEFTOVER" -c 'import leftover_marker'; then planted=yes; else planted=no; fi
+run_setup "RUNNER_TEMP=$SB/reused"
+
+got=$("$LEFTOVER" -c 'import importlib.util as u; print(u.find_spec("leftover_marker"))' 2>&1)
+if [ "$planted" = yes ] && [ "$RC" -eq 0 ] && [ "$got" = None ]; then
+  pass "a leftover environment is replaced, not reused"
+else
+  fail "a leftover environment is replaced, not reused" \
+    "marker planted: $planted, exit $RC (expected 0), marker afterwards: $got (expected None)" "$OUT"
+fi
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all setup-tools tests passed"; else echo "$FAILURES failing assertion(s)"; fi
