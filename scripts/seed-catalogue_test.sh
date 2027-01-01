@@ -65,7 +65,10 @@
 # that is already there, be it a directory, a file or a link, is refused
 # before anything is done, with exit 2, one line that names it, and what was
 # there left as it was. The frame every refusal has is held by two helpers,
-# before_refusal and refused, which the later refusals use too.
+# before_refusal and refused, which the later refusals use too. Case 15 holds
+# the same refusal where the place is taken only while the run works: the
+# command looks again before it moves the seed there, refuses with the same
+# line, and what appeared stays as it is.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -98,7 +101,8 @@
 # mode was written by then. It also says one line on standard output, as the
 # real one does. One case builds a root whose stand-in fails where
 # a seed is made: when the mode it reads is required, it adds its line, writes
-# one more to standard error and exits 3.
+# one more to standard error and exits 3. Another case builds a root whose
+# stand-in puts something at the place of the new directory at that moment.
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
 # the sandbox, so a file it leaves behind goes when the sandbox goes. It runs
 # with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
@@ -629,8 +633,12 @@ EOF
 # word fails, the stand-in is one that fails where a seed is made: when the
 # mode it reads is required, it adds its line as always, then writes
 # $FAILED_LINE to standard error and exits 3. On the root itself, whose mode
-# is report, it runs as the usual one
-tools() { # fails, for the stand-in that fails where a seed is made
+# is report, it runs as the usual one. Given the word takes, the stand-in is
+# one that takes the place of the new directory while a seed is made: when the
+# mode it reads is required, it puts at $SB/seed what the environment variable
+# SEED_TEST_APPEARS names, a file with some bytes, a directory that holds one
+# file, or a link that leads nowhere, and goes on as the usual one
+tools() { # fails, for the stand-in that fails where a seed is made; takes, for the one that takes the new directory's place
   put renovate.json5 <<'EOF' || return 1
 {
   // the tracking scope, rendered
@@ -665,6 +673,20 @@ if [ "\$mode" = required ]; then
   exit 3
 fi
 EOF
+    [ "${1:-}" != takes ] || {
+      printf 'place=%q\nnowhere=%q\n' "$SB/seed" "$SB/nowhere"
+      cat <<'EOF'
+# this root's copy takes the place above while a seed is made: there the mode
+# reads required, and what appears is what SEED_TEST_APPEARS names
+if [ "$mode" = required ]; then
+  case "${SEED_TEST_APPEARS:-}" in
+    file) echo "a file that appeared while the run worked" > "$place" ;;
+    directory) mkdir "$place" && echo "a file in the directory that appeared" > "$place/appeared.txt" ;;
+    link) ln -s "$nowhere" "$place" ;;
+  esac
+fi
+EOF
+    }
   } | put scripts/render-verification.sh || return 1
   printf '#!/bin/sh\necho hello\n' | put scripts/hello.sh || return 1
   chmod 755 "$SB/root/scripts/render-verification.sh" "$SB/root/scripts/hello.sh"
@@ -672,8 +694,9 @@ EOF
 # fresh: the sandbox written new and committed. $SB/root is the repository.
 # $SB/seed, where the seed goes, is not there yet, and $SB/tmp, which a run
 # gets as TMPDIR, is empty. Given the word fails, the root's stand-in is the
-# one that fails where a seed is made
-fresh() { # fails, for a root whose stand-in fails where a seed is made
+# one that fails where a seed is made, and given the word takes, the one that
+# takes the place of the new directory there
+fresh() { # fails or takes, for a root with that stand-in, as tools says
   rm -rf "$SB/root" "$SB/seed" "$SB/trial" "$SB/trial-md" "$SB/tmp" "$SB/verification-ran"
   mkdir -p "$SB/root" "$SB/tmp" || return 1
   { definition alpha && definition beta && definition gamma && policy && records && pages && tools "${1:-}"; } || return 1
@@ -1104,21 +1127,31 @@ there() { # the path
 # given, the place holds what it held, be that something or nothing, the
 # directory the run had as TMPDIR is empty, and the root is as it was in its
 # commit, its git status and its files. What does not hold is added to wrong,
-# each line led by the word
-before_refusal() { # the place of the new directory
+# each line led by the word. Two things can be said differently, for a
+# refusal that comes after work was done because something appeared at the
+# place meanwhile. before_refusal takes a second word, a file with what there
+# is to say of the place after the run, in the place of what stands there
+# before it. And refused takes the third word late: standard output may then
+# hold lines, the rename's, and is held only not to hold the closing line
+before_refusal() { # the place of the new directory; a file with what there says of the place after the run, when that is not what stands there now
   place=$1
   noted=$(git -C "$SB/root" rev-parse HEAD 2>&1)
   sums "$SB/root" > "$SB/noted-root"
-  there "$place" > "$SB/noted-place"
+  if [ -n "${2:-}" ]; then cat "$2" > "$SB/noted-place"; else there "$place" > "$SB/noted-place"; fi
 }
-refused() { # a word for the run; the refusal's line, whole
+refused() { # a word for the run; the refusal's line, whole; late, for a refusal that comes after work was done
   local said
   [ "$rc" -eq 2 ] || wrong+=("$1: exit=$rc, wanted 2, a refusal")
-  [ ! -s "$SB/out" ] || wrong+=("$1: standard output is not empty, $(wc -l < "$SB/out") line(s), the first of them:" "$(head -n 2 "$SB/out")")
+  if [ "${3:-}" = late ]; then
+    said=$(grep '^seed-catalogue: wrote ' "$SB/out")
+    [ -z "$said" ] || wrong+=("$1: standard output holds the closing line, which says that a seed was written:" "$said")
+  else
+    [ ! -s "$SB/out" ] || wrong+=("$1: standard output is not empty, $(wc -l < "$SB/out") line(s), the first of them:" "$(head -n 2 "$SB/out")")
+  fi
   said=$(tail -n 1 "$SB/err")
   [ "$said" = "$2" ] || wrong+=("$1: the last line of standard error is not the refusal's line (wanted, then printed):" "$2" "$said")
   said=$(there "$place" | diff "$SB/noted-place" - 2>&1) \
-    || wrong+=("$1: what stood at the place of the new directory is not as it was, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< before, > after):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
+    || wrong+=("$1: the place of the new directory does not hold what it is to hold after the run, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< wanted, > there):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
   said=$(left_in_tmp)
   [ -z "$said" ] || wrong+=("$1: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$said") path(s), the first of them:" "$(head -n 6 <<< "$said")")
   said=$(git -C "$SB/root" rev-parse HEAD 2>&1)
@@ -2551,6 +2584,85 @@ else
     nothing_done "$taken"
   done
   rm -rf "$SB/seed" "$SB/elsewhere" "$SB/nowhere"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 15: the place of the new directory taken while the run works is refused too
+# (Req 7.40). The command looks at the place when it starts, and the seed is
+# moved there as the last step, some time later. Something can appear there
+# in between. So the command looks again right before the move, and where
+# something stands there by then it refuses as case 14 has it: exit 2 and the
+# same line, the last on standard error. What appeared is not the command's:
+# it stays as it is, of the same kind and byte for byte, and the command never
+# deletes at the place of the new directory what it did not put there. The
+# thing is made to appear from inside the run. The root's stand-in
+# scripts/render-verification.sh is the one that takes the place: the command
+# runs the seed's own copy of it after the mode is written, and there it puts
+# at $SB/seed what the environment variable SEED_TEST_APPEARS names. The case
+# makes three runs on one sandbox, the place cleared before each: a file with
+# some bytes appears, a directory that holds one file appears, and a link that
+# leads nowhere appears. Before each run the stand-in is run once on a tree
+# whose mode reads required, so that there can say what the thing is as the
+# stand-in makes it, and the thing is taken away again. After the run the
+# place holds exactly that: the file with its bytes, the directory with its
+# one file and no new entry, the link with its text and still leading
+# nowhere. The rest is the frame of every refusal, which refused holds:
+# nothing under TMPDIR, the root as it was. This refusal comes after work was
+# done, so nothing_done does not apply, and standard output may hold lines,
+# the rename's. Of standard output the case holds only that it does not hold
+# the closing line, which would say that a seed was written. A command that
+# looks only once fails on the file and on the link when it moves the seed,
+# and a cleanup that deletes what stands at the place then deletes what was
+# never its own. Into the directory it moves the seed and says all went well.
+name="15: the place taken while the run works: when a file, a directory that holds one file, or a link that leads nowhere appears at the place of the new directory during the run, the command exits 2 with the line of a new directory that is already there as the last on standard error, says no closing line, leaves what appeared exactly as it appeared, of the same kind and byte for byte, with no entry added, leaves TMPDIR empty and the root as it was"
+sandbox_ok=1
+fresh takes || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+# a tree whose mode reads required, on which the stand-in shows what it makes
+rm -rf "$SB/probe"
+{ mkdir "$SB/probe" && sed 's/^\(  provenance:\) report$/\1 required/' "$SB/root/catalogue-policy.yaml" > "$SB/probe/catalogue-policy.yaml"; } 2> /dev/null
+said=$(mode "$SB/probe/catalogue-policy.yaml")
+[ "$said" = required ] || unfit+="no tree whose mode reads required could be made for the read-back of the stand-in: $said$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  for appears in file directory link; do
+    # what the run is called in a line, and the first line there says of the thing
+    case "$appears" in
+      file) word="a file appears"; first="a file with the checksum "* ;;
+      directory) word="a directory that holds one file appears"; first="a directory, and under it:" ;;
+      link) word="a link that leads nowhere appears"; first="a link that holds the text $SB/nowhere" ;;
+    esac
+    # read back: the stand-in makes the thing on the tree whose mode reads
+    # required. What there says of it is kept, and the thing is taken away
+    rm -rf "$SB/seed" "$SB/nowhere" "$SB/tmp" "$SB/verification-ran"
+    mkdir "$SB/tmp"
+    SEED_TEST_APPEARS=$appears "$SB/root/scripts/render-verification.sh" "$SB/probe" > /dev/null 2>&1
+    there "$SB/seed" > "$SB/made"
+    rm -rf "$SB/seed" "$SB/nowhere" "$SB/verification-ran"
+    # shellcheck disable=SC2053  # the right side is a pattern where it ends in a star
+    if [[ "$(head -n 1 "$SB/made")" != $first ]] || [ "$(there "$SB/seed")" != nothing ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$word: the root's stand-in does not make it at the place on a tree whose mode reads required, or the place could not be cleared, the script was not run. What it made:" "$(cat "$SB/made")")
+      continue
+    fi
+    before_refusal "$SB/seed" "$SB/made"
+    # the assignment holds for this one run: the seed's stand-in reads it
+    SEED_TEST_APPEARS=$appears run
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    refused "$word" "::error::seed-catalogue: '$SB/seed' is already there, and a seed is written to a new directory only: nothing was written (Req 7.40)" late
+  done
+  rm -rf "$SB/seed" "$SB/nowhere" "$SB/probe"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
   elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
   else pass "$name"; fi
