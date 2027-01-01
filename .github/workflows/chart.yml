@@ -22,8 +22,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: pinned tools (Req 7.43)
-        run: scripts/setup-tools.sh
+      - name: drill, never merged, what the machine brings
+        run: |
+          echo "::notice title=machine::$(python3 --version) at $(command -v python3); $(python3 -c 'import yaml; print("PyYAML", yaml.__version__, yaml.__file__)' 2>&1 | tail -1); image ${ImageOS} ${ImageVersion}; $(jq --version); $(yq --version)"
 
       # Pin + sha256 for all three binaries live in the script (Req 7.5).
       # Replaces curl piped into tar (kyverno), azure/setup-helm with no
