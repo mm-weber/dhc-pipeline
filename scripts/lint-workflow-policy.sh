@@ -199,7 +199,7 @@
 # a job that runs no script.
 #
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
-# validate.yml's yamllint step, present in the devcontainer).
+# scripts/setup-tools.sh in each job, present in the devcontainer).
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"

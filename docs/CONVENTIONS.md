@@ -175,7 +175,7 @@ with both, with a `Check:` naming no file in the repository, or with a
   (`build.yml`), and the python
   packages CI installs (yamllint, yamale + their deps) are exact-pinned with
   their sha256 hashes recorded in `.github/requirements-ci.txt` and installed
-  with `pip install --require-hashes`. The e2e probe image, test scaffolding
+  by `scripts/setup-tools.sh` (the next rule). The e2e probe image, test scaffolding
   rather than a shipped image, is pinned by digest in `e2e.yml`. Three kinds
   of executable that ran without a checksum here (one admitted, two picked
   by action defaults) are pinned since review F29 and F30, and `scripts/lint-pins.sh` fails a workflow without each pin:
@@ -230,6 +230,24 @@ with both, with a `Check:` naming no file in the repository, or with a
   Check: `scripts/install-scanners.sh` (each refuses a download whose sha256 is
   not the one recorded). A new kind of install step a workflow adds is read
   at review until a check names it.
+- A job that runs one of our scripts calls `scripts/setup-tools.sh` in the
+  step directly after its checkout (Req 7.44), so that every script reads
+  YAML with the pinned PyYAML and not with the one of GitHub's machine.
+  The script refuses a package without a matching sha256 in
+  `.github/requirements-ci.txt`, a package offered as source only, and a
+  PyYAML imported from outside its own environment (Req 7.43). The lint
+  refuses a job without the step, a step that does anything else beside the
+  call, an `if:` other than the one validation's own steps carry, and a
+  `continue-on-error`. Example: a job that checks out and then runs
+  `scripts/lint-pins.sh` fails, naming the workflow and the job. Two
+  exceptions: a job on an arm64 runner is not judged
+  (`function-read-arm64` of `build.yml`); and the scripts Renovate starts
+  after an update (`scripts/refresh-definition.sh`,
+  `scripts/refresh-grafana.sh`, `scripts/sync-go-version.sh`) run inside the
+  bot's container with the programs of that container, which the lint cannot
+  see. jq, yq and Python itself still come from GitHub's machine until tasks
+  37.3 and 37.4.
+  Check: `scripts/lint-workflow-policy.sh`; Check: `scripts/setup-tools.sh`.
 - Pinning a **scanner** is only safe if something bumps it, because a stale
   scanner is a silent failure. The pins carry a Renovate manager (Req 7.6); the
   advisory **database** still updates on every run. Version and DB are

@@ -3218,8 +3218,9 @@ same verified bytes. The checksum control varies by ecosystem, chosen rather
 than uniform: recorded sha256 for release binaries (the two scripts), the Go
 module sumdb for `govulncheck` (compiled from source via the proxy), npm
 registry integrity for the renovate/json5 test installs, and
-`pip install --require-hashes` over `.github/requirements-ci.txt` for every
-python package CI touches.
+`pip` with `--require-hashes` over `.github/requirements-ci.txt` for every
+python package CI touches, called by `scripts/setup-tools.sh` right after the
+checkout (Req 7.43, 7.44).
 
 The split with Renovate is deliberate: managers bump the *version* (pin
 scripts, `# renovate:`-marked workflow env pins, the requirements file), and
