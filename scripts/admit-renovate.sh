@@ -70,10 +70,6 @@ CLONE="$1" BASE="$2" HEAD="$3" VERDICT="$4"
 # and the approval would stand on one that nobody looked at.
 export GIT_NO_REPLACE_OBJECTS=1
 
-defused() { # stdin -> the same text; the runner reads "##[" as a command anywhere in a line
-  LC_ALL=C sed 's/##\[/## [/g'
-}
-
 write_verdict() { # <verdict>, the list of reasons as JSON on stdin -> the verdict file
   jq -e --arg v "$1" --arg h "$HEAD" '{verdict: $v, head: $h, reasons: .}' > "$VERDICT" ||
     { echo "::error::admit-renovate: $VERDICT: the verdict cannot be written" >&2; exit 2; }

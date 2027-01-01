@@ -83,9 +83,12 @@ if [ "$verdict" = approve ]; then
   exit 0
 fi
 
-jq -r '.reasons[] | "review-renovate: not admitted: \(.file) line \(.line): \(.reason)"' "$VERDICT" \
+# A reason about the whole change has no file, one about a whole file no line.
+said='def said: "not admitted: "
+  + (if .file then .file + (if .line then " line \(.line)" else "" end) + ": " else "" end) + .reason;'
+jq -r "$said"' .reasons[] | "review-renovate: " + said' "$VERDICT" | defused \
   || die "$VERDICT: the reasons cannot be read"
-message=$(jq -c '{message: (.reasons[0] | "not admitted: \(.file) line \(.line): \(.reason)")}' "$VERDICT")
+message=$(jq -c "$said"' {message: (.reasons[0] | said)}' "$VERDICT")
 failed=0
 while read -r id _; do
   [ -n "$id" ] || continue
