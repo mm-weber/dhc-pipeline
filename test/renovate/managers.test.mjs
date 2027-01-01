@@ -348,17 +348,17 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
     }
   }
 
-  // Req 3.5 and 3.12, the decided scope: automerge is patches of the
-  // github-tags datasource (a tag that moved to another commit is a digest
-  // update there, and a person decides), and digest-only bumps of the
-  // catalogue's own image pins under chart/; nothing else in the config says automerge: true.
+  // Req 3.5 and 3.12, the decided scope: automerge is digest-only
+  // bumps of the catalogue's own image pins under chart/. Patches of the
+  // github-tags datasource join it once the maintainer has merged two that the
+  // approval job approved (Req 3.5); until then their rule says so in words.
+  // Nothing else in the config says automerge: true.
   const automerging = config.packageRules.filter((r) => r.automerge === true);
-  check("automerge: exactly two rules enable it", automerging.length === 2, `${automerging.length}`);
-  const am = automerging.find((r) => JSON.stringify(r.matchDatasources) === JSON.stringify(["github-tags"])) ?? {};
-  check("automerge: one is scoped to github-tags (compile-from-source upstreams)", !!am.matchDatasources, JSON.stringify(automerging));
-  check("automerge: patch only", JSON.stringify(am.matchUpdateTypes) === JSON.stringify(["patch"]), `${am.matchUpdateTypes}`);
+  check("automerge: exactly one rule enables it", automerging.length === 1, `${automerging.length}`);
+  const held = config.packageRules.find((r) => JSON.stringify(r.matchDatasources) === JSON.stringify(["github-tags"]) && JSON.stringify(r.matchUpdateTypes) === JSON.stringify(["patch"]));
+  check("automerge: a patch of a compile-from-source upstream waits for the maintainer's merge, stated (Req 3.5)", held?.automerge === false, JSON.stringify(held));
   const chartDigests = automerging.find((r) => JSON.stringify(r.matchDatasources) === JSON.stringify(["docker"])) ?? {};
-  check("automerge: the other is docker digest-only", JSON.stringify(chartDigests.matchUpdateTypes) === JSON.stringify(["digest"]), `${chartDigests.matchUpdateTypes}`);
+  check("automerge: it is docker digest-only", JSON.stringify(chartDigests.matchUpdateTypes) === JSON.stringify(["digest"]), `${chartDigests.matchUpdateTypes}`);
   check("automerge: scoped to the catalogue's own images", JSON.stringify(chartDigests.matchPackageNames) === JSON.stringify(["ghcr.io/mm-weber/dhc/**"]), `${chartDigests.matchPackageNames}`);
   const buildLayer = config.packageRules.findIndex((r) => r.groupName === "dhi.io build layer");
   check("automerge: the build-layer rule (automerge: false) is ordered after the digest rule, so it wins", buildLayer > config.packageRules.indexOf(chartDigests) && config.packageRules[buildLayer].automerge === false, `${buildLayer}`);
@@ -2094,6 +2094,47 @@ const resolveUpdate = (dep) =>
     JSON.stringify(readers),
   );
   check("app: GitHub makes and signs Renovate's commits (platformCommit, Req 3.16)", config.platformCommit === "enabled", JSON.stringify(config.platformCommit));
+}
+
+// --- the approval job (Req 3.18, 3.19; task 34.14) ---
+// What scripts/lint-workflow-policy.sh does not hold: when the job starts, that
+// a verdict is always followed by the review, and who reads the App's token.
+{
+  const yaml = require("js-yaml");
+  let flow = {};
+  try {
+    flow = yaml.load(read(".github/workflows/renovate-approve.yml"));
+  } catch (e) {
+    check("approve: .github/workflows/renovate-approve.yml is there", false, e.message);
+  }
+  const job = flow.jobs?.approve ?? { steps: [] };
+  const start = flow.on?.pull_request_target;
+  // "edited" is also GitHub's word for a changed base. With a filter on the base,
+  // commits pushed while the base is another branch would leave an approval standing.
+  check("approve: starts when a pull request opens, reopens, gains commits or changes its base, whatever the base is (Req 3.18, 3.19)",
+    JSON.stringify(Object.keys(flow.on ?? {})) === '["pull_request_target"]' && JSON.stringify(Object.keys(start ?? {})) === '["types"]' &&
+      JSON.stringify([...(start?.types ?? [])].sort()) === '["edited","opened","reopened","synchronize"]', JSON.stringify(flow.on));
+  check("approve: one run for one pull request, the newer commit ends the older run",
+    flow.concurrency?.group === "renovate-approve-$" + "{{ github.event.pull_request.number }}" && flow.concurrency?.["cancel-in-progress"] === true, JSON.stringify(flow.concurrency));
+  check("approve: GitHub's own token reads and writes nothing", JSON.stringify(flow.permissions) === '{"contents":"read","statuses":"read"}' && job.permissions === undefined, JSON.stringify(flow.permissions));
+  const at = (pred) => job.steps.findIndex(pred);
+  const judgeAt = at((s) => s.run?.includes("scripts/judge-renovate.sh"));
+  const tokenAt = at((s) => s.uses?.startsWith("actions/create-github-app-token@"));
+  const reviewAt = at((s) => s.run?.includes("scripts/review-renovate.sh"));
+  const [judge, asked, review] = [judgeAt, tokenAt, reviewAt].map((i) => job.steps[i] ?? {});
+  check("approve: the verdict, the App's token and the review stand in this order", judgeAt >= 0 && judgeAt < tokenAt && tokenAt < reviewAt, JSON.stringify({ judgeAt, tokenAt, reviewAt }));
+  // A failed verdict withdraws an earlier approval, and the job ends red: no
+  // step continues on error.
+  check("approve: the review follows a verdict that failed (Req 3.19)",
+    asked.if === "$" + "{{ !cancelled() && steps.judge.outcome != 'skipped' }}" && review.if === "$" + "{{ !cancelled() && steps.app-token.outcome == 'success' }}" && judge.id === "judge", JSON.stringify([asked.if, review.if]));
+  check("approve: no step continues on error, so a failed verdict ends the job red", job.steps.length > 0 && job.steps.every((s) => s["continue-on-error"] === undefined));
+  // A step's own limit ends the step and the review still runs; the job's would end both.
+  check("approve: the verdict has a time limit of its own, above the 15 minutes of ADMIT_CHECK_LIMIT and below the job's",
+    judge["timeout-minutes"] > 15 && judge["timeout-minutes"] < job["timeout-minutes"], JSON.stringify([judge["timeout-minutes"], job["timeout-minutes"]]));
+  const permissions = Object.entries(asked.with ?? {}).filter(([k]) => k.startsWith("permission-"));
+  check("approve: the App's token may write pull requests and nothing else", JSON.stringify(permissions) === '[["permission-pull-requests","write"]]', JSON.stringify(permissions));
+  const readers = job.steps.flatMap((s, i) => (JSON.stringify(s).includes("steps.app-token.outputs.token") ? [i] : []));
+  check("approve: the review alone takes that token", JSON.stringify(readers) === JSON.stringify([reviewAt]) && reviewAt >= 0, JSON.stringify(readers));
 }
 
 if (failures > 0) {

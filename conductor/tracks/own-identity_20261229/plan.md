@@ -20,13 +20,13 @@ Every behaviour below is one slice of `conductor/workflow.md`: a RED agent write
 | 34.5 | the checksum command, for the 11 pinned tools | 7.32, 7.33, 7.34 | built, #624 | none | hard |
 | 34.6 | the checksum command, for the 4 Python packages | 7.32, 7.33, 7.34 | **now** | 34.5 | simple |
 | 34.7 | the check that an identity bypasses nothing (the script) | 3.17 | built, #624 | none | simple |
-| 34.8 | what an approval admits: a chart's digest line | 3.18, 3.19 | built, in review | none | hard |
+| 34.8 | what an approval admits: a chart's digest line | 3.18, 3.19 | built, #641 | none | hard |
 | 34.9 | what an approval admits: a from-source patch | 3.18, 3.19 | built, #645 | 34.8 | hard |
 | 34.10 | the review is written and withdrawn (the script) | 3.18, 3.19 | built, #624 | none | simple |
 | 34.11 | a pull request's own change, as a record that survives a rebase | 7.29 | built, #624 | none | simple |
 | 34.12 | `main_sec` withdraws an approval when the diff changes | open question a | built, #624; applied by the owner (action 9) | none | simple |
 | 34.13 | Renovate runs as the App | 3.16, 3.17 | built, #640 | 34.7 | hard |
-| 34.14 | the approval job | 3.18, 3.19 | **waits: owner action 7** | 34.8, 34.9, 34.10, 34.13 | hard |
+| 34.14 | the approval job | 3.18, 3.19 | built, in review | 34.8, 34.9, 34.10, 34.13 | hard |
 | 34.15 | the live test, recorded; the merge command's details fixed | 7.27 to 7.31 | **waits: 34.12 applied, 34.13, 34.14** | those three | simple (documents) |
 | 34.16 | the merge command | 7.27 to 7.31 | **waits: the live test** | 34.11, 34.15 | hard |
 | 34.17 | the transition of the twenty | FR-8 | **waits: 34.13** | 34.13 | the owner's, with the agent |
@@ -269,7 +269,7 @@ The spec lists them with what each changes and how it is undone.
   - a fresh clone and a new verdict file for each run; any exit other than 0 is no approval
   - `RENOVATE_AUTHOR` is the address the App's commits carry, read on its first pull request; it is not today's `renovate@whitesourcesoftware.com`
   - a time limit of about 6 minutes for each changed line: four attempts of 60 seconds and 130 seconds of rests when the registry hangs
-  - (built on 2027-01-01, in review) `scripts/review-renovate.sh` prints a reason without file or line as "null line null" and prints `##[` of a file name as it is: one slice each before the two are connected
+  - (built on 2027-01-01, #655) `scripts/review-renovate.sh` prints a reason without file or line as "null line null" and prints `##[` of a file name as it is: one slice each before the two are connected
   - the approval is for the change against its merge base, so it rests on `main_sec` asking for a branch that is up to date
 - **What 34.9 asks of this job** (2026-12-30):
   - the three days a release has to age (Req 3.7) are not read by the script: a pushed commit could take a release minutes old. The job approves a definition's patch solely when the head carries Renovate's status `renovate/stability-days` as success, set by Renovate's App
@@ -381,3 +381,8 @@ For each building pull request: its own suite, `validate.yml`'s checks, and the 
 | 2026-12-30 | 34.13 | One session wrote the test and the change; no separate RED and GREEN agents | One workflow, one setting and their documents | The six cases were seen failing before the workflow and the setting changed, each for its stated reason |
 | 2026-12-30 | 34.13 | CodeQL's default setup had to be switched on before the first pull request of the App could merge; no owner action named it | `main_sec` asks for CodeQL's results and CodeQL was not set up, which the administrator's bypass had hidden | The owner switched it on; the manual's "Branch protection" says so. The price: each pull request waits for one more check |
 | 2026-12-31 | 34.9 | A commit that changes while the version stays is refused, where the plan had it approved; Req 3.5 loses "digest" and the `github-tags` automerge rule in `renovate.json5` its word `digest` | The owner's decision on open question f: a moved tag is a typical sign of a compromised upstream, and once merged the daily check no longer reports it | One session changed the two expectations (case 16 (a) of the script's suite, the rule test) and saw both fail before the fix; no separate RED and GREEN agents |
+| 2027-01-01 | 34.14 | From-source patches are approved by the job and merged by the maintainer until two were; Req 3.5 and the rule in `renovate.json5` say so | The owner's decision after a council of four on the price of the job: that route publishes an upstream's code and had never run | One later pull request sets `automerge: true` (register row M9) |
+| 2027-01-01 | 34.14 | The job's work stands in a script, `scripts/judge-renovate.sh`, and the policy file gains two values, Renovate's login and its commit address | A workflow cannot be tried before its merge, a script can; the address cannot be derived from the login, since it holds the App's user id | 20 checks of its own; the lint holds the workflow's trigger, condition and checkout |
+| 2027-01-01 | 34.14 | The owner adds an Actions policy that allows `pull_request_target` for `renovate-approve.yml` alone | Since 2026-12-02 GitHub blocks that trigger by default in public repositories (its changelog of that day); found on 2027-01-01 while #678 was reviewed, after the spec | One more setting by hand, which preflight cannot read |
+| 2027-01-01 | 34.14 | The job also starts when a pull request is edited, and for every base | The security review of #678: base changed, commits pushed, base changed back left an approval standing | More runs, one for each edited title or text; 34.15 tries this case too |
+| 2027-01-01 | 34.14 | One session wrote the tests and the change; no separate RED and GREEN agents | The parts depend on each other's names | Every new check was seen failing first, but for the one that holds a correct workflow passes |

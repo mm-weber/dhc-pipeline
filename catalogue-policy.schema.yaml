@@ -233,6 +233,11 @@ consumers:
 # So the form is the schema's own rule, named at the shape `runner` in the
 # second document.
 runner: include('runner')
+# `renovate`: the App Renovate acts as. The schema's own rules: a login ends in
+# [bot], as GitHub names an App's, and the address is GitHub's own for it.
+renovate:
+  login: regex(r'^[A-Za-z0-9-]+\[bot\]\Z')
+  author: regex(r'^\d+\+[A-Za-z0-9-]+\[bot\]@users\.noreply\.github\.com\Z')
 # `workflows`: scripts/lint-workflow-policy.sh holds each workflow file equal
 # to its declaration here and judges no value: a permission worded admin, an
 # input of type bool and a cron of four fields pass it once the workflow
