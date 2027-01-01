@@ -663,6 +663,9 @@ jobs:
       - name: Renovate approving review unit tests (task 34.10; Req 3.18; stub curl)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/review-renovate_test.sh
+      - name: the verdict of the approval job, unit tests (task 34.14; Req 3.7, 3.18, 3.19; stub admit-renovate.sh)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/judge-renovate_test.sh
       - name: what an approval of a Renovate pull request admits, unit tests (tasks 34.8, 34.9; Req 3.5, 3.18, 3.19; stub crane, git and curl)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/admit-renovate_test.sh

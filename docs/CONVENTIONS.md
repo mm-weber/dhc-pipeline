@@ -613,9 +613,11 @@ publish stays complete and verifiable. Reactivation is adding the line back
   with (`# go line of test/go.mod`); the pin check holds that comment right
   (Req 3.20). Check: `scripts/lint-pins.sh`;
   Check: `scripts/sync-go-version_test.sh`.
-- What automerges, exactly (Req 3.5, 3.12): patch updates of a
-  compile-from-source upstream, and digest-only updates of the catalogue's own
-  image pins under `chart/`, both behind green required checks. A from-source
+- What automerges, exactly (Req 3.5, 3.12): digest-only updates of the
+  catalogue's own image pins under `chart/`, and patch updates of a
+  compile-from-source upstream once the maintainer has merged two that the
+  approval job approved (the owner, 2027-01-01; until then `automerge: false`),
+  both behind green required checks. A from-source
   tag that moved to another commit under the same version **never**: a person
   decides whether a rewritten release goes out. Repackage bumps
   **never** (they swap a binary we did not build), chart versions never (a
@@ -962,7 +964,7 @@ the step altogether.
 | M6 | Re-verify the sources of the DHI redistribution memo (`data/dhi-terms-2026-08-21.md`, last re-verified 2026-12-04 in `data/dhi-terms-2026-12-04.md`) and re-decide the terms statement in `SECURITY.md` (F12 e) | deliberate | Docker revises the cited pages often (the DSSA and the Terms of Use were both rewritten on 2026-08-26); the memo says it holds for a few months, and the tension between the "not on a standalone basis" sentence (DSSA 2.1, Terms of Use 5) and Apache-2.0 is unresolved by any Docker document | A fork under different terms replaces the memo and the statement | 2027-03-04 |
 | M7 | Review and merge upstream chart version bumps (`chart/<name>/chart.yaml`, the helm-datasource manager, Req 3.11) | deliberate | A chart release can change what the overlay's values mean; the upgrade e2e argues the rest | `automerge: true` on the helm rule | none |
 | M8 | Review and merge grafana repackage bumps (the tarball, `refresh-grafana.sh`, ADR 0002) | deliberate | A repackage bump swaps a binary we did not build; the cross-origin checksum is agreement of origins, not a signature | Convert the definition to from-source, or automerge patch bumps of the repackage archetype | none |
-| M9 | Approve Renovate majors on the Dependency Dashboard (Req 3.4), and review and merge minor bumps of a from-source upstream (cert-manager, hardened-app, valkey), which open as pull requests and never automerge (Req 3.5) | deliberate | A major of anything is a review, not a bump; Req 3.5's automerge is scoped to patch updates of a from-source upstream, and minors and majors of any upstream are reviewed (the rule's comment in `renovate.json5`): the reviewer reads the diff's coherence and lets the gates argue the rest. Example: a valkey minor opens as a pull request that waits for a merge by hand | `dependencyDashboardApproval` off for a datasource; for minors, `matchUpdateTypes` on the Req 3.5 automerge rule | none |
+| M9 | Merge the first two patch bumps of a from-source upstream the approval job approved, then set `automerge: true` on that rule in `renovate.json5` with its expectation in `test/renovate/managers.test.mjs` (Req 3.5); approve Renovate majors on the Dependency Dashboard (Req 3.4), and review and merge minor bumps of a from-source upstream (cert-manager, hardened-app, valkey), which open as pull requests and never automerge (Req 3.5) | deliberate | A major of anything is a review, not a bump; Req 3.5's automerge is scoped to patch updates of a from-source upstream, and minors and majors of any upstream are reviewed (the rule's comment in `renovate.json5`): the reviewer reads the diff's coherence and lets the gates argue the rest. Example: a valkey minor opens as a pull request that waits for a merge by hand | `dependencyDashboardApproval` off for a datasource; for minors, `matchUpdateTypes` on the Req 3.5 automerge rule | none |
 | M10 | Fix-forward hand-bumps between upstream releases: a `go/bump@v2` step in a definition's fetch phase with a `# renovate:` marker and a LOG entry naming the version at which it is dropped (Req 6.5). The fixtures in `test/renovate/managers.test.mjs` assert the pin at or above the version that fixes the finding, not an exact value, so a newer patch of the same module passes on its own (2026-11-10) | deliberate | The fix lane cannot wait for the next upstream release when a finding is KEV-listed or over its ceiling; the floor stays tracked | none: it is the fix treatment | per entry: the LOG names the drop version |
 | M11 | Feed a grafana build id (`REFRESH_GRAFANA_BUILD_ID`) when no public index carries it yet | deliberate | The refresh refuses by name rather than guessing; the pin is still the sidecar checksum, so a wrong id can only refuse or verify | The `.deb` route (ADR 0002) makes the id unnecessary | none |
 | M12 | File an upstream issue from a draft under `triage/upstream/` and record its number (a transfer's tracker, Req 6.5) | deliberate | An outward-facing report carries the owner's name and measurements; it is reviewed like code before it is sent | none | none |
@@ -1080,9 +1082,17 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   checks with `.github/rulesets/main_sec.json` (`scripts/check-governance.sh`
   in `rescan.yml`, Req 9.8, 9.9) and failing that run by name, after the
   fact. Held at review.
-- Patch and digest bumps of a from-source upstream and digest-only bumps of
-  catalogue image pins under `chart/` automerge on green required checks,
-  nothing else does (Req 3.5, 3.12); majors wait behind Dependency Dashboard
+- `.github/workflows/renovate-approve.yml` approves two kinds of Renovate's pull
+  requests without a person, patch bumps of a from-source upstream and
+  digest-only bumps of catalogue image pins under `chart/`, after asking each
+  new value's origin (Req 3.18, 3.19); every other one waits for the
+  maintainer's review. It is the one workflow started by `pull_request_target`
+  and never checks out or runs a file of the pull request.
+  Check: `scripts/lint-workflow-policy.sh`; Check: `scripts/judge-renovate_test.sh`.
+- Digest-only bumps of catalogue image pins under `chart/` automerge on green
+  required checks, and so do patch bumps of a from-source upstream once the
+  maintainer has merged two that were approved that way; nothing else does
+  (Req 3.5, 3.12); majors wait behind Dependency Dashboard
   approval (Req 3.4); every third-party release bump has aged three days
   before its PR exists (Req 3.7), except the exemptions in the pin rules
   above (the docker datasource, the probe image, versioned runners, a
