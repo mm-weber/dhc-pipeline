@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-31T15:06:51Z",
-  "month": "2026-12",
-  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/52983758903",
+  "generated_at": "2027-01-01T15:34:26Z",
+  "month": "2027-01",
+  "run": "https://github.com/mm-weber/dhc-pipeline/actions/runs/53156152657",
   "policy": {
     "aperture": [
       "CRITICAL",
@@ -15,13 +15,12 @@
     "kev_ceiling_days": 14
   },
   "aggregates": {
-    "findings": 56,
+    "findings": 8,
     "undecided": 0,
     "over_ceiling": 0,
     "decided": 8,
-    "fixed": 48,
-    "median_days_to_decision": 9,
-    "median_days_to_fix": 1
+    "fixed": 0,
+    "median_days_to_decision": 13
   },
   "revocations": [
     {
@@ -45,8 +44,12 @@
     "total": 21,
     "uncovered": []
   },
-  "previous_issue": 151,
+  "previous_issue": 479,
   "earlier_issues": [
+    {
+      "number": 479,
+      "month": "2026-12"
+    },
     {
       "number": 151
     }
@@ -59,7 +62,7 @@
       "undecided": 0,
       "over_ceiling": 0,
       "decided": 0,
-      "fixed": 6
+      "fixed": 0
     },
     {
       "definition": "cert-manager-controller",
@@ -68,7 +71,7 @@
       "undecided": 0,
       "over_ceiling": 0,
       "decided": 0,
-      "fixed": 9
+      "fixed": 0
     },
     {
       "definition": "cert-manager-webhook",
@@ -77,7 +80,7 @@
       "undecided": 0,
       "over_ceiling": 0,
       "decided": 0,
-      "fixed": 9
+      "fixed": 0
     },
     {
       "definition": "cert-manager-cainjector",
@@ -86,7 +89,7 @@
       "undecided": 0,
       "over_ceiling": 0,
       "decided": 0,
-      "fixed": 9
+      "fixed": 0
     },
     {
       "definition": "grafana",
@@ -95,7 +98,7 @@
       "undecided": 0,
       "over_ceiling": 0,
       "decided": 8,
-      "fixed": 15
+      "fixed": 0
     },
     {
       "definition": "valkey",
@@ -110,15 +113,6 @@
       "definition": "valkey-compat",
       "repository": "ghcr.io/mm-weber/dhc/valkey",
       "file": "definitions/valkey-compat.json",
-      "undecided": 0,
-      "over_ceiling": 0,
-      "decided": 0,
-      "fixed": 0
-    },
-    {
-      "definition": "",
-      "repository": "ghcr.io/mm-weber/dhc/drill-app",
-      "file": "unowned/drill-app.json",
       "undecided": 0,
       "over_ceiling": 0,
       "decided": 0,
