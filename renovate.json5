@@ -474,8 +474,11 @@
     {
       // Req 3.5, the decided scope stated: patch updates of a
       // compile-from-source upstream (the github-tags datasource: cert-manager,
-      // valkey, hardened-app) automerge behind green required checks. Nothing
-      // else does: a digest update here is a tag that moved to another commit
+      // valkey, hardened-app) automerge behind green required checks, once the
+      // maintainer has merged two that the approval job approved (the owner,
+      // 2027-01-01). Until then automerge is false here: the job approves, the
+      // maintainer merges. After the second, set it to true. Nothing
+      // else from upstream ever does: a digest update here is a tag that moved to another commit
       // under a version already published, and a person decides (the owner,
       // 2026-12-31); a repackage bump (grafana, github-releases) swaps a binary
       // we did not build and is reviewed even on a patch (its own rule below);
@@ -486,7 +489,7 @@
       // has already aged the release.
       matchDatasources: ["github-tags"],
       matchUpdateTypes: ["patch"],
-      automerge: true,
+      automerge: false,
     },
     {
       // Req 3.2: Renovate bumps only the source ref; this recomputes the

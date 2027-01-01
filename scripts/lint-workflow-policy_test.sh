@@ -3013,6 +3013,80 @@ else
   fail "$t" "exit=$rc; $(grep -c '^lint-workflow-policy: every' <<<"$out") line(s) start with 'lint-workflow-policy: every', wanted 1${lacks:+; the line holds${lacks#,}}" "$out"
 fi
 
+# 55 (task 34.14, Req 3.18): the approval job. pull_request_target gives a job
+# main's rights and secrets beside a stranger's files, so one workflow may start
+# by it, renovate-approve.yml, whose jobs run for the login the policy file
+# declares alone and never check out or fetch the pull request themselves.
+approval() { # the sandbox with an approval workflow as it should be
+  fresh
+  cat >> "$SB/catalogue-policy.yaml" <<'EOF'
+  renovate-approve.yml:
+    permissions:
+      contents: read
+renovate:
+  login: made-up-renovate[bot]
+EOF
+  cat > "$SB/.github/workflows/renovate-approve.yml" <<'EOF'
+name: renovate-approve
+on:
+  pull_request_target:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  approve:
+    if: github.event.pull_request.user.login == 'made-up-renovate[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@0000000000000000000000000000000000000000
+        with:
+          fetch-depth: 0
+      - run: scripts/judge-renovate.sh
+EOF
+}
+approval_fault() { # <label> <file> <text of the one error>
+  out=$("$LINT" "$SB" 2>&1); rc=$?
+  if [ "$rc" -eq 1 ] && [ "$(grep -c '^::error' <<<"$out")" -eq 1 ] && grep '^::error' <<<"$out" | grep -F "file=.github/workflows/$2::" | grep -qF -- "$3"; then
+    pass "approval job: $1"
+  else
+    fail "approval job: $1" "exit=$rc, want 1 and one error at $2 with: $3" "$out"
+  fi
+}
+approval
+out=$("$LINT" "$SB" 2>&1); rc=$?
+[ "$rc" -eq 0 ] && pass "approval job: as it should be, it passes" || fail "approval job: as it should be, it passes" "exit=$rc" "$out"
+AP="$SB/.github/workflows/renovate-approve.yml"
+for form in '  pull_request_target:' 'list' 'word'; do
+  approval
+  case "$form" in
+    list) sed -i 's/^on:$/on: [pull_request, pull_request_target]/; /^  pull_request:$/d' "$SB/.github/workflows/plain.yml" ;;
+    word) sed -i 's/^on:$/on: pull_request_target/; /^  pull_request:$/d' "$SB/.github/workflows/plain.yml" ;;
+    *) sed -i "s/^  pull_request:\$/$form/" "$SB/.github/workflows/plain.yml" ;;
+  esac
+  approval_fault "another workflow started by pull_request_target fails (written as: $form)" plain.yml "pull_request_target"
+done
+for key in 'ref: refs/pull/1/head' 'repository: someone/fork'; do
+  approval; AP="$SB/.github/workflows/renovate-approve.yml"
+  sed -i "s|^          fetch-depth: 0\$|          $key|" "$AP"
+  approval_fault "a checkout with '$key' fails" renovate-approve.yml "checkout"
+done
+# GitHub reads an action's name and its inputs without regard to case.
+approval; AP="$SB/.github/workflows/renovate-approve.yml"
+sed -i 's|uses: actions/checkout@|uses: Actions/Checkout@|; s|^          fetch-depth: 0$|          Ref: refs/pull/1/head|' "$AP"
+approval_fault "a checkout written 'Actions/Checkout' with 'Ref:' fails" renovate-approve.yml "checkout"
+approval; AP="$SB/.github/workflows/renovate-approve.yml"
+sed -i 's|^      - run: .*|      - run: \|\n          git -C x \\\n            fetch origin refs/pull/1/head|' "$AP"
+approval_fault "a fetch written over two lines fails" renovate-approve.yml "scripts/judge-renovate.sh"
+for line in 'git fetch origin refs/pull/1/head' 'gh pr checkout 1' 'gh pr diff 1'; do
+  approval; AP="$SB/.github/workflows/renovate-approve.yml"
+  sed -i "s|^      - run: .*|      - run: $line|" "$AP"
+  approval_fault "a step that runs '$line' fails" renovate-approve.yml "scripts/judge-renovate.sh"
+done
+approval; sed -i '/^    if: /d' "$SB/.github/workflows/renovate-approve.yml"
+approval_fault "a job without the condition fails" renovate-approve.yml "made-up-renovate[bot]"
+approval; sed -i "s/^  login: .*/  login: another[bot]/" "$SB/catalogue-policy.yaml"
+approval_fault "a login other than the policy file's fails" renovate-approve.yml "another[bot]"
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all lint-workflow-policy tests passed"

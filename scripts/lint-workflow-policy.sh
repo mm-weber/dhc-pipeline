@@ -324,6 +324,8 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
 
     # Schedule: PyYAML parses the bare `on:` key as boolean True.
     on = doc.get("on", doc.get(True, {})) or {}
+    if not isinstance(on, dict): # one trigger, or a list of them
+        on = dict.fromkeys([on] if isinstance(on, str) else on)
     crons = [e.get("cron") for e in (on.get("schedule") or []) if isinstance(e, dict)]
     want_cron = decl.get("schedule")
     if crons and want_cron is None:
@@ -702,6 +704,29 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                 err(wf, f"job '{job}' runs-on differs from its declaration in workflows.{wf}.jobs.{job}.runs-on: workflow says {spec['runs-on']!r}, declared {entry['runs-on']!r}")
         elif default_runner is not None and spec["runs-on"] != default_runner:
             err(wf, f"job '{job}' runs-on differs from the top-level runner in catalogue-policy.yaml: workflow says {spec['runs-on']!r}, declared {default_runner!r}")
+
+    # The approval job (task 34.14, Req 3.18). pull_request_target starts a
+    # job with main's rights and secrets beside a change nobody has looked at,
+    # so one workflow may start by it. There each job runs for the login the
+    # policy file declares alone, and the pull request is fetched by
+    # scripts/judge-renovate.sh, as data, and by no step.
+    if "pull_request_target" in on:
+        if wf != "renovate-approve.yml":
+            err(wf, "starts by pull_request_target, which gives its jobs main's rights beside a stranger's change; renovate-approve.yml alone may", "Req 3.18")
+        else:
+            login = (policy.get("renovate") or {}).get("login")
+            condition = f"github.event.pull_request.user.login == '{login}'"
+            for job, spec in jobs.items():
+                if spec.get("if") != condition:
+                    err(wf, f"job '{job}' does not run under the condition {condition}, the login catalogue-policy.yaml declares at renovate.login", "Req 3.18")
+                for step in spec.get("steps") or []:
+                    # GitHub reads an action's name and its inputs in any case.
+                    inputs = {str(name).lower() for name in step.get("with") or {}}
+                    if str(step.get("uses")).lower().startswith("actions/checkout@") and {"ref", "repository"} & inputs:
+                        err(wf, f"job '{job}' has a checkout with a ref or a repository of its own; it takes main and nothing else", "Req 3.18")
+                    command = str(step.get("run")).replace("\\\n", " ")
+                    if re.search(r"\bgit\b.*\b(fetch|pull|clone|checkout|switch)\b|\bgh\s+pr\s+(checkout|diff)\b", command):
+                        err(wf, f"job '{job}' fetches in a step; the pull request is data for scripts/judge-renovate.sh alone", "Req 3.18")
 
     # Environments (task 32.2, Req 7.10 as amended): an environment is
     # GitHub's named place for a job's secrets and rules. GitHub keeps it and
