@@ -74,7 +74,10 @@
 # usage line, and the count is looked at before the place. Case 17 holds the
 # default root: called with three words, the command writes a seed of the
 # repository it sits in, the same seed, file for file, as where that root is
-# given as the fourth word, and the root is only read.
+# given as the fourth word, and the root is only read. Case 18 holds the
+# refusal of a new directory inside the root: judged by where its path leads,
+# through .., a relative path or a link too, it is refused before anything is
+# done, and a sibling whose name begins with the root's is not.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -1125,10 +1128,11 @@ spied() { # as run
 # in $SB/stand, so a name that is no whole path is read from there. The day
 # and TMPDIR are run's, and so are rc, $SB/out, $SB/err and seen. Where
 # CALLED_AS is set for the call, the command is called by the path it names
-# and not through the directory of beside
+# and not through the directory of beside. Where STANDS_IN is set for the
+# call, the caller stands in the directory it names and not in $SB/stand
 with_words() { # the words for the command, as the caller writes them
   (
-    cd "$SB/stand" || exit 1
+    cd "${STANDS_IN:-$SB/stand}" || exit 1
     TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "${CALLED_AS:-$SB/beside/seed-catalogue.sh}" "$@"
   ) > "$SB/out" 2> "$SB/err"; rc=$?
   seen=$(cat "$SB/out" "$SB/err")
@@ -1194,7 +1198,7 @@ refused() { # a word for the run; the refusal's line, whole; late, for a refusal
   said=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
   [ -z "$said" ] || wrong+=("$1: git status in the root is not empty afterwards:" "$said")
   said=$(sums "$SB/root" | diff "$SB/noted-root" - 2>&1) \
-    || wrong+=("$1: the root's files are not as they were, by checksum and path (< before, > after)" "$said")
+    || wrong+=("$1: the root's files are not as they were, by checksum and path, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< before, > after):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
 }
 # nothing_done: a refusal that comes before anything is written did no work.
 # Held on a run made by spied, on a root with the usual stand-in: the copy was
@@ -2924,6 +2928,147 @@ else
   rm -rf "$SB/seed" "$SB/stand"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
   elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "${printed[@]}"
+  else pass "$name"; fi
+fi
+
+# 18: a new directory inside the root is refused (Req 7.40). The root is only
+# read, and a seed is a tree of its own: written into the root it would stand
+# there as a directory git does not track, with a repository in it. So where
+# the new directory would lie inside the root, the command writes nothing and
+# says so in one line, the last on standard error, whole:
+#   ::error::seed-catalogue: '<new directory>' lies inside '<root>', the repository it would be a seed of: nothing was written (Req 7.40)
+# Both names read as the caller wrote them, and where no root was given, the
+# root reads as the command took it. What counts is where the path leads, not
+# how it is written. The case makes seven runs that are refused, on one
+# sandbox, each held by before_refusal, refused and nothing_done. The whole
+# path, $SB/root/seed. A place deeper in the root, $SB/root/docs/seed. A path
+# that is outside the root by its text and leads into it through ..,
+# $SB/stand/../root/seed. The one word seed, and the relative path
+# ./docs/seed, each from a caller who stands in the root. A path through a
+# link: $SB/door lies outside the root and leads to the root's docs directory,
+# and the new directory is named below it, $SB/door/seed. And the whole path
+# again where the command is the root's own copy and no root is given. For
+# that run the root holds the real command and the real ones it builds on, as
+# in case 17, and it has that case's two names. The six runs before it call
+# the command through the directory of beside, with this root given. Before
+# each run the case reads back that the path as written leads to the place it
+# means, that the place lies under the root and holds nothing, and that git
+# status in the root is empty. The frame's root as it was is the point here:
+# after a refusal the root has no new entry anywhere, which refused holds by
+# git status and by the checksum and path of every file. In the run of the
+# root's own copy the wrapped copy and rename of beside are not called, so of
+# nothing_done only the stand-in's line can tell there. One more run is not
+# refused: $SB/root-seed, a sibling of the root whose name begins with the
+# root's. It lies outside the root, so the command exits 0, a whole seed
+# stands there and the root is as it was. A check of the path's text by its
+# start alone would refuse the sibling, and would let the path through .., the
+# two relative ones and the one through the link pass. A command that does not
+# look writes the seed into the root and says all went well.
+name="18: a new directory inside the root: named by its whole path, deeper in the root, through .., by one word or by a relative path from a caller who stands in the root, through a link that lies outside the root, or by its whole path where the root is the default, the command exits 2 before anything is done, standard output is empty, the last line of standard error names the new directory and the root as the caller wrote them, nothing stands at the place, TMPDIR is empty and the root is as it was, with no new entry; a sibling whose name begins with the root's is not refused and gets a whole seed"
+former_repository=initech/catalogue # the two names of this case's root, as in case 17
+former_namespace=ghcr.io/initech/dhc
+sandbox_ok=1
+# the two assignments hold for this one call: the builders write these names
+FORMER_REPOSITORY=$former_repository FORMER_NAMESPACE=$former_namespace fresh commands || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+[ -e "$SEED" ] || unfit+="the script is missing: no $SEED$NL"
+[ "$FORMER_REPOSITORY" != "$former_repository" ] || unfit+="the suite's usual former names did not come back after the root was built: FORMER_REPOSITORY reads $FORMER_REPOSITORY$NL"
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+cmp -s "$SEED" "$SB/root/scripts/seed-catalogue.sh" || unfit+="the root does not hold the real command as scripts/seed-catalogue.sh$NL"
+[ -d "$SB/root/docs" ] || unfit+="the root has no directory docs$NL"
+rm -rf "$SB/root-seed" "$SB/door"
+# the root's path with every link followed: what lies inside the root lies under it
+top=$(realpath -- "$SB/root" 2>&1)
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$former_repository" "$former_namespace" "alpha beta gamma")" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  for given in "the whole path" "a place deeper in the root" "a path through .." "one word from a caller who stands in the root" "a relative path from a caller who stands in the root" "a path through a link outside the root" "the whole path, the root's own copy with no root given"; do
+    # the run made ready: the new directory as the caller writes it, the place
+    # it means, and what is not as usual: where the caller stands, the path
+    # the command is called by, the root as a word
+    rm -rf "$SB/root/seed" "$SB/root/docs/seed" "$SB/door" "$SB/stand" "$SB/tmp" "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called"
+    mkdir "$SB/tmp" "$SB/stand"
+    stands=""
+    as=""
+    root=("$SB/root")
+    case "$given" in
+      "the whole path") written="$SB/root/seed"; place="$SB/root/seed" ;;
+      "a place deeper in the root") written="$SB/root/docs/seed"; place="$SB/root/docs/seed" ;;
+      "a path through ..") written="$SB/stand/../root/seed"; place="$SB/root/seed" ;;
+      "one word from a caller who stands in the root") written=seed; stands="$SB/root"; place="$SB/root/seed" ;;
+      "a relative path from a caller who stands in the root") written=./docs/seed; stands="$SB/root"; place="$SB/root/docs/seed" ;;
+      "a path through a link outside the root")
+        ln -s "$SB/root/docs" "$SB/door"
+        written="$SB/door/seed"; place="$SB/root/docs/seed" ;;
+      "the whole path, the root's own copy with no root given")
+        written="$SB/root/seed"; place="$SB/root/seed"
+        as="$SB/root/scripts/seed-catalogue.sh"; root=() ;;
+    esac
+    before_refusal "$place"
+    leads=$(cd "${stands:-$SB/stand}" 2> /dev/null && realpath -m -- "$written" 2>&1)
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    if [ "$(cat "$SB/noted-place")" != nothing ] || [ "$leads" != "$(realpath -m -- "$place" 2>&1)" ] || [[ "$leads" != "$top"/* ]] \
+      || [ -n "$state" ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$given: the run could not be made ready, the script was not run: '$written' leads to $leads, the place meant is $place, under the root $top, and holds: $(head -n 1 "$SB/noted-place"). git status in the root says: ${state:-nothing}")
+      continue
+    fi
+    # the two assignments hold for this one call, and an empty one changes nothing
+    CALLED_AS=$as STANDS_IN=$stands with_words "$written" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "${root[@]}"
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    refused "$given" "::error::seed-catalogue: '$written' lies inside '$SB/root', the repository it would be a seed of: nothing was written (Req 7.40)"
+    nothing_done "$given"
+  done
+  rm -rf "$SB/root/seed" "$SB/root/docs/seed" "$SB/door"
+  # the run that is not refused
+  if [ "$missing" -eq 0 ]; then
+    given="a sibling whose name begins with the root's"
+    seed="$SB/root-seed"
+    rm -rf "$SB/stand" "$SB/tmp" "$seed"
+    mkdir "$SB/tmp" "$SB/stand"
+    leads=$(realpath -m -- "$seed" 2>&1)
+    commit=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    sums "$SB/root" > "$SB/root-sums"
+    if [[ "$leads" != "$top"* ]] || [[ "$leads" == "$top"/* ]] || [ -n "$state" ] || [ -e "$seed" ] || [ -L "$seed" ]; then
+      wrong+=("$given: the run could not be made ready, the script was not run: '$seed' leads to $leads, which is to begin with the root's path, $top, and not to lie under it. git status in the root says: ${state:-nothing}")
+    else
+      with_words "$seed" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root"
+      [ "$rc" -eq 0 ] || wrong+=("$given: exit=$rc, wanted 0, for the place lies outside the root. The last line of standard error:" "$(tail -n 1 "$SB/err")")
+      top_of=$(git -C "$seed" rev-parse --show-toplevel 2>&1)
+      if [ ! -f "$seed/catalogue-policy.yaml" ]; then
+        wrong+=("$given: there is no seed at $seed")
+      elif [ ! -d "$seed/.git" ] || [ "$(cd "$top_of" 2> /dev/null && pwd -P)" != "$(cd "$seed" 2> /dev/null && pwd -P)" ]; then
+        wrong+=("$given: the seed at $seed is no git repository of its own: $top_of")
+      else
+        # --no-optional-locks: the question writes nothing into the repository it asks
+        open=$(git --no-optional-locks -C "$seed" status --porcelain --untracked-files=all 2>&1)
+        count=$(git -C "$seed" rev-list --all --count 2>&1)
+        { [ -z "$open" ] && [ "$count" = 1 ]; } \
+          || wrong+=("$given: the seed is not whole: $count commit(s), wanted 1, and git status there says:" "$open")
+        differs=$(diff <(names "$NEW_REPOSITORY" "$NEW_NAMESPACE" alpha) <(declared "$seed")) \
+          || wrong+=("$given: the seed does not declare the two new names with alpha alone active (< wanted, > in the seed)" "$differs")
+      fi
+      after=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+      [ "$after" = "$commit" ] || wrong+=("$given: the root's commit is $after afterwards, it was $commit")
+      state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+      [ -z "$state" ] || wrong+=("$given: git status in the root is not empty afterwards:" "$state")
+      differs=$(sums "$SB/root" | diff "$SB/root-sums" - 2>&1) \
+        || wrong+=("$given: the root's files are not as they were, by checksum and path (< before, > after)" "$differs")
+      left=$(left_in_tmp)
+      [ -z "$left" ] || wrong+=("$given: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$left") path(s), the first of them:" "$(head -n 6 <<< "$left")")
+    fi
+  fi
+  rm -rf "$SB/root-seed" "$SB/stand"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
   else pass "$name"; fi
 fi
 

@@ -46,6 +46,20 @@
 # works, and refuses in the same way. Standard output may hold the lines of
 # rename-catalogue.sh by then, never the closing line.
 #
+# A <new directory> inside root is refused too (Req 7.40), when the place was
+# found free and before root's policy file is read or git is asked: root is
+# only read, and a seed written into it would stand there as a directory git
+# does not track. Both paths are judged by where they lead, with realpath -m,
+# so a path through .., a relative one and one through a link are seen, and a
+# root given through a link is judged rightly. A sibling whose name begins
+# with root's, such as <root>-seed, is not inside it. The run ends with exit
+# 2 and nothing on standard output, and the last line on standard error is
+# this one, folded here:
+#   ::error::seed-catalogue: '<new directory>' lies inside '<root>', the
+#   repository it would be a seed of: nothing was written (Req 7.40)
+# Both names read as the caller wrote them, and root as the command took it
+# where none was given.
+#
 # The seed is built in a directory of the script's own, <work>, which a plain
 # mktemp -d makes, under TMPDIR where that is set. Every step below works on
 # <work>/seed, and the last step moves that directory to <new directory>. So
@@ -253,7 +267,7 @@
 # of its own to standard error, and what a step writes there is passed on as
 # it is written.
 #
-# Exit 2 with one of the two lines above is a refusal. Any other exit, an
+# Exit 2 with one of the three lines above is a refusal. Any other exit, an
 # exit 2 of a step too, is the exit of the command that failed: <work> is gone
 # and the closing line is not printed. Nothing was written at <new directory>
 # then, unless it was the move that failed halfway, or the run was killed
@@ -317,6 +331,13 @@ free
 
 # The root: the fourth word, or without one the repository this script sits in
 ROOT="${4:-$(cd "$HERE/.." && pwd)}"
+# Both paths are judged by where they lead, and the slash keeps a sibling such
+# as root-seed allowed.
+real_root=$(realpath -m -- "$ROOT")
+if [[ "$(realpath -m -- "$NEW")" == "${real_root%/}"/* ]]; then
+  refuse "'$NEW' lies inside '$ROOT', the repository it would be a seed of: nothing was written"
+fi
+
 SOURCE=$(python3 - "$ROOT/catalogue-policy.yaml" <<'PY'
 import sys, yaml
 with open(sys.argv[1], "rb") as f:
