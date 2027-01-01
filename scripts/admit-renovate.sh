@@ -25,7 +25,9 @@
 # The refresh is replayed offline on made-up statements, so it proves how the
 # lines follow from the three, and nothing about a signature. That is asked of
 # this checkout's check-authenticity.sh afterwards, which is ended after
-# ADMIT_CHECK_LIMIT seconds (default 900; the tests set it).
+# ADMIT_CHECK_LIMIT seconds (default 900; the tests set it). Last, GitHub is
+# asked whether the new commit builds on the present one: a signed commit names
+# no version, so an old release would pass under the next version's tag.
 #
 # Refused, each by a reason of its own: no change at all; a second commit,
 # another author; a file that is added, deleted, binary, of a changed mode or of
@@ -34,8 +36,8 @@
 # changed since the merge base, with a second git source, from another
 # repository, whose version rises further, falls or stays, also when its commit
 # changes (a tag that moved is a person's to judge), or whose date is no such day;
-# the first line that differs from the replay. Anything else is refused by the
-# general reason of its shape.
+# the first line that differs from the replay; a commit that does not build on
+# the present one. Anything else is refused by the general reason of its shape.
 # Every file is looked at before the end. Only when nothing is refused is the
 # registry asked for every line, or the origin for every definition, and a read
 # that fails is tried again as definition-lib.sh sets it.
@@ -157,7 +159,8 @@ git -C "$CLONE" cat-file blob "$BASE:catalogue-policy.yaml" > "$WORK/policy" ||
   stop 2 "catalogue-policy.yaml cannot be read in $BASE"
 
 # Prints "<image>:<tag> <digest> <line> <file>" for each changed line of a chart,
-# or "<name> <commit> <line> <file>" for each definition, which it also puts into
+# or "<name> <commit> <line> <file>" for each definition, "<repository> <present
+# commit> <commit> <line> <file>" in $WORK/histories, and the definition in
 # $WORK/tree as the head has it; exit 3 when any part of the change is
 # refused, the reasons as JSON in $WORK/reasons.
 # -I: no module is loaded from the working directory.
@@ -364,6 +367,8 @@ def patch(name, path): # one definition: refused by the first reason that holds,
         return refuse(path, min(differs + 1, last), "the line is not what scripts/refresh-definition.sh writes")
     put(f"tree/{path}", b"\n".join(new))
     print(f"{name} {commit} {at_pin + 1} {path}")
+    with open(f"{work}/histories", "a") as histories:
+        print(was["repository"].decode(), old_pin["commit"].decode(), commit, at_pin + 1, path, file=histories)
 def patches(): # the second shape: each definition is what the refresh writes for a patch
     for name, path in definitions:
         patch(name, path)
@@ -383,7 +388,7 @@ case $code in
   *) stop 2 "the changed lines cannot be read" ;;
 esac
 
-right=0 differs=0 unread=0
+right=0 differs=0 unread=0 related=0 unrelated=0
 ask_registry() { # each changed line of a chart against the registry -> the reasons
   local ref written line path stated
   while read -r ref written line path; do
@@ -432,13 +437,39 @@ ask_origins() { # each definition by check-authenticity.sh -> the reasons
     whole_change "check-authenticity.sh ended with exit $code, its records say $want"
   }
 }
-if [ -d "$WORK/tree" ]; then ask_origins; else ask_registry; fi > "$WORK/answers"
+ask_histories() { # whether each new commit builds on the present one -> the reasons
+  local repository present written line path answer status which
+  while read -r repository present written line path; do
+    which="GitHub's comparison of ${present:0:12} with ${written:0:12}"
+    if ! answer=$(github_read "repos/$repository/compare/$present...$written"); then
+      unread=1; line_reason "$path" "$line" "origin not read: $which at $answer"
+      continue
+    fi
+    status=$(jq -r .status <<< "$answer" 2> /dev/null)
+    case "$status" in
+      ahead) related=$((related + 1)) ;;
+      behind | diverged | identical)
+        unrelated=1
+        line_reason "$path" "$line" "the new commit does not build on the present one, ${present:0:12}: GitHub compares it as $status" ;;
+      *) unread=1; line_reason "$path" "$line" "origin not read: $which: no status in the answer" ;;
+    esac
+  done < "$WORK/histories"
+}
+if [ -d "$WORK/tree" ]; then
+  ask_origins
+  [ "$differs$unread" != 00 ] || ask_histories
+else
+  ask_registry
+fi > "$WORK/answers"
 # A value that differs outweighs a read that failed: the exit is 1.
 [ "$differs" -eq 0 ] || fail 1 <<< "$(jq -s add "$WORK/answers")"
 [ "$unread" -eq 0 ] || fail 2 <<< "$(jq -s add "$WORK/answers")"
+# No value is wrong here, so no error: a person decides.
+[ "$unrelated" -eq 0 ] || refuse <<< "$(jq -s add "$WORK/answers")"
 
 # Counted, so a loop that did not run cannot end in "approve".
 [ "$right" -eq "$(wc -l < "$WORK/pins")" ] || stop 2 "not every changed value was compared with its origin"
+[ ! -d "$WORK/tree" ] || [ "$related" -eq "$right" ] || stop 2 "not every new commit was compared with the present one"
 # The message first: when it fails, the verdict and the exit still agree.
 echo "admit-renovate: $HEAD is admitted"
 write_verdict approve <<< "[]"
