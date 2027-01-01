@@ -5,10 +5,11 @@
 # (Req 7.38, 7.39; task 35.3). A seed is root's files without the records of
 # past events its list says a seed leaves out, with a log, a ledger, a
 # revocation record, two track registries and a removed list that start anew,
-# under the new catalogue's two names. root is the repository the seed is made
-# from, the source, and it is only read. The two words between them are the
-# new names: the repository, such as globex/images, and the registry
-# namespace, such as ghcr.io/globex/hardened.
+# under the new catalogue's two names. A link to what it leaves out leads to
+# the source. root is the repository the seed is made from, the source, and it
+# is only read. The two words between them are the new names: the repository,
+# such as globex/images, and the registry namespace, such as
+# ghcr.io/globex/hardened.
 #
 # Three things are read before anything is written. The day is DHC_TODAY, a
 # plain YYYY-MM-DD, or without it the UTC day of the wall clock, read through
@@ -32,7 +33,9 @@
 # characters that holds no slash. The paths are held against the names git
 # gives in the copy, so a file git does not track is never touched. Every
 # tracked file that an entry with seed: leave-out names is deleted with
-# git rm, which takes a directory left with nothing in it too.
+# git rm, which takes a directory left with nothing in it too. The names of
+# the deleted files are kept for the links, in a file of the script's own that
+# mktemp makes outside the seed and that goes on every exit.
 #
 # A record with seed: start-empty is written anew where the command has a form
 # for it: an entry whose path is the very text triage/LOG.md,
@@ -146,16 +149,37 @@
 # rendered files among them. It leaves the files the list names, so a record
 # with seed: keep and a fixture are byte for byte root's, and the log and the
 # ledger still name the source repository. The example of the removed list is
-# written last. What the rename and that last step write is not committed.
+# written after it.
+#
+# Last come the links, in every Markdown file git tracks in the seed, a name
+# that ends with .md, a kept record too. A file the seed keeps may link to
+# what the seed leaves out, and in the seed such a link leads nowhere. What it
+# meant is still in the source, at the commit the seed was made from. So an
+# inline link, '](target)', whose target is a relative path that leads, from
+# the file's own directory, to a file the command deleted is written as
+#   https://github.com/<source repository>/blob/<source commit>/<path>
+# and one that leads to a directory of which the command deleted every file,
+# so that git tracks no file under it in the seed, with /tree/ in the place
+# of /blob/. <path> is the path from the top of the tree, with no ./ or ../
+# in it and no closing slash, and a fragment, '#' and what follows, stays
+# behind it. A target with a scheme and one that is a fragment alone are no
+# paths. Every other link stays, the link's text stays, and so does every
+# other byte. The links wait for the rename because the rename writes the new
+# repository into such an address. Inline links of the plain shape are what
+# is read: a link with a title, a target in angle brackets, a reference-style
+# link and a link in a code block are not told apart from it or not found.
+#
+# What the rename and the steps behind it write is not committed.
 #
 # Exit 0: the seed is written at <new directory>. The lines of
 # one-image-copy.sh and rename-catalogue.sh on standard output are passed on.
 # Any other exit is the exit of the command that failed, and what was written
 # by then stays. A list whose leave-out entries name no tracked file ends that
 # way too: git rm is given no file and says so. A list that cannot be read
-# ends the same, behind python3's own error. A DHC_TODAY that is no plain day
-# and a policy file that declares no source repository end in python3's own
-# error as well, before anything is written.
+# and a file that is to be written anew and is no UTF-8 text end in python3's
+# own error. A DHC_TODAY that is no plain day and a policy file that declares
+# no source repository end in python3's own error as well, before anything is
+# written.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -180,10 +204,15 @@ COMMIT=$(git -C "$4" rev-parse HEAD)
 
 "$HERE/one-image-copy.sh" off "$1" "$4"
 
+# The names of the files the seed leaves out, each with a NUL behind it. The
+# step that writes the links reads them again, so they are kept in a file of
+# the script's own, outside the seed, which goes on every exit.
+LEFT_OUT=$(mktemp)
+trap 'rm -f "$LEFT_OUT"' EXIT
+
 # The records that start empty and the policy file are written in place, and
-# the names of the files to delete go to git rm, which takes each name as it
-# is written, no sign in it read as a pattern.
-python3 - "$1" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" <<'PY' | git -C "$1" --literal-pathspecs rm -q --pathspec-from-file=- --pathspec-file-nul
+# the names of the files to delete are printed.
+python3 - "$1" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" > "$LEFT_OUT" <<'PY'
 import os, re, subprocess, sys
 import yaml
 
@@ -407,6 +436,8 @@ for name in tracked.split(b"\0"):
     if name and any(entry.match(name) for entry in left_out):
         sys.stdout.buffer.write(name + b"\0")
 PY
+# git rm takes each name as it is written, no sign in it read as a pattern
+git -C "$1" --literal-pathspecs rm -q --pathspec-from-file="$LEFT_OUT" --pathspec-file-nul
 # The seed's own script renders the verification policy and the consumer
 # recipe from the mode just written. Its line on standard output is not shown,
 # its errors are.
@@ -417,23 +448,33 @@ git -C "$1" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.inv
 
 "$HERE/rename-catalogue.sh" "$2" "$3" "$1"
 
-# The example of the removed list, below the line 'removed: []'. Written
-# before the rename, a new namespace that lies under the former one would be
-# written over it a second time.
-python3 - "$1/catalogue-policy.yaml" "$3" <<'PY'
-import sys
+# What is written after the rename, because the rename would write over it:
+# the example of the removed list, where a new namespace that lies under the
+# former one would be written a second time, and the links to what the seed
+# leaves out, whose addresses name the source repository.
+python3 - "$1" "$3" "$SOURCE" "$COMMIT" "$LEFT_OUT" <<'PY'
+import os, re, subprocess, sys
 import yaml
 
-path, namespace = sys.argv[1:]
-# newline="": the line ends stay as they are, read and written
-with open(path, encoding="utf-8", newline="") as f:
-    text = f.read()
-lines = text.split("\n")
-for key, value in yaml.compose(text, Loader=yaml.SafeLoader).value:
-    if key.value == "removed":
-        # the value is [] by now, and a value in brackets ends on its own last line
-        below = value.end_mark.line + 1
-        lines[below:below] = f"""\
+seed, namespace, source, commit, left_out = sys.argv[1:]
+
+def rewrite(path, form):
+    # A file of the seed, read as UTF-8 text and written as the form gives it,
+    # where that is another text. newline="": the line ends stay as they are.
+    with open(os.path.join(seed, path), encoding="utf-8", newline="") as f:
+        text = f.read()
+    if form(text) != text:
+        with open(os.path.join(seed, path), "w", encoding="utf-8", newline="") as f:
+            f.write(form(text))
+
+def example(text):
+    # catalogue-policy.yaml: the example of an entry below the line 'removed: []'
+    lines = text.split("\n")
+    for key, value in yaml.compose(text, Loader=yaml.SafeLoader).value:
+        if key.value == "removed":
+            # the value is [] by now, and a value in brackets ends on its own last line
+            below = value.end_mark.line + 1
+            lines[below:below] = f"""\
 # An example of an entry, made up. A real entry stands under `removed:`
 # without the comment marks, and `[]` goes.
 #
@@ -441,7 +482,41 @@ for key, value in yaml.compose(text, Loader=yaml.SafeLoader).value:
 #    repository: {namespace}/example-app
 #    date: 2027-01-15
 #    reason: replaced by example-service, pull request 12""".split("\n")
-        break
-with open(path, "w", encoding="utf-8", newline="") as f:
-    f.write("\n".join(lines))
+            break
+    return "\n".join(lines)
+
+rewrite("catalogue-policy.yaml", example)
+
+def listed(names):
+    # The names of a list that holds a NUL behind each, as text.
+    return [os.fsdecode(name) for name in names.split(b"\0") if name]
+
+def above(names):
+    # Every directory that holds one of the files, at any depth.
+    return {name[:at] for name in names for at, sign in enumerate(name) if sign == "/"}
+
+# What the seed left out: the files the command deleted, and the directories
+# of which it deleted every file, so that git tracks no file under them now.
+tracked = listed(subprocess.run(["git", "-C", seed, "ls-files", "-z"], stdout=subprocess.PIPE, check=True).stdout)
+with open(left_out, "rb") as f:
+    files = set(listed(f.read()))
+directories = above(files) - above(tracked)
+
+def links(name):
+    # A Markdown file: each inline link to what the seed left out leads to that path in the source, at the source commit
+    def address(link):
+        # The target is a path where it has no scheme and is no fragment
+        # alone. It is read from the file's own directory, and a fragment
+        # stays behind the address.
+        path, mark, fragment = link.group(1).partition("#")
+        if not path or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path):
+            return link.group()
+        path = os.path.normpath(os.path.join(os.path.dirname(name), path))
+        kind = "blob" if path in files else "tree" if path in directories else None
+        return f"](https://github.com/{source}/{kind}/{commit}/{path}{mark}{fragment})" if kind else link.group()
+    return lambda text: re.sub(r"\]\(([^)\s]+)\)", address, text)
+
+for name in tracked:
+    if name.endswith(".md"):
+        rewrite(name, links(name))
 PY

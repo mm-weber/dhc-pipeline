@@ -43,7 +43,10 @@
 # written. Case 9 holds the two track registries, conductor/tracks.md and
 # conductor/index.md: no track of the root is left in them, what is no track
 # stays, and each shows one example of an entry, commented out and marked as
-# made up, that has the shape of a real one.
+# made up, that has the shape of a real one. Case 10 holds the links of the
+# seed's Markdown files: a link that led into what the seed leaves out now
+# leads to that path in the source repository at the source commit, every
+# other link reads as it did, and no relative link leads nowhere.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -61,7 +64,10 @@
 # schema, copied in. The record is held to it by yamale, as validate.yml does.
 # Its policy file has a removed list with one pair under the former namespace.
 # Its two track registries name four tracks between them, and every link in
-# them leads to a file the root holds.
+# them leads to a file the root holds. Three more Markdown files hold links
+# into what a seed leaves out, beside links to what it keeps: README.md at the
+# top and docs/guide.md one level down, which no entry of the list names, and
+# a second decision record, which a seed keeps.
 # scripts/render-tracking.sh, scripts/definition-lib.sh and scripts/days.py are
 # the real ones, copied in: the library has the reader of the removed list, and
 # the reader reads an entry's date through days.py.
@@ -363,10 +369,21 @@ EOF
 
 Decided on 2026-10-01 for $FORMER_REPOSITORY: every image is published under $FORMER_NAMESPACE.
 EOF
+  # a second kept record. It links to a file a seed leaves out and to the
+  # record beside it, and it holds both former names
+  put docs/decisions/0002-after-the-first-plan.md <<EOF || return 1
+# 0002: what replaced the first plan
+
+Decided on 2026-10-05 for $FORMER_REPOSITORY: [the first plan](../archive/first-plan.md) gives way to one definition at a time, each published under $FORMER_NAMESPACE. [Decision 0001](0001-one-namespace.md) stays.
+EOF
   put docs/archive/first-plan.md <<EOF || return 1
 # The first plan
 
 No longer current. It was written for $FORMER_REPOSITORY before its first release.
+
+## Scope
+
+One image, made up.
 EOF
   put conductor/tracks/first-track_20261101/spec.md <<EOF || return 1
 # Specification: the first track
@@ -505,6 +522,51 @@ test "\$(scripts/hello.sh)" = hello
 EOF
   chmod 755 "$SB/root/scripts/hello_test.sh"
 }
+# pages: two Markdown files of the machine, which no entry of the list names,
+# with the links they hold: README.md at the top and docs/guide.md one level
+# down. Each holds the former registry namespace, so the rename writes it.
+# Some links lead into what a seed leaves out: to a file, with and without a
+# fragment, to a folder of which every file is left out, with and without a
+# closing slash, by a path written with ./ or ../ or from the file's own
+# directory, in a table, in a heading, with the path itself as the link's
+# text, and two on one line. The other links lead to what a seed keeps: a
+# file, a folder of which only some files are left out, a heading of the file
+# itself, and an address with a scheme. Every link leads somewhere in the root
+pages() {
+  put README.md <<EOF || return 1
+# The sandbox's catalogue
+
+Made up. Images are published under $FORMER_NAMESPACE, one for each definition in \`image/\`.
+
+## The records
+
+| Path | Holds |
+| --- | --- |
+| \`docs/\` | [The guide](docs/guide.md), [decision 0001](docs/decisions/0001-one-namespace.md) and [the archive](docs/archive/) |
+| \`conductor/\` | [The tracks](conductor/tracks), each a record of work done |
+| \`triage/\` | [The accepted risks](triage/accepted-risk/), among them [the one of alpha](triage/accepted-risk/alpha.yaml) |
+
+The plan this began with is [\`docs/archive/first-plan.md\`](docs/archive/first-plan.md), and [what it left out](docs/archive/first-plan.md#scope) is said there.
+How the first track went: [its specification](conductor/tracks/first-track_20261101/spec.md) and [its review](./conductor/tracks/first-track_20261101/notes/review.md).
+See [the records](#the-records) above, and [the format of a definition](https://example.invalid/docs/archive/first-plan.md).
+EOF
+  put docs/guide.md <<EOF || return 1
+# How to work here
+
+Made up. Every image goes to $FORMER_NAMESPACE under its definition's name.
+
+## Where things came from
+
+### [The first plan](archive/first-plan.md)
+
+The plan this began with. How the first track went: [its specification](../conductor/tracks/first-track_20261101/spec.md), one of [the tracks](../conductor/tracks/).
+An old note on the namespace: [the note](../notes/old.md#an-old-note).
+
+## What holds today
+
+[One namespace](decisions/0001-one-namespace.md), [the README](../README.md) and [how a risk is accepted](../triage/accepted-risk/README.md).
+EOF
+}
 # tools: the scripts that run in a copy of the root. render-tracking.sh,
 # definition-lib.sh and days.py are the real ones, with the renovate.json5 the
 # first one renders into. render-verification.sh is the stand-in. hello.sh is a
@@ -542,9 +604,9 @@ EOF
 # fresh: the sandbox written new and committed. $SB/root is the repository.
 # $SB/seed, where the seed goes, is not there yet
 fresh() {
-  rm -rf "$SB/root" "$SB/seed" "$SB/trial" "$SB/tmp" "$SB/verification-ran"
+  rm -rf "$SB/root" "$SB/seed" "$SB/trial" "$SB/trial-md" "$SB/tmp" "$SB/verification-ran"
   mkdir -p "$SB/root" "$SB/tmp" || return 1
-  { definition alpha && definition beta && definition gamma && policy && records && tools; } || return 1
+  { definition alpha && definition beta && definition gamma && policy && records && pages && tools; } || return 1
   git -C "$SB/root" init -q \
     && git -C "$SB/root" add -A \
     && git -C "$SB/root" -c user.name=sandbox -c user.email=sandbox@example.invalid \
@@ -700,6 +762,31 @@ marks_away() {
     { print }
   ' "$SB/seed/catalogue-policy.yaml" > "$SB/marks-taken-away/catalogue-policy.yaml"
 }
+# dangling: the relative links of a tree's Markdown files that lead nowhere,
+# one line each: the file, a colon and the link's target. Read are the inline
+# links, "](target)", of every .md file git tracks in the tree, outside HTML
+# comments. A target with a scheme and one that is a fragment alone are no
+# paths. A path is read from the file's own directory with its fragment left
+# off, and it leads somewhere when the tree holds a file or a directory there
+dangling() { # the tree's top directory
+  python3 - "$1" 2>&1 <<'PY'
+import os, re, subprocess, sys
+tree = sys.argv[1]
+try:
+    names = subprocess.run(["git", "-C", tree, "ls-files", "-z", "--", "*.md"], stdout=subprocess.PIPE, check=True).stdout.decode().split("\0")
+    for name in filter(None, names):
+        with open(os.path.join(tree, name), encoding="utf-8") as f:
+            text = re.sub(r"<!--.*?-->", "", f.read(), flags=re.DOTALL)
+        for target in re.findall(r"\]\(([^)\s]+)\)", text):
+            path = target.split("#", 1)[0]
+            if not path or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path):
+                continue
+            if not os.path.exists(os.path.join(tree, os.path.dirname(name), path)):
+                print(name + ": " + target)
+except Exception as e:
+    print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
+PY
+}
 # entries: the entries of a track registry in the shape of conductor/tracks.md,
 # one line each: the mark in its brackets and the track's id. An entry is a
 # heading "### [mark] <id>: <title>", an empty line, and the three lines
@@ -749,6 +836,8 @@ checked() { # the tree's top directory, the schema, the record
 # writes the two new names into it. The stand-in render-verification.sh runs on
 # the root and adds its one line. The trial copy and that line are then
 # deleted. Of the trial copy its policy file is kept, as $SB/trial-policy, and
+# the Markdown files git tracks in it, under $SB/trial-md by their paths:
+# what copy and rename make of each, with nothing of the seed command in it.
 # trial_declares says what the renamed copy declares, in the four lines of
 # declared. The new registry namespace is $NEW_NAMESPACE, or the one given.
 # unsound is empty, or it says what did not hold
@@ -757,13 +846,15 @@ sound() { # the new registry namespace, when it is another one
   unsound=""
   said=$("$HERE/lint-seed-treatments.sh" "$SB/root" 2>&1) \
     || unsound+="lint-seed-treatments.sh does not pass on the root:$NL$said$NL"
-  rm -rf "$SB/trial" "$SB/trial-policy"
+  rm -rf "$SB/trial" "$SB/trial-policy" "$SB/trial-md"
   if ! said=$("$HERE/one-image-copy.sh" off "$SB/trial" "$SB/root" 2>&1); then
     unsound+="one-image-copy.sh off writes no copy of the root:$NL$said$NL"
   elif ! said=$("$HERE/rename-catalogue.sh" "$NEW_REPOSITORY" "$namespace" "$SB/trial" 2>&1); then
     unsound+="rename-catalogue.sh does not write $NEW_REPOSITORY and $namespace into a copy of the root:$NL$said$NL"
   elif ! said=$(cp "$SB/trial/catalogue-policy.yaml" "$SB/trial-policy" 2>&1); then
     unsound+="the policy file of the trial copy cannot be kept:$NL$said$NL"
+  elif ! said=$(mkdir "$SB/trial-md" && cd "$SB/trial" && git ls-files -z -- '*.md' | xargs -0 cp --parents -t "$SB/trial-md" 2>&1); then
+    unsound+="the Markdown files of the trial copy cannot be kept:$NL$said$NL"
   fi
   trial_declares=$(declared "$SB/trial")
   rm -rf "$SB/trial"
@@ -1639,6 +1730,135 @@ else
     held=$(rows "$SB/index-marks-away" "## Active tracks"; grep -n -e '<!--' -e '-->' "$SB/index-marks-away")
     [ "$held" = "head: 5 cells${NL}5 cells: example-track_20270115" ] \
       || wrong+=("$index: with the comment marks taken away, the table under '## Active tracks' does not hold one row with as many cells as its head. The table, and what is left of the marks:" "$held")
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 10: links to what the seed leaves out lead to the source (Req 7.38, 7.39). A
+# file the seed keeps may link into a folder the seed leaves out, and in the
+# seed that link leads nowhere: the link check of validation would name it.
+# What the link meant is still there, in the source repository, at the commit
+# the seed was made from. So in every Markdown file git tracks in the seed, an
+# inline link "](target)" whose target is a relative path to a file the seed
+# left out, or to a directory of which it left out every file, is written as
+# that path's address in the source at the source commit:
+#   https://github.com/<source repository>/blob/<source commit>/<path>  a file
+#   https://github.com/<source repository>/tree/<source commit>/<path>  a directory
+# <path> is the path from the top of the tree, with no ./ or ../ in it and no
+# closing slash, and a fragment stays behind it. Every other link stays: to a
+# file the seed keeps, to a directory of which only some files are left out,
+# to a heading of the file itself, and to an address with a scheme. The link's
+# text stays too, also where it is the path itself. This happens after the
+# rename, which writes the new repository into such an address. The table
+# below names every link of the sandbox that is written anew, and what it
+# becomes. Each wanted file is what copy and rename alone make of the file,
+# taken from the trial copy, with those targets replaced, and it is held
+# against the seed's file as a whole, so a difference shows as a diff. One of
+# the three files is a record the list keeps: its link is written anew and
+# every other byte of it stays, both former names among them. A kept record
+# without such a link is byte for byte the root's, which case 2 holds. Two
+# checks go over every Markdown file of the seed. The addresses written are
+# twelve, one for each row of the table, and each names the source repository
+# and the root's commit, none the new repository. And a walk of this suite's
+# own finds no relative link, outside an HTML comment, that leads to a path
+# the seed does not hold. The two examples of case 9 link to a made-up track's
+# folder inside an HTML comment. Those links lead to no file of the source, so
+# they stay as written: case 9 holds both files byte for byte and guards that.
+name="10: links to what the seed leaves out: in a Markdown file the seed keeps, a relative link to a left-out file or to a wholly left-out directory reads as that path's address in the source repository at the root's commit, a fragment kept; every other link and every other byte stays, in a kept record too; no relative link of the seed leads nowhere"
+holders="README.md docs/guide.md docs/decisions/0002-after-the-first-plan.md" # the three files with links into what the seed leaves out
+address='https://github\.com/[^) ]+/(blob|tree)/[^) ]*' # how an address of a file or a folder at a commit reads
+# the links written anew: the file, the target as the root writes it, blob for
+# a file or tree for a directory, and the path from the top of the tree
+links="README.md docs/archive/ tree docs/archive
+README.md conductor/tracks tree conductor/tracks
+README.md triage/accepted-risk/alpha.yaml blob triage/accepted-risk/alpha.yaml
+README.md docs/archive/first-plan.md blob docs/archive/first-plan.md
+README.md docs/archive/first-plan.md#scope blob docs/archive/first-plan.md#scope
+README.md conductor/tracks/first-track_20261101/spec.md blob conductor/tracks/first-track_20261101/spec.md
+README.md ./conductor/tracks/first-track_20261101/notes/review.md blob conductor/tracks/first-track_20261101/notes/review.md
+docs/guide.md archive/first-plan.md blob docs/archive/first-plan.md
+docs/guide.md ../conductor/tracks/first-track_20261101/spec.md blob conductor/tracks/first-track_20261101/spec.md
+docs/guide.md ../conductor/tracks/ tree conductor/tracks
+docs/guide.md ../notes/old.md#an-old-note blob notes/old.md#an-old-note
+docs/decisions/0002-after-the-first-plan.md ../archive/first-plan.md blob docs/archive/first-plan.md"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+commit=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unfit+="the root's commit is no 40 hex digits: $commit$NL"
+# shellcheck disable=SC2086  # the three names hold no space
+said=$(treatments $holders)
+[ "$said" = "none README.md${NL}none docs/guide.md${NL}keep docs/decisions/0002-after-the-first-plan.md" ] \
+  || unfit+="the root's list does not name the third of the three files alone, as a kept record:$NL$said$NL"
+lost=$(dangling "$SB/root")
+[ -z "$lost" ] || unfit+="a relative link of the root's Markdown files leads nowhere before any run:$NL$lost$NL"
+written=$(git -C "$SB/root" grep -nE -e "$address" -- '*.md' 2>&1)
+[ -z "$written" ] || unfit+="the root's Markdown files hold an address of a file or a folder at a commit before any run:$NL$written$NL"
+# each row of the table: the root's file holds the link, and the list leaves
+# out the file it leads to, or every file under the directory it leads to
+while read -r file target kind path; do
+  grep -qF -e "]($target)" "$SB/root/$file" 2> /dev/null || unfit+="the root's $file holds no link to $target$NL"
+  if [ "$kind" = tree ]; then under=$(git -C "$SB/root" ls-files -- "${path%%#*}/" 2>&1); else under=${path%%#*}; fi
+  # shellcheck disable=SC2086  # one name on each line, none with a space
+  said=$(treatments $under | grep -v '^leave-out ')
+  { [ -n "$under" ] && [ -z "$said" ]; } || unfit+="${path%%#*} is not left out whole by the root's list:$NL$said$NL"
+done <<< "$links"
+# the wanted files: what copy and rename make of each, with the targets of
+# the table replaced by their addresses
+rm -rf "$SB/want-md"
+printf '%s\n' "$links" > "$SB/want-links"
+for file in $holders; do
+  if [ ! -f "$SB/trial-md/$file" ]; then unfit+="no $file of a trial copy to build the wanted file from$NL"; continue; fi
+  mkdir -p "$(dirname "$SB/want-md/$file")"
+  awk -v rows="$SB/want-links" -v name="$file" -v source="https://github.com/$FORMER_REPOSITORY" -v commit="$commit" '
+    function replaced(text, from, to,    out, at) {
+      out = ""
+      while ((at = index(text, from)) > 0) { out = out substr(text, 1, at - 1) to; text = substr(text, at + length(from)) }
+      return out text
+    }
+    BEGIN {
+      while ((getline row < rows) > 0) {
+        split(row, word, " ")
+        if (word[1] == name) { n++; from[n] = "](" word[2] ")"; to[n] = "](" source "/" word[3] "/" commit "/" word[4] ")" }
+      }
+    }
+    { text = $0; for (i = 1; i <= n; i++) text = replaced(text, from[i], to[i]); print text }
+  ' "$SB/trial-md/$file" > "$SB/want-md/$file"
+done
+cmp -s "$SB/root/README.md" "$SB/trial-md/README.md" 2> /dev/null && unfit+="the rename did not write the trial copy's README.md: it is the root's byte for byte$NL"
+cmp -s "$SB/root/docs/decisions/0002-after-the-first-plan.md" "$SB/trial-md/docs/decisions/0002-after-the-first-plan.md" 2> /dev/null \
+  || unfit+="the trial copy's kept record is not the root's byte for byte$NL"
+count=$(cat "$SB/want-md/README.md" "$SB/want-md/docs/guide.md" "$SB/want-md/docs/decisions/0002-after-the-first-plan.md" 2> /dev/null | grep -oE -e "$address" | grep -c .)
+[ "$count" = 12 ] || unfit+="the wanted files hold $count address(es), wanted 12, one for each row of the table$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  run
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  else
+    wrong=()
+    for file in $holders; do
+      differs=$(diff "$SB/want-md/$file" "$SB/seed/$file" 2>&1) \
+        || wrong+=("$file: the file is not what copy and rename make of it with the links into what the seed leaves out written anew (< wanted, > in the seed)" "$differs")
+    done
+    written=$(git -C "$SB/seed" grep -ohE -e "$address" -- '*.md' 2>&1)
+    count=$(grep -c . <<< "$written")
+    [ "$count" = 12 ] || wrong+=("the seed's Markdown files hold $count address(es) of a file or a folder at a commit (/blob/ or /tree/), wanted 12, one for each link into what the seed leaves out")
+    foreign=$(grep -vE -e "^https://github\.com/$FORMER_REPOSITORY/(blob|tree)/$commit/" <<< "$written")
+    [ -z "$foreign" ] || wrong+=("an address does not name $FORMER_REPOSITORY at the root's commit, $commit:" "$foreign")
+    if grep -qF -e "github.com/$NEW_REPOSITORY/" <<< "$written"; then
+      wrong+=("an address names $NEW_REPOSITORY, the new repository: the file it leads to is the source's")
+    fi
+    lost=$(dangling "$SB/seed")
+    [ -z "$lost" ] || wrong+=("a relative link of the seed's Markdown files leads to a path the seed does not hold:" "$lost")
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi
