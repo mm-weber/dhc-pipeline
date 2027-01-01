@@ -116,6 +116,22 @@
 # copy is a git repository of its own, with one commit. Its line on standard
 # output is held back, as the closing paragraphs say.
 #
+# Either of the two can refuse what it is given, with exit 2 and a line of
+# its own on standard error: one-image-copy.sh a root that is a directory
+# inside a repository and not its top, for one, and rename-catalogue.sh, which
+# runs later, a registry namespace on another host than the declared one or a
+# repository word with no slash. Where one of the two exits 2, this command
+# refuses too (Req 7.40). What the other command said stays as it said it, and
+# the run ends with exit 2 and, as the last line on standard error, this one,
+# folded here:
+#   ::error::seed-catalogue: one-image-copy.sh refused: nothing was written
+#   (Req 7.40)
+# or the same line with rename-catalogue.sh in the place of one-image-copy.sh.
+# Standard output holds nothing then: neither of the two prints there before
+# it refuses. Only an exit 2 of these two is read so. Any other exit of them
+# is a failed step: the run ends with that exit code and the command's own
+# lines, and this command adds no line.
+#
 # Each record is then treated as the copy's records-and-fixtures.yaml
 # declares, read with python3 + PyYAML. Under its key leave stand the entries,
 # and an entry's path is read as rename-catalogue.sh reads it: a whole path
@@ -307,11 +323,13 @@
 # of its own to standard error, and what a step writes there is passed on as
 # it is written.
 #
-# Exit 2 with one of the six lines above is a refusal. Any other exit, an
-# exit 2 of a step too, is the exit of the command that failed: <work> is gone
-# and the closing line is not printed. Nothing was written at <new directory>
-# then, unless it was the move that failed halfway, or the run was killed
-# while mv copied the seed onto another filesystem.
+# Exit 2 with one of the seven lines above is a refusal. Any other exit is the
+# exit of the command that failed, and an exit 2 of a step that is neither
+# one-image-copy.sh nor rename-catalogue.sh, the seed's render-verification.sh
+# for one, stays that step's own, with no line of this command. <work> is
+# gone either way and the closing line is not printed. Nothing was written at
+# <new directory> then, unless it was the move that failed halfway, or the
+# run was killed while mv copied the seed onto another filesystem.
 #
 # Three mistakes are no refusals of this command: each ends in the words of
 # the command that finds it, with that command's exit code and nothing
@@ -319,11 +337,11 @@
 # last line is the words of days.py, with exit 1, when the words are counted
 # and before anything else is read. A root that holds the list and is no git
 # repository ends in git's own words, with exit 128, where git is asked for
-# the files it tracks there, before <work> is made; one that is a directory
-# inside a repository and not its top ends in the refusal of
-# one-image-copy.sh, with exit 2. And where the directory that would hold
-# <new directory> is not there, the move fails in mv's own words, with
-# exit 1, after all the work.
+# the files it tracks there, before <work> is made. One that is a directory
+# inside a repository and not its top is another matter: one-image-copy.sh
+# refuses it, and so does this command, as said above. And where the
+# directory that would hold <new directory> is not there, the move fails in
+# mv's own words, with exit 1, after all the work.
 #
 # Other failures end the same way. A root without a catalogue-policy.yaml, and
 # one whose policy file declares no source repository, end in python3's own
@@ -700,7 +718,16 @@ quiet() {
   return "$status"
 }
 
-quiet "$HERE/one-image-copy.sh" off "$SEED" "$ROOT"
+# ended: what follows where one of the two commands beside this one fails,
+# given its name and its exit status. An exit 2 of it is a refusal: its line
+# stands on standard error by then, and this command's own follows. Any other
+# exit is a failed step and stays the command's own.
+ended() {
+  [ "$2" -ne 2 ] || refuse "$1 refused: nothing was written"
+  exit "$2"
+}
+
+quiet "$HERE/one-image-copy.sh" off "$SEED" "$ROOT" || ended one-image-copy.sh "$?"
 
 records write "$SEED" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" "$WORK/records" > "$LEFT_OUT"
 # git rm takes each name as it is written, no sign in it read as a pattern
@@ -712,7 +739,7 @@ quiet "$SEED/scripts/render-verification.sh" "$SEED"
 git -C "$SEED" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
   -c commit.gpgsign=false commit -q -a -m "the records of past events as a seed starts with them"
 
-"$HERE/rename-catalogue.sh" "$2" "$3" "$SEED"
+"$HERE/rename-catalogue.sh" "$2" "$3" "$SEED" || ended rename-catalogue.sh "$?"
 
 # What is written after the rename, because the rename would write over it:
 # the example of the removed list, where a new namespace that lies under the

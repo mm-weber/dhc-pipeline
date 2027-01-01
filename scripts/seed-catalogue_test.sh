@@ -88,7 +88,11 @@
 # in which two entries name one tracked file with two treatments: the line
 # names the first such file in git's order and the two entries in the list's
 # order, a fixture counts as kept, and two entries with the same treatment
-# are no fault.
+# are no fault. Case 22 holds what a run does where a command it builds on
+# ends it: where the rename or the copy refuses with exit 2, that command's
+# own line is passed on and the last line is the seed command's, which names
+# it, and where the rename ends with 1 the run is a failed write with that
+# exit status and no line of the seed command's.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -1266,6 +1270,16 @@ refused() { # a word for the run; the refusal's line, whole; late, for a refusal
   fi
   said=$(tail -n 1 "$SB/err")
   [ "$said" = "$2" ] || wrong+=("$1: the last line of standard error is not the refusal's line (wanted, then printed):" "$2" "$said")
+  nothing_left "$1"
+}
+# nothing_left: what holds after every run that wrote no seed, a refusal and
+# a failed write alike. The place holds what before_refusal noted, the
+# directory the run had as TMPDIR is empty, and the root is as it was in its
+# commit, its git status and its files. refused ends with it, and a case
+# calls it by itself after a run whose exit status is not 2. What does not
+# hold is added to wrong, led by the word
+nothing_left() { # a word for the run
+  local said
   said=$(there "$place" | diff "$SB/noted-place" - 2>&1) \
     || wrong+=("$1: the place of the new directory does not hold what it is to hold after the run, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< wanted, > there):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
   said=$(left_in_tmp)
@@ -3519,6 +3533,190 @@ else
     fi
   done
   rm -rf "$SB/seed"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 22: a command the seed command builds on refuses (Req 7.40). The command
+# does its work through two others, one-image-copy.sh and rename-catalogue.sh,
+# and each of them refuses what it cannot do safely: exit 2, and one line of
+# its own on standard error. Nothing is written then, so the run is a refusal
+# of the seed command too. What the other command said is passed on as it
+# said it, and the last line on standard error is the seed command's own,
+# whole, with the name of the command that refused:
+#   ::error::seed-catalogue: rename-catalogue.sh refused: nothing was written (Req 7.40)
+#   ::error::seed-catalogue: one-image-copy.sh refused: nothing was written (Req 7.40)
+# So every refusal of a run ends in a line of one shape, and it says in the
+# command's own words that nothing was written. The case makes three refused
+# runs on one sandbox. A registry namespace on another host than the root's,
+# docker.io where the root declares ghcr.io: the rename writes paths and never
+# a host, and refuses. A repository word with no slash, the owner alone: the
+# rename refuses it as no <owner>/<repository>. And a root that is a directory
+# inside a repository and not its top, $SB/around/part, which holds a copy of
+# the usual root's list and of its policy file: the lint and the checks of the
+# list pass there, and the copy refuses a root that is no git repository of
+# its own. Before each run the case reads back what the other command does
+# for itself: the real one, called as the seed command calls it, ends with 2,
+# says nothing on standard output, and says one line on standard error that
+# names what it refuses. The rename is called on a trial copy of the root.
+# After the run, standard error holds that very line and then the seed
+# command's line, and nothing else. Each run has the frame of before_refusal
+# and refused: exit 2, standard output empty, nothing at the place, TMPDIR
+# empty, the root as it was. On the third run the repository around the root
+# is held as the root is: the same commit, an empty git status, the same
+# files. A fourth run is no refusal. The rename ends with 1 where a name is
+# left behind, a place that still names a former name in a spelling the
+# rename does not write. For that run the root holds one more tracked file,
+# docs/package.md, with the former namespace in a package URL whose slashes
+# are written %2f, in lower case. The rename writes what it can, names the
+# line on standard error and ends with 1, which the case reads back on a trial
+# copy too. That is a failed write: the run ends with 1, standard error holds
+# the rename's line about the file and ends with the rename's own last line,
+# no line there is the seed command's, standard output is the rename's own
+# lines of that run with no closing line, and nothing_left holds. A command
+# that passes the other one's exit on and adds nothing leaves the caller with
+# a last line in another command's words, and one that says its line after
+# every failure calls a failed write a refusal.
+name="22: a command it builds on refuses: where rename-catalogue.sh refuses a registry namespace on another host or a repository word with no slash, and where one-image-copy.sh refuses a root that is a directory inside a repository, the command exits 2, standard output is empty, standard error holds that command's own line and then, as its last line, the seed command's line that names the command, nothing stands at the place, TMPDIR is empty and the root is as it was; where the rename ends with 1 for a name left behind, the command ends with 1, with the rename's lines and no line of its own, and nothing is written either"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+# the new namespace on another host, and the owner alone as the repository word
+other_host="docker.io/${NEW_NAMESPACE#*/}"
+owner_alone=${NEW_REPOSITORY%%/*}
+[ "${FORMER_NAMESPACE%%/*}" != docker.io ] || unfit+="the root's namespace stands on docker.io itself, so $other_host is on no other host$NL"
+# the third run's root: a directory inside a repository of one commit, with
+# the usual root's list and policy file. And the directory the caller stands in
+rm -rf "$SB/around" "$SB/stand"
+{
+  mkdir -p "$SB/around/part" "$SB/stand" \
+    && cp "$SB/root/catalogue-policy.yaml" "$SB/root/records-and-fixtures.yaml" "$SB/around/part/" \
+    && git -C "$SB/around" init -q \
+    && git -C "$SB/around" add -A \
+    && git -C "$SB/around" -c user.name=sandbox -c user.email=sandbox@example.invalid \
+      -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "a repository around the root"
+} > /dev/null 2>&1 || unfit+="the repository around the third run's root cannot be written$NL"
+around_commit=$(git -C "$SB/around" rev-parse HEAD 2>&1)
+said=$(git -C "$SB/around/part" rev-parse --show-toplevel 2>&1)
+[ "$(cd "$said" 2> /dev/null && pwd -P)" = "$(cd "$SB/around" 2> /dev/null && pwd -P)" ] \
+  || unfit+="$SB/around/part does not lie inside the repository at $SB/around: git names $said as its top$NL"
+said=$("$HERE/lint-seed-treatments.sh" "$SB/around/part" 2>&1) \
+  || unfit+="lint-seed-treatments.sh does not pass on $SB/around/part:$NL$said$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  for given in "a registry namespace on another host" "a repository word with no slash" "a root that is a directory inside a repository" "a name the rename leaves behind"; do
+    # the run's words behind the new directory, the command that ends the run,
+    # the exit status it ends with, and a text its own words hold
+    repository=$NEW_REPOSITORY
+    namespace=$NEW_NAMESPACE
+    root="$SB/root"
+    ends=rename-catalogue.sh
+    ends_with=2
+    case "$given" in
+      "a registry namespace on another host")
+        namespace=$other_host
+        telling="the new registry namespace '$other_host' stands on the host docker.io" ;;
+      "a repository word with no slash")
+        repository=$owner_alone
+        telling="the new repository '$owner_alone'" ;;
+      "a root that is a directory inside a repository")
+        root="$SB/around/part"
+        ends=one-image-copy.sh
+        telling="the root '$SB/around/part'" ;;
+      "a name the rename leaves behind")
+        ends_with=1
+        telling="::error file=docs/package.md,line=5::rename-catalogue: "
+        # one more tracked file in the root, taken into its one commit: the
+        # former namespace with its slashes written %2f, on the fifth line
+        {
+          printf '%s\n' "# The first image as a package URL" "" "A scanner names the image so, each slash of its address escaped in lower case:" "" \
+            "    pkg:oci/alpha?repository_url=${FORMER_NAMESPACE//\//%2f}%2falpha" > "$SB/root/docs/package.md" \
+            && git -C "$SB/root" add docs/package.md \
+            && git -C "$SB/root" -c user.name=sandbox -c user.email=sandbox@example.invalid \
+              -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --amend -m "the sandbox"
+        } > /dev/null 2>&1 ;;
+    esac
+    rm -rf "$SB/seed" "$SB/tmp" "$SB/trial" "$SB/sub-out" "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called" "$SB/lint-called"
+    mkdir "$SB/tmp"
+    # read back: the real command, called for itself as the seed command
+    # calls it, ends the way the run means. The rename is called on a trial
+    # copy of the root, and only where that copy is a repository
+    sub_rc="no exit status, for it was not called"
+    sub_said=""
+    if [ "$ends" = one-image-copy.sh ]; then
+      sub_said=$("$HERE/one-image-copy.sh" off "$SB/trial" "$root" 2>&1 > "$SB/sub-out"); sub_rc=$?
+    elif "$HERE/one-image-copy.sh" off "$SB/trial" "$root" > /dev/null 2>&1 && [ -d "$SB/trial/.git" ]; then
+      sub_said=$("$HERE/rename-catalogue.sh" "$repository" "$namespace" "$SB/trial" 2>&1 > "$SB/sub-out"); sub_rc=$?
+    fi
+    sub_out=$(cat "$SB/sub-out" 2> /dev/null)
+    rm -rf "$SB/trial" "$SB/sub-out"
+    fit=1
+    if [ "$ends_with" -eq 2 ]; then
+      { [ "$sub_rc" = 2 ] && [ -z "$sub_out" ] && [ "$(grep -c . <<< "$sub_said")" = 1 ] \
+        && [[ "$sub_said" == "::error::${ends%.sh}: "*"$telling"* ]]; } || fit=0
+    else
+      { [ "$sub_rc" = 1 ] && [ "$(grep -c '^::error file=' <<< "$sub_said")" = 1 ] \
+        && [ "$(grep -c -F -e "$telling" <<< "$sub_said")" = 1 ] \
+        && [[ "$(tail -n 1 <<< "$sub_said")" == "::error::rename-catalogue: 1 line(s) still "* ]]; } || fit=0
+    fi
+    before_refusal "$SB/seed"
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    commits=$(git -C "$SB/root" rev-list --count HEAD 2>&1)
+    around=$(git --no-optional-locks -C "$SB/around" status --porcelain --untracked-files=all 2>&1)
+    sums "$SB/around" > "$SB/noted-around"
+    if [ "$fit" -ne 1 ] || [ -n "$state" ] || [ "$commits" != 1 ] || [ -n "$around" ] \
+      || [ "$(cat "$SB/noted-place")" != nothing ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$given: the sandbox could not be made as the run needs it, the script was not run: $ends, called for itself as the command calls it, ends with $sub_rc, wanted $ends_with, prints $(grep -c . <<< "$sub_out") line(s) on standard output, where a refusal prints none, and says on standard error, where the text \"$telling\" is to stand:" "${sub_said:-nothing}" "commits in the root: $commits, git status there says: ${state:-nothing}, and in the repository around the third run's root: ${around:-nothing}")
+      continue
+    fi
+    with_words "$SB/seed" "$repository" "$namespace" "$root"
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    if [ "$ends_with" -eq 2 ]; then
+      line="::error::seed-catalogue: $ends refused: nothing was written (Req 7.40)"
+      refused "$given" "$line"
+      # standard error but for that line: what the other command said, as it says it for itself
+      said=$(grep -v -x -F -e "$line" "$SB/err")
+      [ "$said" = "$sub_said" ] \
+        || wrong+=("$given: beside the refusal's line, standard error does not hold the line of $ends as it says it for itself, and nothing else (wanted, then printed):" "$sub_said" "$said")
+    else
+      [ "$rc" -eq 1 ] || wrong+=("$given: exit=$rc, wanted 1, the rename's own exit status: a failed write and no refusal")
+      said=$(grep -e '^::error::seed-catalogue' -e '^seed-catalogue: ' "$SB/err")
+      [ -z "$said" ] || wrong+=("$given: standard error holds a line of the seed command's own, and a failed write has none:" "$said")
+      said=$(grep '^::error file=' "$SB/err")
+      [ "$said" = "$(grep '^::error file=' <<< "$sub_said")" ] \
+        || wrong+=("$given: standard error does not hold the rename's line about the file as the rename says it for itself (wanted, then printed):" "$(grep '^::error file=' <<< "$sub_said")" "$said")
+      said=$(tail -n 1 "$SB/err")
+      [[ "$said" == "::error::rename-catalogue: 1 line(s) still "* ]] \
+        || wrong+=("$given: the last line of standard error is not the rename's own last line, which starts with '::error::rename-catalogue: 1 line(s) still':" "$said")
+      said=$(grep '^seed-catalogue: wrote ' "$SB/out")
+      [ -z "$said" ] || wrong+=("$given: standard output holds the closing line, which says that a seed was written:" "$said")
+      { [ -s "$SB/rename-said" ] && cmp -s "$SB/out" "$SB/rename-said"; } \
+        || wrong+=("$given: standard output is not the rename's own lines of that run (printed, then the rename's):" "$(cat "$SB/out")" "$(cat "$SB/rename-said" 2>&1)")
+      nothing_left "$given"
+    fi
+    if [ "$root" != "$SB/root" ]; then
+      # the repository around this run's root is held as the root is
+      said=$(git -C "$SB/around" rev-parse HEAD 2>&1)
+      [ "$said" = "$around_commit" ] || wrong+=("$given: the commit of the repository around the root is $said afterwards, it was $around_commit")
+      said=$(git --no-optional-locks -C "$SB/around" status --porcelain --untracked-files=all 2>&1)
+      [ -z "$said" ] || wrong+=("$given: git status in the repository around the root is not empty afterwards:" "$said")
+      said=$(sums "$SB/around" | diff "$SB/noted-around" - 2>&1) \
+        || wrong+=("$given: the files of the repository around the root are not as they were, by checksum and path, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< before, > after):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
+    fi
+  done
+  rm -rf "$SB/seed" "$SB/around" "$SB/stand" "$SB/noted-around"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
   elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
   else pass "$name"; fi
