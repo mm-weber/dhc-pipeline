@@ -51,7 +51,12 @@
 # and with one commit in all, on the branch main, unsigned, by the command's
 # own made-up identity, whatever the caller's git configuration says. That
 # commit holds the seed as it stands on disk, and no file the seed left out
-# can be read from the repository.
+# can be read from the repository. Case 12 holds that a failed write leaves
+# nothing behind: when a step fails on the way, the command exits with that
+# step's own status, the new directory is not there, the directory given as
+# TMPDIR is empty and the root is as it was. A run that succeeds leaves
+# TMPDIR empty too. Both runs build the seed in a directory under TMPDIR and
+# not in the new directory.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -81,7 +86,9 @@
 # nothing and adds one line to a file outside the tree: the directory it ran
 # from, the root it was given and the release.provenance it read there. So a
 # case can tell whose copy of the script ran, on which tree, and whether the
-# mode was written by then.
+# mode was written by then. One case builds a root whose stand-in fails where
+# a seed is made: when the mode it reads is required, it adds its line, writes
+# one more to standard error and exits 3.
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
 # the sandbox, so a file it leaves behind goes when the sandbox goes. It runs
 # with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
@@ -105,6 +112,7 @@ TODAY=2027-01-09 # the day every run is given as DHC_TODAY
 DATED='^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' # how a dated entry of a log starts: "## " and a day
 REVOKED=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4 # the digest the sandbox's revocation record holds, 64 hex digits, made up
 HOOK_LINE="a hook of the git configuration wrote this line" # what the sandbox's hook adds to a commit's message
+FAILED_LINE="render-verification: this stand-in fails where the mode reads required" # what the stand-in that fails writes to standard error
 NL=$'\n'
 TAB=$'\t'
 SB=$(mktemp -d) || exit 1
@@ -580,8 +588,12 @@ EOF
 # tools: the scripts that run in a copy of the root. render-tracking.sh,
 # definition-lib.sh and days.py are the real ones, with the renovate.json5 the
 # first one renders into. render-verification.sh is the stand-in. hello.sh is a
-# plain script with its executable bit, which no command changes
-tools() {
+# plain script with its executable bit, which no command changes. Given the
+# word fails, the stand-in is one that fails where a seed is made: when the
+# mode it reads is required, it adds its line as always, then writes
+# $FAILED_LINE to standard error and exits 3. On the root itself, whose mode
+# is report, it runs as the usual one
+tools() { # fails, for the stand-in that fails where a seed is made
   put renovate.json5 <<'EOF' || return 1
 {
   // the tracking scope, rendered
@@ -607,16 +619,25 @@ with open(sys.argv[1], encoding="utf-8") as f:
     print((yaml.safe_load(f).get("release") or {}).get("provenance"))' "$root/catalogue-policy.yaml")
 printf '%s\t%s\t%s\n' "$(cd "$(dirname "$0")" && pwd -P)" "$(cd "$root" && pwd -P)" "$mode" >> "$ran"
 EOF
+    [ "${1:-}" != fails ] || cat <<EOF
+# this root's copy fails where a seed is made: there the mode reads required
+if [ "\$mode" = required ]; then
+  echo "$FAILED_LINE" >&2
+  exit 3
+fi
+EOF
   } | put scripts/render-verification.sh || return 1
   printf '#!/bin/sh\necho hello\n' | put scripts/hello.sh || return 1
   chmod 755 "$SB/root/scripts/render-verification.sh" "$SB/root/scripts/hello.sh"
 }
 # fresh: the sandbox written new and committed. $SB/root is the repository.
-# $SB/seed, where the seed goes, is not there yet
-fresh() {
+# $SB/seed, where the seed goes, is not there yet, and $SB/tmp, which a run
+# gets as TMPDIR, is empty. Given the word fails, the root's stand-in is the
+# one that fails where a seed is made
+fresh() { # fails, for a root whose stand-in fails where a seed is made
   rm -rf "$SB/root" "$SB/seed" "$SB/trial" "$SB/trial-md" "$SB/tmp" "$SB/verification-ran"
   mkdir -p "$SB/root" "$SB/tmp" || return 1
-  { definition alpha && definition beta && definition gamma && policy && records && pages && tools; } || return 1
+  { definition alpha && definition beta && definition gamma && policy && records && pages && tools "${1:-}"; } || return 1
   git -C "$SB/root" init -q \
     && git -C "$SB/root" add -A \
     && git -C "$SB/root" -c user.name=sandbox -c user.email=sandbox@example.invalid \
@@ -839,6 +860,40 @@ rows() { # the file, the heading
 checked() { # the tree's top directory, the schema, the record
   (cd "$1" && yamale -s "$2" "$3" 2>&1) | grep -v -e '^Traceback' -e '^  File ' -e '^    '
   return "${PIPESTATUS[0]}"
+}
+# sums: what a tree holds on disk, .git aside, one line each, in the order of
+# the paths: for a file its checksum and its path, for anything else its kind
+# in one letter and its path. Two such lists are the same when no file was
+# added, taken away or written
+sums() { # the tree's top directory
+  (cd "$1" && find . -name .git -prune -o -type f -exec sha256sum {} + -o -printf '%y  %p\n' | LC_ALL=C sort -k 2) 2>&1
+}
+# left_in_tmp: what the directory a run gets as TMPDIR holds, one path a line,
+# and nothing when it is empty. fresh makes that directory new, so a run that
+# removes what it made there leaves it empty
+left_in_tmp() {
+  if [ ! -d "$SB/tmp" ]; then echo "the directory itself is gone"
+  else (cd "$SB/tmp" && find . -mindepth 1 | sed 's|^\./||' | LC_ALL=C sort) 2>&1; fi
+}
+# apart: whether a run built the seed apart from the new directory, read from
+# the line the stand-in added: the seed's own script ran once, from a scripts
+# directory that lay under the run's TMPDIR. Prints nothing when that holds,
+# and what does not hold otherwise
+apart() {
+  local ran_from tmp
+  tmp=$(cd "$SB/tmp" 2> /dev/null && pwd -P)
+  if [ ! -f "$SB/verification-ran" ]; then
+    echo "the seed's scripts/render-verification.sh did not run: the stand-in added no line"
+  elif [ "$(wc -l < "$SB/verification-ran")" != 1 ]; then
+    echo "the seed's scripts/render-verification.sh ran $(wc -l < "$SB/verification-ran") times, wanted once"
+  else
+    # the line's first part is the directory the script ran from, every link followed
+    IFS=$TAB read -r ran_from _ < "$SB/verification-ran"
+    case "$ran_from" in
+      "$tmp"/*/scripts) ;;
+      *) echo "the seed's scripts/render-verification.sh ran from $ran_from, wanted a scripts directory under the run's TMPDIR, $tmp: the seed is to be built in a directory of the command's own there and moved to the new directory as the last step" ;;
+    esac
+  fi
 }
 # sound: the commands the seed command builds on, run on the sandbox before the
 # command is judged. The lint passes on the root. one-image-copy.sh off writes
@@ -2051,6 +2106,119 @@ else
     loose=$(git -C "$seed" fsck --unreachable --no-reflogs --no-progress 2>&1)
     [ -z "$loose" ] || wrong+=("the seed's object store holds what its commit does not reach, $(grep -c . <<< "$loose") line(s) of git fsck --unreachable --no-reflogs, the first of them:" "$(head -n 6 <<< "$loose")")
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 12: a failed write leaves nothing behind (Req 7.38). The seed is built whole
+# in a directory of the command's own, which a plain mktemp -d makes under
+# TMPDIR, and it is moved to the new directory as the last step. So the new
+# directory is a whole seed or it is not there, and the command's own
+# directory is gone on every exit. The case has two runs, each on a sandbox
+# built from nothing. The first run fails on the way. Its root is the usual
+# one but for the stand-in scripts/render-verification.sh, which fails where a
+# seed is made: when the mode it reads is required, it adds its line as
+# always, writes one line to standard error and exits 3. The command runs the
+# seed's own copy of it after the mode is written, so the run fails late, when
+# the copy of the root is on disk with every file a seed leaves out. The run's
+# exit status is the failing script's own, 3: not 0, and not 2, which would
+# say a refusal. The script's line is on standard error. The new directory is
+# not there. The directory the run had as TMPDIR holds nothing at all. The
+# root is as it was: the same commit, nothing in git status, and the same
+# files with the same bytes, by a list of checksums taken before and after.
+# The second run succeeds, on the usual root. TMPDIR holds nothing after it
+# either, and the seed at the new directory is whole: a repository of its own
+# with one commit and nothing in git status, which is as much of case 11 as
+# shows that the move came last. In both runs the stand-in's line says where
+# the seed was built: its script ran from a scripts directory that lay under
+# the run's TMPDIR. A command that builds the seed in the new directory and
+# deletes it when a step fails would pass every other check of the first run,
+# and yet a run that is killed would leave half a seed there.
+name="12: a failed write leaves nothing behind: when the seed's own scripts/render-verification.sh exits 3, the command exits 3 with that script's line on standard error, the new directory is not there, the directory given as TMPDIR is empty, and the root is as it was in its commit, its git status and every file's bytes; a run that succeeds leaves TMPDIR empty too and a whole seed, one commit and an empty git status; in both runs the seed was built in a directory under TMPDIR and not in the new directory"
+# the run that fails
+sandbox_ok=1
+fresh fails || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+# read back on a tree whose mode reads required: there the root's stand-in fails
+rm -rf "$SB/probe"
+{ mkdir "$SB/probe" && sed 's/^\(  provenance:\) report$/\1 required/' "$SB/root/catalogue-policy.yaml" > "$SB/probe/catalogue-policy.yaml"; } 2> /dev/null
+said=$("$SB/root/scripts/render-verification.sh" "$SB/probe" 2>&1 > /dev/null); probed=$?
+{ [ "$probed" -eq 3 ] && [ "$said" = "$FAILED_LINE" ]; } \
+  || unfit+="on a tree whose mode reads required the root's stand-in does not exit 3 with its one line on standard error: exit=$probed, it wrote: $said$NL"
+rm -rf "$SB/probe" "$SB/verification-ran"
+left=$(left_in_tmp)
+[ -z "$left" ] || unfit+="the directory the run gets as TMPDIR is not empty before the run:$NL$left$NL"
+before=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+sums "$SB/root" > "$SB/root-sums"
+grep -q ' \./catalogue-policy.yaml$' "$SB/root-sums" || unfit+="the list of the root's checksums does not name its policy file$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the run that fails needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  run
+  if not_run "$name"; then :
+  else
+    wrong=()
+    failed=$seen
+    [ "$rc" -eq 3 ] || wrong+=("the run that fails: exit=$rc, wanted 3, the exit status of the script that failed")
+    grep -qxF -e "$FAILED_LINE" "$SB/err" || wrong+=("the run that fails: standard error does not hold the line of the script that failed, '$FAILED_LINE'")
+    if [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+      held="$(find "$SB/seed" -mindepth 1 -maxdepth 1 2> /dev/null | wc -l) entries at its top"
+      [ ! -d "$SB/seed/.git" ] || held+=", and a repository with $(git -C "$SB/seed" rev-list --all --count 2>&1) commit(s)"
+      wrong+=("the run that fails: the new directory is there afterwards, with $held")
+    fi
+    left=$(left_in_tmp)
+    [ -z "$left" ] || wrong+=("the run that fails: the directory it had as TMPDIR is not empty afterwards, $(grep -c . <<< "$left") path(s), the first of them:" "$(head -n 6 <<< "$left")")
+    said=$(apart)
+    [ -z "$said" ] || wrong+=("the run that fails: $said")
+    after=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+    [ "$after" = "$before" ] || wrong+=("the run that fails: the root's commit is $after afterwards, it was $before")
+    # --no-optional-locks: the question writes nothing into the repository it asks
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    [ -z "$state" ] || wrong+=("the run that fails: git status in the root is not empty afterwards:" "$state")
+    differs=$(sums "$SB/root" | diff "$SB/root-sums" - 2>&1) \
+      || wrong+=("the run that fails: the root's files are not as they were, by checksum and path (< before, > after)" "$differs")
+    # the run that succeeds
+    sandbox_ok=1
+    fresh || sandbox_ok=0
+    sound
+    state=$(git -C "$SB/root" status --porcelain 2>&1)
+    have=$(declared "$SB/root")
+    left=$(left_in_tmp)
+    if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$left" ] \
+      || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+      || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+      fail "$name" "the sandbox is not as the run that succeeds needs it, the script was not run a second time" "git status: $state" \
+        "the root declares:" "$have" ${left:+"the directory the run gets as TMPDIR is not empty before the run:" "$left"} ${unsound:+"$unsound"}
+    else
+      run
+      if [ "$rc" -ne 0 ]; then
+        wrong+=("the run that succeeds: exit=$rc, wanted 0")
+      else
+        left=$(left_in_tmp)
+        [ -z "$left" ] || wrong+=("the run that succeeds: the directory it had as TMPDIR is not empty afterwards, $(grep -c . <<< "$left") path(s), the first of them:" "$(head -n 6 <<< "$left")")
+        said=$(apart)
+        [ -z "$said" ] || wrong+=("the run that succeeds: $said")
+        # the seed is whole: as much of case 11 as shows that the move came last
+        top=$(git -C "$SB/seed" rev-parse --show-toplevel 2>&1)
+        if [ ! -d "$SB/seed/.git" ] || [ "$(cd "$top" 2> /dev/null && pwd -P)" != "$(cd "$SB/seed" 2> /dev/null && pwd -P)" ]; then
+          wrong+=("the run that succeeds: the seed at the new directory is no git repository of its own: $top")
+        else
+          open=$(git --no-optional-locks -C "$SB/seed" status --porcelain --untracked-files=all 2>&1)
+          count=$(git -C "$SB/seed" rev-list --all --count 2>&1)
+          { [ -z "$open" ] && [ "$count" = 1 ]; } \
+            || wrong+=("the run that succeeds: the seed at the new directory is not whole: $count commit(s), wanted 1, and git status there says:" "$open")
+        fi
+      fi
+      if [ "${#wrong[@]}" -gt 0 ]; then
+        fail "$name" "${wrong[@]}" "what the run that fails printed:" "$failed" "what the run that succeeds printed:" "$seen"
+      else pass "$name"; fi
+    fi
   fi
 fi
 

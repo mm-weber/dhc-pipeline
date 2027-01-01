@@ -19,11 +19,18 @@
 # https://github.com/ before it. The source commit is root's HEAD, all 40 hex
 # digits, as git rev-parse gives it.
 #
+# The seed is built in a directory of the script's own, <work>, which a plain
+# mktemp -d makes, under TMPDIR where that is set. Every step below works on
+# <work>/seed, and the last step moves that directory to <new directory>. So
+# <new directory> is a whole seed, or the run wrote nothing there. <work> is
+# removed on every exit, with all it holds. A run that TERM ends removes it
+# too, but the step that is running then is not stopped with the script, and
+# what that step makes afterwards stays.
+#
 # It builds on the two commands beside it, each called with an explicit root.
-# one-image-copy.sh off writes a copy of root into <new directory>, which must
-# not be there yet: one active definition, the first of root's active_set, and
-# the others switched off. The copy is a git repository of its own, with one
-# commit.
+# one-image-copy.sh off writes a copy of root into <work>/seed: one active
+# definition, the first of root's active_set, and the others switched off. The
+# copy is a git repository of its own, with one commit.
 #
 # Each record is then treated as the copy's records-and-fixtures.yaml
 # declares, read with python3 + PyYAML. Under its key leave stand the entries,
@@ -34,8 +41,8 @@
 # gives in the copy, so a file git does not track is never touched. Every
 # tracked file that an entry with seed: leave-out names is deleted with
 # git rm, which takes a directory left with nothing in it too. The names of
-# the deleted files are kept for the links, in a file of the script's own that
-# mktemp makes outside the seed and that goes on every exit.
+# the deleted files are kept for the links, in a file in <work>, beside the
+# seed.
 #
 # A record with seed: start-empty is written anew where the command has a form
 # for it: an entry whose path is the very text triage/LOG.md,
@@ -169,10 +176,10 @@
 # is read: a link with a title, a target in angle brackets, a reference-style
 # link and a link in a code block are not told apart from it or not found.
 #
-# At the end the seed's repository is made anew, because a left-out file
-# could otherwise be read from the copy's first commit. The copy's .git is
-# deleted, with the two commits made so far, and git init makes a repository
-# in its place. Every file the seed holds on disk is added, one that a
+# Then the seed's repository is made anew, because a left-out file could
+# otherwise be read from the copy's first commit. The copy's .git is deleted,
+# with the two commits made so far, and git init makes a repository in its
+# place. Every file the seed holds on disk is added, one that a
 # .gitignore names too, and committed once, so the commit holds what the
 # rename, the example and the links wrote. Its author and its committer are
 # seed-catalogue <seed-catalogue@example.invalid>, and its message is the
@@ -182,16 +189,23 @@
 # branch is main whatever init.defaultBranch says, the commit is not signed
 # though commit.gpgsign is true, and no hook of core.hooksPath runs.
 #
+# The move comes last, with mv, when that commit is made: nothing is written
+# in <new directory> after it stands. A <new directory> that is there already
+# is not refused: where it is a directory, mv puts the seed inside it, under
+# the name seed.
+#
 # Exit 0: the seed is written at <new directory>, a git repository with that
 # one commit and nothing uncommitted. The lines of one-image-copy.sh and
-# rename-catalogue.sh on standard output are passed on. Any other exit is the
-# exit of the command that failed, and what was written by then stays, the
-# copy's repository with it where the run ended before the new one was made.
-# A list whose leave-out entries name no tracked file ends that way too:
-# git rm is given no file and says so. A list that cannot be read and a file
-# that is to be written anew and is no UTF-8 text end in python3's own error.
-# A DHC_TODAY that is no plain day and a policy file that declares no source
-# repository end in python3's own error as well, before anything is written.
+# rename-catalogue.sh on standard output are passed on, and the first of them
+# names <work>/seed, where the copy was written. Any other exit is the exit of
+# the command that failed: <work> is gone, and nothing was written at
+# <new directory>. Only a move that fails halfway can leave a part of the seed
+# there, such as one onto another filesystem that is full. A list whose
+# leave-out entries name no tracked file ends that way too: git rm is given no
+# file and says so. A list that cannot be read and a file that is to be
+# written anew and is no UTF-8 text end in python3's own error. A DHC_TODAY
+# that is no plain day and a policy file that declares no source repository
+# end in python3's own error as well, before <work> is made.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -214,17 +228,20 @@ PY
 )
 COMMIT=$(git -C "$4" rev-parse HEAD)
 
-"$HERE/one-image-copy.sh" off "$1" "$4"
-
+# The script's own directory, which goes on every exit with all it holds. The
+# seed is built in it, and the last step moves it to the new directory.
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+SEED="$WORK/seed"
 # The names of the files the seed leaves out, each with a NUL behind it. The
-# step that writes the links reads them again, so they are kept in a file of
-# the script's own, outside the seed, which goes on every exit.
-LEFT_OUT=$(mktemp)
-trap 'rm -f "$LEFT_OUT"' EXIT
+# step that writes the links reads them again.
+LEFT_OUT="$WORK/left-out"
+
+"$HERE/one-image-copy.sh" off "$SEED" "$4"
 
 # The records that start empty and the policy file are written in place, and
 # the names of the files to delete are printed.
-python3 - "$1" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" > "$LEFT_OUT" <<'PY'
+python3 - "$SEED" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" > "$LEFT_OUT" <<'PY'
 import os, re, subprocess, sys
 import yaml
 
@@ -449,22 +466,22 @@ for name in tracked.split(b"\0"):
         sys.stdout.buffer.write(name + b"\0")
 PY
 # git rm takes each name as it is written, no sign in it read as a pattern
-git -C "$1" --literal-pathspecs rm -q --pathspec-from-file="$LEFT_OUT" --pathspec-file-nul
+git -C "$SEED" --literal-pathspecs rm -q --pathspec-from-file="$LEFT_OUT" --pathspec-file-nul
 # The seed's own script renders the verification policy and the consumer
 # recipe from the mode just written. Its line on standard output is not shown,
 # its errors are.
-"$1/scripts/render-verification.sh" "$1" > /dev/null
+"$SEED/scripts/render-verification.sh" "$SEED" > /dev/null
 # -a: the files written in place are tracked files with a change
-git -C "$1" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
+git -C "$SEED" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
   -c commit.gpgsign=false commit -q -a -m "the records of past events as a seed starts with them"
 
-"$HERE/rename-catalogue.sh" "$2" "$3" "$1"
+"$HERE/rename-catalogue.sh" "$2" "$3" "$SEED"
 
 # What is written after the rename, because the rename would write over it:
 # the example of the removed list, where a new namespace that lies under the
 # former one would be written a second time, and the links to what the seed
 # leaves out, whose addresses name the source repository.
-python3 - "$1" "$3" "$SOURCE" "$COMMIT" "$LEFT_OUT" <<'PY'
+python3 - "$SEED" "$3" "$SOURCE" "$COMMIT" "$LEFT_OUT" <<'PY'
 import os, re, subprocess, sys
 import yaml
 
@@ -536,10 +553,13 @@ PY
 # The seed's repository is made anew: a left-out file could otherwise be read
 # from the copy's first commit. The branch is named here, so init.defaultBranch
 # of the caller's git configuration is not asked.
-rm -rf -- "$1/.git"
-git -C "$1" init -q --initial-branch=main
+rm -rf -- "$SEED/.git"
+git -C "$SEED" init -q --initial-branch=main
 # -f: a file on disk that a .gitignore names is a file of the seed too
-git -C "$1" add -A -f
+git -C "$SEED" add -A -f
 # core.hooksPath=/dev/null: no hook is found there, so none runs
-git -C "$1" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
+git -C "$SEED" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
   -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "a seed of $SOURCE at commit $COMMIT"
+
+# The move comes last: nothing is written in the new directory after it stands
+mv -- "$SEED" "$1"
