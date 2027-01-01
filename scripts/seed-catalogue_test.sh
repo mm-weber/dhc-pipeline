@@ -40,7 +40,10 @@
 # mode: the seed's policy file says required where the root's says report,
 # with two comment lines above the key that say who set it, and the seed's own
 # scripts/render-verification.sh ran once, on the seed, after the value was
-# written.
+# written. Case 9 holds the two track registries, conductor/tracks.md and
+# conductor/index.md: no track of the root is left in them, what is no track
+# stays, and each shows one example of an entry, commented out and marked as
+# made up, that has the shape of a real one.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -57,6 +60,8 @@
 # former namespace, and triage/revocations.schema.yaml beside it is the real
 # schema, copied in. The record is held to it by yamale, as validate.yml does.
 # Its policy file has a removed list with one pair under the former namespace.
+# Its two track registries name four tracks between them, and every link in
+# them leads to a file the root holds.
 # scripts/render-tracking.sh, scripts/definition-lib.sh and scripts/days.py are
 # the real ones, copied in: the library has the reader of the removed list, and
 # the reader reads an entry's date through days.py.
@@ -190,7 +195,7 @@ EOF
 }
 # records: the sandbox's list of what the rename leaves as written and of what
 # a seed does with each record, and the files its entries name, all made up.
-# The list has three records that start empty, two that are kept, four that are
+# The list has five records that start empty, two that are kept, four that are
 # left out and one fixture kind. The four are named in the three ways a path is
 # written: two directories, one pattern and one whole path. Beside the last two
 # stand files that no entry names: under triage/accepted-risk/ a README.md and
@@ -230,6 +235,14 @@ leave:
     kind: record
     seed: leave-out
     reason: the tracks' specifications and plans, records of work done here
+  - path: conductor/tracks.md
+    kind: record
+    seed: start-empty
+    reason: the register of those tracks, each a record of work done here
+  - path: conductor/index.md
+    kind: record
+    seed: start-empty
+    reason: the index of those tracks and the dated list of what was done to them
   - path: triage/accepted-risk/*.yaml
     kind: record
     seed: leave-out
@@ -365,6 +378,102 @@ EOF
 
 Made up. This file lies one directory deeper than the specification.
 EOF
+  # the two track registries, each in the shape of the real file of its name,
+  # cut down. They name four tracks: two that are under way, one that is
+  # completed and one that is archived. tracks.md has the table of symbols
+  # before its first heading of level two, an entry for each of the first
+  # three, with a rule between entries, and a table with one row for the
+  # fourth. index.md has a title and a paragraph, two sections with links to
+  # documents a seed keeps, a table with a row for each track under way, and a
+  # table with three rows of what was done and when
+  put conductor/tracks.md <<'EOF' || return 1
+# Track registry
+
+| Symbol | Status |
+| --- | --- |
+| `[ ]` | pending |
+| `[~]` | in progress |
+| `[x]` | completed |
+
+## Active tracks
+
+### [~] third-track_20261115: The third track, made up
+
+**Description:** Made up. Work that is under way, measured on a commit of its day.
+**Priority:** high (a made-up clock)
+**Folder:** [./tracks/third-track_20261115/](./tracks/third-track_20261115/)
+
+---
+
+### [~] second-track_20261108: The second track, made up
+
+**Description:** Made up. Work that is under way too.
+**Priority:** medium
+**Folder:** [./tracks/second-track_20261108/](./tracks/second-track_20261108/)
+
+---
+
+## Completed tracks
+
+### [x] first-track_20261101: The first track, made up
+
+**Description:** Made up. Work that was done and merged with pull request 7.
+**Priority:** high
+**Folder:** [./tracks/first-track_20261101/](./tracks/first-track_20261101/)
+
+---
+
+## Archived tracks
+
+| Track ID | Type | Reason | Archived | Folder |
+| --- | --- | --- | --- | --- |
+| old-track_20261020 | feature | given up for the first track | 2026-10-25 | [./tracks/_archive/old-track_20261020/](./tracks/_archive/old-track_20261020/) |
+EOF
+  put conductor/index.md <<'EOF' || return 1
+# Conductor hub: the sandbox
+
+Navigation for the project context and the work tracks, made up. Context first, then spec and plan.
+
+## Core documents
+
+| Document | Purpose |
+| --- | --- |
+| [Product](./product.md) | What the catalogue is and for whom |
+| [Tracks](./tracks.md) | The registry of work tracks |
+
+## Style guides
+
+| Guide | Scope |
+| --- | --- |
+| [Shell](./code_styleguides/shell.md) | The scripts and their suites |
+
+## Active tracks
+
+| Track | Status | Priority | Spec | Plan |
+| --- | --- | --- | --- | --- |
+| third-track_20261115 | in progress | high | [spec](./tracks/third-track_20261115/spec.md) | [plan](./tracks/third-track_20261115/plan.md) |
+| second-track_20261108 | in progress | medium | [spec](./tracks/second-track_20261108/spec.md) | [plan](./tracks/second-track_20261108/plan.md) |
+
+## Recent activity
+
+| Date | Track | Action |
+| --- | --- | --- |
+| 2026-11-01 | first-track_20261101 | Track created, made up |
+| 2026-11-08 | first-track_20261101 | Track completed: merged with pull request 7 |
+| 2026-11-15 | third-track_20261115 | Track created, made up |
+EOF
+  # the files the links of the two registries lead to: two documents a seed
+  # keeps, and under conductor/tracks/ the specification and the plan of each
+  # track under way and the folder of the archived one
+  printf '# Product\n\nWhat the catalogue is and for whom, made up.\n' | put conductor/product.md || return 1
+  printf '# Shell\n\nHow the scripts are written, made up.\n' | put conductor/code_styleguides/shell.md || return 1
+  local track file
+  for track in third-track_20261115 second-track_20261108; do
+    for file in spec plan; do
+      printf '# The %s of %s\n\nMade up.\n' "$file" "$track" | put "conductor/tracks/$track/$file.md" || return 1
+    done
+  done
+  printf '# The spec of old-track_20261020\n\nMade up. Given up for the first track.\n' | put conductor/tracks/_archive/old-track_20261020/spec.md || return 1
   put triage/accepted-risk/alpha.yaml <<EOF || return 1
 # the exceptions of alpha, made up
 exceptions:
@@ -590,6 +699,41 @@ marks_away() {
     behind && /^#  / { sub(/^#/, "") }
     { print }
   ' "$SB/seed/catalogue-policy.yaml" > "$SB/marks-taken-away/catalogue-policy.yaml"
+}
+# entries: the entries of a track registry in the shape of conductor/tracks.md,
+# one line each: the mark in its brackets and the track's id. An entry is a
+# heading "### [mark] <id>: <title>", an empty line, and the three lines
+# Description, Priority and Folder, the Folder a link to the track's folder
+# under ./tracks/. A heading of level three that is no such entry gets a line
+# that starts "no entry:"
+entries() { # the registry's file
+  awk '
+    { line[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) if (line[i] ~ /^### /) {
+        if (line[i] !~ /^### \[[ ~x]\] [a-z0-9-]+_[0-9]+: [^ ]/) { print "no entry: " line[i]; continue }
+        id = substr(line[i], 9); sub(/: .*/, "", id)
+        folder = "**Folder:** [./tracks/" id "/](./tracks/" id "/)"
+        if (line[i + 1] != "" || line[i + 2] !~ /^\*\*Description:\*\* [^ ]/ || line[i + 3] !~ /^\*\*Priority:\*\* [^ ]/ || line[i + 4] != folder)
+          print "no entry: " id ": its heading is not followed by an empty line and the lines Description, Priority and Folder"
+        else print substr(line[i], 5, 3) " " id
+      }
+    }
+  ' "$1"
+}
+# rows: the table under one heading of level two, in a file in the shape of
+# the track registries: a first line that counts the cells of the table's
+# head, then for each row behind the head a line that counts its cells and
+# gives its first cell
+rows() { # the file, the heading
+  awk -v heading="$2" '
+    /^## / { here = ($0 == heading); head = 0; next }
+    here && /^\|/ {
+      cells = gsub(/\|/, "|") - 1
+      if (!head) { print "head: " cells " cells"; head = 1 }
+      else if ($0 !~ /^\| --- \|/) { split($0, cell, / *\| */); print cells " cells: " cell[2] }
+    }
+  ' "$1"
 }
 # checked: a revocation record held to its schema by yamale, run from a tree's
 # top directory as validate.yml runs it. The exit status is yamale's. What it
@@ -1342,6 +1486,159 @@ else
       [ "$read_there" = required ] \
         || wrong+=("scripts/render-verification.sh read release.provenance $read_there, wanted required: it has to run after the value is written")
     fi
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 9: the seed's two track registries start with no track (Req 7.38, 7.39).
+# conductor/tracks.md is the register of the work tracks, an entry for each,
+# and conductor/index.md links to the tracks under way and lists by day what
+# was done to them. Every track is a record of work done in the source, and
+# the folders the entries link to, under conductor/tracks/, are left out of a
+# seed. So no track stays, and what is no track stays. In tracks.md every line
+# before the first heading of level two stays, the table of symbols among
+# them. Every heading of level two stays, and under it only the head of a
+# table, where a table opens the section. In index.md the sections "Active
+# tracks" and "Recent activity" keep the head of their table and lose every
+# row, and every other line stays byte for byte: the links to the documents a
+# seed keeps are still true. An empty registry does not show what an entry
+# looks like, so each file shows one example, commented out and marked as made
+# up: in tracks.md an entry below the heading "Active tracks", in index.md a
+# row below the head of the table under "Active tracks". The empty lines are
+# set as the real files set them: one behind a heading, one between two
+# blocks, and one newline at the end of the file. Each wanted file is built
+# here from the root's file and the contract's wording, written out below, and
+# held against the seed's file as a whole, so a difference shows as a diff.
+# The checks behind it say in plain words what a diff only shows. No id of a
+# track of the root stands in either file. Each file holds one example, one
+# "<!--" and one "-->", and the line that opens it says it is made up. And an
+# example has to have the shape of a real entry, or it teaches a wrong one.
+# So the comment marks are taken away on a scratch copy: the line that starts
+# with "<!--" goes, and the line "-->" goes. What is left in tracks.md is then
+# read as every entry of the root's file is read: a heading "### [ ] <id>:
+# <title>", an empty line and the three lines Description, Priority and
+# Folder. What is left in index.md is a row with as many cells as the head of
+# its table. The shape is all the case can hold: no check of this repository
+# reads these two files but the link check, which the sandbox does not run.
+name="9: the seed's track registries: conductor/tracks.md keeps the lines before its first heading of level two, each such heading and the head of a table that opens a section; conductor/index.md loses only the rows under 'Active tracks' and 'Recent activity'; no track of the root is named; each file shows one example, commented out and marked as made up, in the shape of a real entry"
+tracks=conductor/tracks.md
+index=conductor/index.md
+ids="third-track_20261115 second-track_20261108 first-track_20261101 old-track_20261020" # the tracks the root's registries name
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+said=$(treatments "$tracks" "$index")
+[ "$said" = "start-empty $tracks${NL}start-empty $index" ] || unfit+="the root's list does not say start-empty of the two registries:$NL$said$NL"
+held=$(entries "$SB/root/$tracks" 2>&1)
+[ "$held" = "[~] third-track_20261115${NL}[~] second-track_20261108${NL}[x] first-track_20261101" ] \
+  || unfit+="the root's $tracks does not hold three entries, two under way and one completed:$NL$held$NL"
+held=$(rows "$SB/root/$tracks" "## Archived tracks" 2>&1)
+[ "$held" = "head: 5 cells${NL}5 cells: old-track_20261020" ] \
+  || unfit+="the root's $tracks does not hold a table with one row under '## Archived tracks':$NL$held$NL"
+held=$(rows "$SB/root/$index" "## Active tracks" 2>&1)
+[ "$held" = "head: 5 cells${NL}5 cells: third-track_20261115${NL}5 cells: second-track_20261108" ] \
+  || unfit+="the root's $index does not hold a table with two rows under '## Active tracks':$NL$held$NL"
+held=$(rows "$SB/root/$index" "## Recent activity" 2>&1)
+[ "$held" = "head: 3 cells${NL}3 cells: 2026-11-01${NL}3 cells: 2026-11-08${NL}3 cells: 2026-11-15" ] \
+  || unfit+="the root's $index does not hold a table with three rows under '## Recent activity':$NL$held$NL"
+for file in "$tracks" "$index"; do
+  if grep -q -e '<!--' -e '-->' "$SB/root/$file" 2> /dev/null; then unfit+="the root's $file holds a comment mark before any run$NL"; fi
+  # every link of the root's file leads to a file or a folder the root holds
+  while IFS= read -r target; do
+    [ -e "$SB/root/conductor/$target" ] || unfit+="the root's $file links to ./$target, which the root does not hold$NL"
+  done < <(grep -o '](\./[^)]*)' "$SB/root/$file" 2> /dev/null | sed -e 's|^](\./||' -e 's|)$||' | sort -u)
+done
+# the wanted tracks.md: the root's lines before its first heading of level
+# two, then each such heading with one empty line before the next. Below the
+# heading "Active tracks" stands the contract's example, below a heading whose
+# section opens with a table the head of that table, each behind an empty line
+cat > "$SB/want-entry" <<'EOF'
+<!-- An example of an entry, made up. A real entry stands here without the comment marks.
+
+### [ ] example-track_20270115: an example of a track
+
+**Description:** made up, to show the shape of an entry.
+**Priority:** low
+**Folder:** [./tracks/example-track_20270115/](./tracks/example-track_20270115/)
+-->
+EOF
+awk -v example="$SB/want-entry" '
+  BEGIN { while ((getline line < example) > 0) block = block line "\n" }
+  !sections && !/^## / { print; next }
+  /^## / {
+    if (sections++) print ""
+    print
+    if ($0 == "## Active tracks") printf "\n%s", block
+    opens = 1; head = 0; next
+  }
+  opens && /^$/ { next }
+  opens { opens = 0; if (/^\|/) { head = 1; print "" } }
+  head { print; if (/^\| --- \|/) head = 0 }
+' "$SB/root/$tracks" > "$SB/want-tracks" 2> /dev/null
+# the wanted index.md: the root's file without the rows of the tables under
+# "Active tracks" and "Recent activity". Below the head of the first of the
+# two stands the contract's example, behind an empty line
+cat > "$SB/want-row" <<'EOF'
+<!-- An example of a row, made up. A real row stands in the table above without the comment marks.
+| example-track_20270115 | pending | low | [spec](./tracks/example-track_20270115/spec.md) | [plan](./tracks/example-track_20270115/plan.md) |
+-->
+EOF
+awk -v example="$SB/want-row" '
+  BEGIN { while ((getline line < example) > 0) block = block line "\n" }
+  /^## / { active = ($0 == "## Active tracks"); emptied = (active || $0 == "## Recent activity"); head = 1 }
+  emptied && /^\|/ {
+    if (!head) next
+    print
+    if (/^\| --- \|/) { head = 0; if (active) printf "\n%s", block }
+    next
+  }
+  { print }
+' "$SB/root/$index" > "$SB/want-index" 2> /dev/null
+for file in "$SB/want-tracks" "$SB/want-index"; do
+  for id in $ids; do
+    if grep -qF -e "$id" "$file" 2> /dev/null; then unfit+="the wanted ${file##*/} still names $id$NL"; fi
+  done
+  [ "$(grep -c -e '<!--' "$file" 2>&1)" = 1 ] || unfit+="the wanted ${file##*/} does not hold one example$NL"
+done
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  run
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -f "$SB/seed/$tracks" ] || [ ! -f "$SB/seed/$index" ]; then fail "$name" "the seed does not have both $tracks and $index" "$seen"
+  else
+    wrong=()
+    for file in "$tracks" "$index"; do
+      short=$(basename "$file" .md)
+      differs=$(diff "$SB/want-$short" "$SB/seed/$file") \
+        || wrong+=("$file: the file is not the wanted one (< wanted, > in the seed)" "$differs")
+      for id in $ids; do
+        if grep -qF -e "$id" "$SB/seed/$file"; then wrong+=("$file: still names $id, a track of the root"); fi
+      done
+      opened=$(grep -c -e '<!--' "$SB/seed/$file")
+      closed=$(grep -c -e '-->' "$SB/seed/$file")
+      if [ "$opened" != 1 ] || [ "$closed" != 1 ]; then
+        wrong+=("$file: $opened line(s) with '<!--' and $closed with '-->', wanted one example, so one of each")
+      elif ! grep -q '^<!-- .*made up' "$SB/seed/$file"; then
+        wrong+=("$file: the line that opens the example does not say that it is made up")
+      fi
+      # the comment marks taken away, on a copy outside the seed
+      sed -e '/^<!--/d' -e '/^-->$/d' "$SB/seed/$file" > "$SB/$short-marks-away"
+    done
+    held=$(entries "$SB/tracks-marks-away"; grep -n -e '<!--' -e '-->' "$SB/tracks-marks-away")
+    [ "$held" = "[ ] example-track_20270115" ] \
+      || wrong+=("$tracks: with the comment marks taken away, the file does not hold one entry, pending, in the shape of a real one. Its entries, and what is left of the marks:" "$held")
+    held=$(rows "$SB/index-marks-away" "## Active tracks"; grep -n -e '<!--' -e '-->' "$SB/index-marks-away")
+    [ "$held" = "head: 5 cells${NL}5 cells: example-track_20270115" ] \
+      || wrong+=("$index: with the comment marks taken away, the table under '## Active tracks' does not hold one row with as many cells as its head. The table, and what is left of the marks:" "$held")
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi

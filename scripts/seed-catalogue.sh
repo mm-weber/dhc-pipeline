@@ -4,11 +4,11 @@
 # Writes a seed into <new directory>: the tree a new catalogue starts from
 # (Req 7.38, 7.39; task 35.3). A seed is root's files without the records of
 # past events its list says a seed leaves out, with a log, a ledger, a
-# revocation record and a removed list that start anew, under the new
-# catalogue's two names. root is the repository the seed is made from, the
-# source, and it is only read. The two words between them are the new names:
-# the repository, such as globex/images, and the registry namespace, such as
-# ghcr.io/globex/hardened.
+# revocation record, two track registries and a removed list that start anew,
+# under the new catalogue's two names. root is the repository the seed is made
+# from, the source, and it is only read. The two words between them are the
+# new names: the repository, such as globex/images, and the registry
+# namespace, such as ghcr.io/globex/hardened.
 #
 # Three things are read before anything is written. The day is DHC_TODAY, a
 # plain YYYY-MM-DD, or without it the UTC day of the wall clock, read through
@@ -36,9 +36,10 @@
 #
 # A record with seed: start-empty is written anew where the command has a form
 # for it: an entry whose path is the very text triage/LOG.md,
-# docs/live-evidence.md or triage/revocations.yaml. The file is read and
-# written as UTF-8 text, its line ends as they are. Every other file stays as
-# the copy holds it, any other record with seed: start-empty among them.
+# docs/live-evidence.md, triage/revocations.yaml, conductor/tracks.md or
+# conductor/index.md. The file is read and written as UTF-8 text, its line
+# ends as they are. Every other file stays as the copy holds it, any other
+# record with seed: start-empty among them.
 #
 # triage/LOG.md, the log. Its opening text stays byte for byte: every line
 # before the first dated entry, a line that starts with '## ' and a day,
@@ -83,6 +84,29 @@
 # the file, so the rename does not write there. None of the source's entries
 # is written, and nothing stands behind the examples. A record without the
 # key ends the run in python3's own error.
+#
+# conductor/tracks.md, the register of the work tracks. Every track is a
+# record of work done in the source, so none stays. Every line before the
+# first heading of level two, a line that starts with '## ', stays byte for
+# byte. Every such heading stays, and under it only the head of a table where
+# a table opens the section: where the first line under the heading that is
+# not empty starts with '|', the lines from that one to the rule line, which
+# starts with '| --- |'. Below the heading '## Active tracks' stands one
+# example of an entry inside a comment, made up and marked so, before the
+# table's head where that section has one. One empty line stands before every
+# later heading and before what stands under a heading, a section with
+# nothing left is its heading alone, and the file ends with one newline. A
+# register without a heading of level two is left as it is.
+#
+# conductor/index.md, the index of the tracks. Under the headings
+# '## Active tracks' and '## Recent activity' a table keeps its head, the
+# lines that start with '|' down to the rule line, and loses every row behind
+# it. Behind the rule line under '## Active tracks' stands one example of a
+# row inside a comment, made up and marked so, one empty line between them.
+# Every other line stays byte for byte, the other sections with their links
+# to the documents a seed keeps among them.
+#
+# The two examples link to a made-up track's folder, which no tree holds.
 #
 # One record of past events is no file of its own and no entry of the list:
 # the removed list, the pairs the source once published and then took out of
@@ -291,6 +315,59 @@ def provenance(text):
                         + text[line:value.start_mark.index] + "required" + text[value.end_mark.index:])
     return text
 
+def tracks(text):
+    # conductor/tracks.md: the lines before the first heading of level two, then each such heading, the head of a table that opens its section, and one example of an entry
+    first = re.search(r"^## ", text, re.MULTILINE)
+    if not first:
+        return text
+    sections, opens, head = [], False, False
+    for line in text[first.start():].split("\n"):
+        if line.startswith("## "):
+            sections.append([line])
+            if line == "## Active tracks":
+                sections[-1] += ["", """\
+<!-- An example of an entry, made up. A real entry stands here without the comment marks.
+
+### [ ] example-track_20270115: an example of a track
+
+**Description:** made up, to show the shape of an entry.
+**Priority:** low
+**Folder:** [./tracks/example-track_20270115/](./tracks/example-track_20270115/)
+-->"""]
+            opens, head = True, False
+        elif opens and line.strip():
+            # the first line under the heading that is not empty: where it
+            # starts with | a table opens the section, and its head stays
+            opens, head = False, line.startswith("|")
+            if head:
+                sections[-1].append("")
+        if head:
+            sections[-1].append(line)
+            head = not line.startswith("| --- |")
+    # one empty line before every later heading, one newline at the end
+    return text[:first.start()] + "\n\n".join("\n".join(section) for section in sections) + "\n"
+
+def index(text):
+    # conductor/index.md: the tables under Active tracks and Recent activity keep their head and lose every row, and one example of a row
+    lines, active, emptied, head = [], False, False, False
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            active = line == "## Active tracks"
+            emptied = head = active or line == "## Recent activity"
+        if emptied and line.startswith("|"):
+            if not head:
+                continue  # a row of one of the two tables
+            if line.startswith("| --- |"):
+                head = False
+                if active:
+                    line += """
+
+<!-- An example of a row, made up. A real row stands in the table above without the comment marks.
+| example-track_20270115 | pending | low | [spec](./tracks/example-track_20270115/spec.md) | [plan](./tracks/example-track_20270115/plan.md) |
+-->"""
+        lines.append(line)
+    return "\n".join(lines)
+
 def rewrite(path, form):
     # A file of the seed, read as UTF-8 text and written as the form gives it.
     # newline="": the line ends stay as they are, read and written.
@@ -299,7 +376,13 @@ def rewrite(path, form):
     with open(os.path.join(seed, path), "w", encoding="utf-8", newline="") as f:
         f.write(form(text))
 
-FORMS = {"triage/LOG.md": log, "docs/live-evidence.md": ledger, "triage/revocations.yaml": revocations}
+FORMS = {
+    "triage/LOG.md": log,
+    "docs/live-evidence.md": ledger,
+    "triage/revocations.yaml": revocations,
+    "conductor/tracks.md": tracks,
+    "conductor/index.md": index,
+}
 for entry in entries:
     if entry.get("seed") == "start-empty" and entry["path"] in FORMS:
         rewrite(entry["path"], FORMS[entry["path"]])
