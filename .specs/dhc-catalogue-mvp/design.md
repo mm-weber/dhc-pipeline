@@ -610,7 +610,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      amended, specified 2027-01-01). Python, jq and yq come with GitHub's machine, and
      the release job takes PyYAML from it too, past the pin this repository has. One
      script, `scripts/setup-tools.sh`, installs the pinned ones right after the
-     checkout of each of the 14 jobs that run this repository's scripts on an amd64
+     checkout of each of the 15 jobs that run this repository's scripts on an amd64
      machine, and validation fails a job without that step. jq and yq are pinned as the
      other tools are. Python comes through uv, one pinned program that holds the
      checksum of each Python it fetches. Each job names its Ubuntu version, and a

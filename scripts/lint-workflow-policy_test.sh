@@ -3094,7 +3094,7 @@ approval_fault "a job without the condition fails" renovate-approve.yml "made-up
 approval; sed -i "s/^  login: .*/  login: another[bot]/" "$SB/catalogue-policy.yaml"
 approval_fault "a login other than the policy file's fails" renovate-approve.yml "another[bot]"
 
-# 55 (Req 7.44): a job on a GitHub-hosted linux/amd64 runner that checks the
+# 56 (Req 7.44): a job on a GitHub-hosted linux/amd64 runner that checks the
 # repository out and runs one of its scripts installs the pinned tools in the
 # first step after its checkout, a step whose run text is
 # `scripts/setup-tools.sh`. Here plain.yml's job `a` checks out and then runs
@@ -3115,7 +3115,7 @@ else
   fail "$t" "exit=$rc" "$out"
 fi
 
-# 56 to 65 (Req 7.44) share one sandbox job: plain.yml's job a, with the steps
+# 57 to 67 (Req 7.44) share one sandbox job: plain.yml's job a, with the steps
 # a case names. The steps are written as a YAML flow list that Python reads
 # the same, so each run is read back as parsed YAML before the lint is judged.
 CHECKOUT='{"uses": "actions/checkout@0123456789abcdef0123456789abcdef01234567", "id": "checkout"}'
@@ -3150,10 +3150,10 @@ job_a_lacks_install() {  # job_a_lacks_install <title> <steps>...: each list of 
   if [ -z "$wrong" ]; then pass "$t"; else fail "$t" "$wrong"; fi
 }
 
-# 56: an install step that may not install. It stands in the right place with
+# 57: an install step that may not install. It stands in the right place with
 # the right run text, but an if: can skip it and continue-on-error: true lets
 # the job go on after it failed, so the scripts run with the machine's tools.
-# Each fails naming the key. Cases 58 and 59 hold what stays allowed.
+# Each fails naming the key. Cases 59 and 60 hold what stays allowed.
 t="an install step that may not install fails naming the workflow, the job and the key: an if: of another text, and continue-on-error: true"
 wrong=""
 run_job_a "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\", \"if\": \"github.event_name == 'push'\"}, $SCRIPT]"
@@ -3162,7 +3162,7 @@ run_job_a "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\", \"continue-on-error
 if [ "$rc" != 1 ] || ! tools_line "continue-on-error"; then wrong="$wrong""continue-on-error: true: exit=$rc"$'\n'"$out"$'\n'; fi
 if [ -z "$wrong" ]; then pass "$t"; else fail "$t" "$wrong"; fi
 
-# 57 to 59: the install step as it should be, and the two keys it may carry:
+# 58 to 60: the install step as it should be, and the two keys it may carry:
 # the one condition that lint-validate-steps.sh requires in validate.yml, and
 # continue-on-error: false, which is GitHub's default.
 job_a_passes "the install step directly after the checkout passes" "[$CHECKOUT, $INSTALL, $SCRIPT]"
@@ -3171,23 +3171,28 @@ job_a_passes "the install step with exactly validate.yml's condition passes" \
 job_a_passes "the install step with continue-on-error: false passes" \
   "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\", \"continue-on-error\": False}, $SCRIPT]"
 
-# 60 and 61: the install step in the wrong place, and with more in its text.
+# 61 and 62: the install step in the wrong place, and with more in its text.
 job_a_lacks_install "an install step that comes second after the checkout fails" \
   "[$CHECKOUT, {\"run\": \"echo first\"}, $INSTALL, $SCRIPT]"
 job_a_lacks_install "an install step whose run text holds a second command fails, on a line of its own or on the same line" \
   "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh\\necho done\"}, $SCRIPT]" \
   "[$CHECKOUT, {\"run\": \"scripts/setup-tools.sh || true\"}, $SCRIPT]"
 
-# 62 to 64: the jobs that are not judged. None has an install step.
+# 63 to 65: the jobs that are not judged. None has an install step.
 job_a_passes "a job on an arm runner is not asked for the install step" "[$CHECKOUT, $SCRIPT]" ubuntu-24.04-arm
 job_a_passes "a job without a checkout is not asked for the install step" "[$SCRIPT]"
 job_a_passes "a job that names a script only in a shell comment is not asked for the install step" \
   "[$CHECKOUT, {\"run\": \"# see scripts/lint-pins.sh\\necho done\"}]"
 
-# 65: the forms in which a run text runs a script, beside case 55's bare path.
+# 66: the forms in which a run text runs a script, beside case 56's bare path.
 for form in '. scripts/x.sh' 'out=$(scripts/x.sh)' 'if ! scripts/x.sh; then exit 1; fi' 'python3 scripts/x.py'; do
   job_a_lacks_install "a job that runs a script as '$form' without the install step fails" "[$CHECKOUT, {\"run\": \"$form\"}]"
 done
+
+# 67: the checkout written in capitals. GitHub reads an action's name without
+# regard to case, so this job checks out too and lacks the install step.
+job_a_lacks_install "a job whose checkout is written 'Actions/Checkout' fails without the install step" \
+  '[{"uses": "Actions/Checkout@0123456789abcdef0123456789abcdef01234567"}, '"$SCRIPT]"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
