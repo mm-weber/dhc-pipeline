@@ -539,6 +539,14 @@ workflows:
     schedule: null
     permissions:
       contents: read
+    jobs:
+      conventions:
+        # Task 36.3: Renovate 45 supports Node 24.22.3 or newer, or 26.13.1 or
+        # newer. This image brings Node 24; ubuntu-24.04 starts with 22.
+        runs-on: ubuntu-26.04
+      one-image:
+        # It repeats the steps of the job conventions (Req 7.25).
+        runs-on: ubuntu-26.04
   pr-body.yml:
     schedule: null
     permissions:

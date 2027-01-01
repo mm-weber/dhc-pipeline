@@ -18,7 +18,7 @@
   // with a stale sum the go job would fail on.
   postUpdateOptions: ["gomodTidy"],
 
-  dependencyDashboard: true,
+  dependencyDashboard: { enabled: true },
   // GitHub makes Renovate's commits and signs them, so they read as verified,
   // which main_sec asks of every commit (Req 3.16; task 34.13).
   platformCommit: "enabled",

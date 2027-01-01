@@ -3,7 +3,7 @@
   "type": "chore",
   "status": "in_progress",
   "created_at": "2026-12-31T11:00:00Z",
-  "updated_at": "2026-12-31T11:00:00Z",
+  "updated_at": "2026-12-31T14:45:00Z",
   "description": "Dependabot lists well over a hundred alerts and nearly all have one cause. Measured on main 866ec919 against GitHub's advisory database: 139 advisories (11 critical) in test/renovate/package-lock.json, all from Renovate 42.68.5 and the packages it brings in, and 1 in test/go.mod. Validator and bot move together to Renovate 45, the two validation jobs that install it to ubuntu-26.04 for its Node version; #637 clears the Go one; what is left is fixed or dismissed with its reason, and a Renovate major is looked at monthly (Req 3.7, 3.14, 3.15, 7.5, 7.6; task group 36, no new criterion). Two open questions put to the owner, each drafted to its recommendation. A custom runner is a track of its own",
   "spec_path": "conductor/tracks/renovate-45_20261231/spec.md",
   "plan_path": "conductor/tracks/renovate-45_20261231/plan.md"

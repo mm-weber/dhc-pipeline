@@ -1607,6 +1607,8 @@ gomod() { # dir [toolchain] -> dir/go.mod with a go line on line 3 and the toolc
 }
 gowf() { # GOTOOLCHAIN at: none|step|job|workflow, value, [with-line], [GITHUB_ENV value] -> setup-go (go-version '1.26.0' by default), [the GITHUB_ENV write], then go build in test/
   local at="$1" v="${2:-}" with="${3:-go-version: '1.26.0'}" write="${4:-}"
+  # the comment the pin check wants (case 249), unless the case gives one
+  [[ "$with" == "go-version: "* && "$with" != *"#"* ]] && with="$with # go line of test/go.mod"
   printf 'name: ci\non: push\n'
   [ "$at" = workflow ] && printf 'env:\n  GOTOOLCHAIN: %s\n' "$v"
   printf 'jobs:\n  check:\n    runs-on: ubuntu-latest\n'
@@ -1802,7 +1804,7 @@ fi
 gojob() { # job-env-GOTOOLCHAIN (or ''), then the steps after setup-go on stdin -> one setup-go job
   printf 'name: ci\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n'
   [ -n "$1" ] && printf '    env:\n      GOTOOLCHAIN: %s\n' "$1"
-  printf "    steps:\n      - uses: %s\n        with:\n          go-version: '1.26.0'\n" "$SETUP_GO_USES"
+  printf "    steps:\n      - uses: %s\n        with:\n          go-version: '1.26.0' # go line of test/go.mod\n" "$SETUP_GO_USES"
   cat
 }
 BUILD_TEST='      - name: build
@@ -1878,7 +1880,7 @@ run_case "go toolchain after setup-go: go -C a dir of another toolchain fails, n
 # 169: 'go -C dir' counts as building dir (survivor): the toolchain line of the
 #      -C directory decides, from the repository root
 fresh; gomod triage/rescan go1.25.14
-{ goenv_step go1.25.14; printf '      - name: rescan\n        run: go -C triage/rescan build ./...\n'; } | gojob "" | wf
+{ goenv_step go1.25.14; printf '      - name: rescan\n        run: go -C triage/rescan build ./...\n'; } | gojob "" | sed 's|# go line of test/|# go line of triage/rescan/|' | wf
 run_case "go toolchain after setup-go: go -C triage/rescan with its toolchain written passes" 0
 fresh; gomod triage/rescan go1.25.14
 { goenv_step go1.26.3; printf '      - name: rescan\n        run: go -C triage/rescan build ./...\n'; } | gojob "" | wf
@@ -2025,19 +2027,19 @@ renovate_wf "          renovate-image: ghcr.io/renovatebot/renovate
 run_case "renovate image: the default renovate-image named, version quoted, passes" 0
 
 # 160: the real renovate.yml pins the index digest of
-#      ghcr.io/renovatebot/renovate:42.68.5 measured on 2026-12-08, passes with
+#      ghcr.io/renovatebot/renovate:45.57.0 measured on 2026-12-31, passes with
 #      the real lockfile, and is refused with that digest taken out
-RENOVATE_INDEX=sha256:50ef7d2cdccb88d1f73c4c416620fc02b0c9584671f8a10298e5cce8893eaf40
+RENOVATE_INDEX=sha256:bd340e80c21aa82141ee3d6c5514ab161cb373caa92e38dde32cf4268a26a392
 fresh; mkdir -p "$SB/.github/workflows" "$SB/test/renovate"
 cp "$HERE/../.github/workflows/renovate.yml" "$SB/.github/workflows/"
 cp "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/"
-if grep -qE "renovate-version: [\"']?42\.68\.5@$RENOVATE_INDEX[\"']?([[:space:]]|$)" "$SB/.github/workflows/renovate.yml"; then
-  echo "ok   renovate image: the real renovate.yml pins 42.68.5@$RENOVATE_INDEX"
+if grep -qE "renovate-version: [\"']?45\.57\.0@$RENOVATE_INDEX[\"']?([[:space:]]|$)" "$SB/.github/workflows/renovate.yml"; then
+  echo "ok   renovate image: the real renovate.yml pins 45.57.0@$RENOVATE_INDEX"
 else
-  echo "FAIL renovate image: the real renovate.yml does not pin renovate-version 42.68.5@$RENOVATE_INDEX"; FAILURES=$((FAILURES+1))
+  echo "FAIL renovate image: the real renovate.yml does not pin renovate-version 45.57.0@$RENOVATE_INDEX"; FAILURES=$((FAILURES+1))
 fi
-grep -q '2026-12-08' "$SB/.github/workflows/renovate.yml" \
-  || { echo "FAIL renovate image: the real renovate.yml gives no measuring date 2026-12-08"; FAILURES=$((FAILURES+1)); }
+grep -q '2026-12-31' "$SB/.github/workflows/renovate.yml" \
+  || { echo "FAIL renovate image: the real renovate.yml gives no measuring date 2026-12-31"; FAILURES=$((FAILURES+1)); }
 run_case "renovate image: the real renovate.yml with the real lockfile passes" 0
 RENOVATE_LINE=$(grep -n 'renovatebot/github-action@' "$SB/.github/workflows/renovate.yml" | cut -d: -f1)
 sed -i "s#@$RENOVATE_INDEX##" "$SB/.github/workflows/renovate.yml"
@@ -2738,43 +2740,40 @@ chart_refused "chart directories: chart/app/.helmignore fails" "chart/app/.helmi
 fresh; rm -rf "$SB/image/app"; cp -r "$HERE"/../image/. "$SB/image/"; real_charts
 run_case "ldflags stamp, annotations and chart directories: the shipped tree passes" 0
 
-# 249: --go-versions <root> lists what the pin check holds equal, one
-#      tab-separated line per setup-go step that gives go-version (its go.mod,
-#      the workflow and line of the go-version key, the version it has, the go
-#      line it wants), and exits 0 with nothing else printed, also where the
-#      two differ (Req 3.20). The real workflows are listed against a
-#      test/go.mod whose go line was raised (1.26.7, as pull request #508 did;
-#      1.26.8 once 1.26.7 is the shipped one, so the two always differ).
-#      The expected lines are read from the workflow files: the steps that key
-#      their cache on test/go.sum are test/go.mod's, the others belong to
-#      triage/rescan/go.mod. Compared sorted, no order is promised.
-fresh; mkdir -p "$SB/.github" "$SB/test" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+# 249: a go-version line ends with a comment naming the go.mod it follows, by
+#      which scripts/sync-go-version.sh finds it in the bot image, where no
+#      Python can work it out (Req 3.20; task 36.3). Which go.mod that is comes
+#      from the job, never from the comment: none, another module's, a path
+#      that only ends alike, text behind it, and a flow-style line the script
+#      could not rewrite are refused by file:line with the line to write
+gv_line() { grep -n 'go-version:' "$SB/$WF" | cut -d: -f1; }
+MARKED="go-version: '1.26.0' # go line of test/go.mod"
+for with in "go-version: '1.26.0' # bootstrap" "go-version: '1.26.0' # go line of triage/rescan/go.mod" \
+  "go-version: '1.26.0' # go line of latest/go.mod" "$MARKED, see below" "{ go-version: '1.26.0' } # go line of test/go.mod"; do
+  fresh; gomod test go1.26.3; gomod triage/rescan go1.26.3; gowf none "" "$with" go1.26.3 | wf
+  run_case "go version comment: [$with] fails, naming file:line and the line to write" 1 "$WF:$(gv_line): has to read \"$MARKED\""
+done
+fresh; gomod test go1.26.3; gowf none "" "$MARKED" go1.26.3 | wf
+run_case "go version comment: [$MARKED] passes" 0
+
+# 250: the comment anywhere else in a workflow is refused: the script would
+#      take that line for a go-version
+fresh; gomod test go1.26.3; { gowf none "" "$MARKED" go1.26.3; echo '      # go line of test/go.mod'; } | wf
+run_case "go version comment: on a line that is no setup-go go-version it fails, naming file:line" 1 "$WF:$(wc -l < "$SB/$WF"): no setup-go go-version"
+
+# 251: each go-version line of the real workflows, its comment taken away, is
+#      refused by its own file:line, so a seventh without one is too
+REAL_GV=$(cd "$HERE/.." && grep -nE '^ *go-version:' .github/workflows/*.yml | cut -d: -f1,2)
+[ "$(grep -c . <<<"$REAL_GV")" -eq 6 ] || { echo "FAIL case 251 fixture: not six go-version lines in the workflows:"; echo "$REAL_GV"; FAILURES=$((FAILURES+1)); }
+fresh; mkdir -p "$SB/.github" "$SB/test/renovate" "$SB/triage/rescan"; cp -r "$HERE/../.github/workflows" "$SB/.github/"
+cp "$HERE/../test/renovate/package.json" "$HERE/../test/renovate/package-lock.json" "$SB/test/renovate/"
 cp "$HERE/../test/go.mod" "$SB/test/"; cp "$HERE/../triage/rescan/go.mod" "$SB/triage/rescan/"
-go_line_of() { sed -nE 's/^[[:space:]]*go[[:space:]]+([0-9]+(\.[0-9]+)+)[[:space:]]*$/\1/p' "$1"; }
-TEST_HAS=$(go_line_of "$SB/test/go.mod"); RESCAN_HAS=$(go_line_of "$SB/triage/rescan/go.mod")
-TEST_WANTS=1.26.7; [ "$TEST_HAS" = "$TEST_WANTS" ] && TEST_WANTS=1.26.8
-sed -i -E "s/^go .*/go $TEST_WANTS/" "$SB/test/go.mod"
-want_list=$(cd "$SB" && for f in .github/workflows/*.yml; do
-  awk -v f="$f" -v th="$TEST_HAS" -v tw="$TEST_WANTS" -v r="$RESCAN_HAS" '
-    at && /cache-dependency-path: test\/go\.sum/ { printf "test/go.mod\t%s:%d\t%s\t%s\n", f, at, th, tw; at = 0; next }
-    at { printf "triage/rescan/go.mod\t%s:%d\t%s\t%s\n", f, at, r, r; at = 0 }
-    /^ *go-version:/ { at = FNR }' "$f"
-done | sort)
-if [ -z "$TEST_HAS" ] || [ -z "$RESCAN_HAS" ] || [ "$(go_line_of "$SB/test/go.mod")" != "$TEST_WANTS" ] \
-  || [ "$(grep -c '^test/go.mod' <<<"$want_list")" != 2 ] || [ "$(grep -c '^triage/rescan/go.mod' <<<"$want_list")" != 4 ]; then
-  echo "FAIL case 249 fixture: not two setup-go steps for test/go.mod and four for triage/rescan/go.mod, or a go line not read"; echo "$want_list" | sed 's/^/    /'
-  FAILURES=$((FAILURES+1))
-else
-  got_list=$("$LINT" --go-versions "$SB" 2>&1); got_rc=$?
-  got_list=$(sort <<<"$got_list")
-  if [ "$got_rc" -ne 0 ] || [ "$got_list" != "$want_list" ]; then
-    echo "FAIL go versions listed: --go-versions names each setup-go step's go.mod, line, has and wants: exit $got_rc, expected 0; expected (<) and actual (>) lines:"
-    diff <(echo "$want_list") <(echo "$got_list") | sed 's/^/    /'
-    FAILURES=$((FAILURES+1))
-  else
-    echo "ok   go versions listed: --go-versions names each setup-go step's go.mod, line, has and wants"
-  fi
-fi
+for at in $REAL_GV; do
+  f=${at%:*}
+  sed -i "${at##*:}s/ #.*//" "$SB/$f"
+  run_case "go version comment: $at without it fails, naming that line" 1 "$at: has to read"
+  cp "$HERE/../$f" "$SB/$f"
+done
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
 echo "all tests passed"

@@ -822,7 +822,7 @@
     - _Requirements: Req 9.22, Req 9.23, Req 6.80, Req 7.11_
 
 - [ ] 36. Renovate 45, and the alerts version 42 brings with it (the owner's go of 2026-12-31, after the owner's question what fixes the Dependabot alerts). Measured on main 866ec919 against GitHub's advisory database: 139 advisories, 11 of them critical, in `test/renovate/package-lock.json`, all from Renovate 42.68.5 and the packages it brings in, and 1 in `test/go.mod`. The bot runs the same version. Conductor track renovate-45_20261231, three pull requests after the spec. A custom runner is a track of its own (the owner, 2026-12-31). The number 35 is the group of track seed-tree_20261230 (pull request #643)
-  - [ ] 36.1 The track: its spec and its plan; this group; two open questions, each drafted to its recommendation (what Req 3.14 promises for packages a dependency brings in; how version 45 is tried before the merge)
+  - [x] 36.1 The track: its spec and its plan; this group; two open questions, each drafted to its recommendation (what Req 3.14 promises for packages a dependency brings in; how version 45 is tried before the merge)
     - _Requirements: Req 3.14_
   - [ ] 36.2 The Go alert: #637 rebased and merged, which moves `golang.org/x/text` past 0.39.0 (CVE-2026-56852)
     - _Requirements: Req 3.14, Req 3.21_

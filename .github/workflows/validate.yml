@@ -11,7 +11,9 @@ permissions:
 jobs:
   conventions:
     name: yamllint, pin lint, policy tests
-    runs-on: ubuntu-latest
+    # The Renovate validator below needs Node 24.22.3 or newer, which this
+    # image brings; declared in catalogue-policy.yaml (task 36.3, Req 7.10).
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
@@ -869,7 +871,7 @@ jobs:
 
       # Renovate config: validate the schema, then prove the custom managers
       # actually extract the right deps from the definitions (Req 3.2).
-      # The validator's tree (about 830 packages) installs from the committed
+      # The validator's tree (about 600 packages) installs from the committed
       # test/renovate/package-lock.json (review F29, Req 7.5): npm ci checks
       # each tarball against the lockfile's integrity hash, and npm audit
       # signatures then checks the registry signatures and provenance
@@ -907,7 +909,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.0'
+          go-version: '1.26.7' # go line of test/go.mod
           cache-dependency-path: test/go.sum
 
       # actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always writes
@@ -994,7 +996,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.25.7'
+          go-version: '1.25.7' # go line of triage/rescan/go.mod
           cache: false # stdlib-only tool, no go.sum to key a cache on
 
       # actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always writes
@@ -1069,7 +1071,7 @@ jobs:
   # step "go version is the GOTOOLCHAIN version" shows that it did.
   one-image:
     name: one image, ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04 # it repeats the steps of the job conventions, Renovate's among them
     strategy:
       fail-fast: false # both copies report, whichever fails
       matrix:

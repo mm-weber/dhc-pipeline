@@ -6,9 +6,9 @@
 #
 # Each case gets a scratch git repository with copies of the real workflows,
 # go.mod files and scripts/, and runs the copy of the script in it. Which line
-# belongs to which module is asked of scripts/lint-pins.sh --go-versions before
-# the run, never worked out here. No network; the machine's git configuration
-# plays no part.
+# belongs to which module is read from the comment at its end; that the comment
+# is right is the pin check's to say (case 3, and lint-pins_test.sh). No
+# network; the machine's git configuration plays no part.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FAILURES=0
@@ -35,8 +35,8 @@ commit_tree() { # the state the run starts from, so git diff shows what the run 
       && git -C "$SB" -c user.name=tester -c user.email=tester@example.invalid -c commit.gpgsign=false commit -m "before the run"
   } > "$ROOT/$CASE/setup.log" 2>&1 || { cat "$ROOT/$CASE/setup.log"; echo "the scratch repository cannot be made"; exit 1; }
 }
-listed() { # <go.mod>: its lines in the listing (go.mod, workflow:line, has, wants)
-  "$SB/scripts/lint-pins.sh" --go-versions "$SB" | awk -F'\t' -v m="$1" '$1 == m'
+listed() { # <go.mod>: <workflow>:<line> of each line whose comment names it
+  (cd "$SB" && awk -v m=" # go line of $1" 'substr($0, length($0) - length(m) + 1) == m { print FILENAME ":" FNR }' .github/workflows/*.yml)
 }
 texts_at() { # reads <workflow>:<line> per line, prints each with the text now there
   local at
@@ -54,12 +54,11 @@ HAS=$(sed -nE 's/^go ([0-9.]+)$/\1/p' "$SB/test/go.mod")
 WANTS=1.26.7; [ "$HAS" = "$WANTS" ] && WANTS=1.26.8
 sed -i -E "s/^go .*/go $WANTS/" "$SB/test/go.mod"
 commit_tree
-listing=$(listed test/go.mod)
-moved=$(cut -f2 <<<"$listing"); stays=$(listed triage/rescan/go.mod | cut -f2)
+moved=$(listed test/go.mod); stays=$(listed triage/rescan/go.mod)
 # shellcheck disable=SC2001 # one anchored pattern per line, which sed says plainest
-if [ "$(cut -f3,4 <<<"$listing" | sort -u)" != "$HAS"$'\t'"$WANTS" ] || [ -z "$stays" ] \
+if [ "$HAS" = "$WANTS" ] || [ "$(grep -c . <<<"$stays")" -ne 4 ] \
   || [ "$(sed 's/:[0-9]*$//' <<<"$moved" | sort)" != $'.github/workflows/e2e.yml\n.github/workflows/validate.yml' ]; then
-  fail "case 1 fixture: the listing does not name one line of e2e.yml and one of validate.yml with has $HAS, wants $WANTS, and lines of triage/rescan/go.mod" "$listing"
+  fail "case 1 fixture: not one line of e2e.yml and one of validate.yml for test/go.mod, and four for triage/rescan/go.mod" "$moved" "$stays"
 else
   # the same text with only the version changed, so quotes and indentation count
   want_moved=$(texts_at <<<"$moved" | sed "s/'${HAS//./\\.}'/'$WANTS'/")
@@ -137,12 +136,12 @@ verdict
 NAME="a go-version that is an expression: exit 1, one error naming file and line, no file changed"
 fresh
 raise
-at=$(listed test/go.mod | cut -f2 | grep '^\.github/workflows/validate\.yml:')
-sed -i -E "${at##*:}s/(go-version:[[:space:]]*).*/\1\${{ env.GO }}/" "$SB/${at%:*}"
+at=$(listed test/go.mod | grep '^\.github/workflows/validate\.yml:')
+sed -i -E "${at##*:}s/(go-version:[[:space:]]*)'[0-9.]+'/\1\${{ env.GO }}/" "$SB/${at%:*}"
 commit_tree
 # shellcheck disable=SC2016 # the expression is meant as text
-if [ "$(listed test/go.mod | grep -cF "$at"$'\t''${{ env.GO }}')" -ne 1 ]; then
-  fail "case 4 fixture: the listing does not name $at with the expression" "$(listed test/go.mod)"
+if [ "$(texts_at <<<"$at" | grep -cF 'go-version: ${{ env.GO }} # go line of test/go.mod')" -ne 1 ]; then
+  fail "case 4 fixture: $at does not hold the expression" "$(texts_at <<<"$at")"
 else
   run_sync test
   problems=()
@@ -174,6 +173,58 @@ fresh
 sed -i '/^go /d' "$SB/test/go.mod"
 commit_tree
 refused "a go.mod without a go line" test
+verdict
+
+# 6: the bot image has no Python (Renovate 45, task 36.3). The script asks for
+#    none and installs nothing: a python3 and a pip that note the call and fail
+#    stand first in PATH, and both lines still follow (Req 3.20, 7.5)
+NAME="no Python: both lines follow and neither python3 nor pip is called"
+fresh
+raise
+commit_tree
+mkdir -p "$ROOT/$CASE/bin"
+for tool in python3 pip; do
+  printf '#!/bin/sh\necho "%s $*" >> %s\nexit 127\n' "$tool" "$ROOT/$CASE/called" > "$ROOT/$CASE/bin/$tool"
+  chmod +x "$ROOT/$CASE/bin/$tool"
+done
+PATH="$ROOT/$CASE/bin:$PATH" run_sync test
+problems=()
+[ "$rc" -eq 0 ] || problems+=("exit $rc, expected 0; stderr: $err")
+[ ! -e "$ROOT/$CASE/called" ] || problems+=("called, expected nothing:" "$(cat "$ROOT/$CASE/called")")
+[ "$(git -C "$SB" status --porcelain)" = $' M .github/workflows/e2e.yml\n M .github/workflows/validate.yml' ] \
+  || problems+=("files, expected the two workflows changed and nothing else, actual:" "$(git -C "$SB" status --porcelain)")
+verdict
+
+# 7: a module no workflow line names is an error, never a quiet success: its
+#    go line would move alone. The comment has to name exactly this go.mod: one
+#    that ends alike (latest/go.mod) or has another character for the dot is
+#    not it (Req 3.20)
+NAME="no line names the module's go.mod: exit 1, an error naming the comment, nothing changed"
+fresh
+raise
+sed -i 's|# go line of test/go\.mod$|# go line of latest/go.mod|' "$SB/.github/workflows/e2e.yml"
+sed -i 's|# go line of test/go\.mod$|# go line of test/goxmod|' "$SB/.github/workflows/validate.yml"
+commit_tree
+problems=()
+[ "$(cat "$SB"/.github/workflows/*.yml | grep -cE '# go line of (latest/go\.mod|test/goxmod)$')" -eq 2 ] || problems+=("fixture: the two comments were not changed")
+run_sync test
+[ "$rc" -eq 1 ] || problems+=("exit $rc, expected 1")
+grep -qF '::error::' <<<"$err$out" && grep -qF '# go line of test/go.mod' <<<"$err$out" \
+  || problems+=("output, expected an error naming the comment, actual: '$out$err'")
+unchanged
+verdict
+
+# 8: the other module alone: its four lines follow, the two of test/go.mod stay
+NAME="go line of triage/rescan/go.mod raised: its four lines follow, those of test/go.mod stay"
+fresh
+sed -i -E 's/^go .*/go 1.25.99/' "$SB/triage/rescan/go.mod"
+commit_tree
+run_sync triage/rescan
+problems=()
+[ "$rc" -eq 0 ] || problems+=("exit $rc, expected 0; stderr: $err")
+[ "$(git -C "$SB" diff -U0 -- .github/workflows | grep -cE "^\+ +go-version: '1\.25\.99' # go line of triage/rescan/go\.mod$")" -eq 4 ] \
+  && [ "$(git -C "$SB" diff --shortstat)" = " 3 files changed, 4 insertions(+), 4 deletions(-)" ] \
+  || problems+=("diff, expected four lines in three files, actual:" "$(git -C "$SB" diff -U0)")
 verdict
 
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES test(s) failed"; exit 1; fi
