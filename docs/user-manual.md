@@ -4091,19 +4091,115 @@ actions alerts (documented by GitHub since 2026-04-23, review F14).
   job keeps its own entry, `ubuntu-24.04`, until kind issue 3795 is lifted,
   and the jobs `conventions` and `one-image` of `validate.yml` keep theirs,
   `ubuntu-26.04`, for the Node version Renovate 45 asks for.
-  A copy takes its own name with one command, run once from a work tree
-  with no uncommitted change: `scripts/rename-catalogue.sh
-  <owner>/<repository> <registry namespace>` (Req 7.19; the script table in
-  Part VI says what it writes, leaves and refuses). For example
-  `scripts/rename-catalogue.sh globex/images ghcr.io/globex/hardened` writes
-  both names to `catalogue-policy.yaml` and to every tracked file that
-  repeats one: the `image:` lines, the rendered policies, the chart values,
-  the Go module paths, and the two files that carry the namespace as
-  literals, `renovate.json5`'s manager match strings and rules and the
-  Kyverno fixture `policies/tests/resources.yaml` (register rows M21, M22).
-  `git restore .` takes the run back. A line that holds a former name in a
-  spelling the command does not write ends the run with 1, named by file
-  and line (Req 7.20).
+  A new catalogue starts from a seed: this tree without this catalogue's
+  own past, under the new catalogue's two names. One command writes it
+  into a directory that is not there yet:
+  `scripts/seed-catalogue.sh <new directory> <owner>/<repository>
+  <registry namespace> [root]` (Req 7.38 to 7.40; the script table in
+  Part VI says what it writes and refuses). For example
+  `scripts/seed-catalogue.sh ../images globex/images
+  ghcr.io/globex/hardened`, run in this repository, writes `../images`
+  and changes nothing here. What the seed holds:
+  - One active definition, the first of `active_set`; the others are
+    switched off, as `scripts/one-image-copy.sh off` writes them
+    (Req 7.25).
+  - Each record of past events as `records-and-fixtures.yaml` declares it
+    (Req 7.36). Kept as written: the decisions under `docs/decisions/`,
+    the research under `data/` and the spec under `.specs/`, for example.
+    Left out: the triage decisions (`triage/vex/`, the exception files
+    under `triage/accepted-risk/`), the track folders under
+    `conductor/tracks/`, `tasks/` and `docs/archive/`. Started empty:
+    `triage/LOG.md` with one entry that names this repository and the
+    commit the seed was made of; `docs/live-evidence.md` with every row
+    `unexercised`, a row that was exercised here naming the day;
+    `triage/revocations.yaml` and the two track registries under
+    `conductor/` with no entry.
+  - An empty removed list (`removed: []` in `catalogue-policy.yaml`):
+    the new catalogue has published nothing, so nothing has left it.
+  - `release.provenance` at `required`, with the rule in
+    `policies/verify-catalogue-images.yaml` and the step in the consumer
+    recipe rendered to it: every digest the new catalogue releases
+    carries provenance from the start, so its policy can demand it
+    (Req 2.28, 9.19). This repository stands at `report`, because the
+    digests it released before 2026-11-18 carry no provenance statement.
+    The two other switches that say what a release promises,
+    `release.fail_closed` and `consumers.gating`, start where they stand
+    here, off: each one's comment in the policy file says why (RFC 0003,
+    question 2).
+  - Below each list that starts empty, one example of an entry, two for
+    the revocation record, commented out and marked as made up (Req
+    7.39).
+  - Both new names in every file that repeats one: the command runs
+    `scripts/rename-catalogue.sh` on the seed (Req 7.19). A link from a
+    kept file to one the seed leaves out leads to that file in this
+    repository at the seed's commit.
+  - One commit on `main`, unsigned, by `seed-catalogue`. This
+    repository's history is not in the seed.
+
+  Measured on 2027-01-01 on this tree at commit 7ab3f6a4 with those two
+  made-up names (LOG of that day): the seed stood after four seconds, 689
+  tracked files in its one commit; one active definition, `hardened-app`,
+  6 others switched off; of 21 records of past events 11 kept as written,
+  5 started empty, 5 left out (334 files); 8 links to what was left out
+  now lead to this repository. A seed of that seed, written by the seed's
+  own copy of the command, holds each example once.
+  The command refuses, with exit 2 and nothing written, a new directory
+  that is already there or lies inside the root, a root that differs from
+  its own commit (an edited file, or a file git neither tracks nor
+  ignores), a record without a declared treatment, and a name the rename
+  refuses, such as a namespace on another registry host (Req 7.40).
+  What stays a person's, before the new catalogue's first release:
+  1. The first commit. The seed's one commit is the command's own,
+     unsigned, by `seed-catalogue`. A person takes it under their own
+     name before the first push: `git commit --amend --reset-author
+     --no-edit`, with `-S` where the new repository asks for signed
+     commits. No base stands behind that commit, so the first push to
+     main fails validate's comparison once with `validate: base unknown:
+     the push event names no commit before it` (its row under
+     [Troubleshooting](#troubleshooting) says how to compare by hand).
+  2. The README and the security policy. Until task 35.4 the seed holds
+     this repository's own `README.md` and `SECURITY.md`, and the
+     command's closing line says so.
+  3. The control digest. `verification.control` in the policy file names
+     a digest this catalogue published; the new registry does not hold
+     it. Until the new catalogue has released an image and names a
+     digest of its own there, the daily admission proof fails by name:
+     Kyverno's verdict for a digest or a repository the registry does not
+     hold is `error`, and `scripts/verify-catalogue.sh` takes `fail`
+     alone for a rejection (`control <image>: error (...); not a
+     rejection`; measured with kyverno 1.18.2 and 1.20.0, LOG
+     2027-01-01).
+  4. The chart pins. The charts pin tags and digests that were published
+     under the former namespace, and under the new one nothing is
+     published yet. The e2e jobs that pull them fail until the new
+     catalogue has released its images and the pins name its digests.
+  5. Who reviews. A code owners file is never written; the rename's line
+     says how many of its lines ask the former owner for review.
+  6. What GitHub keeps: the secrets, rulesets and settings of the new
+     repository. `scripts/preflight.sh` reads them and names what is
+     missing (Req 7.21, 7.22).
+
+  A fork that keeps this repository's history takes the new names with
+  the rename alone, run once from a work tree with no uncommitted change:
+  `scripts/rename-catalogue.sh <owner>/<repository> <registry namespace>`
+  (Req 7.19). It writes both names to `catalogue-policy.yaml` and to
+  every tracked file that repeats one: the `image:` lines, the rendered
+  policies, the chart values, the Go module paths, and the two files that
+  carry the namespace as literals, `renovate.json5`'s manager match
+  strings and rules and the Kyverno fixture
+  `policies/tests/resources.yaml` (register rows M21, M22). `git restore
+  .` takes the run back. A line that holds a former name in a spelling
+  the command does not write ends the run with 1, named by file and line
+  (Req 7.20). The rename arrives as a pull request, and what the seed
+  command does to the records stays that fork's to do by hand: an entry
+  in the removed list for every pair the base published under the former
+  namespace
+  ([a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree);
+  `lint-removed.sh` names each one), the statements under `triage/vex/` and the exception files
+  deleted in that same pull request (kept, each statement fails
+  `lint-vex-product.sh`, Req 6.17; pointed at the new repositories, it
+  fails `lint-vex-append.sh`; measured on 2026-12-26: 21 kept), and the
+  provenance mode.
   Validate holds every definition's `image:` line to the namespace
   (`lint-definition-registry.sh`, Req 7.15), so one left behind fails by
   name on the pull request. It holds the policy file's own signer
@@ -4114,58 +4210,7 @@ actions alerts (documented by GitHub since 2026-04-23, review F14).
   file: the two logins and the e2e cluster's pull credentials name
   `ghcr.io` and pass GitHub's own token, so a move to another registry
   edits those three places with their credentials (register row M34), and
-  the command refuses a namespace on another host.
-  Where the rename goes: in a new repository it is the first commit. No
-  base stands behind that commit, so nothing compares the renamed tree with
-  the former one, and the first push to main fails validate's comparison
-  once with `validate: base unknown: the push event names no commit before
-  it` (its row under [Troubleshooting](#troubleshooting) says how to
-  compare by hand). In a repository that has a base, a fork, it arrives as
-  a pull request.
-  Five things stay a person's, in that commit or that pull request
-  (measured on 2026-12-26 on a renamed copy of this tree, LOG of that day):
-  1. The removed list. In a pull request every pair the base published
-     under the former namespace needs an entry
-     ([a published pair that leaves the tree](#a-published-pair-that-leaves-the-tree)),
-     and `lint-removed.sh` names each one; a first commit has no base to
-     ask for one. The entries already there keep the repository they were
-     published under: the command leaves them as written.
-  2. The decisions under `triage/`. They are the former catalogue's: the
-     statements under `triage/vex/` name its repositories, and the
-     exceptions under `triage/accepted-risk/` carry its owner. The command
-     leaves both as written, the statements because a published claim is
-     never changed, the owner because a person's name is neither of the two
-     names. So that commit or pull request also deletes `triage/vex/*.json`
-     and the exception files, and the copy decides its own findings. Kept, each
-     statement fails `lint-vex-product.sh` (Req 6.17), because it names a
-     repository no definition publishes to any more; pointed at the copy's
-     repositories, it fails `lint-vex-append.sh`, because a published claim
-     is never changed; deleted in that same pull request, it passes, because
-     the removed list now names its repository (Req 6.22). Measured on
-     2026-12-10 on a copy moved to another namespace: 18 errors kept, 18
-     re-pointed, none deleted; on 2026-12-26 with the command: 21 kept.
-     `triage/revocations.yaml` stays as it is, the record of the digests
-     withdrawn under the former name.
-  3. The chart pins. The charts pin tags and digests that were published
-     under the former namespace, and under the new one nothing is published
-     yet. The e2e jobs that pull them fail until the copy has released its
-     images and the pins name its digests (on that day: cert-manager,
-     grafana and valkey).
-  4. Who reviews. A code owners file is never written; the command says how
-     many of its lines ask the former owner for review.
-  5. The provenance mode. A new catalogue sets `release.provenance` to
-     `required` before its first release and runs
-     `scripts/render-verification.sh`, which writes the rule into
-     `policies/verify-catalogue-images.yaml` and the step into the consumer
-     recipe: every digest it releases carries provenance from the start, so
-     its policy can demand it and its `SECURITY.md` may claim Build L2
-     (Req 2.28, 9.19). This repository stands at `report`, because the
-     digests it released before 2026-11-18 carry no provenance statement. A
-     catalogue that takes such digests over stays at `report`, and one whose
-     repository GitHub offers no attestations to stays at `off`. The two
-     other switches that say what a release promises, `release.fail_closed`
-     and `consumers.gating`, start where they stand here, off: each one's
-     comment in the policy file says why (RFC 0003, question 2).
+  both commands refuse a namespace on another host.
 
 ## Part VI: Reference
 
@@ -4488,7 +4533,8 @@ documentation — each states what it enforces and why it exists.
 | `lint-definition-registry.sh` | `[root] [name]` | Every definition's `image:` line is `verification.registry`, a slash and a name of one or more segments, none empty; with a name, that one definition alone, which is the call of `build.yml`'s step `meta`. One annotation per definition outside, or without an `image:` line, naming its file, its image and the namespace (exit 1); exit 2, naming the cause, when nothing could be judged: no policy file, one that does not parse or is no map, a `verification` that is no map, a `verification.registry` that is missing, empty or no text (the script keeps no default of its own), no definition, or a name without its file (Req 7.15) |
 | `lint-catalogue-name.sh` | `[root]` | The places no other check held are held to the two names `catalogue-policy.yaml` declares. To `verification.provenance.expectations.source_repository` (the repository itself, or it and a slash): every `verification.roles.<role>.identity`, `verification.provenance.expectations.builder_identity`, and in every `image/*/image.yaml`, a definition outside the active set too, `os-release.home-url`, `os-release.bug-report-url` and the annotation `org.opencontainers.image.source`. To `verification.registry` (it and a slash): `verification.control`. A key that is not written is not judged; one that is written and holds no text (a list, a map, no value) is a fault of that place. Exit 0 with one line that counts what was read, for example `places read in catalogue-policy.yaml: 4 (…), definitions read under image/: 7 (…)`; exit 1 with one annotation per place naming its file and the line of its value; exit 2, naming the cause, when nothing could be judged: no policy file, a policy file or a definition that does not parse as one YAML document, or a source repository or a namespace that is missing, empty or no text, and then no verdict on the places it could read (Req 7.18) |
 | `rename-catalogue.sh` | `<owner>/<repository> <registry namespace> [root]` | The command a copy runs once to take its own name; without a root it renames the repository it lies in. It reads the two former names from `catalogue-policy.yaml` (`verification.provenance.expectations.source_repository` without `https://github.com/`, and `verification.registry`) and writes the new ones, in one pass over each file's bytes, to that file and to every tracked file that repeats one as a whole name: the repository in an address, in a Go module path, bare, before `.git` and in the address of its pages (`<owner>.github.io/<repository>`); the namespace's path behind its host, behind a host with escaped dots, with no host, and percent-encoded with `%2F`. Left as written: every tracked file `records-and-fixtures.yaml` names (a file, a directory with a closing slash, a pattern whose `*` crosses no slash, each entry with its reason); the address of a past event (the repository before `/actions/runs/<digit>`, `/pull/<digit>`, `/issues/<digit>`, `/commit/<seven hex digits>` or `/security/advisories/GHSA-`); in the policy file the `repository` of each entry under `removed` that lies under the former namespace, the record of a pair published there; a code owners file at one of GitHub's three places; a longer name that only begins with a former one; a name that stays, where the new text equals the declared one. Exit 0 with one line that counts the files the list left, one that counts the addresses of past events, one that counts the entries of the removed list left where there is any, one for each code owners file that asks the former owner for review, and the closing line `wrote <N> file(s), the repository '<former>' is now '<new>' and the registry namespace '<former>' is now '<new>'`; exit 1 where a line still holds a former name in a spelling the command does not write (an escape in lower case or escaped twice, a slash behind a backslash, capitals): everything else is written, and standard error names each such line by file and line (Req 7.20); exit 2 with one line on standard error and nothing written for a call without both names, a root that is no git repository or has an uncommitted change in a tracked file, a policy file or a list that is no tracked file or is malformed, a new repository that is no `<owner>/<repository>`, a new namespace with a scheme, a closing slash, a tag or a digest, another host than the declared one, a path of one part, a capital letter or a dot in its path, or a declared repository whose text equals the declared namespace's path while the new ones differ (Req 7.19) |
-| `lint-seed-treatments.sh` | `[root]` | What a seed, the tree a new catalogue starts from, does with each record of past events, held to `records-and-fixtures.yaml` (Req 7.36, 7.37; task 35.2). Each entry under `leave` says its `kind`, `record` or `fixture`. A record says under `seed` one of three words: `keep` (the seed holds the file as written here), `start-empty` (the seed holds the file without this catalogue's events) or `leave-out` (the seed does not hold it). A fixture says no such word: a seed keeps every fixture. Fails by the entry's path, every entry in fault in one run and in the order of the list: a record with no `seed`; a `seed` that is none of the three words, naming the word; a fixture that carries `seed`; an entry whose `kind` is not written or is neither word. An entry with no `path` as text fails by its place in the list, counted from 1. Exit 0 with one line that counts the records, how many carry each word, and the fixture kinds (`21 records of past events ... (11 keep, 5 start-empty, 5 leave-out); 2 fixture kinds` on 2026-12-31). Exit 1 on a fault in the list. Exit 2 when no record was judged: more than one argument, a root without the list, a list that does not parse as YAML, or no list under `leave`. It does not hold whether a path names a tracked file or whether two entries name one file. The command that writes a seed is task 35.3 and is not built: until then this check is the one reader of `kind` and `seed`, and `rename-catalogue.sh` reads `path` and `reason` alone. |
+| `lint-seed-treatments.sh` | `[root]` | What a seed, the tree a new catalogue starts from, does with each record of past events, held to `records-and-fixtures.yaml` (Req 7.36, 7.37; task 35.2). Each entry under `leave` says its `kind`, `record` or `fixture`. A record says under `seed` one of three words: `keep` (the seed holds the file as written here), `start-empty` (the seed holds the file without this catalogue's events) or `leave-out` (the seed does not hold it). A fixture says no such word: a seed keeps every fixture. Fails by the entry's path, every entry in fault in one run and in the order of the list: a record with no `seed`; a `seed` that is none of the three words, naming the word; a fixture that carries `seed`; an entry whose `kind` is not written or is neither word. An entry with no `path` as text fails by its place in the list, counted from 1. Exit 0 with one line that counts the records, how many carry each word, and the fixture kinds (`21 records of past events ... (11 keep, 5 start-empty, 5 leave-out); 2 fixture kinds` on 2026-12-31). Exit 1 on a fault in the list. Exit 2 when no record was judged: more than one argument, a root without the list, a list that does not parse as YAML, or no list under `leave`. It does not hold whether a path names a tracked file or whether two entries name one file: `seed-catalogue.sh` does nothing for an entry that names no tracked file and refuses a file that two entries name with two treatments. That command runs this check before it writes anything and reads `kind` and `seed` too; `rename-catalogue.sh` reads `path` and `reason` alone. |
+| `seed-catalogue.sh` | `<new directory> <owner>/<repository> <registry namespace> [root]` | Writes a seed, the tree a new catalogue starts from, into a directory that is not there yet (Req 7.38, 7.39, 7.40; task 35.3); without a root it reads the repository it lies in, and the root is only read. In order: `lint-seed-treatments.sh` on the root; `one-image-copy.sh off` into a work directory of its own under `TMPDIR`; each record of `records-and-fixtures.yaml` as its `seed` word says (`keep` and every fixture byte for byte; `leave-out` deleted, with the directories that are left empty; `start-empty` in one of five forms: `triage/LOG.md` with its opening text and one entry that names the source repository and commit, `docs/live-evidence.md` with every row `unexercised` and a row that was exercised naming the day, `triage/revocations.yaml`, `conductor/tracks.md` and `conductor/index.md` with no entry); `removed: []` in the policy file; `release.provenance` at `required`, with the seed's own `render-verification.sh` run after it; `rename-catalogue.sh` with the two new names; below each list that starts empty one example of an entry, two for the revocation record, commented out and marked as made up; each link of a tracked `.md` file that leads to a file or directory the seed leaves out written as its address in the source repository at the source commit (`/blob/<commit>/`, `/tree/<commit>/`); one commit on `main`, unsigned, by `seed-catalogue`, with none of the source's history; then the move to the new directory, which is either a whole seed or not there. An entry that names no tracked file does nothing, so a seed of a seed is written the same way. Exit 0 with the rename's lines and the closing line `seed-catalogue: wrote <new directory>, a seed of '<source>' at commit <8 hex> as '<owner>/<repository>' under '<registry namespace>': one active definition, <name>, <n> other(s) switched off; of <R> record(s) of past events <K> kept as written, <E> started empty, <L> left out (<F> file(s)); <X> link(s) to what was left out now lead to the source; README.md and SECURITY.md are still the source's own` (the seed's own two texts are task 35.4). Exit 2, a refusal, with the last line `::error::seed-catalogue: … (Req 7.40)` on standard error and nothing written: a call with fewer than three or more than four arguments; a new directory that is already there (a file or a link too; looked at again right before the move, and nothing there is ever deleted) or that lies inside the root; a list the treatment lint does not pass, its lines first; a record that is to start empty and is none of the five; a tracked file that two entries name with two treatments; a root that differs from its own commit, by an edited, staged or deleted file or by a file git neither tracks nor ignores; a refusal of the copy or of the rename, its line first (a namespace on another host, a repository that is no `<owner>/<repository>`). Any other exit is a failed write with the words of the step that failed (a day `DHC_TODAY` does not hold, a root that is no git repository, a new directory whose parent is not there, the rename's exit 1 for a name left behind); the new directory is not there then, but where it lies on another filesystem than `TMPDIR` a move that is cut off can leave part of a seed, which the command does not delete. |
 | `lint-products.sh` | `[root]` | Every active definition held to its product record under `products` in `catalogue-policy.yaml`: a record for each active definition and none for another (a deactivated definition's record stays as a comment, which is no record); a kind and a proof of origin it knows; every source address, the `url:` of each file under `contents.builds[].contents.files`, in the shape and the line form its kind's Renovate rule reads (compile-from-source: `git+https://github.com/<owner>/<repo>.git#<ref>`, a quote allowed, `renovate.json5:84`; tarball-repackage: an address on `dl.grafana.com`, no quote, `:124`), and at least one; a proof the kind admits (compile-from-source: signed-tag, signed-commit; tarball-repackage: cross-origin-checksum); the class the definition's `# authenticity:` comment states equal to the record's. One annotation per fault, on the policy file for a record's fault and on the definition's file for a fault it shows (exit 1); everything is read before the first verdict, and exit 2, one line naming the cause, when nothing could be judged: no policy file, one that does not parse or is no map, an active set its reader refuses, a `products` or a record that is no map, an active definition's file that is not there, does not parse or holds no `contents.builds[].contents.files` (Req 7.16) |
 | `lint-smoke.sh` | `[root]` | Every active definition holds its smoke check under `smoke:` in `catalogue-policy.yaml`, and every check is an active definition's (Req 5.13): the active set read through `active_definitions` and each check through `smoke_check` of `definition-lib.sh`, the reader the start uses too, so this script parses no file itself; a deactivated definition's check stays as a comment, which is no check. Exit 0 with one line, for example `lint-smoke: 7 active definition(s), each with its smoke check (Req 5.13)`; exit 1 with one `::error file=catalogue-policy.yaml::` line per finding: an active definition the reader refuses (no check, or a field holding a line break), or a check for a definition outside the active set; exit 2, nothing judged, when `active_definitions` refuses the active set. Example: drill #532 removed hardened-app's check, and validate run 49548727884 failed with `lint-smoke: hardened-app: definition 'hardened-app' has no smoke check; ...` (ledger row 5.13) |
 | `lint-carried.sh` | `[root]` | Every policy file carried from a third party under `policies/` held to its recorded checksum (Req 7.14): each directory directly under `policies/` but `tests/` is a carried folder, and every file in it at any depth, but `SHA256SUMS` and `README.md` at its top, needs a line in that folder's `SHA256SUMS` (sha256sum's format) holding its sha256. A file whose sha256 differs (one changed byte is enough), a file without a line, a line naming no file of the folder, a line not in sha256sum's form and a path with a character other than letters, digits, dot, dash and underscore each fail by name; a file at the top of `policies/` is the repository's own and is not judged. Exit 0 with one line, for example `lint-carried: 19 file(s) in 1 carried folder(s) match their recorded checksums (Req 7.14)`; exit 1 with one `::error file=<path>::lint-carried: ...` line per fault; exit 2, nothing judged, for a root with no `policies/` folder or a second argument. Example: commit 72ab910 on #543 changed one byte of the carried `disallow-host-path.yaml`, and validate run 49716736574 failed naming that file (ledger row 7.14) |
@@ -4880,6 +4926,7 @@ runners (no release timestamp) and a vulnerability alert's fix (Req 3.7).
 | The same step: `::error::lint-catalogue-name: …` with exit 2, for example `catalogue-policy.yaml declares no source repository as text (verification.provenance.expectations.source_repository), so there is no name to hold a place to and no place is judged (Req 7.18)`, or `image/<name>/image.yaml does not parse as one YAML document, so no place is judged (Req 7.18)` | Nothing could be judged: no policy file, a policy file or a definition that does not parse as one YAML document (the line names the file), or a source repository or a registry namespace that is missing, empty or no text. No verdict is given on the places that could be read | Restore the file or the value the line names. The policy file schema step names a malformed value by its key on the same pull request |
 | `scripts/rename-catalogue.sh` ends with 1: `::error file=<path>,line=<n>::rename-catalogue: this line still names the former repository '<repository>' in a spelling the command does not write: write the new one, '<new repository>', on this line by hand (Req 7.20)`, the same for `the former registry namespace`, and last `::error::rename-catalogue: <L> line(s) still name a former name, each named above, and the <N> file(s) the run wrote stay written (Req 7.20)` | A tracked file outside `records-and-fixtures.yaml` holds a former name in a spelling the command does not write: a percent-escape in lower case or escaped twice (`%252F`), a slash behind a backslash as JSON may write it, or capitals. Everything else was written, the policy file included | Write the new name on each named line by hand, in that line's own spelling, and commit with the rest; no second run is needed. `git restore .` takes the whole run back |
 | `scripts/rename-catalogue.sh` ends with 2: one line `::error::rename-catalogue: …`, for example `a change that is not committed stands in the tracked file '<path>'; git restore . takes a run back whole only from a tree with no such change, so commit or restore, then run again (Req 7.19)`, or `the new registry namespace '<namespace>' stands on the host <host> and the declared one, '<namespace>', on the host <host>: the command writes paths and never a host, and where a registry is logged in to is set by hand (Req 7.19)` | Nothing was written. The root cannot be renamed safely (it is no git repository, a tracked file has an uncommitted change, the policy file or `records-and-fixtures.yaml` is no tracked file or is malformed), or a name cannot be written (a call without both names, a repository that is no `<owner>/<repository>`, a namespace with a scheme, a closing slash, a tag or a digest, another host, a path of one part, a capital letter or a dot in its path, or one declared text that would have to become two) | Do what the line says: commit or restore the change, restore the file, or give the name in its plain form. Another registry host is three places set by hand with their credentials (register row M34) |
+| `scripts/seed-catalogue.sh` ends with 2: the last line `::error::seed-catalogue: … (Req 7.40)`, for example `'<new directory>' is already there, and a seed is written to a new directory only: nothing was written`, `'<root>' differs from its own commit in '<path>', which git status names first: a seed is made of a commit, so commit it, restore it or take it away first; nothing was written`, or `rename-catalogue.sh refused: nothing was written` below the rename's own line | Nothing was written and the root was not touched. The place is taken or lies inside the root; the root holds an edited, staged or deleted file or one git neither tracks nor ignores; the list does not say what a seed does with a record, says to start empty a record the command has no empty form for, or names one file with two treatments; or a name cannot be written (the rename's own line says which) | Do what the line says, then run again: give a directory that is not there, outside the root; commit, restore or take away the named path (or name it in `.gitignore`); give the record its `seed` word in `records-and-fixtures.yaml`; give the name in its plain form, on the source's registry host |
 | `validate`, step "hand-written Go advisories (Req 6.69)": `::error file=triage/go-advisories/<id>.json::lint-go-advisories: <key>: <reason> (Req 6.69)`, or `… no reference of type FIX …`, `… the file is named … and its id is …`, `… does not parse as JSON …` | The entry does not have the form govulncheck reads, names no fix, or is named otherwise than its id | Correct the entry as the line says; the form is `triage/go-advisories.schema.yaml`, the example `triage/go-advisories/x_DHC-2026-137181.json` |
 | `validate`, job "go module (rescan tool)", step "hand-written Go advisories name functions their modules have (Req 6.69)": `advisory-functions: <id>: <package> has no function <name> (Req 6.69)`, or `… has no package …`, `… could not be fetched …`, `… functions_read_at … lies outside the affected range …` | A name the module's source at `functions_read_at` does not have; govulncheck would read it as absent | Read the name again in the fix and in that version's source, as Go's database writes it (`Func` or `Type.Method`, no asterisk) |
 | `validate`, step "every active definition held to its product record (Req 7.16)": `::error file=catalogue-policy.yaml::lint-products: <name>: has no product record under products …`, or `… has a product record under products in catalogue-policy.yaml but is outside the active set …`, or `… names kind '<word>' in its product record, a kind this script does not know …`, exit 1 | A record of `products` and the active set no longer agree, or a record names a word the lint does not know. Examples: a definition added without its record; a definition deactivated and its record left as a record; RFC 0003's sketch word `vendor-tarball` written for grafana | Write the record, `<name>: {kind: <archetype>, origin_proof: <class>}`; on a deactivation make the record a comment where it stands, with the date and the pull request; use the manual's archetype words, compile-from-source and tarball-repackage. A kind the lint does not know is a new kind: its Renovate rule, its refresh script and its daily origin check come first ([ADR 0002](decisions/0002-grafana-upstream-tracking.md)) |
