@@ -84,7 +84,11 @@
 # refuses. Case 20 holds the refusal of a record that is to start empty under
 # a path the command has no empty form for, be it a file, a directory, a
 # pattern or one of the five paths in another spelling: the line names the
-# first such path in the list's order.
+# first such path in the list's order. Case 21 holds the refusal of a list
+# in which two entries name one tracked file with two treatments: the line
+# names the first such file in git's order and the two entries in the list's
+# order, a fixture counts as kept, and two entries with the same treatment
+# are no fault.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -1076,6 +1080,40 @@ try:
 except Exception as e:
     print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
 PY
+}
+# named_twice: the files git tracks in the root that two entries of the list
+# name with two treatments, one line each, in the order git lists the files.
+# A line holds the file, then the first entry that names it and the first
+# later one with another treatment, each by its path as the list writes it
+# and its word, all parted by tabs. The word is a record's seed word, and
+# keep for a fixture, which a seed keeps. A path is read as treatments reads
+# it. It prints nothing where no file is named so
+named_twice() {
+  python3 - "$SB/root" 2>&1 <<'PY'
+import os, re, subprocess, sys, yaml
+root = sys.argv[1]
+def rule(path):
+    pattern = re.escape(path).replace(r"\*", "[^/]*")
+    return re.compile(pattern if path.endswith("/") else pattern + r"\Z")
+try:
+    with open(os.path.join(root, "records-and-fixtures.yaml"), encoding="utf-8") as f:
+        entries = yaml.safe_load(f)["leave"]
+    rules = [(rule(e["path"]), e["path"], e["seed"] if e["kind"] == "record" else "keep") for e in entries]
+    tracked = subprocess.run(["git", "-C", root, "ls-files", "-z"], stdout=subprocess.PIPE, check=True).stdout.decode().split("\0")
+    for name in tracked:
+        named = [(path, word) for found, path, word in rules if name and found.match(name)]
+        for path, word in named[1:]:
+            if word != named[0][1]:
+                print(name, named[0][0], named[0][1], path, word, sep="\t")
+                break
+except Exception as e:
+    print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
+PY
+}
+# record_entry: one more entry for a list, as the text of its four lines: a
+# record with the path and the seed word given
+record_entry() { # the path; the seed word
+  printf '  - path: %s\n    kind: record\n    seed: %s\n    reason: written for one run of the suite\n' "$1" "$2"
 }
 # tally: the records of the root's list counted, read as YAML, on one line:
 # the entries of kind record, then those of them whose seed word is keep,
@@ -3330,6 +3368,155 @@ else
     refused "$given" "::error::seed-catalogue: '${want%%"$NL"*}' is to start empty in a seed, and this command knows no empty form of it: nothing was written (Req 7.40)"
     nothing_done "$given"
     linted "$given"
+  done
+  rm -rf "$SB/seed"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 21: one file that two entries of the list treat differently is refused
+# (Req 7.40). An entry names files by its path: a whole name, a directory
+# with a closing slash and everything under it, or a pattern whose star
+# crosses no slash. So two entries can name one tracked file, and where one
+# says keep and the other leave-out, the list does not say what a seed does
+# with that file. The lint does not hold this, and the command does not
+# guess. After the lint and the look at the forms, before the copy, it holds
+# the files git tracks in the root against the list's entries. An entry of
+# kind fixture counts as keep, for a seed keeps every fixture. For the first
+# file in git's order that two entries name with two treatments it writes
+# nothing and says so in one line, the last on standard error, whole:
+#   ::error::seed-catalogue: '<file>' is named by two entries with two treatments, '<entry a>' with <word a> and '<entry b>' with <word b>: nothing was written (Req 7.40)
+# The two entries stand in the list's order, each by its path as the list
+# writes it, and a word is keep, start-empty or leave-out. The case makes
+# five refused runs on one sandbox. For each the list is the one fresh wrote
+# with one or two entries more, put first or last in it, and it is taken into
+# the root's one commit. A directory kept and a file in it left out by a
+# pattern: docs/decisions/0002-*.md says leave-out, last in the list. A
+# directory left out and one file in it kept by its whole path:
+# docs/archive/first-plan.md says keep, first in the list, so the file's own
+# entry is the one named first. Files that start empty under a directory
+# left out: triage/ says leave-out, and the log and the revocation record lie
+# under it. The line names the log, the first of the two in git's order. A
+# fixture's file that a record leaves out: scripts/hello* says leave-out,
+# last in the list, and scripts/hello_test.sh is a fixture by
+# scripts/*_test.sh, named with keep. Two patterns meet in that one file.
+# And two files at once: docs/archive/first-plan.md and triage/LOG.md each
+# say keep, last in the list. The line names docs/archive/first-plan.md, the
+# first in git's order, though the log's own entry is the first of the list.
+# Before each run the case reads back that the real lint passes on the root,
+# that named_twice, which reads the list and git's names for itself, says
+# exactly the lines the run means, and that git status in the root is empty.
+# On the root as fresh wrote it named_twice says nothing. Each refused run
+# has the frame of before_refusal and refused, did no work by nothing_done,
+# and called the lint first, as linted says. A sixth run is not refused:
+# docs/archive/*.md says leave-out under docs/archive/, which says leave-out
+# too. One file is named twice there, with one treatment, so the list says
+# what a seed does with it: exit 0, a whole seed, and the file is not in it.
+# A command that applies each entry by itself deletes a file one entry
+# keeps, or writes a record anew and deletes it, and says all went well.
+name="21: one file, two treatments: on a root whose list names one tracked file by two entries with two treatments, be it a kept directory and a pattern left out, a directory left out and a whole path kept, a file that starts empty under a directory left out, or a fixture's file that a record leaves out, the command exits 2 after the lint and before anything is done, standard output is empty, the last line of standard error names the file, the first in git's order where there are two, and the two entries in the list's order with their words, nothing stands at the place, TMPDIR is empty and the root is as it was; two entries that name one file with the same treatment are not refused"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+cp "$SB/root/records-and-fixtures.yaml" "$SB/list-as-written" 2> /dev/null || unfit+="the root's list cannot be kept for the changed ones to be written from$NL"
+said=$(named_twice)
+[ -z "$said" ] || unfit+="on the root as it was written a file is named by two entries with two treatments:$NL$said$NL"
+said=$(treatments scripts/hello_test.sh docs/archive/first-plan.md)
+[ "$said" = "fixture scripts/hello_test.sh${NL}leave-out docs/archive/first-plan.md" ] \
+  || unfit+="the root's list does not name scripts/hello_test.sh as a fixture and docs/archive/first-plan.md once, with leave-out:$NL$said$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  for given in "a directory kept and a file in it left out by a pattern" "a directory left out and one file in it kept by its whole path" "files that start empty under a directory left out" "a fixture's file that a record leaves out" "two files at once" "one file named twice with the same treatment"; do
+    # the entries the run puts first or last in the list, and the lines
+    # named_twice is to say then: the first is the one the refusal's line
+    # names. The last run has no such line and is not refused
+    first=""
+    last=""
+    case "$given" in
+      "a directory kept and a file in it left out by a pattern")
+        last=$(record_entry 'docs/decisions/0002-*.md' leave-out)
+        want="docs/decisions/0002-after-the-first-plan.md${TAB}docs/decisions/${TAB}keep${TAB}docs/decisions/0002-*.md${TAB}leave-out" ;;
+      "a directory left out and one file in it kept by its whole path")
+        first=$(record_entry docs/archive/first-plan.md keep)
+        want="docs/archive/first-plan.md${TAB}docs/archive/first-plan.md${TAB}keep${TAB}docs/archive/${TAB}leave-out" ;;
+      "files that start empty under a directory left out")
+        last=$(record_entry triage/ leave-out)
+        want="triage/LOG.md${TAB}triage/LOG.md${TAB}start-empty${TAB}triage/${TAB}leave-out${NL}triage/revocations.yaml${TAB}triage/revocations.yaml${TAB}start-empty${TAB}triage/${TAB}leave-out" ;;
+      "a fixture's file that a record leaves out")
+        last=$(record_entry 'scripts/hello*' leave-out)
+        want="scripts/hello_test.sh${TAB}scripts/*_test.sh${TAB}keep${TAB}scripts/hello*${TAB}leave-out" ;;
+      "two files at once")
+        last="$(record_entry docs/archive/first-plan.md keep)$NL$(record_entry triage/LOG.md keep)"
+        want="docs/archive/first-plan.md${TAB}docs/archive/${TAB}leave-out${TAB}docs/archive/first-plan.md${TAB}keep${NL}triage/LOG.md${TAB}triage/LOG.md${TAB}start-empty${TAB}triage/LOG.md${TAB}keep" ;;
+      "one file named twice with the same treatment")
+        last=$(record_entry 'docs/archive/*.md' leave-out)
+        want="" ;;
+    esac
+    rm -rf "$SB/seed" "$SB/tmp" "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called" "$SB/lint-called"
+    mkdir "$SB/tmp"
+    # the list written that way: the lines of the one fresh wrote up to the
+    # key leave, the entries put first, its own entries, the entries put
+    # last. Then it is taken into the root's one commit
+    {
+      {
+        sed -n '1,/^leave:$/p' "$SB/list-as-written"
+        [ -z "$first" ] || printf '%s\n' "$first"
+        sed '1,/^leave:$/d' "$SB/list-as-written"
+        [ -z "$last" ] || printf '%s\n' "$last"
+      } > "$SB/root/records-and-fixtures.yaml" \
+        && git -C "$SB/root" -c user.name=sandbox -c user.email=sandbox@example.invalid \
+          -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -a --amend -m "the sandbox"
+    } > /dev/null 2>&1
+    # read back: the real lint passes on this root, and two entries name one
+    # file with two treatments exactly where the run means it
+    said=$("$HERE/lint-seed-treatments.sh" "$SB/root" 2>&1); lint_rc=$?
+    named=$(named_twice)
+    before_refusal "$SB/seed"
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    commits=$(git -C "$SB/root" rev-list --count HEAD 2>&1)
+    twice=$(treatments docs/archive/first-plan.md)
+    if [ "$lint_rc" -ne 0 ] || [ "$named" != "$want" ] || [ -n "$state" ] || [ "$commits" != 1 ] \
+      || [ "$(cat "$SB/noted-place")" != nothing ] || [ -n "$(left_in_tmp)" ] \
+      || { [ -z "$want" ] && [ "$twice" != "leave-out leave-out docs/archive/first-plan.md" ]; }; then
+      wrong+=("$given: the root could not be made as the run needs it, the script was not run: the lint exits $lint_rc on it, wanted 0, and says:" "$said" "the files two entries name with two treatments, each with the two entries and their words:" "${named:-no file}" "wanted:" "${want:-no file}" "the list says of docs/archive/first-plan.md: $twice" "commits in the root: $commits, and git status there says: ${state:-nothing}")
+      continue
+    fi
+    spied
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    if [ -n "$want" ]; then
+      IFS=$TAB read -r file entry_a word_a entry_b word_b <<< "${want%%"$NL"*}"
+      refused "$given" "::error::seed-catalogue: '$file' is named by two entries with two treatments, '$entry_a' with $word_a and '$entry_b' with $word_b: nothing was written (Req 7.40)"
+      nothing_done "$given"
+      linted "$given"
+    else
+      # not refused: a whole seed, and the file both entries leave out is not in it
+      [ "$rc" -eq 0 ] || wrong+=("$given: exit=$rc, wanted 0, for the list says one thing of the file. The last line of standard error:" "$(tail -n 1 "$SB/err")")
+      top=$(git -C "$SB/seed" rev-parse --show-toplevel 2>&1)
+      if [ ! -f "$SB/seed/catalogue-policy.yaml" ]; then
+        wrong+=("$given: there is no seed at $SB/seed")
+      elif [ ! -d "$SB/seed/.git" ] || [ "$(cd "$top" 2> /dev/null && pwd -P)" != "$(cd "$SB/seed" 2> /dev/null && pwd -P)" ]; then
+        wrong+=("$given: the seed at $SB/seed is no git repository of its own: $top")
+      else
+        # --no-optional-locks: the question writes nothing into the repository it asks
+        open=$(git --no-optional-locks -C "$SB/seed" status --porcelain --untracked-files=all 2>&1)
+        count=$(git -C "$SB/seed" rev-list --all --count 2>&1)
+        { [ -z "$open" ] && [ "$count" = 1 ]; } \
+          || wrong+=("$given: the seed is not whole: $count commit(s), wanted 1, and git status there says:" "$open")
+        [ ! -e "$SB/seed/docs/archive/first-plan.md" ] || wrong+=("$given: docs/archive/first-plan.md, which both entries leave out, is in the seed")
+      fi
+    fi
   done
   rm -rf "$SB/seed"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :

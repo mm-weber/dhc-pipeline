@@ -86,6 +86,22 @@
 # The five paths are written in one place, the python3 block that holds the
 # forms. It is asked twice: for this check, and after the copy for the work.
 #
+# Two entries of the list can name one file, and where their treatments
+# differ the list does not say what a seed does with that file. So in the
+# same check the files git tracks in root are held, in git's order, against
+# the entries, by the path rule given below, which the deletions use too. An
+# entry of kind fixture counts as keep. For the first file that two entries
+# name with two treatments the run is refused (Req 7.40): exit 2, nothing on
+# standard output, and the last line on standard error is this one, folded
+# here:
+#   ::error::seed-catalogue: '<file>' is named by two entries with two
+#   treatments, '<entry a>' with <word a> and '<entry b>' with <word b>:
+#   nothing was written (Req 7.40)
+# The two entries stand in the list's order, each by its path as the list
+# writes it: the first that names the file, and the first later one with
+# another word. Two entries that name a file with the same treatment are no
+# fault.
+#
 # The seed is built in a directory of the script's own, <work>, which a plain
 # mktemp -d makes, under TMPDIR where that is set. Every step below works on
 # <work>/seed, and the last step moves that directory to <new directory>. So
@@ -291,7 +307,7 @@
 # of its own to standard error, and what a step writes there is passed on as
 # it is written.
 #
-# Exit 2 with one of the five lines above is a refusal. Any other exit, an
+# Exit 2 with one of the six lines above is a refusal. Any other exit, an
 # exit 2 of a step too, is the exit of the command that failed: <work> is gone
 # and the closing line is not printed. Nothing was written at <new directory>
 # then, unless it was the move that failed halfway, or the run was killed
@@ -301,12 +317,13 @@
 # the command that finds it, with that command's exit code and nothing
 # written. A DHC_TODAY that is no plain day ends in python3's error, whose
 # last line is the words of days.py, with exit 1, when the words are counted
-# and before anything else is read. A root that holds the list and a policy
-# file and is no git repository ends in git's own words, with exit 128, before
-# <work> is made; one that is a directory inside a repository and not its top
-# ends in the refusal of one-image-copy.sh, with exit 2. And where the
-# directory that would hold <new directory> is not there, the move fails in
-# mv's own words, with exit 1, after all the work.
+# and before anything else is read. A root that holds the list and is no git
+# repository ends in git's own words, with exit 128, where git is asked for
+# the files it tracks there, before <work> is made; one that is a directory
+# inside a repository and not its top ends in the refusal of
+# one-image-copy.sh, with exit 2. And where the directory that would hold
+# <new directory> is not there, the move fails in mv's own words, with
+# exit 1, after all the work.
 #
 # Other failures end the same way. A root without a catalogue-policy.yaml, and
 # one whose policy file declares no source repository, end in python3's own
@@ -372,8 +389,10 @@ fi
 
 # records: the python3 block that holds the forms, asked twice, so that the
 # paths with a form are written in one place.
-#   records check <root> prints the path of the first record in root's list
-#   that is to start empty and has no form here, or nothing.
+#   records check <root> prints what is wrong with root's list for a seed,
+#   in the words of a refusal: the first record that is to start empty and
+#   has no form here, or else the first tracked file that two entries name
+#   with two treatments. It prints nothing where the list is sound.
 #   records write <seed> <day> <source repository> <source commit>
 #   <owner>/<repository> <registry namespace> <file> writes the records that
 #   start empty and the policy file in place in the seed, prints the names of
@@ -574,6 +593,23 @@ def rewrite(path, form):
     with open(os.path.join(seed, path), "w", encoding="utf-8", newline="") as f:
         f.write(form(text))
 
+def names(path):
+    # An entry's path as rename-catalogue.sh reads it, held against the start
+    # of a tracked file's name: a star is any run of characters that holds no
+    # slash, a path with a closing slash names every file under it, and any
+    # other path is the whole name.
+    pattern = re.escape(path.encode()).replace(rb"\*", b"[^/]*")
+    return re.compile(pattern if path.endswith("/") else pattern + rb"\Z")
+
+def tracked():
+    # The names of the files git tracks in the tree, in git's order and as
+    # bytes: a name does not have to be UTF-8 text. Where git fails, its own
+    # words stand and the run ends with its exit code.
+    listed = subprocess.run(["git", "-C", top, "ls-files", "-z"], stdout=subprocess.PIPE)
+    if listed.returncode:
+        sys.exit(listed.returncode)
+    return [name for name in listed.stdout.split(b"\0") if name]
+
 FORMS = {
     "triage/LOG.md": log,
     "docs/live-evidence.md": ledger,
@@ -586,8 +622,21 @@ if mode == "check":
     # the path as the list writes it.
     for entry in entries:
         if entry.get("seed") == "start-empty" and entry["path"] not in FORMS:
-            print(entry["path"])
-            break
+            print(f"'{entry['path']}' is to start empty in a seed, and this command knows no"
+                  " empty form of it: nothing was written")
+            sys.exit()
+    # The first tracked file that two entries name with two treatments: the
+    # first entry that names it, and the first later one with another word. A
+    # seed keeps every fixture, so an entry of that kind counts as keep.
+    rules = [(names(entry["path"]), entry["path"], entry["seed"] if entry["kind"] == "record" else "keep")
+             for entry in entries]
+    for name in tracked():
+        named = [(path, word) for rule, path, word in rules if rule.match(name)]
+        for path, word in named[1:]:
+            if word != named[0][1]:
+                print(f"'{os.fsdecode(name)}' is named by two entries with two treatments, '{named[0][0]}'"
+                      f" with {named[0][1]} and '{path}' with {word}: nothing was written")
+                sys.exit()
     sys.exit()
 
 seed = top
@@ -601,21 +650,10 @@ for entry in entries:
 rewrite("catalogue-policy.yaml", removed)
 rewrite("catalogue-policy.yaml", provenance)
 
-def names(path):
-    # An entry's path as rename-catalogue.sh reads it, held against the start
-    # of a tracked file's name: a star is any run of characters that holds no
-    # slash, a path with a closing slash names every file under it, and any
-    # other path is the whole name.
-    pattern = re.escape(path.encode()).replace(rb"\*", b"[^/]*")
-    return re.compile(pattern if path.endswith("/") else pattern + rb"\Z")
-
 left_out = [names(entry["path"]) for entry in entries if entry.get("seed") == "leave-out"]
-# The names of the files git tracks in the copy, as bytes: a name does not
-# have to be UTF-8 text.
-tracked = subprocess.run(["git", "-C", seed, "ls-files", "-z"], stdout=subprocess.PIPE, check=True).stdout
 deleted = 0
-for name in tracked.split(b"\0"):
-    if name and any(entry.match(name) for entry in left_out):
+for name in tracked():
+    if any(entry.match(name) for entry in left_out):
         sys.stdout.buffer.write(name + b"\0")
         deleted += 1
 
@@ -629,9 +667,10 @@ with open(told, "w", encoding="utf-8") as f:
 PY
 }
 
-# A record that is to start empty needs its form, and no form is guessed.
-formless=$(records check "$ROOT")
-[ -z "$formless" ] || refuse "'$formless' is to start empty in a seed, and this command knows no empty form of it: nothing was written"
+# A record that is to start empty needs its form, and a file that two entries
+# name needs one treatment: nothing is guessed.
+unsound=$(records check "$ROOT")
+[ -z "$unsound" ] || refuse "$unsound"
 
 SOURCE=$(python3 - "$ROOT/catalogue-policy.yaml" <<'PY'
 import sys, yaml
