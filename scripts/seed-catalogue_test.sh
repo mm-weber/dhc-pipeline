@@ -97,7 +97,11 @@
 # or deleted, and a file git neither tracks nor ignores, are refused after
 # the lint and before the copy, the line names the first path git status
 # names, and the root stands untouched. A file the root's .gitignore names is
-# no obstacle, and it does not reach the seed.
+# no obstacle, and it does not reach the seed. Case 24 holds an entry of the
+# list that names no tracked file: it deletes nothing and writes nothing, be
+# it leave-out, start-empty, keep or a fixture, so a root in which entries
+# name nothing, as a seed is one, gives a whole seed. And a leave-out entry
+# whose file git will not delete still ends the run.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -1123,6 +1127,30 @@ PY
 # record with the path and the seed word given
 record_entry() { # the path; the seed word
   printf '  - path: %s\n    kind: record\n    seed: %s\n    reason: written for one run of the suite\n' "$1" "$2"
+}
+# named_files: what each entry of the root's list names in the root, one line
+# an entry, in the list's order: the number of files git tracks there that
+# the entry names, its word, and its path, parted by single spaces. The word
+# is a record's seed word, and fixture for a fixture. A path is read as
+# treatments reads it. So a line that starts with 0 is an entry that names no
+# tracked file
+named_files() {
+  python3 - "$SB/root" 2>&1 <<'PY'
+import os, re, subprocess, sys, yaml
+root = sys.argv[1]
+def rule(path):
+    pattern = re.escape(path).replace(r"\*", "[^/]*")
+    return re.compile(pattern if path.endswith("/") else pattern + r"\Z")
+try:
+    with open(os.path.join(root, "records-and-fixtures.yaml"), encoding="utf-8") as f:
+        entries = yaml.safe_load(f)["leave"]
+    tracked = subprocess.run(["git", "-C", root, "ls-files", "-z"], stdout=subprocess.PIPE, check=True).stdout.decode().split("\0")
+    for e in entries:
+        found = rule(e["path"])
+        print(sum(1 for name in tracked if name and found.match(name)), e["seed"] if e["kind"] == "record" else e["kind"], e["path"])
+except Exception as e:
+    print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
+PY
 }
 # tally: the records of the root's list counted, read as YAML, on one line:
 # the entries of kind record, then those of them whose seed word is keep,
@@ -3896,6 +3924,167 @@ else
       [ -z "$said" ] || wrong+=("$given: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$said") path(s), the first of them:" "$(head -n 6 <<< "$said")")
       root_kept "$given"
     fi
+  done
+  rm -rf "$SB/seed"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 24: an entry of the list that names no tracked file (Req 7.38). The list
+# says what a seed does with the files an entry names. Where an entry names
+# no file git tracks in the root, there is nothing to do for it: nothing is
+# deleted, nothing is written, and nothing is made up where nothing was. That
+# is no fault of the list. A seed is itself a tree with the list, and in a
+# seed the leave-out entries name no file any more, so a catalogue that
+# started as a seed must give a seed in its turn. The case makes three runs
+# that succeed, each on a root built from nothing, changed, and committed
+# that way. Every leave-out entry names nothing: the root's commit holds
+# none of docs/archive/, conductor/tracks/, triage/accepted-risk/alpha.yaml
+# and notes/old.md, and the four entries stand in the list as before. A
+# start-empty entry names nothing: the root's commit holds no
+# conductor/index.md, and its entry stands in the list. And a keep entry and
+# a fixture entry name nothing: the list has two entries more, docs/minutes/
+# to keep and scripts/testdata/ as a fixture, and the root holds neither.
+# Before each run the case reads back, with named_files, that exactly these
+# entries name no tracked file, that git status in the root is empty, and,
+# with sound, that the lint, the copy and the rename pass on the root. Each
+# of the three runs ends with exit 0 and nothing on standard error. The seed
+# is whole by the marks of case 11: a repository of its own, one commit,
+# nothing in git status. The other records are treated as usual, held by one
+# spot: the seed's log has exactly one dated entry, the seed's own. TMPDIR is
+# empty and the root is as it was. On the first run the closing line says
+# that the list's four entries left out 0 file(s). On the second the seed
+# holds no conductor/index.md: the command has an empty form of that file,
+# and does not write it where the root has no such file. On the third the
+# seed holds neither docs/minutes nor scripts/testdata. A fourth run is to
+# fail. Its list has one entry more, which leaves out catalogue-policy.yaml,
+# a file the command has written to by the time it deletes. git does not
+# delete a file with a change of its own, so the seed cannot be made as the
+# list says: the run does not end with 0, standard output holds no closing
+# line, nothing stands at the place, TMPDIR is empty and the root is as it
+# was. That run is there for the first one: a command that lets every
+# failure of git rm pass would write a seed where no file was named, and
+# would write one here too, with every left-out file still in it.
+name="24: an entry that names no tracked file: on a root whose leave-out entries name no tracked file, on one that has no file for a start-empty entry, and on one whose list holds a keep entry and a fixture entry that name nothing, the command exits 0 with nothing on standard error and writes a whole seed, one commit and an empty git status, with the log's one entry, in which nothing is made up: the closing line says 0 file(s) left out, the start-empty file that was not there is not there, and neither are the two directories; TMPDIR is empty and the root is as it was; and where a leave-out entry names the policy file, which git will not delete, the run does not end with 0 and nothing is written"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+said=$(named_files | grep -v '^[1-9][0-9]* ')
+[ -z "$said" ] || unfit+="on the root as it was written these entries name no tracked file, or the list cannot be read:$NL$said$NL"
+read -r R K E L <<< "$(tally)"
+[ "$L" = 4 ] || unfit+="the root's list has '$L' leave-out entries, wanted 4: $(tally)$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  for given in "every leave-out entry names no tracked file" "a start-empty entry names no tracked file" "a keep entry and a fixture entry name no tracked file" "a leave-out entry names the policy file"; do
+    # the root built from nothing, then changed, and the change taken into
+    # its one commit. want is what named_files is to say of the entries
+    # that name no tracked file, every line. succeeds is 0 on the last run
+    rm -rf "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called" "$SB/lint-called"
+    made=1
+    fresh || made=0
+    succeeds=1
+    {
+      case "$given" in
+        "every leave-out entry names no tracked file")
+          git -C "$SB/root" rm -r -q docs/archive conductor/tracks triage/accepted-risk/alpha.yaml notes/old.md ;;
+        "a start-empty entry names no tracked file")
+          git -C "$SB/root" rm -q conductor/index.md ;;
+        "a keep entry and a fixture entry name no tracked file")
+          {
+            record_entry docs/minutes/ keep
+            printf '  - path: scripts/testdata/\n    kind: fixture\n    reason: written for one run of the suite\n'
+          } >> "$SB/root/records-and-fixtures.yaml" ;;
+        "a leave-out entry names the policy file")
+          record_entry catalogue-policy.yaml leave-out >> "$SB/root/records-and-fixtures.yaml" ;;
+      esac \
+        && git -C "$SB/root" -c user.name=sandbox -c user.email=sandbox@example.invalid \
+          -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -a --amend -m "the sandbox"
+    } > /dev/null 2>&1 || made=0
+    case "$given" in
+      "every leave-out entry names no tracked file")
+        want="0 leave-out docs/archive/${NL}0 leave-out conductor/tracks/${NL}0 leave-out triage/accepted-risk/*.yaml${NL}0 leave-out notes/old.md" ;;
+      "a start-empty entry names no tracked file")
+        want="0 start-empty conductor/index.md" ;;
+      "a keep entry and a fixture entry name no tracked file")
+        want="0 keep docs/minutes/${NL}0 fixture scripts/testdata/" ;;
+      "a leave-out entry names the policy file")
+        want=""
+        succeeds=0 ;;
+    esac
+    # read back: exactly these entries name no tracked file, and the commands
+    # the seed command builds on pass on this root. On the last run the lint
+    # alone is asked, and that the new entry names the policy file
+    named=$(named_files)
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    commits=$(git -C "$SB/root" rev-list --count HEAD 2>&1)
+    if [ "$succeeds" -eq 1 ]; then
+      sound
+    else
+      unsound=$("$HERE/lint-seed-treatments.sh" "$SB/root" 2>&1) && unsound=""
+      grep -qxF -e "1 leave-out catalogue-policy.yaml" <<< "$named" || unsound+="${unsound:+$NL}no entry of the list leaves out the policy file"
+    fi
+    before_refusal "$SB/seed"
+    if [ "$made" -ne 1 ] || [ -n "$unsound" ] || [ "$(grep -v '^[1-9][0-9]* ' <<< "$named")" != "$want" ] \
+      || [ -n "$state" ] || [ "$commits" != 1 ] \
+      || [ "$(cat "$SB/noted-place")" != nothing ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$given: the root could not be made as the run needs it, the script was not run: $commits commit(s), git status says: ${state:-nothing}. What each entry names there, the number of tracked files first:" "$named" "wanted, of the entries that name none:" "${want:-no such entry}" ${unsound:+"$unsound"})
+      continue
+    fi
+    spied
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    if [ "$succeeds" -eq 0 ]; then
+      # git will not delete the file: no seed is said to be written, and none is
+      [ "$rc" -ne 0 ] || wrong+=("$given: exit=0, though git does not delete a file with a change of its own, so no seed can be made as the list says")
+      said=$(grep '^seed-catalogue: wrote ' "$SB/out")
+      [ -z "$said" ] || wrong+=("$given: standard output holds the closing line, which says that a seed was written:" "$said")
+      nothing_left "$given"
+      continue
+    fi
+    [ "$rc" -eq 0 ] || wrong+=("$given: exit=$rc, wanted 0, for an entry that names no tracked file is no fault. The last lines of standard error:" "$(tail -n 3 "$SB/err")")
+    [ ! -s "$SB/err" ] || [ "$rc" -ne 0 ] || wrong+=("$given: standard error is not empty, $(wc -l < "$SB/err") line(s), the first of them:" "$(head -n 2 "$SB/err")")
+    top=$(git -C "$SB/seed" rev-parse --show-toplevel 2>&1)
+    if [ ! -f "$SB/seed/catalogue-policy.yaml" ]; then
+      wrong+=("$given: there is no seed at $SB/seed")
+    elif [ ! -d "$SB/seed/.git" ] || [ "$(cd "$top" 2> /dev/null && pwd -P)" != "$(cd "$SB/seed" 2> /dev/null && pwd -P)" ]; then
+      wrong+=("$given: the seed at $SB/seed is no git repository of its own: $top")
+    else
+      # --no-optional-locks: the question writes nothing into the repository it asks
+      open=$(git --no-optional-locks -C "$SB/seed" status --porcelain --untracked-files=all 2>&1)
+      count=$(git -C "$SB/seed" rev-list --all --count 2>&1)
+      { [ -z "$open" ] && [ "$count" = 1 ]; } \
+        || wrong+=("$given: the seed is not whole: $count commit(s), wanted 1, and git status there says:" "$open")
+      # the other records as usual, by one spot: the log's one entry is the seed's own
+      said=$(grep -- "$DATED" "$SB/seed/triage/LOG.md" 2>&1)
+      [ "$said" = "## $TODAY: this catalogue starts as a seed of $FORMER_REPOSITORY" ] \
+        || wrong+=("$given: the seed's log does not hold exactly one dated entry, the seed's own. Its dated headings:" "${said:-none}")
+      case "$given" in
+        "every leave-out entry names no tracked file")
+          said=$(tail -n 1 "$SB/out")
+          [[ "$said" == "seed-catalogue: wrote "*", $L left out (0 file(s));"* ]] \
+            || wrong+=("$given: the closing line does not say '$L left out (0 file(s))', the list's leave-out entries and the files they name:" "$said") ;;
+        "a start-empty entry names no tracked file")
+          [ ! -e "$SB/seed/conductor/index.md" ] && [ ! -L "$SB/seed/conductor/index.md" ] \
+            || wrong+=("$given: the seed holds conductor/index.md, which the root does not hold: $(wc -c < "$SB/seed/conductor/index.md" 2>&1) byte(s), the first line: $(head -n 1 "$SB/seed/conductor/index.md" 2>&1)") ;;
+        "a keep entry and a fixture entry name no tracked file")
+          said=$(cd "$SB/seed" && find docs/minutes scripts/testdata 2> /dev/null)
+          [ -z "$said" ] || wrong+=("$given: the seed holds what the root does not hold:" "$said") ;;
+      esac
+    fi
+    said=$(left_in_tmp)
+    [ -z "$said" ] || wrong+=("$given: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$said") path(s), the first of them:" "$(head -n 6 <<< "$said")")
+    root_kept "$given"
   done
   rm -rf "$SB/seed"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :

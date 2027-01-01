@@ -172,6 +172,13 @@
 # conductor/index.md. The file is read and written as UTF-8 text, its line
 # ends as they are. Every other file stays as the copy holds it.
 #
+# An entry that names no file git tracks in the copy is no fault, whatever
+# its word: nothing is deleted for it and nothing is written. So a record
+# that is to start empty and is not in the copy is not made from its form,
+# and where the leave-out entries together name no file, git rm is not
+# called, since it fails when it is given no name. A seed is such a tree: its
+# list still holds the leave-out entries, and their files are gone.
+#
 # triage/LOG.md, the log. Its opening text stays byte for byte: every line
 # before the first dated entry, a line that starts with '## ' and a day,
 # YYYY-MM-DD. A heading of level two without a day belongs to the opening
@@ -334,10 +341,11 @@
 # active definition is the one the seed's policy file names under active_set,
 # and n counts the other directories under the seed's image/ that hold an
 # image.yaml. R counts the list's entries of kind record, and K, E and L those
-# of them with seed: keep, start-empty and leave-out. F is the number of names
-# given to git rm, and X the number of links written anew, to files and to
-# directories. Each number is taken where the command read or did the thing,
-# none is counted a second time for the line.
+# of them with seed: keep, start-empty and leave-out, an entry that names no
+# file too. F is the number of files the leave-out entries name, the names
+# given to git rm, and 0 where it was not called. X is the number of links
+# written anew, to files and to directories. Each number is taken where the
+# command read or did the thing, none is counted a second time for the line.
 #
 # What one-image-copy.sh and the seed's render-verification.sh say on standard
 # output is held back. Where one of the two fails, what it had said there is
@@ -370,9 +378,11 @@
 #
 # Other failures end the same way. A root without a catalogue-policy.yaml, and
 # one whose policy file declares no source repository, end in python3's own
-# error before <work> is made. A list whose leave-out entries name no tracked
-# file ends in git's: git rm is given no file and says so. A file that is to
-# be written anew and is no UTF-8 text ends in python3's own error.
+# error before <work> is made. A leave-out entry that names
+# catalogue-policy.yaml ends in git's, with exit 1: the command has written
+# to that file by the time it deletes, and git rm does not delete a file with
+# a change of its own. A file that is to be written anew and is no UTF-8 text
+# ends in python3's own error.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -684,9 +694,11 @@ if mode == "check":
 
 seed = top
 day, source, commit, repository, namespace, told = words
-# The check came before the copy, so every such record has its form.
+# The check came before the copy, so every such record has its form. It is
+# written where git tracks the file: no file is made where none was.
+held = tracked()
 for entry in entries:
-    if entry.get("seed") == "start-empty":
+    if entry.get("seed") == "start-empty" and os.fsencode(entry["path"]) in held:
         rewrite(entry["path"], FORMS[entry["path"]])
 # The removed list lies inside the policy file and is no entry of the list, so
 # this is the command's own rule. Its example is written after the rename.
@@ -695,7 +707,7 @@ rewrite("catalogue-policy.yaml", provenance)
 
 left_out = [names(entry["path"]) for entry in entries if entry.get("seed") == "leave-out"]
 deleted = 0
-for name in tracked():
+for name in held:
     if any(entry.match(name) for entry in left_out):
         sys.stdout.buffer.write(name + b"\0")
         deleted += 1
@@ -765,8 +777,11 @@ ended() {
 quiet "$HERE/one-image-copy.sh" off "$SEED" "$ROOT" || ended one-image-copy.sh "$?"
 
 records write "$SEED" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" "$WORK/records" > "$LEFT_OUT"
-# git rm takes each name as it is written, no sign in it read as a pattern
-git -C "$SEED" --literal-pathspecs rm -q --pathspec-from-file="$LEFT_OUT" --pathspec-file-nul
+# git rm takes each name as it is written, no sign in it read as a pattern.
+# It is called where there is a name: given none it fails, and entries that
+# name no file are no fault. A failure of it on a name ends the run.
+[ ! -s "$LEFT_OUT" ] \
+  || git -C "$SEED" --literal-pathspecs rm -q --pathspec-from-file="$LEFT_OUT" --pathspec-file-nul
 # The seed's own script renders the verification policy and the consumer
 # recipe from the mode just written.
 quiet "$SEED/scripts/render-verification.sh" "$SEED"
