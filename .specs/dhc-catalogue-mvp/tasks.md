@@ -796,7 +796,7 @@
     - _Requirements: Req 3.19_
   - [x] 34.13 Renovate runs as the App: `renovate.yml` asks for a one-hour token (`actions/create-github-app-token`, pinned by commit), runs `scripts/check-no-bypass.sh` before Renovate, commits through GitHub's API; the environment `renovate` and its four secrets declared in `catalogue-policy.yaml` in place of `RENOVATE_TOKEN`; the manual, the conventions, `SECURITY.md` and `conductor/workflow.md` say what is built. Waits for the owner's actions 1 to 6; after 34.7 (#640)
     - _Requirements: Req 3.16, Req 3.17, Req 3.14, Req 7.7, Req 7.10, Req 7.11_
-  - [ ] 34.14 The approval job: a workflow started by `pull_request_target` that runs `main`'s scripts on a pull request of Renovate's identity and writes or withdraws the review with a second App's token; the trigger admitted by `scripts/lint-workflow-policy.sh` in this one workflow; the environment `renovate-approve` and its two secrets declared. Waits for the owner's action 7; after 34.8, 34.9, 34.10 and 34.13
+  - [x] 34.14 The approval job, `renovate-approve.yml` with `scripts/judge-renovate.sh`: a workflow started by `pull_request_target` that runs `main`'s scripts on a pull request of Renovate's identity and writes or withdraws the review with a second App's token; the trigger admitted by `scripts/lint-workflow-policy.sh` in this one workflow; the environment `renovate-approve` and its two secrets declared. Waits for the owner's action 7; after 34.8, 34.9, 34.10 and 34.13
     - _Requirements: Req 3.18, Req 3.19, Req 7.7, Req 7.10, Req 7.11_
   - [ ] 34.15 The live test, recorded: nine questions read on a real pull request of the App (does an approval survive a rebase that changes nothing; is it withdrawn when the diff changes; does the second App's review count; does Renovate still take a rebased branch as its own; five more), each answer with the pull request and the command that read it; the merge command's details fixed from them. After 34.12 is applied and 34.13 and 34.14 are merged
     - _Requirements: Req 7.27, Req 7.28, Req 7.30, Req 7.31, Req 7.11_
@@ -812,7 +812,7 @@
     - _Requirements: Req 7.36, Req 7.37, Req 7.38, Req 7.39, Req 7.40, Req 7.41, Req 7.42, Req 9.22, Req 9.23, Req 6.80_
   - [x] 35.2 Each record's treatment in a seed declared in `records-and-fixtures.yaml`, kept as written, started empty or left out, and held by a lint, test-first; a drill pull request that takes one treatment away, never merged (#649; the drill #650). As built: each entry says its `kind`, `record` or `fixture`, and each record its `seed`, `keep`, `start-empty` or `leave-out`; 21 records (11 kept, 5 started empty, 5 left out) and 2 fixture kinds; `conductor/` entered by its parts; the exception files entered and left out, the hand-written Go advisories entered and kept; `scripts/lint-seed-treatments.sh` with its suite of 82 checks and two steps in `validate.yml`
     - _Requirements: Req 7.36, Req 7.37, Req 7.11_
-  - [ ] 35.3 `scripts/seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root]`, test-first: the one-image copy, each record treated as declared, the ledger's rows reset, the log's one entry, the provenance mode `required`, then the rename; below each list a seed starts empty one example of an entry, at most two, commented out and marked as made up, each held to the list's own check once its comment marks are taken away (the owner's word of 2026-12-31); its refusals; every step of validation run on a seed of this tree; measured, what the daily admission proof says of a control digest the new registry does not hold; the manual's paragraph on a copy rewritten around the command
+  - [x] 35.3 `scripts/seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root]`, test-first: the one-image copy, each record treated as declared, the ledger's rows reset, the log's one entry, the provenance mode `required`, then the rename; below each list a seed starts empty one example of an entry, at most two, commented out and marked as made up, each held to the list's own check once its comment marks are taken away (the owner's word of 2026-12-31); its refusals; every step of validation run on a seed of this tree; measured, what the daily admission proof says of a control digest the new registry does not hold; the manual's paragraph on a copy rewritten around the command (#657). As built: 25 behaviours, each seen failing first. Run on this tree at 7ab3f6a4 under made-up names it wrote a seed of 689 files in one commit: 21 records treated as declared (11 kept, 5 started empty, 5 left out), 8 links to what was left out led to the source. Every step of validation on that seed in the devcontainer: 158 steps ran, 146 passed and 12 failed, none for a reason of the seed: the yamllint step's `pip install` and the Renovate signature check cannot run there, and 10 Go steps could not reach Go's checksum host; run by hand through a relay to that host, the 10 pass on the seed. Beyond Req 7.40 it refuses a new directory inside the root, a record to start empty that it has no empty form for, a file under two treatments, a refusal of the copy or the rename, and a root that differs from its own commit. A seed of a seed is written the same way. The seed still holds this repository's README and security policy (35.4), so ledger row 7.38 stays unexercised
     - _Requirements: Req 7.38, Req 7.39, Req 7.40, Req 7.11_
   - [ ] 35.4 The seed's README and security policy as files of this tree under `seed/`, the README from branch `successor-readme` after the owner confirms it is current; the command puts both in place
     - _Requirements: Req 7.38_
@@ -831,6 +831,18 @@
   - [ ] 36.4 What is left counted again, each alert fixed or dismissed with its reason; Req 3.14 reworded and a register row for a monthly look at Renovate's majors, as the owner decides open question 1
     - _Requirements: Req 3.14, Req 3.15, Req 7.11_
 
+- [ ] 37. The tools that decide a verdict, pinned (the owner's request and yes of 2027-01-01). Python, jq, yq and, in the release job, PyYAML come with GitHub's machine at whatever version it has that week, and they decide what is signed and tagged. Read on main 2d06e03c; no wrong result is known. Conductor track tool-pins_20270101, four pull requests after the spec. A runner or an image of our own stays a track of its own (the owner, 2026-12-31)
+  - [ ] 37.1 The track: its spec and its plan; Req 7.43 to 7.46 added and 7.5 amended with their note; design.md's paragraph and its error-handling rows; this group; four ledger rows; three open questions, each drafted to its recommendation (who holds Python's checksum; where the machine image is recorded; which jobs get the pinned tools)
+    - _Requirements: Req 7.5, Req 7.43, Req 7.44, Req 7.45, Req 7.46_
+  - [ ] 37.2 The pinned Python packages in every job that runs this repository's scripts, test-first: `scripts/setup-tools.sh`, ready-made packages only; the check that each such job calls it right after its checkout; the signed document, the switches and the tags compared before and after
+    - _Requirements: Req 7.5, Req 7.43, Req 7.44, Req 7.11_
+  - [ ] 37.3 jq and yq in `scripts/install-tool.sh` and `scripts/check-pin.sh`, test-first; `registry:2` and kind's node image by digest, each with a Renovate rule; the comparison of 37.2 again. After 37.2
+    - _Requirements: Req 7.5, Req 7.6, Req 7.32, Req 7.43, Req 7.11_
+  - [ ] 37.4 Python through uv, test-first: uv pinned as the other tools, the Python version in one place with a Renovate rule; the comparison of 37.2 on the old and the new Python. After 37.3
+    - _Requirements: Req 7.5, Req 7.6, Req 7.32, Req 7.43, Req 7.11_
+  - [ ] 37.5 `ubuntu-26.04` in place of `ubuntu-latest` and the check that holds it, test-first; the machine image in the summary of each release and each rescan and in the status data; one trust-table row for the programs that stay unpinned. After 37.4
+    - _Requirements: Req 7.45, Req 7.46, Req 7.10, Req 7.11_
+
 ## Requirements Coverage
 
 | Requirement | Covered By Tasks |
@@ -841,7 +853,7 @@
 | Req 4: Helm Chart Adaptation | 1.1, 5.3, 5.4, 5.5, 8.1, 8.4, 8.7, 11.3, 11.4, 14.4, 22.1 to 22.5 |
 | Req 5: Go Integration Tests | 6.1, 6.2, 6.3, 6.4, 6.5, 8.7, 14.3, 17.1, 17.2, 17.3, 17.4 |
 | Req 6: CVE Triage | 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.5, 9.1, 9.3, 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 20.3, 23.1 to 23.6, 24.1, 24.2, 26.1 to 26.9, 27.1 to 27.4, 30.1 to 30.4, 35.1, 35.6 |
-| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3, 33.1, 33.2, 33.3, 34.1 to 34.6, 34.11, 34.13 to 34.18, 35.1 to 35.6 |
+| Req 7: Conventions and Review | 1.1, 1.2, 1.3, 8.6, 9.7, 9.8, 10.7, 11.5, 14.1, 16.1 to 16.16, 17.1, 17.2, 17.4, 18.1, 18.3, 18.5, 18.7, 20.1, 20.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 22.1 to 22.7, 23.2, 23.5, 23.6, 24.1, 24.2, 25.1, 25.2, 26.1 to 26.9, 27.3, 27.4, 28.1, 28.2, 28.3, 29.1, 29.2, 29.3, 30.2 to 30.4, 31.1, 31.2, 32.1, 32.2, 32.3, 33.1, 33.2, 33.3, 34.1 to 34.6, 34.11, 34.13 to 34.18, 35.1 to 35.6, 37.1 to 37.5 |
 | Req 9: Catalogue Posture | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 18.1, 18.6, 18.7, 19.1 to 19.7, 25.1, 31.1, 31.2, 35.1, 35.6 |
 
 Requirement 8 was retired whole on 2026-08-26 (primitives pass, finding 5.8): its guidance
@@ -882,6 +894,8 @@ Task group 34 (pull requests that do not pile up) adds 3.16 to 3.22 and 7.27 to 
 Task group 35 (what a copy carries) adds 7.36 to 7.42, 9.22, 9.23 and 6.80 with its first task and rewords none: 7.19 and 7.20 already write a copy's two names and 7.24 to 7.26 already hold validation to a tree with one image, and the new ten say what a new catalogue's starting tree leaves behind, hold every pull request to one, and have a catalogue that stops say so. Task 12.1's sentence on renumbering the rulebook is left as written; it is open question 4 of the track's spec.
 
 Task group 36 (Renovate 45) adds no criterion; it rewords 3.14 with its last task, as the owner decides the first open question of its track.
+
+Task group 37 (the tools that decide a verdict) adds 7.43 to 7.46 and amends 7.5 with its first task: 7.5 and 7.6 hold what a workflow installs, and the new four reach what comes with GitHub's machine.
 
 Task group 12 (greenfield successor) adds no new criterion: it executes the dated F9
 re-decision of 2026-08-25 (revised the same day to the successor mechanism) rather than

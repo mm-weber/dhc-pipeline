@@ -1,0 +1,86 @@
+name: renovate-approve
+
+# The approving review of a Renovate pull request that needs no person (Req
+# 3.18, 3.19; task 34.14): a digest of the catalogue's own image under chart/,
+# or a patch of a definition compiled from source. Every other pull request of
+# Renovate's ends here without a review, green, and waits for the maintainer.
+#
+# pull_request_target gives this job main's workflow file, main's scripts and
+# the approving App's key beside a change nobody has looked at. So nothing of
+# the pull request is ever checked out or run: scripts/judge-renovate.sh fetches
+# its commit as data. scripts/lint-workflow-policy.sh admits the trigger in this
+# one file and holds its jobs to the login declared in catalogue-policy.yaml.
+#
+# The review comes from a second GitHub App, which can review, comment on and
+# close pull requests, and can neither push nor merge. OPERATOR secrets, of the
+# environment renovate-approve, which serves main alone (docs/user-manual.md,
+# operator setup): APPROVE_APP_CLIENT_ID, APPROVE_APP_PRIVATE_KEY.
+#
+# GitHub blocks this trigger in a public repository since 2026-12-02 unless an
+# Actions policy of the repository allows it for this file (operator setup).
+#
+# To switch it off: Actions, renovate-approve, "Disable workflow". An approval
+# already given stands until the change moves or a person dismisses it.
+
+on:
+  # "edited" covers a changed base, and no filter names one: commits pushed while
+  # the base is another branch would otherwise leave an approval standing.
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+  statuses: read # Renovate's word that a release has aged three days (Req 3.7)
+
+# A newer commit ends the run on the older one.
+concurrency:
+  group: renovate-approve-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  approve:
+    if: github.event.pull_request.user.login == 'dhc-renovate[bot]'
+    runs-on: ubuntu-latest
+    environment: renovate-approve
+    timeout-minutes: 60
+    steps:
+      # main, never the pull request; its history, for the merge base.
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: install crane
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/bin"
+          scripts/install-tool.sh crane "${RUNNER_TEMP}/bin"
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+
+      # Without crane too: a verdict there is none for is "not-admitted".
+      - name: whether the change needs no person (Req 3.18)
+        id: judge
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 45
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/judge-renovate.sh "${GITHUB_REPOSITORY}" "${HEAD_SHA}" "${RUNNER_TEMP}/verdict.json"
+
+      # Also after a verdict that failed: an earlier approval is withdrawn then,
+      # and the job still ends red (Req 3.19).
+      - name: ask GitHub for the approving App's one-hour token
+        id: app-token
+        if: ${{ !cancelled() && steps.judge.outcome != 'skipped' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.APPROVE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.APPROVE_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - name: write or withdraw the review (Req 3.18, 3.19)
+        if: ${{ !cancelled() && steps.app-token.outcome == 'success' }}
+        env:
+          APPROVE_TOKEN: ${{ steps.app-token.outputs.token }}
+          APPROVE_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/review-renovate.sh "${GITHUB_REPOSITORY}" "${NUMBER}" "${RUNNER_TEMP}/verdict.json"

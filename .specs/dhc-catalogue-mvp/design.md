@@ -130,7 +130,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      pinned toolchain (both below). Monorepo grouping, Dependency Dashboard for majors (Req 3.4);
      automerge covers patch updates on the github-tags datasource, gated on CI, exactly
      Req 3.5's scope since 2026-12-31 (before, digest updates too: a tag that moved to another
-     commit, which a person now decides); repackage bumps never automerge
+     commit, which a person now decides). Since 2027-01-01 that rule is off until the maintainer
+     has merged two such patches the approval job approved; repackage bumps never automerge
      (they swap a binary we did not build), nor do Action bumps (review D4).
    - **Trade-offs**: We own the runner config; slower than hosted app to first PR.
    - **Specified 2026-12-29 (task group 34, conductor track own-identity_20261229), not built
@@ -154,8 +155,9 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      file the chart-pin managers read, each changed line differing from its old line in the
      64 hex digits of a digest alone, the image in the catalogue's namespace, the tag
      unchanged; the registry is asked whether it states that digest for that tag. A
-     from-source definition: the version rises in its patch part alone; the file equals, byte for byte, what `main`'s own
-     `scripts/refresh-definition.sh` writes from the base's file; `main`'s
+     from-source definition: the version rises in its patch part alone; the file equals, byte
+     for byte, what `main`'s own `scripts/refresh-definition.sh` writes from the base's file;
+     Renovate's own status says that the release has aged three days (Req 3.7); `main`'s
      `scripts/check-authenticity.sh` over the pull request's files records the signal as
      verified; and GitHub's comparison says that the new commit builds on the present one,
      since a signed commit names no version (one that does not is no patch, and a maintainer
@@ -588,7 +590,37 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      'record' not in ('fixture',)`), where 7.37 asks for the record's name. The
      rename command reads `path` and `reason` alone: two scratch copies renamed to
      made-up names, one with the former list and one with this one, had the same 66
-     files written.
+     files written. As built (task 35.3, #657): the command builds the seed apart
+     and moves it into place last, so the new directory is a whole seed or not
+     there. Beyond the two refusals of 7.40 it refuses a new directory inside the
+     root, a record to start empty that is none of the five it has an empty form
+     for, a file that two entries treat differently, a refusal of the copy or the
+     rename, and a root that differs from its own commit: the copy takes the
+     working tree, files git does not track among them, so a seed of such a root
+     would hold bytes the commit it names does not. The seed is one commit of its
+     own with none of the source's objects. A link from a carried file to what is
+     left out leads to the source at that commit. An entry that names no tracked
+     file does nothing, so a seed of a seed is written the same way. Not taken: a
+     cleanup of the new directory after a failed move (it deleted what another had
+     put there in the meantime), and refusal lines of the command's own for a day
+     that is none, a missing parent directory and a root that is no git
+     repository, which end in the words of the tool that found them.
+
+     The tools that decide a verdict follow with task group 37 (7.43 to 7.46, and 7.5
+     amended, specified 2027-01-01). Python, jq and yq come with GitHub's machine, and
+     the release job takes PyYAML from it too, past the pin this repository has. One
+     script, `scripts/setup-tools.sh`, installs the pinned ones right after the
+     checkout of each of the 14 jobs that run this repository's scripts on an amd64
+     machine, and validation fails a job without that step. jq and yq are pinned as the
+     other tools are. Python comes through uv, one pinned program that holds the
+     checksum of each Python it fetches. Each job names its Ubuntu version, and a
+     release and a rescan say which machine image they ran on, which names every
+     program that stays unpinned. Drafted; the owner's calls are the three open
+     questions of the track's spec. Not taken: `actions/setup-python` (it checks no
+     checksum and takes none); an Alpine or other image of our own for the jobs (the
+     Docker service, the kernel and the runner program stay unpinned under it, and it
+     would be one more image to build, scan, sign and update); and pinning Docker, git,
+     curl and the rest (GitHub patches them about weekly, and a stale pin is worse).
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built
@@ -3392,6 +3424,8 @@ ports:
 | The seed command is given a directory that exists, or finds a record without a declared treatment (from task 35.3) | the command refuses before it writes anything, naming the cause; the root it reads is unchanged | 7.40 |
 | A check or a suite of validation fails on the seed of a pull request's tree (from task 35.5) | the seed's job fails naming the seed and each failing check or suite; the tree itself is unchanged | 7.42, 7.41 |
 | The policy file declares the catalogue closed and the README or the security policy lacks the date, the successor's address or the statement that nothing follows (from task 35.6) | validate.yml fails naming the document | 9.23 |
+| A job that runs this repository's scripts does not install the pinned tools right after its checkout (from task 37.2) | validate.yml fails naming the workflow and the job | 7.44 |
+| A job's runner label names no operating system version, such as `ubuntu-latest` (from task 37.5) | validate.yml fails naming the workflow and the job | 7.46 |
 
 ## Testing Strategy
 

@@ -1,0 +1,10 @@
+{
+  "id": "tool-pins_20270101",
+  "type": "chore",
+  "status": "in_progress",
+  "created_at": "2027-01-01T19:40:00Z",
+  "updated_at": "2027-01-01T19:40:00Z",
+  "description": "Python, jq and yq decide what is signed and tagged, and they come with GitHub's machine at whatever version it has that week. The release job even skips a pin this repository already has: it reads YAML with the machine's PyYAML, while a pull request is checked with the pinned one (read on main 2d06e03c; no wrong result is known). The pinned packages, jq, yq and Python are to be installed right after the checkout in the 14 jobs that run this repository's scripts on an Intel machine, each job is to name its Ubuntu version, and each release and rescan is to say which machine image it ran on (Req 7.43 to 7.46 new, 7.5 amended; task group 37). Three open questions put to the owner, each drafted to its recommendation. An image of our own for the jobs is not part of it",
+  "spec_path": "conductor/tracks/tool-pins_20270101/spec.md",
+  "plan_path": "conductor/tracks/tool-pins_20270101/plan.md"
+}

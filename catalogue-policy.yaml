@@ -430,6 +430,16 @@ consumers:
 # still on ubuntu-latest until its workflow line follows.
 runner: ubuntu-latest
 
+# Who Renovate is here (Req 3.16, 3.18; task 34.14): the login of its GitHub App
+# and the address GitHub writes into the commits it makes for that App, the
+# App's user id before the login. The approval job approves no other's pull
+# request and no other's commit. renovate-approve.yml repeats the login in its
+# condition, held equal by scripts/lint-workflow-policy.sh;
+# scripts/judge-renovate.sh reads both here. A fork writes its own App's.
+renovate:
+  login: "dhc-renovate[bot]"
+  author: "375663657+dhc-renovate[bot]@users.noreply.github.com"
+
 # Req 7.10's declared map: schedule cron and permissions per workflow, plus
 # a job's entry under `jobs` where the job carries a permissions block of
 # its own, runs elsewhere than `runner` above, or both. Jobs without an
@@ -535,6 +545,14 @@ workflows:
       renovate:
         environment: renovate
         secrets: [DHI_USERNAME, DHI_TOKEN, RENOVATE_APP_CLIENT_ID, RENOVATE_APP_PRIVATE_KEY]
+  renovate-approve.yml:
+    permissions:
+      contents: read
+      statuses: read # Renovate's status renovate/stability-days (Req 3.7)
+    jobs:
+      approve:
+        environment: renovate-approve
+        secrets: [APPROVE_APP_CLIENT_ID, APPROVE_APP_PRIVATE_KEY]
   validate.yml:
     schedule: null
     permissions:
