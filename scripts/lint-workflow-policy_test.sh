@@ -16,7 +16,10 @@
 # the workflow, the variable and both values; and a declared variable set
 # again lower down, in a job's or a step's `env:` block or by an assignment
 # in a step's `run:` text, fails naming that job or step. A workflow without
-# the block and without a declared `env` passes.
+# the block and without a declared `env` passes. A job on a GitHub-hosted
+# linux/amd64 runner that checks the repository out and runs one of its
+# scripts, and whose first step after the checkout is not
+# `scripts/setup-tools.sh`, fails naming the workflow and the job (Req 7.44).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/lint-workflow-policy.sh"
@@ -3041,6 +3044,8 @@ jobs:
       - uses: actions/checkout@0000000000000000000000000000000000000000
         with:
           fetch-depth: 0
+      - name: pinned tools
+        run: scripts/setup-tools.sh
       - run: scripts/judge-renovate.sh
 EOF
 }
@@ -3086,6 +3091,27 @@ approval; sed -i '/^    if: /d' "$SB/.github/workflows/renovate-approve.yml"
 approval_fault "a job without the condition fails" renovate-approve.yml "made-up-renovate[bot]"
 approval; sed -i "s/^  login: .*/  login: another[bot]/" "$SB/catalogue-policy.yaml"
 approval_fault "a login other than the policy file's fails" renovate-approve.yml "another[bot]"
+
+# 55 (Req 7.44): a job on a GitHub-hosted linux/amd64 runner that checks the
+# repository out and runs one of its scripts installs the pinned tools in the
+# first step after its checkout, a step whose run text is
+# `scripts/setup-tools.sh`. Here plain.yml's job `a` checks out and then runs
+# scripts/lint-pins.sh directly, with no install step. It fails with an
+# `::error` line that holds the workflow, `job 'a'`, the script that is
+# missing and the criterion. The job is read back as parsed YAML before the
+# lint is judged.
+fresh
+sed -i 's|^    steps: .*$|    steps:\n      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567\n      - run: scripts/lint-pins.sh|' "$SB/.github/workflows/plain.yml"
+t="a job that checks out and runs a script of the repository without installing the pinned tools first fails naming the workflow and the job"
+out=$("$LINT" "$SB" 2>&1); rc=$?
+if ! reads_as "$SB/.github/workflows/plain.yml" 'y["jobs"] == {"a": {"runs-on": "ubuntu-latest", "steps": [{"uses": "actions/checkout@0123456789abcdef0123456789abcdef01234567"}, {"run": "scripts/lint-pins.sh"}]}}'; then
+  fail "$t" "the sandbox edit did not go in: plain.yml's job a does not hold a checkout followed by scripts/lint-pins.sh, and nothing else"
+elif [ "$rc" -eq 1 ] && grep -F "::error file=.github/workflows/plain.yml::lint-workflow-policy: " <<<"$out" \
+  | grep -F "job 'a'" | grep -F "scripts/setup-tools.sh" | grep -qF "Req 7.44"; then
+  pass "$t"
+else
+  fail "$t" "exit=$rc" "$out"
+fi
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "$FAILURES failure(s)"; exit 1; fi
