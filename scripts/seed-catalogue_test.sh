@@ -92,7 +92,12 @@
 # ends it: where the rename or the copy refuses with exit 2, that command's
 # own line is passed on and the last line is the seed command's, which names
 # it, and where the rename ends with 1 the run is a failed write with that
-# exit status and no line of the seed command's.
+# exit status and no line of the seed command's. Case 23 holds the refusal
+# of a root that differs from its own commit: a tracked file edited, staged
+# or deleted, and a file git neither tracks nor ignores, are refused after
+# the lint and before the copy, the line names the first path git status
+# names, and the root stands untouched. A file the root's .gitignore names is
+# no obstacle, and it does not reach the seed.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -1241,21 +1246,26 @@ there() { # the path
 # before the run, then makes the run, then calls refused with a word for the
 # run and the refusal's line, whole:
 #   before_refusal "$SB/seed"; run; refused "the word" "::error::seed-catalogue: ... (Req 7.40)"
-# before_refusal notes the root's commit, the checksums of its files, and what
-# stands at the place. refused holds the run just made against the frame:
-# exit 2, standard output empty, the last line of standard error is the line
-# given, the place holds what it held, be that something or nothing, the
-# directory the run had as TMPDIR is empty, and the root is as it was in its
-# commit, its git status and its files. What does not hold is added to wrong,
-# each line led by the word. Two things can be said differently, for a
-# refusal that comes after work was done because something appeared at the
-# place meanwhile. before_refusal takes a second word, a file with what there
-# is to say of the place after the run, in the place of what stands there
-# before it. And refused takes the third word late: standard output may then
-# hold lines, the rename's, and is held only not to hold the closing line
+# before_refusal notes the root's commit, what git status says there, the
+# checksums of its files, and what stands at the place. refused holds the run
+# just made against the frame: exit 2, standard output empty, the last line
+# of standard error is the line given, the place holds what it held, be that
+# something or nothing, the directory the run had as TMPDIR is empty, and the
+# root is as it was in its commit, its git status and its files. As it was
+# means as it stood right before the run: a change there that is not
+# committed is noted with the rest and is to stand untouched. What does not
+# hold is added to wrong, each line led by the word. Two things can be said
+# differently, for a refusal that comes after work was done because something
+# appeared at the place meanwhile. before_refusal takes a second word, a file
+# with what there is to say of the place after the run, in the place of what
+# stands there before it. And refused takes the third word late: standard
+# output may then hold lines, the rename's, and is held only not to hold the
+# closing line
 before_refusal() { # the place of the new directory; a file with what there says of the place after the run, when that is not what stands there now
   place=$1
   noted=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+  # --no-optional-locks: the question writes nothing into the repository it asks
+  git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all > "$SB/noted-status" 2>&1
   sums "$SB/root" > "$SB/noted-root"
   if [ -n "${2:-}" ]; then cat "$2" > "$SB/noted-place"; else there "$place" > "$SB/noted-place"; fi
 }
@@ -1284,11 +1294,21 @@ nothing_left() { # a word for the run
     || wrong+=("$1: the place of the new directory does not hold what it is to hold after the run, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< wanted, > there):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
   said=$(left_in_tmp)
   [ -z "$said" ] || wrong+=("$1: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$said") path(s), the first of them:" "$(head -n 6 <<< "$said")")
+  root_kept "$1"
+}
+# root_kept: the root is as before_refusal noted it right before the run. It
+# has the same commit. git status says the same lines, so a change that was
+# not committed stands as it stood, staged or not, and a file git does not
+# track is still named. And it holds the same files with the same bytes.
+# nothing_left ends with it, and a case calls it by itself after a run that
+# wrote a seed. What does not hold is added to wrong, led by the word
+root_kept() { # a word for the run
+  local said
   said=$(git -C "$SB/root" rev-parse HEAD 2>&1)
   [ "$said" = "$noted" ] || wrong+=("$1: the root's commit is $said afterwards, it was $noted")
   # --no-optional-locks: the question writes nothing into the repository it asks
-  said=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
-  [ -z "$said" ] || wrong+=("$1: git status in the root is not empty afterwards:" "$said")
+  said=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1 | diff "$SB/noted-status" - 2>&1) \
+    || wrong+=("$1: git status in the root does not say what it said before the run, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< before, > after):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
   said=$(sums "$SB/root" | diff "$SB/noted-root" - 2>&1) \
     || wrong+=("$1: the root's files are not as they were, by checksum and path, $(grep -c '^[<>]' <<< "$said") line(s) differ, the first of them (< before, > after):" "$(grep '^[<>]' <<< "$said" | head -n 6)")
 }
@@ -3717,6 +3737,167 @@ else
     fi
   done
   rm -rf "$SB/seed" "$SB/around" "$SB/stand" "$SB/noted-around"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 23: a root that differs from its own commit is refused (Req 7.40). A seed
+# says three times which commit of the source it was made of: in its log's
+# one entry, in its commit message, and in every link it writes anew to what
+# it left out. That is true only where the root's files are that commit's.
+# The copy takes every file of the root that git does not ignore, as it
+# stands on disk. So a tracked file with a change that is not committed would
+# reach the seed with bytes the named commit does not hold, and a file git
+# does not track would reach it though the commit does not hold it at all.
+# The command does not guess and does not tidy up: after the lint and the
+# checks of the list, before the copy, it asks git for the root's status, and
+# where git names anything it writes nothing and says so in one line, the
+# last on standard error, whole:
+#   ::error::seed-catalogue: '<root>' differs from its own commit in '<path>', which git status names first: a seed is made of a commit, so commit it, restore it or take it away first; nothing was written (Req 7.40)
+# <root> reads as the caller wrote it. <path> is the path of the first line
+# that git -C <root> status --porcelain prints, as git writes it. Files git
+# does not track are named there, behind the tracked ones, a directory of
+# them by its name with a closing slash. Files git ignores are not named.
+# The case makes five refused runs, each on a root built from nothing and
+# then changed. A tracked file edited and not staged: docs/guide.md has one
+# more line. A tracked file edited and staged: scripts/hello.sh has one more
+# line and is given to git add. A tracked file deleted from disk: README.md.
+# Two files changed: docs/guide.md is edited first and staged, README.md is
+# edited after it and not staged, and the line names README.md, which git
+# names first, a capital letter coming before a small one. And only files
+# git does not track: a file python3 left in scripts/__pycache__, and notes
+# of the caller's, todo.md, at the top. The line names scripts/__pycache__/,
+# the directory as git writes it, which comes before todo.md. Before each run
+# the case reads back that the root's commit holds the tree sound judged,
+# that the lint passes on the root, that git status says exactly the lines
+# the run means, and that the path of its first line is the one the line is
+# to name. Each refused run has the frame of before_refusal and refused, did
+# no work by nothing_done, and called the lint first, as linted says. The
+# root as it was is the root right before the run: the same commit, the same
+# lines of git status, the same bytes. So a change stands, staged where it
+# was staged, and a file git does not track is still there. A command that
+# restores a file, stages it or cleans the root has written into the root.
+# A sixth run is not refused. The root's one commit holds a .gitignore more,
+# which names scratch.txt and cache/, and both lie in the root, the directory
+# with one file in it. git status says nothing of them, and the copy does not
+# take what git ignores: exit 0, a whole seed, neither of the two in it,
+# TMPDIR empty, and the root as it was, both still there. A command that does
+# not look writes a seed from the changed tree and names a commit that does
+# not hold those bytes.
+name="23: a root that differs from its own commit: where a tracked file of the root is edited and not staged, edited and staged, or deleted from disk, where two are changed, and where the root holds files git neither tracks nor ignores, the command exits 2 after the lint and before anything is done, standard output is empty, the last line of standard error names the root and the path of the first line git status prints, nothing stands at the place, TMPDIR is empty and the root is as it stood right before the run, untouched; a root whose only other files are ones its .gitignore names is not refused, and none of them is in the seed"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+# the tree of the root sound judged: every run's root is to be that one
+judged=$(git -C "$SB/root" rev-parse 'HEAD^{tree}' 2>&1)
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  for given in "a tracked file edited and not staged" "a tracked file edited and staged" "a tracked file deleted from disk" "two files changed" "only files git does not track" "only files git ignores"; do
+    # the root built from nothing, then its change. want is what git status
+    # is to say of it then, every line, ignored files too. path is the one
+    # the refusal's line names: none on the last run, which is not refused.
+    # more is what the root's commit holds beyond the tree sound judged
+    rm -rf "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called" "$SB/lint-called"
+    made=1
+    fresh || made=0
+    path=""
+    more=""
+    case "$given" in
+      "a tracked file edited and not staged")
+        echo "One more line, which is not committed." >> "$SB/root/docs/guide.md"
+        want=" M docs/guide.md"
+        path=docs/guide.md ;;
+      "a tracked file edited and staged")
+        echo "# one more line, staged and not committed" >> "$SB/root/scripts/hello.sh"
+        git -C "$SB/root" add scripts/hello.sh > /dev/null 2>&1
+        want="M  scripts/hello.sh"
+        path=scripts/hello.sh ;;
+      "a tracked file deleted from disk")
+        rm -f "$SB/root/README.md"
+        want=" D README.md"
+        path=README.md ;;
+      "two files changed")
+        # the name git puts second is changed first, and staged
+        echo "One more line, staged and not committed." >> "$SB/root/docs/guide.md"
+        git -C "$SB/root" add docs/guide.md > /dev/null 2>&1
+        echo "One more line, which is not committed." >> "$SB/root/README.md"
+        want=" M README.md${NL}M  docs/guide.md"
+        path=README.md ;;
+      "only files git does not track")
+        mkdir "$SB/root/scripts/__pycache__" 2> /dev/null \
+          && echo "what a run of python3 left" > "$SB/root/scripts/__pycache__/days.cpython-312.pyc"
+        echo "Notes of the caller's own, which git does not track." > "$SB/root/todo.md"
+        want="?? scripts/__pycache__/days.cpython-312.pyc${NL}?? todo.md"
+        path=scripts/__pycache__/ ;;
+      "only files git ignores")
+        # a .gitignore taken into the root's one commit, then what it names
+        {
+          printf '%s\n' scratch.txt cache/ > "$SB/root/.gitignore" \
+            && git -C "$SB/root" add .gitignore \
+            && git -C "$SB/root" -c user.name=sandbox -c user.email=sandbox@example.invalid \
+              -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --amend -m "the sandbox" \
+            && echo "A scratch file of the caller's, which git ignores." > "$SB/root/scratch.txt" \
+            && mkdir "$SB/root/cache" \
+            && echo "what a tool keeps between two runs" > "$SB/root/cache/kept.bin"
+        } > /dev/null 2>&1
+        want="!! cache/kept.bin${NL}!! scratch.txt"
+        more="A$TAB.gitignore" ;;
+    esac
+    # read back: the tree sound judged in the root's one commit, with no more
+    # than the run means, exactly this change, and the lint passes on it
+    said=$("$HERE/lint-seed-treatments.sh" "$SB/root" 2>&1); lint_rc=$?
+    added=$(git -C "$SB/root" diff --name-status "$judged" 'HEAD^{tree}' 2>&1)
+    commits=$(git -C "$SB/root" rev-list --count HEAD 2>&1)
+    # --no-optional-locks: the question writes nothing into the repository it asks
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all --ignored 2>&1)
+    first=$(git --no-optional-locks -C "$SB/root" status --porcelain 2>&1 | head -n 1)
+    before_refusal "$SB/seed"
+    if [ "$made" -ne 1 ] || [ "$lint_rc" -ne 0 ] || [ "$added" != "$more" ] || [ "$commits" != 1 ] \
+      || [ "$state" != "$want" ] || [ "${first:3}" != "$path" ] \
+      || [ "$(cat "$SB/noted-place")" != nothing ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$given: the root could not be made as the run needs it, the script was not run: the lint exits $lint_rc on it, wanted 0, and says:" "$said" "its $commits commit(s) differ from the tree sound judged in: ${added:-nothing}, wanted: ${more:-nothing}. git status says there, ignored files too:" "${state:-nothing}" "wanted:" "$want" "and its first line as git status prints it by itself, which is to name '$path':" "${first:-none}")
+      continue
+    fi
+    spied
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    if [ -n "$path" ]; then
+      refused "$given" "::error::seed-catalogue: '$SB/root' differs from its own commit in '$path', which git status names first: a seed is made of a commit, so commit it, restore it or take it away first; nothing was written (Req 7.40)"
+      nothing_done "$given"
+      linted "$given"
+    else
+      # not refused: a whole seed of the commit, with nothing in it that git ignores in the root
+      [ "$rc" -eq 0 ] || wrong+=("$given: exit=$rc, wanted 0, for git status names nothing in the root. The last line of standard error:" "$(tail -n 1 "$SB/err")")
+      top=$(git -C "$SB/seed" rev-parse --show-toplevel 2>&1)
+      if [ ! -f "$SB/seed/catalogue-policy.yaml" ]; then
+        wrong+=("$given: there is no seed at $SB/seed")
+      elif [ ! -d "$SB/seed/.git" ] || [ "$(cd "$top" 2> /dev/null && pwd -P)" != "$(cd "$SB/seed" 2> /dev/null && pwd -P)" ]; then
+        wrong+=("$given: the seed at $SB/seed is no git repository of its own: $top")
+      else
+        open=$(git --no-optional-locks -C "$SB/seed" status --porcelain --untracked-files=all 2>&1)
+        count=$(git -C "$SB/seed" rev-list --all --count 2>&1)
+        { [ -z "$open" ] && [ "$count" = 1 ]; } \
+          || wrong+=("$given: the seed is not whole: $count commit(s), wanted 1, and git status there says:" "$open")
+        said=$(cd "$SB/seed" && find . -name .git -prune -o \( -name scratch.txt -o -name cache \) -print 2>&1)
+        [ -z "$said" ] || wrong+=("$given: the seed holds what git ignores in the root:" "$said")
+      fi
+      said=$(left_in_tmp)
+      [ -z "$said" ] || wrong+=("$given: the directory the run had as TMPDIR is not empty afterwards, $(grep -c . <<< "$said") path(s), the first of them:" "$(head -n 6 <<< "$said")")
+      root_kept "$given"
+    fi
+  done
+  rm -rf "$SB/seed"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
   elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
   else pass "$name"; fi

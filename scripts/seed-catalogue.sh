@@ -102,6 +102,29 @@
 # another word. Two entries that name a file with the same treatment are no
 # fault.
 #
+# A seed names the commit of the source it is made of: in its log, in its
+# ledger, in its commit message and in the links it writes anew. The copy,
+# though, takes root's files as they stand on disk, every file git does not
+# ignore, tracked or not. So root is to stand as its commit. When the list is
+# found sound, and before root's policy file is read, the command asks git
+# for root's status, in the porcelain form and with --untracked-files=normal
+# written out, so the caller's own status.showUntrackedFiles changes nothing.
+# Where git names anything, a tracked file edited, staged or deleted, or a
+# file git neither tracks nor ignores, the run is refused (Req 7.40): exit 2,
+# nothing on standard output, and the last line on standard error is this
+# one, folded here:
+#   ::error::seed-catalogue: '<root>' differs from its own commit in
+#   '<path>', which git status names first: a seed is made of a commit, so
+#   commit it, restore it or take it away first; nothing was written
+#   (Req 7.40)
+# <root> reads as the caller wrote it, and as the command took it where none
+# was given. <path> is what the first line git prints holds behind its two
+# status letters, as git writes it: a directory of files git does not track
+# stands there by its name with a closing slash. A file git ignores is no
+# obstacle, and the copy does not take it. The command restores, stages and
+# cleans nothing in root. It asks with --no-optional-locks, so git does not
+# write root's index anew for the question either.
+#
 # The seed is built in a directory of the script's own, <work>, which a plain
 # mktemp -d makes, under TMPDIR where that is set. Every step below works on
 # <work>/seed, and the last step moves that directory to <new directory>. So
@@ -138,11 +161,10 @@
 # names that file alone, a path with a closing slash names every file under
 # that directory at any depth, and in a pattern * stands for any run of
 # characters that holds no slash. The paths are held against the names git
-# gives in the copy, so a file git does not track is never touched. Every
-# tracked file that an entry with seed: leave-out names is deleted with
-# git rm, which takes a directory left with nothing in it too. The names of
-# the deleted files are kept for the links, in a file in <work>, beside the
-# seed.
+# gives in the copy. Every file that an entry with seed: leave-out names is
+# deleted with git rm, which takes a directory left with nothing in it too.
+# The names of the deleted files are kept for the links, in a file in <work>,
+# beside the seed.
 #
 # A record with seed: start-empty is written anew, by the form the command has
 # for it: an entry whose path is the very text triage/LOG.md,
@@ -323,7 +345,7 @@
 # of its own to standard error, and what a step writes there is passed on as
 # it is written.
 #
-# Exit 2 with one of the seven lines above is a refusal. Any other exit is the
+# Exit 2 with one of the eight lines above is a refusal. Any other exit is the
 # exit of the command that failed, and an exit 2 of a step that is neither
 # one-image-copy.sh nor rename-catalogue.sh, the seed's render-verification.sh
 # for one, stays that step's own, with no line of this command. <work> is
@@ -338,10 +360,13 @@
 # and before anything else is read. A root that holds the list and is no git
 # repository ends in git's own words, with exit 128, where git is asked for
 # the files it tracks there, before <work> is made. One that is a directory
-# inside a repository and not its top is another matter: one-image-copy.sh
-# refuses it, and so does this command, as said above. And where the
-# directory that would hold <new directory> is not there, the move fails in
-# mv's own words, with exit 1, after all the work.
+# inside a repository and not its top is another matter, and is refused. git
+# answers there for the repository around it: where its status names
+# anything in that repository, the line on the commit says so, with the path
+# as that repository has it. Else one-image-copy.sh refuses the root, and so
+# does this command, as said above. And where the directory that would hold
+# <new directory> is not there, the move fails in mv's own words, with
+# exit 1, after all the work.
 #
 # Other failures end the same way. A root without a catalogue-policy.yaml, and
 # one whose policy file declares no source repository, end in python3's own
@@ -689,6 +714,16 @@ PY
 # name needs one treatment: nothing is guessed.
 unsound=$(records check "$ROOT")
 [ -z "$unsound" ] || refuse "$unsound"
+
+# A seed names the commit it is made of, and the copy takes root's files as
+# they stand on disk, so root is to stand as its commit. Nothing is put right
+# here: the caller is told the first path git names.
+# --no-optional-locks: the question writes nothing into root's repository.
+# --untracked-files=normal: whatever the caller's status.showUntrackedFiles is
+differs=$(git --no-optional-locks -C "$ROOT" status --porcelain --untracked-files=normal)
+first=${differs%%$'\n'*}
+# the path stands behind the two status letters and one blank
+[ -z "$differs" ] || refuse "'$ROOT' differs from its own commit in '${first:3}', which git status names first: a seed is made of a commit, so commit it, restore it or take it away first; nothing was written"
 
 SOURCE=$(python3 - "$ROOT/catalogue-policy.yaml" <<'PY'
 import sys, yaml
