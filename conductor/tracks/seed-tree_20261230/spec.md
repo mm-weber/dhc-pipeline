@@ -132,11 +132,11 @@ WHEN a maintainer runs this repository's seed command with a new directory, a ne
 
 **Acceptance criteria:**
 
-- [ ] `scripts/seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root]` writes the seed and prints one line that counts what it kept, emptied and left out
-- [ ] The root's own files are only read: after a run, `git status` in the root is as before
-- [ ] On the seed, `scripts/one-image-checks.sh` runs every step of validation that needs no base and none fails
-- [ ] `release.provenance` is `required` in the seed, and `scripts/render-verification.sh --check` passes there
-- [ ] No tracked file of the seed outside the kept records names `mm-weber/dhc-pipeline` or `ghcr.io/mm-weber/dhc` (the rename's own check, Req 7.20)
+- [x] `scripts/seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root]` writes the seed and prints one line that counts what it kept, emptied and left out
+- [x] The root's own files are only read: after a run, `git status` in the root is as before. As built (#657): a root whose `git status` is not empty is refused, since the copy takes the working tree as it stands, files git does not track among them
+- [ ] On the seed, `scripts/one-image-checks.sh` runs every step of validation that needs no base and none fails. Open after task 35.3 (#657): in the devcontainer 158 steps ran, 146 passed and 12 failed, none for a reason of the seed: the yamllint step's `pip install` and the Renovate signature check cannot run there, and 10 Go steps could not reach Go's checksum host; run by hand through a relay to that host, the 10 pass on the seed. The job of task 35.5 runs every step on GitHub
+- [x] `release.provenance` is `required` in the seed, and `scripts/render-verification.sh --check` passes there
+- [x] No tracked file of the seed outside the kept records names `mm-weber/dhc-pipeline` or `ghcr.io/mm-weber/dhc` (the rename's own check, Req 7.20). As built (#657): the rename's check passes. Three files outside the records, `README.md`, `docs/lanes.md` and `docs/user-manual.md`, name the source in 5 links to what the seed leaves out, as FR-3 asks, beside the addresses of past events the rename leaves as written
 
 ### FR-3: No statement about an image, no event of the source (Req 7.39, new)
 
@@ -144,12 +144,12 @@ THE Repository SHALL write into a seed no triage decision, no revoked digest, no
 
 **Acceptance criteria:**
 
-- [ ] In the seed: `triage/vex/` holds no statement, `triage/accepted-risk/` no exception file, `triage/revocations.yaml` and `removed:` an empty list
-- [ ] Below each list a seed starts empty (the revocation record, the removed list, the two track registries) stands one example of an entry, at most two, commented out and marked as made up; seen failing first: a list started empty without an example, a third example, and an example its list's own check refuses once the comment marks are taken away
-- [ ] In the seed's ledger every row reads `unexercised` and `awaiting:`, the day this catalogue exercised it named in the row; a row carried to the successor (Req 7.11, task group 28) keeps the event it waits for
-- [ ] The seed's log has one entry, with the source repository, the source commit and the list of design item 9
-- [ ] The seed's `conductor/tracks.md` and `conductor/index.md` name no track; a link from a carried file to a file left out is written as that file's address in the source repository at the source commit, and the link check (Req 9.20) passes on the seed
-- [ ] Measured and recorded: what the daily admission proof says of a control digest the new registry does not hold (Risks, row 2)
+- [x] In the seed: `triage/vex/` holds no statement, `triage/accepted-risk/` no exception file, `triage/revocations.yaml` and `removed:` an empty list
+- [x] Below each list a seed starts empty (the revocation record, the removed list, the two track registries) stands one example of an entry, at most two, commented out and marked as made up; seen failing first: a list started empty without an example, a third example, and an example its list's own check refuses once the comment marks are taken away
+- [x] In the seed's ledger every row reads `unexercised` and `awaiting:`, the day this catalogue exercised it named in the row; a row carried to the successor (Req 7.11, task group 28) keeps the event it waits for. As built (#657): 230 of 231 rows read `awaiting:`; row 2.36 keeps `harms consumers:` and its reason, which holds in any catalogue
+- [x] The seed's log has one entry, with the source repository, the source commit and the list of design item 9
+- [x] The seed's `conductor/tracks.md` and `conductor/index.md` name no track; a link from a carried file to a file left out is written as that file's address in the source repository at the source commit, and the link check (Req 9.20) passes on the seed
+- [x] Measured and recorded: what the daily admission proof says of a control digest the new registry does not hold (Risks, row 2). As measured (LOG 2027-01-01): Kyverno's verdict is `error`, which the proof does not take for a rejection, so it fails by name until the new catalogue names a digest of its own
 
 ### FR-4: Refusals (Req 7.40, new)
 
@@ -157,8 +157,8 @@ IF that new directory exists already, or a record of past events in that list ha
 
 **Acceptance criteria:**
 
-- [ ] Seen failing first, each: a directory that exists; a file in its place; a new directory inside the root; a record without a treatment; a registry namespace on another host than the source's (the rename's own refusal)
-- [ ] A refusal ends with a result distinct from a failed write, and leaves nothing behind
+- [x] Seen failing first, each: a directory that exists; a file in its place; a new directory inside the root; a record without a treatment; a registry namespace on another host than the source's (the rename's own refusal). As built (#657), also: a record to start empty with no empty form, a file that two entries treat differently, and a root that differs from its own commit
+- [x] A refusal ends with a result distinct from a failed write, and leaves nothing behind
 
 ### FR-5: The rehearsal in validate (Req 7.41 and 7.42, both new)
 

@@ -588,7 +588,21 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      'record' not in ('fixture',)`), where 7.37 asks for the record's name. The
      rename command reads `path` and `reason` alone: two scratch copies renamed to
      made-up names, one with the former list and one with this one, had the same 66
-     files written.
+     files written. As built (task 35.3, #657): the command builds the seed apart
+     and moves it into place last, so the new directory is a whole seed or not
+     there. Beyond the two refusals of 7.40 it refuses a new directory inside the
+     root, a record to start empty that is none of the five it has an empty form
+     for, a file that two entries treat differently, a refusal of the copy or the
+     rename, and a root that differs from its own commit: the copy takes the
+     working tree, files git does not track among them, so a seed of such a root
+     would hold bytes the commit it names does not. The seed is one commit of its
+     own with none of the source's objects. A link from a carried file to what is
+     left out leads to the source at that commit. An entry that names no tracked
+     file does nothing, so a seed of a seed is written the same way. Not taken: a
+     cleanup of the new directory after a failed move (it deleted what another had
+     put there in the meantime), and refusal lines of the command's own for a day
+     that is none, a missing parent directory and a root that is no git
+     repository, which end in the words of the tool that found them.
    - **Daily invariants are one convention (revision finding A5; as built, three steps)**:
      the rescan asserts everything the catalogue promises about its own state daily, each
      assertion reported by name and any failure failing the run. Decided as one step; built

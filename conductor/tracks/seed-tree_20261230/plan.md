@@ -3,7 +3,7 @@
 **Track ID:** seed-tree_20261230
 **Spec:** [spec.md](./spec.md)
 **Created:** 2026-12-30
-**Status:** [~] in progress (phase 0 merged as #643 and phase 1 as #649, both on 2026-12-31; phase 2 is in work)
+**Status:** [~] in progress (phase 0 merged as #643 and phase 1 as #649, both on 2026-12-31; phase 2 is #657, open)
 
 ## Overview
 
@@ -34,13 +34,13 @@ Dependency: phase 1 merged.
 
 ### Tasks
 
-- [~] **2.1 RED and GREEN, one slice per thing of the design's table:** the log; the ledger's rows, a carried row among them; the decisions; the revocation record and the removed list, each started empty with its commented examples (one, at most two, each held to the list's own check once the comment marks are taken away); the provenance mode with the rendered policy and recipe; the tracks and the two registries; the folders left out (FR-2, FR-3)
-- [ ] **2.2 RED and GREEN:** each refusal of FR-4, nothing left behind
-- [ ] **2.3 RED and GREEN:** the root is read alone; a link from a carried file to a file left out is written as that file's address in the source repository at the source commit
-- [ ] **2.4** Measured: `scripts/one-image-checks.sh` on a seed of this tree, every step; what the daily admission proof says of a control digest the registry does not hold (Risks, row 2)
-- [ ] **2.5** One validate step for the suite; the manual's paragraph on a copy rewritten around the command, its five things by hand down to those that stay a person's; the script table's row
-- [ ] **2.6** Ledger rows 7.38 to 7.40; one LOG entry with the lines the command printed
-- [ ] **2.7** The pull request; the owner merges (checkpoint)
+- [x] **2.1 RED and GREEN, one slice per thing of the design's table:** the log; the ledger's rows, a carried row among them; the decisions; the revocation record and the removed list, each started empty with its commented examples (one, at most two, each held to the list's own check once the comment marks are taken away); the provenance mode with the rendered policy and recipe; the tracks and the two registries; the folders left out (FR-2, FR-3). Slices 1 to 9: d323e03d, c6a3d9f2, 206bd22b, c4d51079, 11be02ea, c320722a, 5c2c39fa, bef685ae, d6cf07c1; b32a953f for the policy schema suite
+- [x] **2.2 RED and GREEN:** each refusal of FR-4, nothing left behind. dd893c82, edbd2ff0, a40fcd6e, 31c226d1, 3437766e, 7429268c, a4307587, d705e02f, 22cf8830, 60d7721c
+- [x] **2.3 RED and GREEN:** the root is read alone; a link from a carried file to a file left out is written as that file's address in the source repository at the source commit. 3520bf39, ec3e4f8d, 7fe97268, d5149721, b6e4aa72, c44d2857
+- [x] **2.4** Measured (LOG 2027-01-01): `scripts/one-image-checks.sh` on a seed of this tree, every step; what the daily admission proof says of a control digest the registry does not hold (Risks, row 2)
+- [x] **2.5** (07332f7a, 8ab2c0c6) One validate step for the suite; the manual's paragraph on a copy rewritten around the command, its five things by hand down to those that stay a person's; the script table's row
+- [x] **2.6** Ledger rows 7.38 to 7.40; one LOG entry with the lines the command printed. Rows 7.39 and 7.40 read `exercised`; row 7.38 stays `unexercised` until the seed holds its own two texts (phase 3)
+- [~] **2.7** The pull request; the owner merges (checkpoint). #657
 
 Until phase 3, the command leaves this repository's own README and `SECURITY.md` in the seed and says so in its line.
 
@@ -94,3 +94,9 @@ Dependency: phase 0 merged; independent of phases 1 to 4. Before it starts: what
 | 2026-12-31 | 1.1 | An entry says its `kind`, a key the spec does not name | The spec lets a fixture carry no treatment and asks that a fixture with one fails; without a marker a record that lost its treatment reads as a fixture | `kind: record` or `kind: fixture` on every entry; the rename command reads past it |
 | 2026-12-31 | 1.2 | `conductor/` became nine entries, where the spec speaks of three parts | Its eight context files are kept as written, and no pattern names them without naming the two registries too | Each entered by its path with `keep`; a file that is new under `conductor/` needs an entry of its own, said in the list's head comment; the other choice, off the list and renamed, is shown in #649 |
 | 2026-12-31 | 1.1 | The drill has two commits, where task 35.2 names one fault | The second half of Req 7.37, a word that is none of the three, would otherwise be shown by the suite alone | #650: 234c141b takes a treatment away, fb4671cd gives another record a word that is none of the three |
+| 2027-01-01 | 2.2 | A root that differs from its own commit is refused, a refusal FR-4 does not name | `scripts/one-image-copy.sh` copies the working tree, files git does not track among them, so a seed of such a root said "at commit X" of bytes that commit does not hold | Case 23 (60d7721c): exit 2 naming the first path `git status` names; ignored files are no obstacle |
+| 2027-01-01 | 2.2 | Three more refusals than FR-4 names, and three mistakes left to the tool that finds them | A record to start empty with no empty form, a file under two treatments and a new directory taken while the run works would each make the command guess; a day that is none, a missing parent directory and a root that is no git repository already end with nothing written and a message that names the cause | Cases 15, 20 and 21; the three mistakes named in the script's head and in the pull request text |
+| 2027-01-01 | 2.1 | Ledger row 2.36 keeps `harms consumers:`, where FR-3 says every row reads `awaiting:` | Its reason holds in any catalogue: inducing it moves a published tag to an unsigned digest | 230 of 231 rows read `awaiting:`; said in the spec's box and in the pull request text |
+| 2027-01-01 | 2.3 | Three files outside the records name the source, where FR-2 says none does | FR-3 asks that a link to a file left out leads to the source at its commit, and 5 of the 8 such links stand in `README.md`, `docs/lanes.md` and `docs/user-manual.md` | The links kept; said in the spec's box and in the pull request text |
+| 2027-01-01 | 2.1 | `scripts/lint-policy-schema_test.sh` is changed, a suite this plan does not name | It took its removed entry from the tree's own policy file, and a seed's removed list is empty, so the suite failed on a seed | The suite brings an entry of its own (b32a953f): 103 of 103 on this tree and on a tree with `removed: []` |
+| 2027-01-01 | 2.4 | FR-2's box on every step of validation stays open | In the devcontainer 158 steps ran, 146 passed and 12 failed, none for a reason of the seed: the yamllint step's `pip install` and the Renovate signature check cannot run there, and 10 Go steps could not reach Go's checksum host; run by hand through a relay to that host, the 10 pass on the seed. | The job of task 35.5 runs every step on GitHub; ledger row 7.38 stays `unexercised` |
