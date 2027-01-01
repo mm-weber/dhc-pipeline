@@ -8,6 +8,14 @@
 
 ## Active tracks
 
+### [~] tool-pins_20270101: The tools that decide a verdict, pinned
+
+**Description:** Python, jq and yq decide what is signed and tagged, and they come with GitHub's machine at whatever version it has that week. The release job even skips a pin this repository already has: it reads YAML with the machine's PyYAML, while a pull request is checked with the pinned one (read on main 2d06e03c; no wrong result is known). The pinned packages, jq, yq and Python are to be installed right after the checkout in the 14 jobs that run this repository's scripts on an Intel machine, each job is to name its Ubuntu version, and each release and rescan is to say which machine image it ran on (Req 7.43 to 7.46 new, 7.5 amended; task group 37). Three open questions put to the owner, each drafted to its recommendation. An image of our own for the jobs is not part of it
+**Priority:** medium (no clock; no wrong result is known)
+**Folder:** [./tracks/tool-pins_20270101/](./tracks/tool-pins_20270101/)
+
+---
+
 ### [~] renovate-45_20261231: Renovate 45, and the alerts version 42 brings with it
 
 **Description:** Dependabot lists well over a hundred alerts and nearly all have one cause. Measured on main 866ec919 against GitHub's advisory database: 139 advisories (11 critical) in test/renovate/package-lock.json, all from Renovate 42.68.5 and the packages it brings in, and 1 in test/go.mod. Validator and bot move together to Renovate 45, the two validation jobs that install it to ubuntu-26.04 for its Node version; #637 clears the Go one; what is left is fixed or dismissed with its reason, and a Renovate major is looked at monthly (Req 3.7, 3.14, 3.15, 7.5, 7.6; task group 36, no new criterion). Two open questions put to the owner, each drafted to its recommendation. A custom runner is a track of its own
