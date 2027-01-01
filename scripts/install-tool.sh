@@ -74,7 +74,7 @@ KYVERNO_SHA256="06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
 
 # renovate: datasource=github-releases depName=helm/helm
 HELM_VERSION="4.3.3"
-HELM_SHA256="d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983"
+HELM_SHA256="6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
 
 # renovate: datasource=github-releases depName=helm/chart-testing
 CT_VERSION="3.15.0"
@@ -82,7 +82,7 @@ CT_SHA256="467561730f25fe09d5e6cd09a3e1f6aa759871c657a57602947c716d9be2c583"
 
 # renovate: datasource=github-releases depName=anchore/syft
 SYFT_VERSION="1.58.0"
-SYFT_SHA256="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
+SYFT_SHA256="8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8"
 
 # renovate: datasource=github-releases depName=google/go-containerregistry
 CRANE_VERSION="0.22.1"
@@ -94,19 +94,19 @@ VEXCTL_SHA256="d315e2778af88b999ad4bba30a08aa2677ed701638e16c341b6d57b43c1e064d"
 
 # cosign v2: the line with `attest --replace` and the bundle layout Kyverno
 # 1.18.2 and Trivy 0.72.0 read (ADR 0003, task 9.1); v3 changes the bundle
-# and stays behind the major gate. Pin verified 2026-09-18 for 2.6.5, the
+# and stays behind the major gate. Pin verified 2027-01-01 for 2.6.6, the
 # way 2.6.0 was on 2026-09-09 (review D4): cosign_checksums.txt agrees, and
 # the release's keyless signature over the binary verifies with its
 # certificate's key (openssl), the certificate chaining to the Fulcio root in
 # sigstore/root-signing with the identity
-# keyless@projectsigstore.iam.gserviceaccount.com, issued 2026-08-06.
+# keyless@projectsigstore.iam.gserviceaccount.com, issued 2026-12-03.
 # renovate: datasource=github-releases depName=sigstore/cosign
 COSIGN_VERSION="2.6.6"
-COSIGN_SHA256="c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644"
+COSIGN_SHA256="5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905"
 
 # renovate: datasource=github-releases depName=lycheeverse/lychee
 LYCHEE_VERSION="0.25.0"
-LYCHEE_SHA256="73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5"
+LYCHEE_SHA256="740b9737c542a8fb3f78e1c56542b72963b510c7183c2af15730d6f050d6481f"
 
 err() { printf '::error::install-tool: %s\n' "$1" >&2; }
 
@@ -217,13 +217,15 @@ case "$TOOL" in
     # Checks relative links and heading anchors in every tracked Markdown
     # file, offline (validate.yml, Req 9.20). lychee's releases are tagged
     # lychee-v<ver> (the library's lychee-lib-v<ver>), not v<ver>; the asset
-    # name carries no version and nests the binary in a subdirectory.
+    # name carries no version and nests the binary in a subdirectory. Since
+    # 0.25.0 upstream ships no static (musl) build: this one needs glibc 2.38
+    # or newer (Ubuntu 24.04 has 2.39).
     version="${URL_VERSION:-$LYCHEE_VERSION}"
     shipped="$LYCHEE_SHA256"
-    asset="lychee-x86_64-unknown-linux-musl.tar.gz"
+    asset="lychee-x86_64-unknown-linux-gnu.tar.gz"
     url="${BASE_URL}/lycheeverse/lychee/releases/download/lychee-v${version}/${asset}"
     tarball=yes
-    member="lychee-x86_64-unknown-linux-musl/lychee"
+    member="lychee-x86_64-unknown-linux-gnu/lychee"
     extras=""
     ;;
   *)
