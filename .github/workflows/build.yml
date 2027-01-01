@@ -82,6 +82,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
+
       - id: detect
         env:
           EVENT: ${{ github.event_name }}
@@ -234,6 +237,9 @@ jobs:
         name: ${{ fromJSON(needs.changes.outputs.names) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
 
       # binfmt for the arm64 half of the release build (restored by task 9.3;
       # the PR gate still builds amd64 only). The DHI frontend cross-compiles
@@ -1561,6 +1567,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
+
       # The pinned crane, installed as the release job installs its tools:
       # an exact version and a sha256 recorded in scripts/install-tool.sh
       # (Req 7.5).
@@ -1639,6 +1648,9 @@ jobs:
       GOTOOLCHAIN: go1.27.5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

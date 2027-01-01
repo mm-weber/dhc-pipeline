@@ -1,18 +1,21 @@
-# Python packages CI installs, exact-pinned and hash-verified (Req 7.5,
-# issue #74) — installed with `pip install --require-hashes -r` so pip
-# refuses any artifact whose sha256 is not recorded here, and any dependency
-# not listed here. That is why the transitive deps are pinned too: pathspec
-# and pyyaml for yamllint (validate.yml, rescan.yml via lint-accepted-risk,
-# chart.yml for ct lint), pyyaml for yamale (ct lint's Chart.yaml schema
-# check).
+# Python packages CI installs, exact-pinned and hash-verified (Req 7.5, 7.43,
+# issue #74). scripts/setup-tools.sh installs them, directly after the
+# checkout of every job that runs this repository's scripts. It calls pip with
+# --require-hashes, so pip refuses any artifact whose sha256 is not recorded
+# here, and any dependency not listed here. That is why the transitive deps
+# are pinned too: pathspec and pyyaml for yamllint, pyyaml for yamale. Our own
+# scripts read YAML through the same pyyaml.
 #
-# Hashes cover the artifacts a linux/amd64 runner can pick (wheels for the
-# supported CPythons, plus the sdist as fallback), so a runner python bump
-# does not break the install. Renovate bumps the version only — refreshing
-# the hash set is the human half of the bump (`pip download <pkg>==<ver>`
-# then `pip hash`, or the digests from pypi.org/pypi/<pkg>/<ver>/json), the
-# same friction as the sha256 pins in scripts/install-*.sh: an install fails
-# on a stale hash, it never passes silently.
+# Only wheels (ready-made packages) are installed: --only-binary :all: allows
+# no fallback to building from source. The hashes cover the wheels a
+# linux/amd64 runner can pick, for each supported CPython, so a runner python
+# bump within that set does not break the install; a CPython without a
+# recorded wheel makes it fail. The sdist (source package) hashes are still
+# listed and are unused. Renovate bumps the version only. Refreshing the hash
+# set is the human half of the bump (`pip download <pkg>==<ver>` then
+# `pip hash`, or the digests from pypi.org/pypi/<pkg>/<ver>/json), the same
+# friction as the sha256 pins in scripts/install-*.sh: an install fails on a
+# stale hash, it never passes silently.
 
 # renovate: datasource=pypi depName=yamllint
 yamllint==1.38.0 \

@@ -27,11 +27,13 @@ jobs:
       #
       # Exact pins + hashes in the requirements file (Req 7.5, #74): pip
       # refuses any artifact whose sha256 is not recorded there.
+      - name: pinned tools (Req 7.43)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/setup-tools.sh
+
       - name: yamllint (Req 7.2)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
-        run: |
-          pip install --quiet --require-hashes -r .github/requirements-ci.txt
-          yamllint .
+        run: yamllint .
 
       # Req 4.5, 4.8 (task 11.4): the pinned upstream charts and the compat
       # decision have a shape (yamale) and a clock (lint-compat.sh).
@@ -73,7 +75,7 @@ jobs:
       # fails by name. build.yml's step meta calls the same script for the one
       # definition its job builds, but a build job starts only for a definition
       # whose own file changed, so a definition a pull request forgot to move
-      # was never looked at. PyYAML from the yamllint step above.
+      # was never looked at. PyYAML from the pinned tools step above.
       - name: every definition inside the declared registry namespace (Req 7.15)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-definition-registry.sh
@@ -84,8 +86,8 @@ jobs:
       # source repository and the registry namespace catalogue-policy.yaml
       # declares. Before this step nothing on a pull request held them, so a
       # copy renamed by hand could leave one behind and learn of it only at a
-      # release or in the daily verification. PyYAML from the yamllint step
-      # above.
+      # release or in the daily verification. PyYAML from the pinned tools
+      # step above.
       - name: the catalogue's own name agrees in the policy file and every definition (Req 7.18)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-catalogue-name.sh
@@ -97,7 +99,7 @@ jobs:
       # naming the record; so do a fixture that carries one and an entry that
       # says no kind. The command that writes a seed (task 35.3) is not built
       # yet, so this step is the one reader of those words. PyYAML from the
-      # yamllint step above.
+      # pinned tools step above.
       - name: each record's treatment in a seed is declared (Req 7.36, 7.37)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-seed-treatments.sh
@@ -112,7 +114,7 @@ jobs:
       # the kind's Renovate rule does not read (or none at all), a proof the
       # kind does not admit or the definition's # authenticity: comment does
       # not state fails by definition; a run that cannot judge exits 2 and
-      # says why. PyYAML from the yamllint step above.
+      # says why. PyYAML from the pinned tools step above.
       - name: every active definition held to its product record (Req 7.16)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-products.sh
@@ -124,7 +126,7 @@ jobs:
       # reach its start with nothing to print; a check outside the active set
       # describes a start nobody runs. Each fails by definition, a check
       # whose field holds a line break too; a run that cannot judge exits 2
-      # and says why. PyYAML from the yamllint step above.
+      # and says why. PyYAML from the pinned tools step above.
       - name: every active definition holds its smoke check (Req 5.13)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-smoke.sh
@@ -139,7 +141,7 @@ jobs:
       # workflow's uses: and images, install-tool.sh's tools, the packages of
       # .github/requirements-ci.txt, the feeds: of catalogue-policy.yaml) has
       # a row in the trust-boundary table of docs/user-manual.md. PyYAML comes
-      # from the yamllint step above.
+      # from the pinned tools step above.
       - name: trust-boundary table names every dependency (Req 9.15)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-trust-table.sh
@@ -157,7 +159,8 @@ jobs:
       # docs/CONVENTIONS.md starts with a date, none or 'per ', and a date
       # before today fails the job by row id (M5 passed 2026-10-22 unseen).
       # A date within triage.expiry_warning only warns; the daily rescan
-      # reports both. PyYAML (the policy window) from the yamllint step above.
+      # reports both. PyYAML (the policy window) from the pinned tools step
+      # above.
       - name: register review dates have not passed (F92; Req 9.14)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-register-dates.sh
@@ -209,7 +212,7 @@ jobs:
       # failing on a real finding, so its own rules are enforced here rather than
       # in the gate: a malformed exception should be rejected at review time, not
       # discovered when some unrelated PR rebuilds the image it covers.
-      # Runs after yamllint, which installs PyYAML as a dependency.
+      # PyYAML from the pinned tools step above.
       - name: accepted-risk lint for the risk treatment lane (Req 6.11, 6.12)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-accepted-risk.sh
@@ -224,8 +227,8 @@ jobs:
       # (a TRIVY_ or XDG_ name, HOME, BASH_ENV) is set nowhere in a workflow
       # unless the section declares it; an exported shell function and
       # allexport are refused wherever they appear. GitHub reads those only as literal workflow YAML, so this lint is
-      # what binds them. Both read YAML via PyYAML, installed by the yamllint
-      # step above.
+      # what binds them. Both read YAML via PyYAML, installed by the
+      # pinned tools step above.
       - name: verification renderings drift check (Req 7.8, 7.9)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/render-verification.sh --check
@@ -239,7 +242,7 @@ jobs:
       # catalogue-policy.yaml declares under governance:, with the strict
       # up-to-date setting on, and every declared check is a job name in a
       # workflow. check-governance.sh in the daily rescan holds the live
-      # ruleset equal to the export. PyYAML from the yamllint step above.
+      # ruleset equal to the export. PyYAML from the pinned tools step above.
       - name: ruleset export keeps the declared gates (Req 9.8)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/lint-governance-policy.sh
@@ -562,6 +565,10 @@ jobs:
       - name: install-tool unit tests (Req 7.5)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
         run: scripts/install-tool_test.sh
+
+      - name: setup-tools unit tests (Req 7.43)
+        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        run: scripts/setup-tools_test.sh
 
       - name: check-pin unit tests (Req 7.32, 7.33, 7.34)
         if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
@@ -1090,8 +1097,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: PyYAML for the two scripts below (Req 7.5)
-        run: pip install --quiet --require-hashes -r .github/requirements-ci.txt
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
 
       - name: a copy of the tree with one image (Req 7.25)
         env:
