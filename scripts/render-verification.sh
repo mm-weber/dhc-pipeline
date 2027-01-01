@@ -24,8 +24,8 @@
 # artifact goes red instead of silently forking the declared values.
 #
 # Rendering and splicing happen in python3 (PyYAML, the dependency
-# lint-accepted-risk.sh already leans on; installed by validate.yml's yamllint
-# step). Deliberately no awk and no command substitution on the rendered text:
+# lint-accepted-risk.sh already leans on; installed by scripts/setup-tools.sh
+# in each job). Deliberately no awk and no command substitution on the rendered text:
 # the snippet carries shell line continuations, gawk strips a backslash before
 # a newline in a -v assignment while mawk keeps it, and command substitution
 # eats trailing newlines. Text handling stays in one implementation that does

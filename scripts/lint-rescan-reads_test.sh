@@ -1411,12 +1411,17 @@ fi
 #     missing tool instead: it exits 1 with an '::error::lint-rescan-reads:'
 #     line that holds 'jq' and 'PATH', and judges no step, so no line of its
 #     output names step 'summary'. The run is the real workflow with PATH
-#     set to a folder of links to bash, python3, grep, sort and paste
-#     alone: the lint itself needs bash and python3 (the shebang reaches
-#     env by its full path, and dirname runs only when no workflow is
-#     given), and the runs of step summary call grep, sort and paste beside
-#     jq, so jq is the one tool missing there (with jq linked too, the lint
-#     passes the real workflow in that folder). Example: a developer's
+#     set to a folder that holds bash, python3, grep, sort and paste
+#     alone. All are links but python3, which is a small script that starts
+#     the python3 of this test's PATH by its full path: Python finds the
+#     packages of a virtual environment by the path it is started with, so
+#     a link in another folder would lose the pinned PyYAML that
+#     scripts/setup-tools.sh installs (Req 7.43). The lint itself needs
+#     bash and python3 (the shebang reaches env by its full path, and
+#     dirname runs only when no workflow is given), and the runs of step
+#     summary call grep, sort and paste beside jq, so jq is the one tool
+#     missing there (with jq linked too, the lint passes the real workflow
+#     in that folder). Example: a developer's
 #     machine without jq; the lint tells them to fix a summary step that is
 #     fine, and they go looking in a block that needs no change. When a
 #     tool to link is not found on this test's PATH, when jq is still found
@@ -1426,9 +1431,14 @@ fi
 JQLESS_TOOLS="bash python3 grep sort paste"
 JQLESS=$(mktemp -d)
 for t in $JQLESS_TOOLS; do
-  src=$(type -P "$t") && ln -s "$src" "$JQLESS/$t"
+  src=$(type -P "$t") || continue
+  if [ "$t" = python3 ]; then
+    printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$src" > "$JQLESS/$t" && chmod +x "$JQLESS/$t"
+  else
+    ln -s "$src" "$JQLESS/$t"
+  fi
 done
-name="R6 (F71): run without jq on PATH (a folder of links to $JQLESS_TOOLS alone), the lint exits 1 with an '::error::lint-rescan-reads:' line naming jq and PATH, and judges no step (no step 'summary' blamed)"
+name="R6 (F71): run without jq on PATH (a folder with $JQLESS_TOOLS alone), the lint exits 1 with an '::error::lint-rescan-reads:' line naming jq and PATH, and judges no step (no step 'summary' blamed)"
 missing=""; for t in $JQLESS_TOOLS; do [ -x "$JQLESS/$t" ] || missing="$missing $t"; done
 if [ -n "$missing" ]; then
   fail "$name" "the tool(s)$missing were not found on this test's PATH, so the folder lacks more than jq; install them, the lint was not run"

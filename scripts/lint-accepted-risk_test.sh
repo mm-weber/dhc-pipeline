@@ -562,7 +562,7 @@ sed -i 's/expiry_warning: 14d/expiry_warning: two weeks/' "$SB/catalogue-policy.
 cannot_evaluate_case "expiry_warning malformed exits 2 by name" "expiry_warning"
 
 # 33c: PyYAML not importable (a shim on PYTHONPATH whose yaml module fails to
-#      import, as in a runner where the pip install did not happen)
+#      import, as in a job where scripts/setup-tools.sh did not run)
 NOYAML=$(mktemp -d)
 printf 'raise ImportError("No module named yaml (simulated by lint-accepted-risk_test.sh)")\n' > "$NOYAML/yaml.py"
 fresh

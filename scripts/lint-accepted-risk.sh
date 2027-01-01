@@ -46,7 +46,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # PyYAML reads the policy and every exceptions file: without it nothing can be
 # judged, which is exit 2, not a violation.
 if ! python3 -c 'import yaml' >/dev/null 2>&1; then
-  echo "::error::lint-accepted-risk: PyYAML is not importable, so neither the policy nor the accepted-risk lane can be read (pip install -r .github/requirements-ci.txt)"
+  echo "::error::lint-accepted-risk: PyYAML is not importable, so neither the policy nor the accepted-risk lane can be read (a workflow installs it with scripts/setup-tools.sh; on your own machine: pip install -r .github/requirements-ci.txt)"
   exit 2
 fi
 # The clocks are declared, not constants (Req 6.49): the largest ceiling
