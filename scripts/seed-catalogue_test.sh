@@ -46,7 +46,12 @@
 # made up, that has the shape of a real one. Case 10 holds the links of the
 # seed's Markdown files: a link that led into what the seed leaves out now
 # leads to that path in the source repository at the source commit, every
-# other link reads as it did, and no relative link leads nowhere.
+# other link reads as it did, and no relative link leads nowhere. Case 11
+# holds the seed's repository: it is one of its own, with nothing uncommitted
+# and with one commit in all, on the branch main, unsigned, by the command's
+# own made-up identity, whatever the caller's git configuration says. That
+# commit holds the seed as it stands on disk, and no file the seed left out
+# can be read from the repository.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -80,7 +85,11 @@
 # The command runs with the sandbox's root as its root, and with TMPDIR inside
 # the sandbox, so a file it leaves behind goes when the sandbox goes. It runs
 # with DHC_TODAY set to a made-up day, 2027-01-09, so the day it writes is not
-# the wall clock's. The sandbox is read back before the command is judged, and
+# the wall clock's. One case gives the run a git configuration of the
+# sandbox's own in the place of the caller's, by GIT_CONFIG_GLOBAL: another
+# default branch, every commit signed, by a stand-in for gpg that needs no
+# key, and a hook that adds a line to every commit's message. The sandbox is
+# read back before the command is judged, and
 # the commands it builds on are run on the sandbox first, so a failure says
 # whether the sandbox or the script is at fault. That trial run also gives the
 # policy file as copy and rename leave it, which the wanted policy file is
@@ -95,6 +104,7 @@ NEW_NAMESPACE=ghcr.io/globex/hardened
 TODAY=2027-01-09 # the day every run is given as DHC_TODAY
 DATED='^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' # how a dated entry of a log starts: "## " and a day
 REVOKED=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4 # the digest the sandbox's revocation record holds, 64 hex digits, made up
+HOOK_LINE="a hook of the git configuration wrote this line" # what the sandbox's hook adds to a commit's message
 NL=$'\n'
 TAB=$'\t'
 SB=$(mktemp -d) || exit 1
@@ -865,6 +875,38 @@ sound() { # the new registry namespace, when it is another one
     || unsound+="the stand-in scripts/render-verification.sh did not add its one line$NL"
   rm -f "$SB/verification-ran"
   unsound=${unsound%"$NL"}
+}
+# caller_config: a git configuration for the caller of a run, written to
+# $SB/gitconfig. A case gives it to a run as GIT_CONFIG_GLOBAL, in the place
+# of the real caller's own. It says three things a seed's commit must not
+# follow. The default branch is trunk. Every commit is signed: the signer,
+# $SB/signer, stands in for gpg and signs whatever it is given with made-up
+# text, so no key is needed and a commit made with signing on carries a
+# signature on any machine. And hooks are read from $SB/hooks, whose one hook,
+# prepare-commit-msg, adds $HOOK_LINE to the message of every commit. All of
+# it lies beside the root, so no run copies it
+caller_config() {
+  rm -rf "$SB/gitconfig" "$SB/signer" "$SB/hooks"
+  mkdir "$SB/hooks" || return 1
+  cat > "$SB/signer" <<'EOF' || return 1
+#!/usr/bin/env bash
+# Stands in for gpg as git calls it to sign a commit. It reads what is to be
+# signed, says on standard error that a signature was made, in the words git
+# looks for, and prints a signature that is made up
+cat > /dev/null
+printf '%s\n' '[GNUPG:] BEGIN_SIGNING' '[GNUPG:] SIG_CREATED D 1 8 00 0 made-up' >&2
+printf '%s\n' '-----BEGIN PGP SIGNATURE-----' '' 'made up' '-----END PGP SIGNATURE-----'
+EOF
+  cat > "$SB/hooks/prepare-commit-msg" <<EOF || return 1
+#!/usr/bin/env bash
+# git gives the file that holds the commit's message as the first argument
+echo "$HOOK_LINE" >> "\$1"
+EOF
+  chmod +x "$SB/signer" "$SB/hooks/prepare-commit-msg" || return 1
+  git config --file "$SB/gitconfig" init.defaultBranch trunk \
+    && git config --file "$SB/gitconfig" commit.gpgsign true \
+    && git config --file "$SB/gitconfig" gpg.program "$SB/signer" \
+    && git config --file "$SB/gitconfig" core.hooksPath "$SB/hooks"
 }
 # run: the command on the sandbox, with the two new names and the made-up day.
 # The new registry namespace is $NEW_NAMESPACE, or the one given. rc is its
@@ -1859,6 +1901,155 @@ else
     fi
     lost=$(dangling "$SB/seed")
     [ -z "$lost" ] || wrong+=("a relative link of the seed's Markdown files leads to a path the seed does not hold:" "$lost")
+    if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
+  fi
+fi
+
+# 11: a seed is a repository with exactly one commit (Req 7.38). The seed is
+# built on a copy that is a repository already, and the copy's commit holds
+# every file the copy took from the source, the ones a seed leaves out among
+# them. Were that commit kept, anyone with the seed could read the source's
+# records back out of its history. So the seed's repository is made anew: a
+# git repository of its own, with one commit, and that commit holds the seed
+# as it stands at the end, with what the rename, the example under removed and
+# the links wrote. git status there says nothing, files git does not track
+# included. The commit is on the branch main, it is not signed, its author and
+# its committer are seed-catalogue <seed-catalogue@example.invalid>, it names
+# no parent, and its message is one line:
+#   a seed of <source repository> at commit <source commit, 40 hex>
+# None of that follows the caller's git configuration. The run of this case is
+# given the configuration caller_config writes, in the place of the caller's
+# own: trunk as the default branch, every commit signed, and a hook that adds
+# a line to every commit's message. That configuration is read back first: a
+# repository made under it stands on trunk, and a commit made there is signed
+# and carries the hook's line. The commit is held against the disk by the
+# names of its blobs: each file on disk, .git aside, is in the commit with its
+# bytes, and the commit holds no other file. Two files are read from the
+# commit itself: its policy file is the wanted one of case 8, and its
+# README.md links to the source as case 10 has it. What the seed left out must
+# be gone from the object store, not only from the history. For every file
+# the list leaves out, and for the six files a seed holds with other content
+# than the root's, the name of the root's blob is asked of the seed's
+# repository, and git cat-file -e must not find it. A record the seed keeps
+# byte for byte is asked the same way and must be found, or the check would
+# show nothing. Beyond those blobs, git fsck finds no object in the store that
+# the commit does not reach. There is no reference but refs/heads/main, and no
+# reflog names another commit.
+name="11: one commit: the seed is a git repository of its own, git status there is empty, and it holds one commit in all, on the branch main, unsigned, by seed-catalogue, with a one-line message that names the source and its commit, whatever the caller's git configuration says of the default branch, of signing and of hooks; the commit holds the files on disk with their bytes and no other; no blob of a file the seed left out is in its object store, nor any object the commit does not reach; no reference but refs/heads/main"
+identity="seed-catalogue <seed-catalogue@example.invalid>"
+kept=docs/decisions/0001-one-namespace.md # a record the seed keeps byte for byte, as case 2 holds
+other="triage/LOG.md docs/live-evidence.md triage/revocations.yaml conductor/tracks.md conductor/index.md catalogue-policy.yaml" # the six files a seed holds with other content than the root's
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+commit=$(git -C "$SB/root" rev-parse HEAD 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unfit+="the root's commit is no 40 hex digits: $commit$NL"
+# the git configuration for the run, read back on a repository of its own
+caller_config || unfit+="the git configuration for the run cannot be written$NL"
+rm -rf "$SB/probe"
+said=$(GIT_CONFIG_GLOBAL="$SB/gitconfig" git init -q "$SB/probe" 2>&1 \
+  && GIT_CONFIG_GLOBAL="$SB/gitconfig" git -C "$SB/probe" -c user.name=probe -c user.email=probe@example.invalid \
+    commit -q --allow-empty -m "a probe" 2>&1) \
+  || unfit+="under the git configuration for the run no commit can be made:$NL$said$NL"
+said=$(git -C "$SB/probe" symbolic-ref HEAD 2>&1)
+[ "$said" = refs/heads/trunk ] || unfit+="under the git configuration for the run a new repository does not stand on trunk: $said$NL"
+said=$(git -C "$SB/probe" cat-file -p HEAD 2>&1)
+grep -q '^gpgsig ' <<< "$said" || unfit+="under the git configuration for the run a commit is not signed$NL"
+grep -qxF -e "$HOOK_LINE" <<< "$said" || unfit+="under the git configuration for the run the hook does not add its line to a commit's message$NL"
+# the root's blobs: the name git gives a file's bytes, a space and the path
+git -C "$SB/root" ls-tree -r HEAD 2> /dev/null | sed "s/^[0-9]* blob \([0-9a-f]*\)$TAB/\1 /" > "$SB/root-blobs"
+# shellcheck disable=SC2046  # one name on each line, none with a space
+words=$(treatments $(git -C "$SB/root" ls-files 2>&1))
+left=$(sed -n 's/^leave-out //p' <<< "$words")
+[ -n "$left" ] || unfit+="the root's list leaves out no file:$NL$words$NL"
+grep -qxF -e "keep $kept" <<< "$words" || unfit+="the root's list does not keep $kept$NL"
+# gone: the blobs a seed's repository must not hold, each with its path in the
+# root: the files the list leaves out, and the six as the root holds them
+awk -v names="$left$NL${other// /$NL}" '
+  BEGIN { n = split(names, name, "\n"); for (i = 1; i <= n; i++) wanted[name[i]] = 1 }
+  ($2 in wanted)' "$SB/root-blobs" > "$SB/gone-blobs" 2> /dev/null
+gone=$(cat "$SB/gone-blobs" 2>&1)
+count=$(grep -cE '^[0-9a-f]{40} [^ ]+$' <<< "$gone")
+[ "$count" = "$(( $(grep -c . <<< "$left") + 6 ))" ] \
+  || unfit+="the root holds $count blob(s) of the files the list leaves out and of the six a seed holds with other content, wanted one for each:$NL$gone$NL"
+shared=$(awk 'NR == FNR { gone[$1] = $2; line[$0] = 1; next } !($0 in line) && ($1 in gone) { print gone[$1] " and " $2 }' "$SB/gone-blobs" "$SB/root-blobs" 2>&1)
+[ -z "$shared" ] || unfit+="a file a seed must not hold has the bytes of a file it may hold, so its blob shows nothing:$NL$shared$NL"
+# read back on the root, where each of these blobs is: the question finds it
+while read -r blob path; do
+  git -C "$SB/root" cat-file -e "$blob" 2> /dev/null || unfit+="git cat-file -e does not find the blob of $path in the root's own repository$NL"
+done <<< "$gone"
+kept_blob=$(awk -v path="$kept" '$2 == path { print $1 }' "$SB/root-blobs" 2>&1)
+[[ "$kept_blob" =~ ^[0-9a-f]{40}$ ]] || unfit+="the root holds no blob of $kept: $kept_blob$NL"
+if [ ! -f "$SB/trial-policy" ]; then unfit+="no policy file of a trial copy to build the wanted file from$NL"
+else want_policy || unfit+="the wanted policy file cannot be written$NL"; fi
+grep -qF -e "](docs/archive/first-plan.md)" "$SB/root/README.md" 2> /dev/null || unfit+="the root's README.md holds no link to docs/archive/first-plan.md$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  # the assignment holds for this one run: every git the command starts reads
+  # the sandbox's configuration, and the checks below read the caller's again
+  GIT_CONFIG_GLOBAL="$SB/gitconfig" run
+  seed="$SB/seed"
+  top=$(git -C "$seed" rev-parse --show-toplevel 2>&1)
+  if not_run "$name"; then :
+  elif [ "$rc" -ne 0 ]; then fail "$name" "exit=$rc, wanted 0" "$seen"
+  elif [ ! -d "$seed/.git" ] || [ "$(cd "$top" 2> /dev/null && pwd -P)" != "$(cd "$seed" 2> /dev/null && pwd -P)" ]; then
+    fail "$name" "the seed is no git repository of its own: it has no directory .git, or git names another top of its working tree than the new directory: $top" "$seen"
+  else
+    wrong=()
+    # --no-optional-locks: the question writes nothing into the repository it asks
+    open=$(git --no-optional-locks -C "$seed" status --porcelain --untracked-files=all 2>&1)
+    [ -z "$open" ] || wrong+=("git status in the seed is not empty: $(grep -c . <<< "$open") line(s), the first of them:" "$(head -n 6 <<< "$open")")
+    count=$(git -C "$seed" rev-list --all --count 2>&1)
+    [ "$count" = 1 ] || wrong+=("the seed's repository holds $count commit(s) in all (git rev-list --all --count), wanted 1:" "$(git -C "$seed" log --all --format='%h %an: %s' 2>&1)")
+    parents=$(git -C "$seed" log -1 --format=%P 2>&1)
+    [ -z "$parents" ] || wrong+=("the seed's commit names a parent: $parents")
+    branch=$(git -C "$seed" symbolic-ref HEAD 2>&1)
+    [ "$branch" = refs/heads/main ] || wrong+=("HEAD of the seed is not on the branch main: $branch")
+    refs=$(git -C "$seed" for-each-ref --format='%(refname)' 2>&1)
+    [ "$refs" = refs/heads/main ] || wrong+=("the seed's repository does not hold the one reference refs/heads/main and no other:" "$refs")
+    head=$(git -C "$seed" rev-parse HEAD 2>&1)
+    logged=$(find "$seed/.git/logs" -type f -exec cat {} + 2> /dev/null | awk '{ print $1; print $2 }' | sort -u | grep -v -e '^0*$' -e "^$head\$")
+    [ -z "$logged" ] || wrong+=("a reflog of the seed names another commit than the seed's one, $head:" "$logged")
+    who=$(git -C "$seed" log -1 --format='%an <%ae>%n%cn <%ce>' 2>&1)
+    [ "$who" = "$identity$NL$identity" ] || wrong+=("the commit's author and its committer, in that order, are not both $identity:" "$who")
+    signed=$(git -C "$seed" cat-file -p HEAD 2>&1 | sed '/^$/q' | grep '^gpgsig')
+    [ -z "$signed" ] || wrong+=("the commit carries a signature, it followed commit.gpgsign of the caller's git configuration:" "$signed")
+    message=$(git -C "$seed" log -1 --format=%B 2>&1)
+    [ "$message" = "a seed of $FORMER_REPOSITORY at commit $commit" ] \
+      || wrong+=("the commit's message is not the one line 'a seed of $FORMER_REPOSITORY at commit $commit':" "$message")
+    # the commit against the disk: a blob's name and the path, for every file
+    git -C "$seed" ls-tree -r HEAD 2>&1 | sed "s/^[0-9]* blob \([0-9a-f]*\)$TAB/\1 /" > "$SB/in-commit"
+    (cd "$seed" && find . -name .git -prune -o ! -type d -print | sed 's|^\./||' | LC_ALL=C sort > "$SB/on-disk-names" \
+      && git hash-object --no-filters --stdin-paths < "$SB/on-disk-names" | paste -d' ' - "$SB/on-disk-names") > "$SB/on-disk" 2>&1
+    differs=$(awk '
+      NR == FNR { held[$2] = $1; next }
+      { found[$2] = 1 }
+      !($2 in held) { print "on disk, not in the commit: " $2; next }
+      held[$2] != $1 { print "other bytes on disk than in the commit: " $2 }
+      END { for (path in held) if (!(path in found)) print "in the commit, not on disk: " path }' "$SB/in-commit" "$SB/on-disk" 2>&1 | LC_ALL=C sort)
+    [ -z "$differs" ] || wrong+=("the commit does not hold the seed's files as they stand on disk, $(grep -c . <<< "$differs") file(s) differ:" "$differs")
+    differs=$(git -C "$seed" show HEAD:catalogue-policy.yaml 2>&1 | diff "$SB/want-policy" - 2>&1) \
+      || wrong+=("the policy file the commit holds is not the seed's final one, with the new names, the mode and the example under removed (< wanted, > in the commit)" "$differs")
+    link="https://github.com/$FORMER_REPOSITORY/blob/$commit/docs/archive/first-plan.md"
+    git -C "$seed" show HEAD:README.md 2> /dev/null | grep -qF -e "]($link)" \
+      || wrong+=("README.md as the commit holds it has no link to $link: what was written after the rename is not in the commit")
+    found=""
+    while read -r blob path; do
+      git -C "$seed" cat-file -e "$blob" 2> /dev/null && found+="$path$NL"
+    done <<< "$gone"
+    [ -z "$found" ] || wrong+=("the seed's repository still holds the bytes of $(grep -c . <<< "$found") file(s) a seed must not hold, as the root holds them (git cat-file -e finds the root's blob):" "${found%"$NL"}")
+    git -C "$seed" cat-file -e "$kept_blob" 2> /dev/null \
+      || wrong+=("the check of those blobs shows nothing: the blob of $kept, which a seed keeps byte for byte, is not found in the seed's repository either")
+    loose=$(git -C "$seed" fsck --unreachable --no-reflogs --no-progress 2>&1)
+    [ -z "$loose" ] || wrong+=("the seed's object store holds what its commit does not reach, $(grep -c . <<< "$loose") line(s) of git fsck --unreachable --no-reflogs, the first of them:" "$(head -n 6 <<< "$loose")")
     if [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}" "$seen"; else pass "$name"; fi
   fi
 fi

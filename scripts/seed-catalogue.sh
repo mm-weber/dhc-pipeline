@@ -6,10 +6,10 @@
 # past events its list says a seed leaves out, with a log, a ledger, a
 # revocation record, two track registries and a removed list that start anew,
 # under the new catalogue's two names. A link to what it leaves out leads to
-# the source. root is the repository the seed is made from, the source, and it
-# is only read. The two words between them are the new names: the repository,
-# such as globex/images, and the registry namespace, such as
-# ghcr.io/globex/hardened.
+# the source. The seed is a git repository with one commit. root is the
+# repository the seed is made from, the source, and it is only read. The two
+# words between them are the new names: the repository, such as globex/images,
+# and the registry namespace, such as ghcr.io/globex/hardened.
 #
 # Three things are read before anything is written. The day is DHC_TODAY, a
 # plain YYYY-MM-DD, or without it the UTC day of the wall clock, read through
@@ -169,17 +169,29 @@
 # is read: a link with a title, a target in angle brackets, a reference-style
 # link and a link in a code block are not told apart from it or not found.
 #
-# What the rename and the steps behind it write is not committed.
+# At the end the seed's repository is made anew, because a left-out file
+# could otherwise be read from the copy's first commit. The copy's .git is
+# deleted, with the two commits made so far, and git init makes a repository
+# in its place. Every file the seed holds on disk is added, one that a
+# .gitignore names too, and committed once, so the commit holds what the
+# rename, the example and the links wrote. Its author and its committer are
+# seed-catalogue <seed-catalogue@example.invalid>, and its message is the
+# one line
+#   a seed of <source repository> at commit <source commit>
+# Three things of the caller's git configuration are set aside for it: the
+# branch is main whatever init.defaultBranch says, the commit is not signed
+# though commit.gpgsign is true, and no hook of core.hooksPath runs.
 #
-# Exit 0: the seed is written at <new directory>. The lines of
-# one-image-copy.sh and rename-catalogue.sh on standard output are passed on.
-# Any other exit is the exit of the command that failed, and what was written
-# by then stays. A list whose leave-out entries name no tracked file ends that
-# way too: git rm is given no file and says so. A list that cannot be read
-# and a file that is to be written anew and is no UTF-8 text end in python3's
-# own error. A DHC_TODAY that is no plain day and a policy file that declares
-# no source repository end in python3's own error as well, before anything is
-# written.
+# Exit 0: the seed is written at <new directory>, a git repository with that
+# one commit and nothing uncommitted. The lines of one-image-copy.sh and
+# rename-catalogue.sh on standard output are passed on. Any other exit is the
+# exit of the command that failed, and what was written by then stays, the
+# copy's repository with it where the run ended before the new one was made.
+# A list whose leave-out entries name no tracked file ends that way too:
+# git rm is given no file and says so. A list that cannot be read and a file
+# that is to be written anew and is no UTF-8 text end in python3's own error.
+# A DHC_TODAY that is no plain day and a policy file that declares no source
+# repository end in python3's own error as well, before anything is written.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -520,3 +532,14 @@ for name in tracked:
     if name.endswith(".md"):
         rewrite(name, links(name))
 PY
+
+# The seed's repository is made anew: a left-out file could otherwise be read
+# from the copy's first commit. The branch is named here, so init.defaultBranch
+# of the caller's git configuration is not asked.
+rm -rf -- "$1/.git"
+git -C "$1" init -q --initial-branch=main
+# -f: a file on disk that a .gitignore names is a file of the seed too
+git -C "$1" add -A -f
+# core.hooksPath=/dev/null: no hook is found there, so none runs
+git -C "$1" -c user.name=seed-catalogue -c user.email=seed-catalogue@example.invalid \
+  -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "a seed of $SOURCE at commit $COMMIT"
