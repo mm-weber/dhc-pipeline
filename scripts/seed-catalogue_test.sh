@@ -68,7 +68,10 @@
 # before_refusal and refused, which the later refusals use too. Case 15 holds
 # the same refusal where the place is taken only while the run works: the
 # command looks again before it moves the seed there, refuses with the same
-# line, and what appeared stays as it is.
+# line, and what appeared stays as it is. Case 16 holds the refusal of the
+# arguments: fewer than three words, more than four, or a new directory that
+# is the empty word are refused before anything is done, with exit 2 and the
+# usage line, and the count is looked at before the place.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -1098,6 +1101,17 @@ spied() { # as run
   SEED="$SB/beside/seed-catalogue.sh"
   run "$@"
   SEED=$real
+}
+# with_words: the command called through the directory beside wrote, with the
+# words given and no other, each as it is, an empty one too. The caller stands
+# in $SB/stand, so a name that is no whole path is read from there. The day
+# and TMPDIR are run's, and so are rc, $SB/out, $SB/err and seen
+with_words() { # the words for the command, as the caller writes them
+  (
+    cd "$SB/stand" || exit 1
+    TMPDIR="$SB/tmp" DHC_TODAY="$TODAY" "$SB/beside/seed-catalogue.sh" "$@"
+  ) > "$SB/out" 2> "$SB/err"; rc=$?
+  seen=$(cat "$SB/out" "$SB/err")
 }
 # there: what stands at a path, said so that two sayings are the same only
 # when the thing is of the same kind and holds the same bytes. A file is said
@@ -2663,6 +2677,84 @@ else
     refused "$word" "::error::seed-catalogue: '$SB/seed' is already there, and a seed is written to a new directory only: nothing was written (Req 7.40)" late
   done
   rm -rf "$SB/seed" "$SB/nowhere" "$SB/probe"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 16: the arguments are refused where they cannot be right (Req 7.40). The
+# command takes three words or four: the new directory, the new repository,
+# the new registry namespace, and the root where that is not the repository
+# the command sits in. With fewer than three words or more than four, or with
+# a new directory that is the empty word, it writes nothing and says how it is
+# called, in one line, the last on standard error, whole:
+#   ::error::seed-catalogue: usage: seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root] (Req 7.40)
+# The run has the frame of every refusal, which before_refusal and refused
+# hold, and it comes before anything is done, which nothing_done holds. The
+# case makes six runs on one sandbox, each by with_words, from the directory
+# the caller stands in, $SB/stand, made new before the run. No argument at
+# all. Two arguments, one too few. Five arguments, one too many: the first
+# four are right and the new directory, seed, is free, so nothing but the
+# count is wrong, and no seed stands there afterwards. An empty word as the
+# new directory, with the other three right. A slash alone as the new
+# directory, which is the empty word once the closing slash is off. And two
+# arguments again where the first names a directory that is there: the count
+# is looked at before the place, so the line is this one and not case 14's,
+# and the directory stays as it was. The frame is given the directory the
+# caller stands in as the place, whole. A run that names no new directory has
+# no other place, and a seed written there under any name shows. What stands
+# at /, the top of the file system, is not read: it is not the sandbox's.
+# Three arguments are not judged here: they are right by count, the root is
+# then the repository the command sits in, and a later case holds that. A
+# command that reads its words without counting them ends in bash's own words
+# where one is missing, writes a seed where there is one too many, and does
+# all the work for an empty name before the move fails.
+name="16: the arguments: with no argument, with two, with five where the new directory is free, with an empty word or a slash alone as the new directory, and with two where the first names a directory that is there, the command exits 2 before anything is done, standard output is empty, the last line of standard error is the usage line, whole, the directory the caller stands in holds what it held, so no seed stands there, TMPDIR is empty and the root is as it was"
+usage="::error::seed-catalogue: usage: seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root] (Req 7.40)"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  for given in "no argument" "two arguments" "five arguments" "an empty word as the new directory" "a slash alone as the new directory" "two arguments, and the first names a directory that is there"; do
+    # the directory the caller stands in made new: empty, but for the last
+    # run. Then the words of the run, and how many lines there says of the
+    # directory
+    rm -rf "$SB/stand" "$SB/tmp" "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called"
+    mkdir "$SB/tmp" "$SB/stand"
+    lines=1
+    case "$given" in
+      "no argument") words=() ;;
+      "two arguments") words=(seed "$NEW_REPOSITORY") ;;
+      "five arguments") words=(seed "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root" more) ;;
+      "an empty word as the new directory") words=("" "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root") ;;
+      "a slash alone as the new directory") words=(/ "$NEW_REPOSITORY" "$NEW_NAMESPACE" "$SB/root") ;;
+      "two arguments, and the first names a directory that is there")
+        mkdir "$SB/stand/seed" && echo "a file that was there" > "$SB/stand/seed/kept.txt"
+        words=(seed "$NEW_REPOSITORY")
+        lines=3 ;;
+    esac
+    before_refusal "$SB/stand"
+    if [ "$(head -n 1 "$SB/noted-place")" != "a directory, and under it:" ] || [ "$(wc -l < "$SB/noted-place")" -ne "$lines" ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$given: the directory the caller stands in could not be made as the run needs it, the script was not run:" "$(cat "$SB/noted-place")")
+      continue
+    fi
+    with_words "${words[@]}"
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    refused "$given" "$usage"
+    nothing_done "$given"
+  done
+  rm -rf "$SB/stand"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
   elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
   else pass "$name"; fi

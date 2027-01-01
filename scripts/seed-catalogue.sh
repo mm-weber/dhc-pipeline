@@ -11,6 +11,16 @@
 # words between them are the new names: the repository, such as globex/images,
 # and the registry namespace, such as ghcr.io/globex/hardened.
 #
+# The words are counted first, before anything is read or looked at
+# (Req 7.40). Fewer than three, more than four, or a <new directory> that is
+# the empty word once a closing slash is taken off are refused: exit 2,
+# nothing on standard output, and the last line on standard error is this
+# one, folded here:
+#   ::error::seed-catalogue: usage: seed-catalogue.sh <new directory>
+#   <owner>/<repository> <registry namespace> [root] (Req 7.40)
+# Three words pass the count, but the root has no default yet: such a run ends
+# in bash's own words, an unbound variable, with exit 1.
+#
 # Three things are read before anything is written. The day is DHC_TODAY, a
 # plain YYYY-MM-DD, or without it the UTC day of the wall clock, read through
 # the days.py beside this script. The source repository is what root's
@@ -239,19 +249,45 @@
 # of its own to standard error, and what a step writes there is passed on as
 # it is written.
 #
-# Exit 2 with the line above is the refusal. Any other exit, an exit 2 of a
-# step too, is the exit of the command that failed: <work> is gone and the
-# closing line is not printed. Nothing was written at <new directory> then,
-# unless it was the move that failed halfway, or the run was killed while mv
-# copied the seed onto another filesystem. A list whose leave-out entries
-# name no tracked file ends that way too: git rm is given no file and says so.
-# A list that cannot be read and a file that is to be written anew and is no
-# UTF-8 text end in python3's own error. A DHC_TODAY that is no plain day ends
-# in python3's own error before anything else is done, and a policy file that
-# declares no source repository in the same, before <work> is made.
+# Exit 2 with one of the two lines above is a refusal. Any other exit, an
+# exit 2 of a step too, is the exit of the command that failed: <work> is gone
+# and the closing line is not printed. Nothing was written at <new directory>
+# then, unless it was the move that failed halfway, or the run was killed
+# while mv copied the seed onto another filesystem.
+#
+# Three mistakes are no refusals of this command: each ends in the words of
+# the command that finds it, with that command's exit code and nothing
+# written. A DHC_TODAY that is no plain day ends in python3's error, whose
+# last line is the words of days.py, with exit 1, when the words are counted
+# and before anything else is read. A root that is no git repository ends in
+# git's own words, with exit 128, before <work> is made; one that is a
+# directory inside a repository and not its top ends in the refusal of
+# one-image-copy.sh, with exit 2. And where the directory that would hold
+# <new directory> is not there, the move fails in mv's own words, with
+# exit 1, after all the work.
+#
+# Other failures end the same way. A root without a catalogue-policy.yaml, and
+# one whose policy file declares no source repository, end in python3's own
+# error before <work> is made. A list whose leave-out entries name no tracked
+# file ends in git's: git rm is given no file and says so. A list that cannot
+# be read and a file that is to be written anew and is no UTF-8 text end in
+# python3's own error.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+
+# refuse: a refusal. What is wrong goes to standard error as one line, and the
+# run ends with 2.
+refuse() {
+  echo "::error::seed-catalogue: $1 (Req 7.40)" >&2
+  exit 2
+}
+
+# The words are counted before anything is read or looked at. A new directory
+# that is the empty word once a closing slash is off names no place.
+if [ "$#" -lt 3 ] || [ "$#" -gt 4 ] || [ -z "${1%/}" ]; then
+  refuse "usage: seed-catalogue.sh <new directory> <owner>/<repository> <registry namespace> [root]"
+fi
 
 # The reading is scripts/days.py, the one place the time rule is implemented.
 TODAY=$(python3 - "$HERE" <<'PY'
@@ -262,13 +298,6 @@ import days
 print(days.today(os.environ))
 PY
 )
-
-# refuse: a refusal. What is wrong goes to standard error as one line, and the
-# run ends with 2.
-refuse() {
-  echo "::error::seed-catalogue: $1 (Req 7.40)" >&2
-  exit 2
-}
 
 # The new directory as the caller wrote it, a closing slash taken off.
 NEW="${1%/}"
