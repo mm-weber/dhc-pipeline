@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lint-pins.sh [--go-versions] [root] — enforce the pinning convention (docs/CONVENTIONS.md):
+# lint-pins.sh [root] — enforce the pinning convention (docs/CONVENTIONS.md):
 # every `image:` / `base:` reference under image/ and chart/ carries an
 # @sha256 digest. Tag-only, :latest, and bare (implicit latest) references
 # fail with a GitHub error annotation naming the reference (Req 1.6, 7.4).
@@ -88,12 +88,12 @@
 # go-version equal to the GOTOOLCHAIN in force fail by the step's file:line.
 # Read from the parsed workflow YAML.
 #
-# With --go-versions the script lists what that rule holds equal and does
-# nothing else: no other rule runs, no violation is printed, exit 0 also where
-# the two values differ (Req 3.20). One tab-separated line per setup-go step
-# that gives a go-version: the go.mod, <workflow>:<line of go-version>, the
-# version the step has, the go line it wants. A step the rule finds no single
-# go line for is not listed; the check without the option names it.
+# That go-version line ends with a comment naming the go.mod it follows, as
+# "go-version: '1.26.0' # go line of test/go.mod". scripts/sync-go-version.sh
+# finds the line by it in the bot image, where no Python can work the go.mod
+# out (Req 3.20). Here it is worked out from the job: a line whose comment is
+# missing or names another go.mod fails by file:line with the line to write,
+# and so does such a comment on any other line.
 #
 # The Renovate bot image is pinned by digest (review F30 part 3, Req 7.5):
 # renovatebot/github-action runs 'docker run <renovate-image>:<renovate-version>'
@@ -177,8 +177,6 @@ set -euo pipefail
 # shellcheck source=scripts/definition-lib.sh
 . "$(cd "$(dirname "$0")" && pwd)/definition-lib.sh"
 
-GO_VERSIONS=""
-[ "${1:-}" = "--go-versions" ] && { GO_VERSIONS=1; shift; }
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 violations=0
 
@@ -193,21 +191,19 @@ DIGEST_RE='@sha256:[a-f0-9]{64}'
 # daily re-check judge one shape (review F6).
 GIT_REF_RE='git\+https://[^#"]+#v?[0-9][^ "'"'"']*'
 
-# The Go toolchain rule (review F30, Req 7.5), one rule with two outputs:
-# 'check' prints its violations, 'list' each go-version it holds equal to a go
-# line (Req 3.20). Defined ahead of the other rules, since listing runs alone.
+# The Go toolchain rule (review F30, Req 7.5), and the comment each go-version
+# line ends with (Req 3.20)
 go_toolchain_rule() {
-  python3 - "$ROOT" "$1" <<'PY'
+  python3 - "$ROOT" <<'PY'
 import os, re, sys, glob
 import yaml
-root, listing = sys.argv[1], sys.argv[2] == "list"
+root = sys.argv[1]
 version = re.compile(r'go1\.\d+\.\d+')
 gocmd = re.compile(r'(?:^|[\s;&|(])go\s+(?:-C\s+(\S+))?')
 # a GOTOOLCHAIN value written to GITHUB_ENV by a step's run
 envwrite = re.compile(r'GOTOOLCHAIN=([^\s"\']*)["\']?\s*>>\s*["\']?\$\{?GITHUB_ENV\}?')
-def report(violation):
-    if not listing:
-        print(violation)
+# the comment sync-go-version.sh finds a go-version line by (Req 3.20)
+follows = re.compile(r' # go line of \S*go\.mod$')
 def scalar(node, key):
     if isinstance(node, yaml.MappingNode):
         for k, v in node.value:
@@ -234,22 +230,25 @@ for dirpath, dirs, files in os.walk(root):
     goline[rel] = gl[0][1] if gl and len(gl[0]) == 2 else None
     if not tc:
         ln = next((n + 1 for n, l in enumerate(lines) if re.match(r'\s*go\s', l)), 1)
-        report(f"::error file={rel},line={ln}::{rel}:{ln}: no 'toolchain go1.x.y' line (Req 7.5): the go command fetches that toolchain through the module proxy, checked by the checksum database")
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: no 'toolchain go1.x.y' line (Req 7.5): the go command fetches that toolchain through the module proxy, checked by the checksum database")
     elif len(tc[0][1]) != 2 or not version.fullmatch(tc[0][1][1]):
         ln = tc[0][0]
-        report(f"::error file={rel},line={ln}::{rel}:{ln}: toolchain line is not 'toolchain go1.x.y' (Req 7.5)")
+        print(f"::error file={rel},line={ln}::{rel}:{ln}: toolchain line is not 'toolchain go1.x.y' (Req 7.5)")
     else:
         toolchain[rel] = tc[0][1][1]
 for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
     rel = os.path.relpath(path, root)
+    with open(path) as f:
+        raw = f.read()
     try:
-        with open(path) as f:
-            doc = yaml.compose(f)
+        doc = yaml.compose(raw)
     except yaml.YAMLError:
         continue  # yamllint and actionlint report an unreadable workflow
     jobs = scalar(doc, "jobs")
     if not isinstance(jobs, yaml.MappingNode):
         continue
+    raw = raw.splitlines()
+    gv_lines = set()  # the go-version lines of this file's setup-go steps
     wf_env, wf_dir = text(scalar(scalar(doc, "env"), "GOTOOLCHAIN")), wdir(doc)
     for _, job in jobs.value:
         steps = scalar(job, "steps")
@@ -266,18 +265,21 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
             uses = scalar(step, "uses")
             if not text(uses).startswith("actions/setup-go@"):
                 continue
+            gv_node = scalar(scalar(step, "with"), "go-version")
+            if gv_node is not None:
+                gv_lines.add(gv_node.start_mark.line + 1)
             where = f"{rel}:{uses.start_mark.line + 1}"
             err = f"::error file={rel},line={uses.start_mark.line + 1}::{where}: setup-go"
             vf = text(scalar(scalar(step, "with"), "go-version-file"))
             mods = [os.path.normpath(vf)] if vf else sorted(m for m in built if m in toolchain)
             if not mods or any(m not in toolchain for m in mods):
-                report(f"{err} with no go.mod to read the toolchain line from (go-version-file, or a go.mod the job builds) (Req 7.5)")
+                print(f"{err} with no go.mod to read the toolchain line from (go-version-file, or a go.mod the job builds) (Req 7.5)")
                 continue
             if any(toolchain[m] is None for m in mods):
                 continue  # the go.mod is reported above by its file:line
             want = {toolchain[m] for m in mods}
             if len(want) > 1:
-                report(f"{err} builds go.mod files with different toolchain lines ({', '.join(mods)}): one GOTOOLCHAIN cannot match them (Req 7.5)")
+                print(f"{err} builds go.mod files with different toolchain lines ({', '.join(mods)}): one GOTOOLCHAIN cannot match them (Req 7.5)")
                 continue
             want = want.pop()
             src = f"({', '.join(mods)} toolchain line)"
@@ -287,47 +289,47 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))):
             later = steps.value[i + 1:]
             nxt = text(scalar(later[0], "run")) if later else ""
             if want not in [w.group(1) for w in envwrite.finditer(nxt)]:
-                report(f"{err} not followed by a step writing GOTOOLCHAIN={want} to GITHUB_ENV (setup-go writes GOTOOLCHAIN=local there) {src} (Req 7.5)")
+                print(f"{err} not followed by a step writing GOTOOLCHAIN={want} to GITHUB_ENV (setup-go writes GOTOOLCHAIN=local there) {src} (Req 7.5)")
             # after setup-go, no step sets GOTOOLCHAIN to anything else
             for s in later:
                 e = scalar(scalar(s, "env"), "GOTOOLCHAIN")
                 if isinstance(e, yaml.ScalarNode) and text(e) != want:
-                    report(f"::error file={rel},line={e.start_mark.line + 1}::{rel}:{e.start_mark.line + 1}: step env GOTOOLCHAIN={text(e)} after setup-go, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+                    print(f"::error file={rel},line={e.start_mark.line + 1}::{rel}:{e.start_mark.line + 1}: step env GOTOOLCHAIN={text(e)} after setup-go, not GOTOOLCHAIN={want} {src} (Req 7.5)")
                 r = scalar(s, "run")
                 for w in envwrite.finditer(text(r)):
                     if w.group(1) != want:
-                        report(f"::error file={rel},line={r.start_mark.line + 1}::{rel}:{r.start_mark.line + 1}: GITHUB_ENV write of GOTOOLCHAIN={w.group(1)} after setup-go, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+                        print(f"::error file={rel},line={r.start_mark.line + 1}::{rel}:{r.start_mark.line + 1}: GITHUB_ENV write of GOTOOLCHAIN={w.group(1)} after setup-go, not GOTOOLCHAIN={want} {src} (Req 7.5)")
             # the env keys are optional; when present they agree
             got = text(scalar(scalar(step, "env"), "GOTOOLCHAIN")) or job_env or wf_env
             if not got:
                 pass
             elif got in ("local", "auto", "path") or "+" in got:
-                report(f"{err} with GOTOOLCHAIN={got}, refused: it lets a toolchain the proxy did not serve run; set GOTOOLCHAIN={want} {src} (Req 7.5)")
+                print(f"{err} with GOTOOLCHAIN={got}, refused: it lets a toolchain the proxy did not serve run; set GOTOOLCHAIN={want} {src} (Req 7.5)")
             elif got != want:
-                report(f"{err} with GOTOOLCHAIN={got}, not GOTOOLCHAIN={want} {src} (Req 7.5)")
+                print(f"{err} with GOTOOLCHAIN={got}, not GOTOOLCHAIN={want} {src} (Req 7.5)")
             # setup-go only bootstraps: the go line, never the toolchain itself
             gos = {goline[m] for m in mods}
             give = gos.pop() if len(gos) == 1 and None not in gos else None
             give_s = f"go-version {give}" if give else "go-version equal to the go line"
             if vf:
-                report(f"{err} installs the toolchain itself (go-version-file {mods[0]} has toolchain {want}): give {give_s} so GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
+                print(f"{err} installs the toolchain itself (go-version-file {mods[0]} has toolchain {want}): give {give_s} so GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
                 continue
-            gv_node = scalar(scalar(step, "with"), "go-version")
             gv = text(gv_node)
-            if listing and gv and give:
-                print(f"{', '.join(mods)}\t{rel}:{gv_node.start_mark.line + 1}\t{gv}\t{give}")
+            if gv and give:
+                ln, owner = gv_node.start_mark.line + 1, f"# go line of {', '.join(mods)}"
+                if not re.fullmatch(r"\s*go-version:\s*(['\"]?)" + re.escape(gv) + r"\1 " + re.escape(owner), raw[ln - 1]):
+                    print(f"::error file={rel},line={ln}::{rel}:{ln}: has to read \"go-version: '{give}' {owner}\": scripts/sync-go-version.sh finds the line by that comment (Req 3.20)")
             if not give:
-                report(f"{err} builds go.mod files without one go line ({', '.join(mods)}): one go-version cannot match them (Req 7.5)")
+                print(f"{err} builds go.mod files without one go line ({', '.join(mods)}): one go-version cannot match them (Req 7.5)")
             elif gv != give:
-                report(f"{err} with go-version {gv or '(none)'}, not go-version {give} ({', '.join(mods)} go line): setup-go only bootstraps, GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
+                print(f"{err} with go-version {gv or '(none)'}, not go-version {give} ({', '.join(mods)} go line): setup-go only bootstraps, GOTOOLCHAIN fetches {want} through the proxy (Req 7.5)")
             if gv and "go" + gv == (got or want):
-                report(f"{err} with go-version {gv} equal to GOTOOLCHAIN={got or want}: the bootstrap would be the toolchain itself, so the proxy never serves it (Req 7.5)")
+                print(f"{err} with go-version {gv} equal to GOTOOLCHAIN={got or want}: the bootstrap would be the toolchain itself, so the proxy never serves it (Req 7.5)")
+    for ln, l in enumerate(raw, 1):
+        if follows.search(l) and ln not in gv_lines:
+            print(f"::error file={rel},line={ln}::{rel}:{ln}: no setup-go go-version, yet it ends with the comment scripts/sync-go-version.sh finds one by: reword it (Req 3.20)")
 PY
 }
-if [ -n "$GO_VERSIONS" ]; then
-  go_toolchain_rule list
-  exit 0
-fi
 
 scan_dirs=()
 [ -d "$ROOT/image" ] && scan_dirs+=("$ROOT/image")
@@ -1429,7 +1431,7 @@ PY
 fi
 
 # --- the Go toolchain comes through the module proxy (review F30, Req 7.5) --
-gt_out=$(go_toolchain_rule check)
+gt_out=$(go_toolchain_rule)
 if [ -n "$gt_out" ]; then
   printf '%s\n' "$gt_out"
   violations=$((violations + $(printf '%s\n' "$gt_out" | wc -l)))

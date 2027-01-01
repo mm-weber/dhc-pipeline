@@ -179,7 +179,7 @@ with both, with a `Check:` naming no file in the repository, or with a
   rather than a shipped image, is pinned by digest in `e2e.yml`. Three kinds
   of executable that ran without a checksum here (one admitted, two picked
   by action defaults) are pinned since review F29 and F30, and `scripts/lint-pins.sh` fails a workflow without each pin:
-  the Renovate validator's npm tree (renovate, json5 and about 830
+  the Renovate validator's npm tree (renovate, json5 and about 600
   dependencies) installs with `npm ci` from `test/renovate/package.json`
   and its `package-lock.json`, every package at its locked version and
   sha512 (an `npm install` or `npx` in a workflow fails), then
@@ -190,7 +190,7 @@ with both, with a `Check:` naming no file in the repository, or with a
   are pinned by digest, BuildKit (`driver-opts: image=moby/buildkit:v0.35.1@sha256:…`
   of `setup-buildx-action`, default `buildx-stable-1`), binfmt
   (`image: tonistiigi/binfmt:qemu-v10.2.3@sha256:…` of `setup-qemu-action`,
-  default `latest`) and the Renovate bot (`renovate-version: 42.68.5@sha256:…`
+  default `latest`) and the Renovate bot (`renovate-version: 45.57.0@sha256:…`
   of `renovatebot/github-action`, default the major `41`, at the version the
   validator lockfile holds); and the Go that runs is the `toolchain` line of
   each go.mod (`toolchain go1.26.11` in `test/go.mod`), set as the job's
@@ -609,7 +609,8 @@ publish stays complete and verifiable. Reactivation is adding the line back
   costs when nothing checks. Check: `scripts/lint-pins.sh`.
 - A module's `go` line and the workflow `go-version` values held equal to it
   move in one pull request: after a `gomod` update Renovate runs
-  `scripts/sync-go-version.sh`, which takes the lines from the pin check
+  `scripts/sync-go-version.sh`, which finds the lines by the comment each ends
+  with (`# go line of test/go.mod`); the pin check holds that comment right
   (Req 3.20). Check: `scripts/lint-pins.sh`;
   Check: `scripts/sync-go-version_test.sh`.
 - What automerges, exactly (Req 3.5, 3.12): patch updates of a
@@ -1032,12 +1033,14 @@ a repository dependency (task 11.7, Req 3.14, 2026-09-20).
   what landed (rule of 2026-10-16). `scripts/check-pr-body.sh` reads the
   first non-empty line once comments and code are removed (the rule above):
   with blanks and a CR trimmed on both sides it must be exactly `## TL;DR`.
-  One line may stand above it (the owner's decision of 2026-12-08), the
-  note `> **Note:** This PR body was truncated due to platform limits.`
-  that Renovate 42 puts above a body it cut for GitHub's size limit: as the
-  first non-empty line, trimmed the same way, it is passed over once, and
-  the next non-empty line must be the heading. It is compared as that exact
-  text; no other line is passed over.
+  One note may stand above it (the owner's decision of 2026-12-08), the one
+  Renovate puts above a body it cut for GitHub's size limit. It has two
+  forms: `> **Note:** This PR body was truncated due to platform limits.`
+  (Renovate 42), or `> [!NOTE]` and directly under it
+  `> This PR body was truncated due to platform limits.` (Renovate 45). As
+  the first non-empty line or lines, trimmed the same way, it is passed over
+  once, and the next non-empty line must be the heading. It is compared as
+  that exact text; no other line is passed over.
   Example: a body whose first line is `## TL;DR` passes, and so does one
   opening with an HTML comment and then `## TL;DR`, and one opening with
   that note, a blank line and `## TL;DR` (#411 on 2026-12-08); one opening

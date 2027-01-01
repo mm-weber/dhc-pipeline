@@ -84,9 +84,9 @@ jobs:
           # runs ghcr.io/renovatebot/renovate:<renovate-version>, by default
           # the moving tag '41'. The version is the one the validator's
           # lockfile holds (test/renovate/package-lock.json); the digest is
-          # the OCI index of ghcr.io/renovatebot/renovate:42.68.5, measured
-          # 2026-12-08 (scripts/lint-pins.sh checks both).
-          renovate-version: 42.68.5@sha256:50ef7d2cdccb88d1f73c4c416620fc02b0c9584671f8a10298e5cce8893eaf40
+          # the OCI index of ghcr.io/renovatebot/renovate:45.57.0, measured
+          # 2026-12-31 (scripts/lint-pins.sh checks both).
+          renovate-version: 45.57.0@sha256:bd340e80c21aa82141ee3d6c5514ab161cb373caa92e38dde32cf4268a26a392
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
