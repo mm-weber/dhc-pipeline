@@ -609,7 +609,8 @@ publish stays complete and verifiable. Reactivation is adding the line back
   costs when nothing checks. Check: `scripts/lint-pins.sh`.
 - A module's `go` line and the workflow `go-version` values held equal to it
   move in one pull request: after a `gomod` update Renovate runs
-  `scripts/sync-go-version.sh`, which takes the lines from the pin check
+  `scripts/sync-go-version.sh`, which finds the lines by the comment each ends
+  with (`# go line of test/go.mod`); the pin check holds that comment right
   (Req 3.20). Check: `scripts/lint-pins.sh`;
   Check: `scripts/sync-go-version_test.sh`.
 - What automerges, exactly (Req 3.5, 3.12): patch updates of a

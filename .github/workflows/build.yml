@@ -1642,7 +1642,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.25.7'
+          go-version: '1.25.7' # go line of triage/rescan/go.mod
           cache: false # stdlib-only tool, no go.sum to key a cache on
 
       # actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always writes
@@ -1702,7 +1702,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.25.7'
+          go-version: '1.25.7' # go line of triage/rescan/go.mod
           cache: false # stdlib-only tool, no go.sum to key a cache on
 
       # actions/setup-go v7.0.0 (b7ad1dad, src/main.ts:181-195) always writes

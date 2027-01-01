@@ -1414,18 +1414,18 @@ if (shipped("image/grafana", "grafana: docker manager still captures its dhi.io 
     (await applyPackageRules({ packageRules: config.packageRules, packageName: update.depName, ...update })).postUpgradeTasks;
 
   const gomod = await tasksFor({ depName: "github.com/onsi/gomega", manager: "gomod", datasource: "go", depType: "require", packageFile: "test/go.mod", updateType: "minor" });
-  // The bot image has no Python since Renovate 45, so the task names it.
-  const wanted = { commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"], fileFilters: [".github/workflows/*.yml"], executionMode: "update", installTools: { python: {} } };
+  const wanted = { commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"], fileFilters: [".github/workflows/*.yml"], executionMode: "update" };
   check(
     "go version sync: a gomod update of test/go.mod (github.com/onsi/gomega, minor) runs sync-go-version.sh on its directory (Req 3.20)",
     Object.entries(wanted).every(([k, v]) => JSON.stringify(gomod?.[k]) === JSON.stringify(v)),
     `expected ${JSON.stringify(wanted)}, got ${JSON.stringify(gomod)}`,
   );
-  const { constraints } = await applyPackageRules({ packageRules: config.packageRules, depName: "github.com/onsi/gomega", packageName: "github.com/onsi/gomega", manager: "gomod", datasource: "go", packageFile: "test/go.mod", updateType: "minor" });
+  // A tool a task has the bot install at run time comes with no checksum
+  // recorded here and no update proposed for its version (Req 7.5, 7.6).
   check(
-    "go version sync: the Python that task installs is one exact version (Req 7.5)",
-    /^\d+\.\d+\.\d+$/.test(constraints?.python ?? ""),
-    JSON.stringify(constraints),
+    "post-upgrade tasks: none has the bot install a tool (Req 7.5)",
+    !JSON.stringify(config).includes('"installTools"'),
+    "renovate.json5 holds an installTools",
   );
   const source = await tasksFor({ depName: "mm-weber/hardened-app", manager: "custom.regex", datasource: "github-tags", packageFile: "image/hardened-app/image.yaml", updateType: "patch" });
   check(

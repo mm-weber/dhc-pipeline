@@ -183,8 +183,8 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      verdicts rest on the `main` they land on. The owner's own pull requests keep the
      bypass: nobody else is there to approve them (register row M16).
      *Pins that move together:* a task after each Go module update writes the module's
-     `go` line into every workflow `go-version` the pin check holds equal to it, read from
-     the pin check itself. Two groups: the minor and patch updates of the libraries
+     `go` line into every workflow `go-version` the pin check holds equal to it, found by
+     the comment that ends the line, which the pin check holds right. Two groups: the minor and patch updates of the libraries
      `test/go.mod` requires, and the version updates of catalogue image pins under `chart/`.
      *Checksums:* `scripts/check-pin.sh` downloads what a pin covers and prints its sha256,
      what the publisher states and whether a signature holds; a person records the line.

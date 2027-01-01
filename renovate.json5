@@ -542,12 +542,7 @@
         commands: ["scripts/sync-go-version.sh {{{packageFileDir}}}"],
         fileFilters: [".github/workflows/*.yml"],
         executionMode: "update",
-        // The pin check the script asks is Python, which the bot image has
-        // not held since Renovate 45 (task 36.3). The bot installs this
-        // version from containerbase's releases; the script adds PyYAML.
-        installTools: { python: {} },
       },
-      constraints: { python: "3.15.3" },
     },
     {
       // Req 3.11: a chart release reaching a chart is reviewed, never

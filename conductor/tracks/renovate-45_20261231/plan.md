@@ -31,8 +31,8 @@ Dependency: phase 0 merged.
 - [x] **2.3 RED:** `scripts/lint-pins_test.sh` expects the new version and digest and fails
 - [x] **2.4 GREEN:** `test/renovate/package.json` with its lockfile, and `renovate-version` in `renovate.yml` with the image digest read from the registry
 - [x] **2.5** `managers.test.mjs` and the config validator under 45: each failing case repaired where the package changed, none removed. 723 cases pass on Node 24.24.0, one of them new
-- [x] **2.6** The one mention of `docker` in `scripts/refresh-grafana.sh` read: a comment. The three post-upgrade scripts run in the new bot image: `refresh-definition.sh` for its six definitions and `refresh-grafana.sh` pass; `sync-go-version.sh` failed, repaired (deviations log)
-- [x] **2.7** The dry runs of 42.68.5 and 45 compared (open question 2), each difference explained in the pull request; one more on this branch's own config, in which 45 installs Python 3.15.3 and `sync-go-version.sh` ends without an error
+- [x] **2.6** The one mention of `docker` in `scripts/refresh-grafana.sh` read: a comment. The three post-upgrade scripts run in the new bot image: `refresh-definition.sh` for its six definitions and `refresh-grafana.sh` pass; `sync-go-version.sh` failed for want of Python and is now shell only (deviations log)
+- [x] **2.7** The dry runs of 42.68.5 and 45 compared (open question 2), each difference explained in the pull request; one more on this branch's own config
 - [ ] **2.8** The pull request; the owner merges (checkpoint); #503 closed
 - [ ] **2.9** The first scheduled run after the merge read: green, and the dashboard as before
 
@@ -49,5 +49,5 @@ Dependency: phase 2 merged.
 
 | Date | Task | Deviation | Reason | Resolution |
 | --- | --- | --- | --- | --- |
-| 2026-12-31 | 2.6 | `sync-go-version.sh` cannot run in the image of 45 | The image of 42.68.5 held Python 3.12 and PyYAML; the image of 45.57.0 holds neither, and the pin check the script asks needs both | `renovate.json5` has the bot install Python 3.15.3 for that task; the script takes PyYAML from the hash-pinned `.github/requirements-ci.txt`. Two cases in its suite, two in `managers.test.mjs` |
+| 2026-12-31 | 2.6 | `sync-go-version.sh` cannot run in the image of 45 | The image of 42.68.5 held Python 3.12 and PyYAML; the image of 45.57.0 holds neither, and the pin check the script asks needs both | First repair, refused by the owner on 2027-01-01: the bot installs Python for that task (30 to 100 seconds, no checksum, a version nothing bumps). Now each `go-version` line names its go.mod in a comment, the script rewrites it in plain shell, and the pin check, which works the go.mod out from the job, refuses a missing or wrong comment. `lint-pins.sh --go-versions` is gone with its one caller |
 | 2026-12-31 | 2.5 | `scripts/check-pr-body.sh` changed too | 45 writes its note above a shortened pull request text in two lines; the check knew one | Both forms are passed over: #528 and #637 are open and carry the old one |
