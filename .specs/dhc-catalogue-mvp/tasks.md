@@ -832,9 +832,9 @@
     - _Requirements: Req 3.14, Req 3.15, Req 7.11_
 
 - [ ] 37. The tools that decide a verdict, pinned (the owner's request and yes of 2027-01-01). Python, jq, yq and, in the release job, PyYAML come with GitHub's machine at whatever version it has that week, and they decide what is signed and tagged. Read on main 2d06e03c; no wrong result is known. Conductor track tool-pins_20270101, four pull requests after the spec. A runner or an image of our own stays a track of its own (the owner, 2026-12-31)
-  - [ ] 37.1 The track: its spec and its plan; Req 7.43 to 7.46 added and 7.5 amended with their note; design.md's paragraph and its error-handling rows; this group; four ledger rows; three open questions, each drafted to its recommendation (who holds Python's checksum; where the machine image is recorded; which jobs get the pinned tools)
+  - [x] 37.1 The track: its spec and its plan; Req 7.43 to 7.46 added and 7.5 amended with their note; design.md's paragraph and its error-handling rows; this group; four ledger rows; three open questions, each drafted to its recommendation (who holds Python's checksum; where the machine image is recorded; which jobs get the pinned tools)
     - _Requirements: Req 7.5, Req 7.43, Req 7.44, Req 7.45, Req 7.46_
-  - [ ] 37.2 The pinned Python packages in every job that runs this repository's scripts, test-first: `scripts/setup-tools.sh`, ready-made packages only; the check that each such job calls it right after its checkout; the signed document, the switches and the tags compared before and after
+  - [x] 37.2 The pinned Python packages in every job that runs this repository's scripts, test-first: `scripts/setup-tools.sh`, ready-made packages only; the check that each such job calls it right after its checkout; the signed document, the switches and the tags compared before and after
     - _Requirements: Req 7.5, Req 7.43, Req 7.44, Req 7.11_
   - [ ] 37.3 jq and yq in `scripts/install-tool.sh` and `scripts/check-pin.sh`, test-first; `registry:2` and kind's node image by digest, each with a Renovate rule; the comparison of 37.2 again. After 37.2
     - _Requirements: Req 7.5, Req 7.6, Req 7.32, Req 7.43, Req 7.11_
