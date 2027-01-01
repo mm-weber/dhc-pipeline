@@ -13,15 +13,33 @@
 #
 # Only ready-made packages (wheels) are accepted, each checked against the
 # sha256 in the file. The last line of the output names the PyYAML version and
-# the file it is imported from.
+# the file it is imported from. If that file lies outside the environment, for
+# example because the job sets PYTHONPATH, the script fails and leaves
+# $GITHUB_PATH as it was.
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 TOOLS="$RUNNER_TEMP/tools-python"
 
 python3 -m venv --clear "$TOOLS"
-"$TOOLS/bin/python3" -m pip install --require-hashes --only-binary :all: \
+# -I: pip ignores PYTHONPATH, or it would skip a package it finds there.
+"$TOOLS/bin/python3" -I -m pip install --require-hashes --only-binary :all: \
   -r "$ROOT/.github/requirements-ci.txt"
-echo "$TOOLS/bin" >> "$GITHUB_PATH"
 
-"$TOOLS/bin/python3" -c 'import yaml; print(f"PyYAML {yaml.__version__} from {yaml.__file__}")'
+# The location decides, not the version: only what lies inside the fresh
+# environment was held to its checksum.
+"$TOOLS/bin/python3" - "$TOOLS" <<'EOF'
+import importlib.metadata, pathlib, sys, sysconfig
+import yaml
+
+found = f"PyYAML {getattr(yaml, '__version__', '(no version)')} from {yaml.__file__}"
+tools = pathlib.Path(sys.argv[1]).resolve()
+if tools not in pathlib.Path(yaml.__file__).resolve().parents:
+    site = sysconfig.get_path("purelib")
+    pinned = next(importlib.metadata.distributions(name="PyYAML", path=[site])).version
+    sys.exit(f"::error::setup-tools: python imports {found}, "
+             f"not the pinned {pinned} from {tools} (Req 7.43)")
+print(found)
+EOF
+
+echo "$TOOLS/bin" >> "$GITHUB_PATH"

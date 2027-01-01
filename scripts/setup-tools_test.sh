@@ -14,6 +14,10 @@
 #   The environment's bin directory is appended to the file $GITHUB_PATH, so
 #   the python3 of every later step comes from there. The last line of the
 #   output names the PyYAML version and the file python imports it from.
+#   If python imports a PyYAML other than the pinned one, for example because
+#   the job sets PYTHONPATH, the script stops with one line that starts with
+#   "::error::setup-tools: " and names the version found, its file and the
+#   pinned version, and it leaves $GITHUB_PATH as it was.
 #
 #   Exit 0 on success, exit 1 on any failure (an absent script exits 127).
 #
@@ -61,17 +65,25 @@ print(path)
 EOF
 }
 
-# --- 1: the success path ----------------------------------------------------
+# --- the sandbox every case shares ------------------------------------------
 
-mkdir -p "$SB/root/.github" "$SB/wheels" "$SB/runner-temp"
+mkdir -p "$SB/root/.github" "$SB/wheels"
 WHEEL=$(make_wheel "$SB/wheels" "$VERSION")
 printf 'pyyaml==%s \\\n    --hash=sha256:%s\n' \
   "$VERSION" "$(sha256sum "$WHEEL" | cut -d' ' -f1)" > "$SB/root/.github/requirements-ci.txt"
-: > "$SB/github-path"
 TOOLS="$SB/runner-temp/tools-python"
 
-OUT=$(env "RUNNER_TEMP=$SB/runner-temp" "GITHUB_PATH=$SB/github-path" \
-  PIP_NO_INDEX=1 "PIP_FIND_LINKS=$SB/wheels" "$SETUP" "$SB/root" 2>&1); RC=$?
+run_setup() { # [VAR=value...]: runs the script as a fresh job, sets OUT and RC
+  rm -rf "$SB/runner-temp"
+  mkdir "$SB/runner-temp"
+  : > "$SB/github-path"
+  OUT=$(env "RUNNER_TEMP=$SB/runner-temp" "GITHUB_PATH=$SB/github-path" \
+    PIP_NO_INDEX=1 "PIP_FIND_LINKS=$SB/wheels" "$@" "$SETUP" "$SB/root" 2>&1); RC=$?
+}
+
+# --- 1: the success path ----------------------------------------------------
+
+run_setup
 
 if [ "$RC" -eq 0 ]; then pass "the pinned packages install cleanly"
 else fail "the pinned packages install cleanly" "exit $RC, expected 0" "$OUT"; fi
@@ -95,6 +107,31 @@ else
   fail "the last line names the PyYAML version and the file it is imported from" \
     "expected $VERSION and the imported file in: $last"
 fi
+
+# --- 2: another PyYAML wins over the pinned one -----------------------------
+
+OTHER_VERSION=1.1.1
+OTHER_FILE="$SB/other/yaml/__init__.py"
+mkdir -p "$SB/other/yaml"
+printf '__version__ = "%s"\n' "$OTHER_VERSION" > "$OTHER_FILE"
+
+run_setup "PYTHONPATH=$SB/other"
+
+if [ "$RC" -eq 1 ]; then pass "a PyYAML other than the pinned one is a failure"
+else fail "a PyYAML other than the pinned one is a failure" "exit $RC, expected 1" "$OUT"; fi
+
+errors=$(grep '^::error::setup-tools: ' <<<"$OUT")
+if [ "$(grep -c . <<<"$errors")" -eq 1 ] && grep -qF "$OTHER_VERSION" <<<"$errors" \
+  && grep -qF "$OTHER_FILE" <<<"$errors" && grep -qF "$VERSION" <<<"$errors"; then
+  pass "one error line names the version found, its file and the pinned version"
+else
+  fail "one error line names the version found, its file and the pinned version" \
+    "expected one ::error::setup-tools: line with $OTHER_VERSION, $OTHER_FILE and $VERSION" "$errors"
+fi
+
+got=$(cat "$SB/github-path")
+if [ -z "$got" ]; then pass "GITHUB_PATH stays empty when the PyYAML is not the pinned one"
+else fail "GITHUB_PATH stays empty when the PyYAML is not the pinned one" "it holds '$got'"; fi
 
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all setup-tools tests passed"; else echo "$FAILURES failing assertion(s)"; fi
