@@ -643,6 +643,12 @@ origin_message() {
 # refs/tags/1.0.0, the tag.
 listed_sha() { awk -v ref="$1" '$2 == ref { print $1; exit }'; }
 
+# defused: stdin -> the same text; the runner reads "##[" as a command anywhere
+# in a line, so a file name of a pull request could give it one.
+defused() {
+  LC_ALL=C sed 's/##\[/## [/g'
+}
+
 # github_read <path> -> read_origin's answer for that path of GitHub's API, with
 # the token and the base that github_verification's comment below names.
 github_read() {

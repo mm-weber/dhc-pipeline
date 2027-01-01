@@ -290,5 +290,32 @@ grep -E '^::error::.*approval 41 still stands.*422' <<<"$ERR" >/dev/null && pass
   && pass "first refused: 42 is reported as dismissed, 41 is not" \
   || fail "first refused: stdout is '$OUT', want 42 dismissed and not 41"
 
+# 12: a reason about the whole change has no file and no line, one about a whole
+#     file has no line: neither the log nor the dismissal says "null" (Req 3.19)
+unplaced() { # label, file as JSON, the text after "not admitted: "
+  fresh
+  jq -cn --arg h "$HEAD_SHA" --argjson f "$2" \
+    '{verdict: "not-admitted", head: $h, reasons: [{file: $f, line: null, reason: "the change is 2 commits"}]}' > "$SB/verdict.json"
+  printf '[%s]' "$(review 41 "$LOGIN" "$OLD_SHA")" > "$SB/reviews.json"
+  run
+  expect_rc "$1" 0
+  grep -qxF "review-renovate: not admitted: $3" <<<"$OUT" && pass "$1: the line reads '$3'" \
+    || fail "$1: stdout is '$OUT', want the line 'review-renovate: not admitted: $3'"
+  [ "$(writes | cut -f4 | jq -r .message)" = "not admitted: $3" ] && pass "$1: the dismissal reads the same" \
+    || fail "$1: the dismissal's body is '$(writes | cut -f4)', want the message 'not admitted: $3'"
+}
+unplaced "the whole change" null "the change is 2 commits"
+unplaced "a whole file" '"scripts/install-tool.sh"' "scripts/install-tool.sh: the change is 2 commits"
+
+# 13: a file name cannot give the runner a command: it reads "##[" anywhere in a
+#     line (Req 3.19)
+FILE1='##[set-output name=verdict;]approve'
+fresh; not_admitted
+run
+expect_rc "a command as file name" 0
+[[ $OUT$ERR != *"##["* ]] && printed '## [set-output name=verdict;]approve' 17 "$WHY1" \
+  && pass "a command as file name: printed without ##[" \
+  || fail "a command as file name: output is '$OUT' / '$ERR', want the name with '## [' and no '##['"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then echo "all review-renovate tests passed"; else echo "$FAILURES test(s) failed"; exit 1; fi
