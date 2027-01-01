@@ -74,6 +74,18 @@
 # A root that holds no records-and-fixtures.yaml is refused this way, one that
 # is not there too.
 #
+# A record that is to start empty needs an empty form, and the command has
+# one for five paths, named below. It guesses none. So after the lint and
+# before the copy it holds every entry of root's list with seed: start-empty
+# against the five, by the path as the list writes it. For the first in the
+# list's order that is none of them the run is refused (Req 7.40): exit 2,
+# nothing on standard output, and the last line on standard error is this
+# one, folded here:
+#   ::error::seed-catalogue: '<path>' is to start empty in a seed, and this
+#   command knows no empty form of it: nothing was written (Req 7.40)
+# The five paths are written in one place, the python3 block that holds the
+# forms. It is asked twice: for this check, and after the copy for the work.
+#
 # The seed is built in a directory of the script's own, <work>, which a plain
 # mktemp -d makes, under TMPDIR where that is set. Every step below works on
 # <work>/seed, and the last step moves that directory to <new directory>. So
@@ -100,12 +112,11 @@
 # the deleted files are kept for the links, in a file in <work>, beside the
 # seed.
 #
-# A record with seed: start-empty is written anew where the command has a form
+# A record with seed: start-empty is written anew, by the form the command has
 # for it: an entry whose path is the very text triage/LOG.md,
 # docs/live-evidence.md, triage/revocations.yaml, conductor/tracks.md or
 # conductor/index.md. The file is read and written as UTF-8 text, its line
-# ends as they are. Every other file stays as the copy holds it, any other
-# record with seed: start-empty among them.
+# ends as they are. Every other file stays as the copy holds it.
 #
 # triage/LOG.md, the log. Its opening text stays byte for byte: every line
 # before the first dated entry, a line that starts with '## ' and a day,
@@ -269,8 +280,7 @@
 # active definition is the one the seed's policy file names under active_set,
 # and n counts the other directories under the seed's image/ that hold an
 # image.yaml. R counts the list's entries of kind record, and K, E and L those
-# of them with seed: keep, start-empty and leave-out, whether or not the
-# command has a form for a record that starts empty. F is the number of names
+# of them with seed: keep, start-empty and leave-out. F is the number of names
 # given to git rm, and X the number of links written anew, to files and to
 # directories. Each number is taken where the command read or did the thing,
 # none is counted a second time for the line.
@@ -281,7 +291,7 @@
 # of its own to standard error, and what a step writes there is passed on as
 # it is written.
 #
-# Exit 2 with one of the four lines above is a refusal. Any other exit, an
+# Exit 2 with one of the five lines above is a refusal. Any other exit, an
 # exit 2 of a step too, is the exit of the command that failed: <work> is gone
 # and the closing line is not printed. Nothing was written at <new directory>
 # then, unless it was the move that failed halfway, or the run was killed
@@ -360,45 +370,23 @@ if ! said=$("$HERE/lint-seed-treatments.sh" "$ROOT" 2>&1); then
   refuse "scripts/lint-seed-treatments.sh does not pass on '$ROOT', so what a seed does with each record is not declared: nothing was written"
 fi
 
-SOURCE=$(python3 - "$ROOT/catalogue-policy.yaml" <<'PY'
-import sys, yaml
-with open(sys.argv[1], "rb") as f:
-    declared = yaml.safe_load(f)["verification"]["provenance"]["expectations"]["source_repository"]
-print(declared.removeprefix("https://github.com/"))
-PY
-)
-COMMIT=$(git -C "$ROOT" rev-parse HEAD)
-
-# The script's own directory, which goes on every exit with all it holds. The
-# seed is built in it, and the last step moves it to the new directory.
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
-SEED="$WORK/seed"
-# The names of the files the seed leaves out, each with a NUL behind it. The
-# step that writes the links reads them again.
-LEFT_OUT="$WORK/left-out"
-
-# quiet: a command whose lines on standard output are not shown on a run that
-# succeeds. They are held back, and printed where the command fails, so
-# nothing the command said is lost. The exit status is the command's own.
-quiet() {
-  local said status=0
-  said=$("$@") || status=$?
-  [ "$status" -eq 0 ] || [ -z "$said" ] || printf '%s\n' "$said"
-  return "$status"
-}
-
-quiet "$HERE/one-image-copy.sh" off "$SEED" "$ROOT"
-
-# The records that start empty and the policy file are written in place, and
-# the names of the files to delete are printed. What the closing line says of
-# the records is written to a file in the script's own directory.
-python3 - "$SEED" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" "$WORK/records" > "$LEFT_OUT" <<'PY'
+# records: the python3 block that holds the forms, asked twice, so that the
+# paths with a form are written in one place.
+#   records check <root> prints the path of the first record in root's list
+#   that is to start empty and has no form here, or nothing.
+#   records write <seed> <day> <source repository> <source commit>
+#   <owner>/<repository> <registry namespace> <file> writes the records that
+#   start empty and the policy file in place in the seed, prints the names of
+#   the files to delete, and writes what the closing line says of the records
+#   to <file>.
+records() {
+  python3 - "$@" <<'PY'
 import os, re, subprocess, sys
 import yaml
 
-seed, day, source, commit, repository, namespace, told = sys.argv[1:]
-with open(os.path.join(seed, "records-and-fixtures.yaml"), "rb") as f:
+# check and the root, or write, the seed and the six words the work needs
+mode, top, *words = sys.argv[1:]
+with open(os.path.join(top, "records-and-fixtures.yaml"), "rb") as f:
     entries = yaml.safe_load(f)["leave"]
 
 # The forms of the records that start empty: each takes the file's text as
@@ -593,8 +581,20 @@ FORMS = {
     "conductor/tracks.md": tracks,
     "conductor/index.md": index,
 }
+if mode == "check":
+    # The first record that is to start empty under a path with no form, by
+    # the path as the list writes it.
+    for entry in entries:
+        if entry.get("seed") == "start-empty" and entry["path"] not in FORMS:
+            print(entry["path"])
+            break
+    sys.exit()
+
+seed = top
+day, source, commit, repository, namespace, told = words
+# The check came before the copy, so every such record has its form.
 for entry in entries:
-    if entry.get("seed") == "start-empty" and entry["path"] in FORMS:
+    if entry.get("seed") == "start-empty":
         rewrite(entry["path"], FORMS[entry["path"]])
 # The removed list lies inside the policy file and is no entry of the list, so
 # this is the command's own rule. Its example is written after the rename.
@@ -627,6 +627,43 @@ with open(told, "w", encoding="utf-8") as f:
             f" {records.count('start-empty')} started empty, {records.count('leave-out')} left out"
             f" ({deleted} file(s))")
 PY
+}
+
+# A record that is to start empty needs its form, and no form is guessed.
+formless=$(records check "$ROOT")
+[ -z "$formless" ] || refuse "'$formless' is to start empty in a seed, and this command knows no empty form of it: nothing was written"
+
+SOURCE=$(python3 - "$ROOT/catalogue-policy.yaml" <<'PY'
+import sys, yaml
+with open(sys.argv[1], "rb") as f:
+    declared = yaml.safe_load(f)["verification"]["provenance"]["expectations"]["source_repository"]
+print(declared.removeprefix("https://github.com/"))
+PY
+)
+COMMIT=$(git -C "$ROOT" rev-parse HEAD)
+
+# The script's own directory, which goes on every exit with all it holds. The
+# seed is built in it, and the last step moves it to the new directory.
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+SEED="$WORK/seed"
+# The names of the files the seed leaves out, each with a NUL behind it. The
+# step that writes the links reads them again.
+LEFT_OUT="$WORK/left-out"
+
+# quiet: a command whose lines on standard output are not shown on a run that
+# succeeds. They are held back, and printed where the command fails, so
+# nothing the command said is lost. The exit status is the command's own.
+quiet() {
+  local said status=0
+  said=$("$@") || status=$?
+  [ "$status" -eq 0 ] || [ -z "$said" ] || printf '%s\n' "$said"
+  return "$status"
+}
+
+quiet "$HERE/one-image-copy.sh" off "$SEED" "$ROOT"
+
+records write "$SEED" "$TODAY" "$SOURCE" "$COMMIT" "$2" "$3" "$WORK/records" > "$LEFT_OUT"
 # git rm takes each name as it is written, no sign in it read as a pattern
 git -C "$SEED" --literal-pathspecs rm -q --pathspec-from-file="$LEFT_OUT" --pathspec-file-nul
 # The seed's own script renders the verification policy and the consumer

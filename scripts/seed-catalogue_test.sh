@@ -81,7 +81,10 @@
 # the refusal of a record without a declared treatment: the command calls
 # lint-seed-treatments.sh beside it on the root before anything is done, and
 # where that does not pass, it hands the lint's lines on to standard error and
-# refuses.
+# refuses. Case 20 holds the refusal of a record that is to start empty under
+# a path the command has no empty form for, be it a file, a directory, a
+# pattern or one of the five paths in another spelling: the line names the
+# first such path in the list's order.
 #
 # Every case builds its sandbox from nothing: a git repository with one commit,
 # in the shape of this repository, cut down. It has three made-up definitions,
@@ -149,6 +152,7 @@ DATED='^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' # how a dated entry of a 
 REVOKED=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4 # the digest the sandbox's revocation record holds, 64 hex digits, made up
 HOOK_LINE="a hook of the git configuration wrote this line" # what the sandbox's hook adds to a commit's message
 FAILED_LINE="render-verification: this stand-in fails where the mode reads required" # what the stand-in that fails writes to standard error
+FORMS="triage/LOG.md docs/live-evidence.md triage/revocations.yaml conductor/tracks.md conductor/index.md" # the five paths the command has an empty form for, as the list writes them
 COMMANDS="seed-catalogue.sh lint-seed-treatments.sh one-image-copy.sh rename-catalogue.sh" # the real commands one case puts into the root's scripts directory: the seed command and the ones beside it that it builds on
 NL=$'\n'
 TAB=$'\t'
@@ -1055,6 +1059,23 @@ EOF
     && git config --file "$SB/gitconfig" commit.gpgsign true \
     && git config --file "$SB/gitconfig" gpg.program "$SB/signer" \
     && git config --file "$SB/gitconfig" core.hooksPath "$SB/hooks"
+}
+# formless: the records of the root's list that are to start empty and whose
+# path, as the list writes it, is none of the five in $FORMS, one path a line,
+# in the list's order. Read as YAML. It prints nothing where every such
+# record has a form
+formless() {
+  # shellcheck disable=SC2086  # the five paths, one word each
+  python3 - "$SB/root/records-and-fixtures.yaml" $FORMS 2>&1 <<'PY'
+import sys, yaml
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        for entry in yaml.safe_load(f)["leave"]:
+            if entry.get("kind") == "record" and entry.get("seed") == "start-empty" and entry["path"] not in sys.argv[2:]:
+                print(entry["path"])
+except Exception as e:
+    print("cannot be read:", type(e).__name__, " ".join(str(e).split()))
+PY
 }
 # tally: the records of the root's list counted, read as YAML, on one line:
 # the entries of kind record, then those of them whose seed word is keep,
@@ -3205,6 +3226,110 @@ else
     linted "$given"
     differs=$({ cat "$SB/lint-said"; printf '%s\n' "$refusal"; } | diff - "$SB/err" 2>&1) \
       || wrong+=("$given: standard error is not the lint's own lines and then the refusal's line, $(grep -c '^[<>]' <<< "$differs") line(s) differ, the first of them (< wanted, > printed):" "$(grep '^[<>]' <<< "$differs" | head -n 6)")
+  done
+  rm -rf "$SB/seed"
+  if [ "$missing" -eq 1 ] && not_run "$name"; then :
+  elif [ "${#wrong[@]}" -gt 0 ]; then fail "$name" "${wrong[@]}"
+  else pass "$name"; fi
+fi
+
+# 20: a record that is to start empty and has no empty form is refused
+# (Req 7.40). A record with the seed word start-empty is not carried into a
+# seed as the root holds it, and it is not left out: the seed holds it in an
+# empty form, which the command writes. The command has such a form for five
+# paths, triage/LOG.md, docs/live-evidence.md, triage/revocations.yaml,
+# conductor/tracks.md and conductor/index.md, and cases 3, 4, 5 and 9 hold on
+# the usual root what each form is. For any other path it has none, and it
+# guesses none. So before anything is done, after the lint and before the
+# copy, it holds every start-empty record of the root's list against the
+# five, by the path as the list writes it. For the first in the list's order
+# that is none of them it writes nothing and says so in one line, the last on
+# standard error, whole:
+#   ::error::seed-catalogue: '<path>' is to start empty in a seed, and this command knows no empty form of it: nothing was written (Req 7.40)
+# <path> reads as the list writes it. The lint passes on such a list, for
+# start-empty is one of the three words. The case makes five runs on one
+# sandbox, each on a root whose list differs from the one fresh wrote by one
+# change, taken into the root's one commit, as in case 19. A file of its own:
+# notes/old.md says start-empty. A directory: docs/decisions/ says it. A
+# pattern: triage/accepted-risk/*.yaml says it. One of the five in another
+# spelling: the log's entry is written ./triage/LOG.md, which is not the path
+# its form goes by. And two entries at once, docs/decisions/ and
+# conductor/tracks/: the line names docs/decisions/, the first in the list's
+# order, which is neither the last of the two nor the first by the alphabet.
+# Before each run the case reads back that the real lint passes on the root,
+# that formless, which reads the list as YAML, names exactly the paths the
+# run means, in the list's order, and that git status in the root is empty.
+# On the root as fresh wrote it formless names no path. Each run has the
+# frame of before_refusal and refused, did no work by nothing_done, and
+# called the lint first, as linted says. A command that looks a path up among
+# its forms and goes on where it finds none carries the record whole into the
+# seed, counts it as started empty and says all went well.
+name="20: a record to start empty with no empty form: on a root whose list says start-empty of a file of its own, of a directory, of a pattern, of one of the five paths in another spelling, or of two entries at once, the command exits 2 after the lint and before anything is done, standard output is empty, the last line of standard error names the path as the list writes it, the first in the list's order where there are two, nothing stands at the place, TMPDIR is empty and the root is as it was"
+sandbox_ok=1
+fresh || sandbox_ok=0
+sound
+state=$(git -C "$SB/root" status --porcelain 2>&1)
+have=$(declared "$SB/root")
+unfit=""
+beside || unfit+="the directory that stands in for the command's own cannot be written$NL"
+cp "$SB/root/records-and-fixtures.yaml" "$SB/list-as-written" 2> /dev/null || unfit+="the root's list cannot be kept for the changed ones to be written from$NL"
+said=$(formless)
+[ -z "$said" ] || unfit+="on the root as it was written a record that is to start empty has a path that is none of the five:$NL$said$NL"
+unfit=${unfit%"$NL"}
+if [ "$sandbox_ok" -ne 1 ] || [ -n "$unsound" ] || [ -n "$state" ] || [ -n "$unfit" ] \
+  || [ "$have" != "$(names "$FORMER_REPOSITORY" "$FORMER_NAMESPACE" "alpha beta gamma")" ] \
+  || [ -e "$SB/seed" ] || [ -L "$SB/seed" ]; then
+  fail "$name" "the sandbox is not as the case needs it, the script was not run" "git status: $state" \
+    "the root declares:" "$have" ${unfit:+"$unfit"} ${unsound:+"$unsound"}
+else
+  wrong=()
+  missing=0
+  # what sed writes in the place of an entry's seed line
+  word='s/^    seed: .*/    seed: start-empty/'
+  for given in "a file of its own" "a directory" "a pattern" "one of the five in another spelling" "two entries at once"; do
+    # the change that makes the list say it, and the paths formless is to
+    # name then, the first of them the one the refusal's line names
+    case "$given" in
+      "a file of its own")
+        changes=(-e "/^  - path: notes\\/old\\.md\$/,/^    seed: /$word")
+        want=notes/old.md ;;
+      "a directory")
+        changes=(-e "/^  - path: docs\\/decisions\\/\$/,/^    seed: /$word")
+        want=docs/decisions/ ;;
+      "a pattern")
+        changes=(-e "/^  - path: triage\\/accepted-risk\\/\\*\\.yaml\$/,/^    seed: /$word")
+        want='triage/accepted-risk/*.yaml' ;;
+      "one of the five in another spelling")
+        changes=(-e 's|^  - path: triage/LOG\.md$|  - path: ./triage/LOG.md|')
+        want=./triage/LOG.md ;;
+      "two entries at once")
+        changes=(-e "/^  - path: docs\\/decisions\\/\$/,/^    seed: /$word" -e "/^  - path: conductor\\/tracks\\/\$/,/^    seed: /$word")
+        want="docs/decisions/${NL}conductor/tracks/" ;;
+    esac
+    rm -rf "$SB/seed" "$SB/tmp" "$SB/verification-ran" "$SB/rename-said" "$SB/copy-called" "$SB/lint-called"
+    mkdir "$SB/tmp"
+    # the list written that way, from the one fresh wrote, and taken into the
+    # root's one commit
+    { sed "${changes[@]}" "$SB/list-as-written" > "$SB/root/records-and-fixtures.yaml" \
+      && git -C "$SB/root" -c user.name=sandbox -c user.email=sandbox@example.invalid \
+        -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -a --amend -m "the sandbox"; } > /dev/null 2>&1
+    # read back: the real lint passes on this root, and the list says
+    # start-empty of the paths the run means and of no other without a form
+    said=$("$HERE/lint-seed-treatments.sh" "$SB/root" 2>&1); lint_rc=$?
+    named=$(formless)
+    before_refusal "$SB/seed"
+    state=$(git --no-optional-locks -C "$SB/root" status --porcelain --untracked-files=all 2>&1)
+    commits=$(git -C "$SB/root" rev-list --count HEAD 2>&1)
+    if [ "$lint_rc" -ne 0 ] || [ "$named" != "$want" ] || [ -n "$state" ] || [ "$commits" != 1 ] \
+      || [ "$(cat "$SB/noted-place")" != nothing ] || [ -n "$(left_in_tmp)" ]; then
+      wrong+=("$given: the root could not be made as the run needs it, the script was not run: the lint exits $lint_rc on it, wanted 0, and says:" "$said" "the list says start-empty, with no form, of:" "${named:-no path}" "wanted:" "$want" "commits in the root: $commits, and git status there says: ${state:-nothing}")
+      continue
+    fi
+    spied
+    if [ ! -e "$SEED" ] || [ "$rc" -eq 127 ]; then missing=1; break; fi
+    refused "$given" "::error::seed-catalogue: '${want%%"$NL"*}' is to start empty in a seed, and this command knows no empty form of it: nothing was written (Req 7.40)"
+    nothing_done "$given"
+    linted "$given"
   done
   rm -rf "$SB/seed"
   if [ "$missing" -eq 1 ] && not_run "$name"; then :
