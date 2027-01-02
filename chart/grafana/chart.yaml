@@ -3,9 +3,9 @@
 upstream:
   name: grafana
   repository: https://grafana-community.github.io/helm-charts
-  version: 15.5.4   # chart appVersion 13.4.1
+  version: 15.7.1   # chart appVersion 13.4.1
   # archive sha256, equal to the repository index digest (measured 2026-12-24)
-  sha256: f58b5ea158044b0a23b10b0001743c9520f6e1204ddcbfb4f3f8cb2389701e59
+  sha256: 828f6c8c34d18193ebe5af4a5132329463617bd7e1f357e70f65c9b704d6abf9
 
 # The definition this chart deploys (task 14.2, Req 1.14, 5.2).
 deploys:
