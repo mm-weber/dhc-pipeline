@@ -105,7 +105,7 @@ COSIGN_VERSION="2.6.5"
 COSIGN_SHA256="c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644"
 
 # renovate: datasource=github-releases depName=lycheeverse/lychee
-LYCHEE_VERSION="0.24.2"
+LYCHEE_VERSION="0.25.0"
 LYCHEE_SHA256="73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5"
 
 err() { printf '::error::install-tool: %s\n' "$1" >&2; }
