@@ -182,8 +182,24 @@
 # text. An expression elsewhere in the map, as in its `url:`, changes
 # nothing.
 #
+# Since task 37.2 (Req 7.44): a job that checks this repository out and, in a
+# later step, runs one of its scripts has `scripts/setup-tools.sh`, and
+# nothing else, as the run text of the step directly after its first
+# checkout, so the script runs with the pinned tools and not with those the
+# runner image brings. A job without that step fails once, naming the
+# workflow and the job. That step may be skipped by no condition but
+# `${{ !cancelled() && steps.checkout.outcome != 'failure' }}`, the one
+# scripts/lint-validate-steps.sh requires, and may not fail unseen: another
+# `if:`, or a `continue-on-error` other than a literal false, fails naming
+# the workflow, the job and the key. A script is run where a run text,
+# without its whole comment lines, holds a path `scripts/<name>.sh` or
+# `scripts/<name>.py`, in whatever form. The search is of the
+# text, so a mere mention, as in an `echo`, counts as a run too. Not judged:
+# a job with a runner label that ends in `-arm`, a job without a checkout and
+# a job that runs no script.
+#
 # YAML via python3 + PyYAML (the lint-accepted-risk.sh precedent; installed by
-# validate.yml's yamllint step, present in the devcontainer).
+# scripts/setup-tools.sh in each job, present in the devcontainer).
 set -euo pipefail
 
 ROOT="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -306,6 +322,9 @@ def secrets_named(node):
 def secrets_unnamed(node):
     # The expressions that hold a read without a name, each one once.
     return list(dict.fromkeys(code for name, code in secret_reads(node) if name is None))
+
+# A path to a script of this repository in a run text (task 37.2, Req 7.44).
+repo_script = re.compile(r"(?<![\w-])scripts/[\w.-]+\.(?:sh|py)(?!\w)")
 
 for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(root, ".github", "workflows", "*.yaml"))):
     wf = os.path.basename(path)
@@ -888,8 +907,33 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         if name not in workflow_reads and name not in misplaced:
             err(wf, f"declares secret '{name}' under workflows.{wf}.secrets in catalogue-policy.yaml, but neither a job of the workflow without an environment nor a text outside its jobs names it")
 
+    # The pinned tools (task 37.2, Req 7.44): the step directly after a job's
+    # first checkout installs them, before a script of this repository runs.
+    for job, spec in (doc.get("jobs") or {}).items():
+        if not isinstance(spec, dict) or not isinstance(spec.get("steps"), list):
+            continue
+        runner = spec.get("runs-on")
+        if any(str(label).endswith("-arm") for label in (runner if isinstance(runner, list) else [runner])):
+            continue
+        steps = [step if isinstance(step, dict) else {} for step in spec["steps"]]
+        checkout = next((i for i, step in enumerate(steps) if str(step.get("uses")).lower().startswith("actions/checkout@")), None)
+        if checkout is None:
+            continue
+        runs = [step["run"] if isinstance(step.get("run"), str) else "" for step in steps[checkout + 1:]]
+        if not any(repo_script.search(code_of(run)) for run in runs):
+            continue
+        if runs[0].strip() != "scripts/setup-tools.sh":
+            err(wf, f"job '{job}' runs a script of this repository, but the step directly after its checkout is not 'run: scripts/setup-tools.sh', which installs the pinned tools", "Req 7.44")
+            continue
+        # A step that may be skipped or may fail unseen installs nothing for certain.
+        install = steps[checkout + 1]
+        if "if" in install and str(install["if"]).strip() != "${{ !cancelled() && steps.checkout.outcome != 'failure' }}":
+            err(wf, f"job '{job}' installs the pinned tools in a step whose if: may skip it: workflow says {install['if']!r}, allowed is only the condition scripts/lint-validate-steps.sh requires", "Req 7.44")
+        if install.get("continue-on-error", False) is not False:
+            err(wf, f"job '{job}' installs the pinned tools in a step that may fail unseen: its continue-on-error is {install['continue-on-error']!r}, allowed is only false", "Req 7.44")
+
 if failures:
     print(f"lint-workflow-policy: {failures} declaration mismatch(es)", file=sys.stderr)
     sys.exit(1)
-print("lint-workflow-policy: every workflow schedule, dispatch input, env value, permissions block, job runner, job environment and secret name matches catalogue-policy.yaml, and rescan.yml's drill options match its triage.drills")
+print("lint-workflow-policy: every workflow schedule, dispatch input, env value, permissions block, job runner, job environment and secret name matches catalogue-policy.yaml, and rescan.yml's drill options match its triage.drills; every job held to Req 7.44 installs the pinned tools right after its checkout")
 PY

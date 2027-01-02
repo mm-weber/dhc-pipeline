@@ -610,7 +610,7 @@ The table names no tool versions: each is declared once, in `scripts/install-sca
      amended, specified 2027-01-01). Python, jq and yq come with GitHub's machine, and
      the release job takes PyYAML from it too, past the pin this repository has. One
      script, `scripts/setup-tools.sh`, installs the pinned ones right after the
-     checkout of each of the 14 jobs that run this repository's scripts on an amd64
+     checkout of each of the 15 jobs that run this repository's scripts on an amd64
      machine, and validation fails a job without that step. jq and yq are pinned as the
      other tools are. Python comes through uv, one pinned program that holds the
      checksum of each Python it fetches. Each job names its Ubuntu version, and a
@@ -3218,8 +3218,9 @@ same verified bytes. The checksum control varies by ecosystem, chosen rather
 than uniform: recorded sha256 for release binaries (the two scripts), the Go
 module sumdb for `govulncheck` (compiled from source via the proxy), npm
 registry integrity for the renovate/json5 test installs, and
-`pip install --require-hashes` over `.github/requirements-ci.txt` for every
-python package CI touches.
+`pip` with `--require-hashes` over `.github/requirements-ci.txt` for every
+python package CI touches, called by `scripts/setup-tools.sh` right after the
+checkout (Req 7.43, 7.44).
 
 The split with Renovate is deliberate: managers bump the *version* (pin
 scripts, `# renovate:`-marked workflow env pins, the requirements file), and

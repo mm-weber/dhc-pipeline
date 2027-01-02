@@ -22,21 +22,21 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: pinned tools (Req 7.43)
+        run: scripts/setup-tools.sh
+
       # Pin + sha256 for all three binaries live in the script (Req 7.5).
       # Replaces curl piped into tar (kyverno), azure/setup-helm with no
       # version input (latest helm, unverified), and chart-testing-action
-      # (version-pinned ct, checksum-unverified) — issue #74. ct's runtime
-      # python deps (yamllint, yamale) install hash-verified from the pinned
-      # requirements file; the user-site bin dir joins PATH explicitly so ct
-      # finds them wherever the runner's pip puts console scripts.
+      # (version-pinned ct, checksum-unverified), issue #74. ct runs yamllint
+      # and yamale; it finds both on the PATH, where the pinned tools step
+      # above put them.
       - name: install helm + ct + kyverno
         run: |
           scripts/install-tool.sh helm "${RUNNER_TEMP}/bin"
           scripts/install-tool.sh ct "${RUNNER_TEMP}/bin"
           scripts/install-tool.sh kyverno "${RUNNER_TEMP}/bin"
           echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
-          pip install --quiet --require-hashes -r .github/requirements-ci.txt
-          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
 
       - name: render every chart and gate with kyverno (Req 4.6)
         run: |

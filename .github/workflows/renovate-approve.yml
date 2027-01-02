@@ -50,6 +50,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: pinned tools (Req 7.43)
+        id: tools
+        run: scripts/setup-tools.sh
       - name: install crane
         run: |
           set -euo pipefail
@@ -58,6 +61,9 @@ jobs:
           echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
 
       # Without crane too: a verdict there is none for is "not-admitted".
+      # Without the pinned tools nothing is judged, and the verdict is the same: a
+      # patch of a definition needs no crane, so it could be approved with the
+      # machine's PyYAML (Req 3.19, 7.43).
       - name: whether the change needs no person (Req 3.18)
         id: judge
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -65,7 +71,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: scripts/judge-renovate.sh "${GITHUB_REPOSITORY}" "${HEAD_SHA}" "${RUNNER_TEMP}/verdict.json"
+          TOOLS: ${{ steps.tools.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$TOOLS" != success ]; then
+            jq -n --arg h "$HEAD_SHA" '{verdict: "not-admitted", head: $h, reasons: [{file: null, line: null, reason: "the pinned tools were not installed"}]}' > "${RUNNER_TEMP}/verdict.json"
+            echo "::error::renovate-approve: the pinned tools were not installed, so nothing was judged (Req 3.19)"
+            exit 2
+          fi
+          scripts/judge-renovate.sh "${GITHUB_REPOSITORY}" "${HEAD_SHA}" "${RUNNER_TEMP}/verdict.json"
 
       # Also after a verdict that failed: an earlier approval is withdrawn then,
       # and the job still ends red (Req 3.19).

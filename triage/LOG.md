@@ -8550,3 +8550,53 @@ so under what stays a person's.
 7.39, 7.40)" was green, and no check of that commit failed. That suite counts
 the examples and holds those of the revocation record and the removed list to
 each list's own reader once the comment marks are taken away.
+
+## 2027-01-01: every job that runs our scripts reads YAML with the pinned PyYAML (task 37.2)
+
+**What was open.** A pull request was checked with the pinned PyYAML 6.0.4. The
+release after it read the same policy file with the copy on GitHub's machine,
+and no record said which version that was.
+
+**What GitHub's machine brings.** Read in the drill below (chart run
+53214036903, image `ubuntu26/20261220.41.1`): Python 3.14.4, PyYAML 6.0.3 from
+`/usr/lib/python3/dist-packages`, jq 1.8.1, yq 4.55.1. So a release on that
+image read its switches and its statements with 6.0.3, not with the pin.
+
+**What changed.** `scripts/setup-tools.sh` installs the packages of
+`.github/requirements-ci.txt` into a fresh Python environment, in the step
+directly after the checkout of 15 jobs (Req 7.43). `scripts/lint-workflow-policy.sh`
+fails a job without that step (Req 7.44).
+
+**Old against new.** PyYAML 6.0.1 to 6.0.4 against 6.0.5, in the devcontainer
+with Python 3.11.2: the release switches, the tag lists and the OpenVEX
+documents of all seven definitions, and the content of the 87 YAML files PyYAML
+reads. The other 11 of the 98 are no plain YAML to any of these versions. 6.0.5
+is the pin since #677, merged on 2027-01-02, and the comparison was run again on
+that day. 44 files, every byte the same. One word changed by hand was seen. The
+scan reports used as input were made up: one invented finding for each image,
+and grafana's five accepted risks.
+
+**What it costs.** The step took 2 to 4 seconds in each of its 10 runs on #679
+(9 jobs, one of them twice), and the script's own suite 19 seconds in validate.
+Each of the 15 jobs now needs PyPI: where it is down, a release stops at this
+step and publishes nothing.
+
+**Decided while building, each open to overrule.**
+
+- The packages go into an environment of their own, not beside the machine's.
+  `pip` skips a package whose version the machine already has, so its checksum
+  would never be checked.
+- The place of the imported file decides, not its version: a foreign copy of
+  the pinned version was never held to the checksum. Only PyYAML is checked that way.
+- 15 jobs and not 14: #678 added the job `approve` of `renovate-approve.yml`
+  while this was built, and the new check named it. Where its install fails, it
+  judges nothing and an earlier approval is withdrawn (Req 3.19). No suite
+  holds that guard; its text was run by hand for both outcomes.
+
+**What the check does not see.** The scripts Renovate starts inside its bot's
+container run with that container's programs. The arm64 job is not judged.
+
+**Live.** #679 on e9553d0a: validate run 53213969670 green. Drill #680, never
+merged, takes the step out of the job `gate` of `chart.yml`: validate run
+53214036897 red, naming `chart.yml` and the job `gate` (Req 7.44), and both
+one-image jobs red at the same step.
