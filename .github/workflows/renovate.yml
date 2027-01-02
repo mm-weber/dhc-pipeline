@@ -86,7 +86,7 @@ jobs:
           # lockfile holds (test/renovate/package-lock.json); the digest is
           # the OCI index of ghcr.io/renovatebot/renovate:45.57.0, measured
           # 2026-12-31 (scripts/lint-pins.sh checks both).
-          renovate-version: 45.57.0@sha256:bd340e80c21aa82141ee3d6c5514ab161cb373caa92e38dde32cf4268a26a392
+          renovate-version: 45.60.0@sha256:41acf06e72381aa83a26a8d0f05e5ed37da539b159cc986fadf60bf106280767
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
