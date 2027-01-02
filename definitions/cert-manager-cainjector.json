@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "generated_at": "2027-01-01T15:34:26Z",
+  "generated_at": "2027-01-02T14:20:39Z",
   "definition": "cert-manager-cainjector",
   "repository": "ghcr.io/mm-weber/dhc/cert-manager-cainjector",
   "digests": [
     {
-      "digest": "sha256:05a97db49eb7e2e5e260d9da95f95fefbee339319688443494d06feb5a8b09c6",
+      "digest": "sha256:cde0bd6d101a396d86f38f7a1705271e277cf9e742d06e38fd98a3a96e6e66ba",
       "tags": [
         "1-alpine3.23",
         "1.21-alpine3.23",

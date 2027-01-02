@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "generated_at": "2027-01-01T15:34:26Z",
+  "generated_at": "2027-01-02T14:20:39Z",
   "definition": "cert-manager-webhook",
   "repository": "ghcr.io/mm-weber/dhc/cert-manager-webhook",
   "digests": [
     {
-      "digest": "sha256:ee1748c1ddbd5979e008eeaf89e29fc23406476d65f005e795fec0ef06897706",
+      "digest": "sha256:6aab358853e5135e15dca72d29d3e11fa1e8b22c1880b205cf29d3170c32ab73",
       "tags": [
         "1-alpine3.23",
         "1.21-alpine3.23",

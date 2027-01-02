@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "generated_at": "2027-01-01T15:34:26Z",
+  "generated_at": "2027-01-02T14:20:39Z",
   "definition": "cert-manager-controller",
   "repository": "ghcr.io/mm-weber/dhc/cert-manager-controller",
   "digests": [
     {
-      "digest": "sha256:54ffaf1db01f43106a6bce31d0b49bbbd98e7f292c555408c37568a37a7f59db",
+      "digest": "sha256:9b2616c3ce0131fd9d0c038c3d178dc5368e266a89b5b9a86951fa310f4f93a7",
       "tags": [
         "1-alpine3.23",
         "1.21-alpine3.23",
