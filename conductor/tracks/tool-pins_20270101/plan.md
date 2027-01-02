@@ -17,10 +17,10 @@ Five phases, five pull requests: this one and four that build. Phase 0 is docume
 
 ## Phase 1: the pins we have, used everywhere (task 37.2, one pull request)
 
-- [x] **1.1** Measured on GitHub's machine: which PyYAML each job imports before and after the install, and the seconds the install takes: PyYAML 6.0.3 before (read in one job on `ubuntu-latest`, drill #680), 6.0.4 after; 2 to 4 seconds
+- [x] **1.1** Measured on GitHub's machine: which PyYAML each job imports before and after the install, and the seconds the install takes: PyYAML 6.0.3 before (read in one job on `ubuntu-latest`, drill #680), the pinned one after; 2 to 4 seconds
 - [x] **1.2 RED and GREEN:** `scripts/setup-tools.sh` installs `.github/requirements-ci.txt` with `--require-hashes --only-binary :all:` and ends by naming the version and the file Python imports; a PyYAML other than the pinned one is a failure
 - [x] **1.3 RED and GREEN:** the check of Req 7.44, in `scripts/lint-workflow-policy.sh`; then the step in the 14 jobs, in place of the four `pip install` lines
-- [x] **1.4** The comparison: the OpenVEX documents, the release switches and the tag lists of all definitions, old against new, byte by byte; old against new: PyYAML 6.0.1, 6.0.2 and 6.0.3 against 6.0.4, 44 files the same
+- [x] **1.4** The comparison: the OpenVEX documents, the release switches and the tag lists of all definitions, old against new, byte by byte; old against new: PyYAML 6.0.1 to 6.0.4 against 6.0.5, the pin since #677, 44 files the same
 - [x] **1.5** The manual, the conventions, the trust table; one LOG entry
 - [~] **1.6** The pull request, #679; the owner merges (checkpoint); the first release and the first rescan after it read
 

@@ -8560,24 +8560,26 @@ and no record said which version that was.
 **What GitHub's machine brings.** Read in the drill below (chart run
 53214036903, image `ubuntu26/20261220.41.1`): Python 3.14.4, PyYAML 6.0.3 from
 `/usr/lib/python3/dist-packages`, jq 1.8.1, yq 4.55.1. So a release on that
-image read its switches and its statements with 6.0.3, not with 6.0.4.
+image read its switches and its statements with 6.0.3, not with the pin.
 
 **What changed.** `scripts/setup-tools.sh` installs the packages of
 `.github/requirements-ci.txt` into a fresh Python environment, in the step
 directly after the checkout of 15 jobs (Req 7.43). `scripts/lint-workflow-policy.sh`
 fails a job without that step (Req 7.44).
 
-**Old against new.** PyYAML 6.0.1, 6.0.2 and 6.0.3 against 6.0.4, in the
-devcontainer with Python 3.11.2: the release switches, the tag lists and the
-OpenVEX documents of all seven definitions, and the content of all 97 YAML
-files. 44 files, every byte the same. One word changed by hand was seen. The
+**Old against new.** PyYAML 6.0.1 to 6.0.4 against 6.0.5, in the devcontainer
+with Python 3.11.2: the release switches, the tag lists and the OpenVEX
+documents of all seven definitions, and the content of the 87 YAML files PyYAML
+reads. The other 11 of the 98 are no plain YAML to any of these versions. 6.0.5
+is the pin since #677, merged on 2027-01-02, and the comparison was run again on
+that day. 44 files, every byte the same. One word changed by hand was seen. The
 scan reports used as input were made up: one invented finding for each image,
 and grafana's five accepted risks.
 
 **What it costs.** The step took 2 to 4 seconds in each of its 10 runs on #679
-(9 jobs, one of them twice), and the script's own suite 19 seconds in validate. Each of the 15
-jobs now needs PyPI: where it is down, a release stops at this step and
-publishes nothing.
+(9 jobs, one of them twice), and the script's own suite 19 seconds in validate.
+Each of the 15 jobs now needs PyPI: where it is down, a release stops at this
+step and publishes nothing.
 
 **Decided while building, each open to overrule.**
 
@@ -8585,7 +8587,7 @@ publishes nothing.
   `pip` skips a package whose version the machine already has, so its checksum
   would never be checked.
 - The place of the imported file decides, not its version: a foreign copy of
-  6.0.4 was never held to the checksum. Only PyYAML is checked that way.
+  the pinned version was never held to the checksum. Only PyYAML is checked that way.
 - 15 jobs and not 14: #678 added the job `approve` of `renovate-approve.yml`
   while this was built, and the new check named it. Where its install fails, it
   judges nothing and an earlier approval is withdrawn (Req 3.19). No suite
