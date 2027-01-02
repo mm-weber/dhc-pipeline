@@ -382,7 +382,7 @@ feeds:
   # Grype's vulnerability database: GRYPE_DB_UPDATE_URL in build.yml and
   # rescan.yml, declared below the same way. The value is grype's own default
   # update-url (read with 'grype config' on 2026-12-03, and on the pinned
-  # grype 0.122.1 on 2026-12-08), so it changes no scan. If a later grype
+  # grype 0.124.0 on 2027-01-01), so it changes no scan. If a later grype
   # moves its default, this line keeps the old address until it is edited.
   grype-db: &grype_db https://grype.anchore.io/databases
 
