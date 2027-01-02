@@ -3829,7 +3829,8 @@ scripts/lint-accepted-risk.sh
 scripts/lint-vex-product.sh
 for t in scripts/*_test.sh; do "$t"; done
 
-# The link check (Req 9.20), the way validate runs it
+# The link check (Req 9.20), the way validate runs it; lychee needs glibc 2.38
+# or newer (Ubuntu 24.04 has it, Debian 12 does not)
 scripts/install-tool.sh lychee ~/.local/bin
 git ls-files -z '*.md' | xargs -0 lychee --offline --include-fragments \
   --root-dir "$PWD" --no-progress --format detailed

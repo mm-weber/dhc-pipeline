@@ -39,22 +39,22 @@ KYVERNO_DEP=kyverno/kyverno
 # helm's binaries live on get.helm.sh (the GitHub release carries source
 # only), so its fixture sits at the served root; ct is a github tarball whose
 # archive also ships the lint configs ct needs at runtime.
-HELM_VER=4.3.2
+HELM_VER=4.3.3
 CT_VER=3.15.0
 HELM_ASSET="helm-v${HELM_VER}-linux-amd64.tar.gz"
 CT_ASSET="chart-testing_${CT_VER}_linux_amd64.tar.gz"
 CT_URLDIR="helm/chart-testing/releases/download/v${CT_VER}"
-HELM_PIN=d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
+HELM_PIN=6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
 CT_PIN=467561730f25fe09d5e6cd09a3e1f6aa759871c657a57602947c716d9be2c583
 HELM_DEP=helm/helm
 CT_DEP=helm/chart-testing
 
 # syft generates the SBOMs the release arm attests per platform manifest
 # (Req 2.9); its archive is a github tarball with the binary at the root.
-SYFT_VER=1.57.2
+SYFT_VER=1.58.0
 SYFT_ASSET="syft_${SYFT_VER}_linux_amd64.tar.gz"
 SYFT_URLDIR="anchore/syft/releases/download/v${SYFT_VER}"
-SYFT_PIN=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+SYFT_PIN=8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
 SYFT_DEP=anchore/syft
 
 # crane lists registry tags for the rescan enumeration (Req 2.22, task 9.3);
@@ -78,22 +78,22 @@ VEXCTL_DEP=openvex/vexctl
 # bare binary like kind (review D4, 2026-09-09: it arrived through the
 # sigstore/cosign-installer action with a version and no checksum recorded
 # here, and no manager matched its pin, register row P1).
-COSIGN_VER=2.6.5
+COSIGN_VER=2.6.6
 COSIGN_ASSET="cosign-linux-amd64"
 COSIGN_URLDIR="sigstore/cosign/releases/download/v${COSIGN_VER}"
-COSIGN_PIN=c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644
+COSIGN_PIN=5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905
 COSIGN_DEP=sigstore/cosign
 
 # lychee checks the links in the docs from validate (Req 9.20); a github
 # tarball whose binary sits in a subdirectory, like helm's, beside README.md,
 # docs/ and complete/ that must not reach destdir. Upstream tags it
 # lychee-v<ver>, not v<ver>, and the asset name carries no version (the
-# static musl build, which needs no particular glibc).
-LYCHEE_VER=0.24.2
-LYCHEE_ASSET="lychee-x86_64-unknown-linux-musl.tar.gz"
-LYCHEE_MEMBER_DIR="lychee-x86_64-unknown-linux-musl"
+# glibc build; upstream ships no static one since 0.25.0).
+LYCHEE_VER=0.25.0
+LYCHEE_ASSET="lychee-x86_64-unknown-linux-gnu.tar.gz"
+LYCHEE_MEMBER_DIR="lychee-x86_64-unknown-linux-gnu"
 LYCHEE_URLDIR="lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VER}"
-LYCHEE_PIN=73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5
+LYCHEE_PIN=740b9737c542a8fb3f78e1c56542b72963b510c7183c2af15730d6f050d6481f
 LYCHEE_DEP=lycheeverse/lychee
 
 DEFAULT_ARCH=x86_64
@@ -290,7 +290,7 @@ make_crane_asset() { # marker
   rm -rf "$stage"
 }
 
-# lychee nests its binary under lychee-x86_64-unknown-linux-musl/, next to a
+# lychee nests its binary under lychee-x86_64-unknown-linux-gnu/, next to a
 # README.md and a docs/ tree: a decoy for an install that takes more than the
 # one member.
 make_lychee_asset() { # marker

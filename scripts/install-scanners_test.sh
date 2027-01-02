@@ -82,13 +82,13 @@ FAILURES=0
 # The pins the script must ship with, verified by hand against the real
 # releases. Group 5 requires these exact strings to come back out of it.
 TRIVY_VER=0.77.0
-GRYPE_VER=0.122.1
+GRYPE_VER=0.124.0
 TRIVY_ASSET="trivy_${TRIVY_VER}_Linux-64bit.tar.gz"
 GRYPE_ASSET="grype_${GRYPE_VER}_linux_amd64.tar.gz"
 TRIVY_URLDIR="aquasecurity/trivy/releases/download/v${TRIVY_VER}"
 GRYPE_URLDIR="anchore/grype/releases/download/v${GRYPE_VER}"
 TRIVY_PIN=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
-GRYPE_PIN=f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
+GRYPE_PIN=eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe
 TRIVY_DEP=aquasecurity/trivy
 GRYPE_DEP=anchore/grype
 
